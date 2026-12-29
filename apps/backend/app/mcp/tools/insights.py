@@ -11,9 +11,16 @@ from mcp.types import TextContent, Tool
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import principal
-from app.mcp.validators import validate_int_range, validate_uuid
+from app.mcp.validators import (
+    validate_int_range,
+    validate_optional_uuid,
+    validate_uuid,
+)
 from app.schemas.insight_schema import MAX_HOURS, MAX_OUTAGES
 from app.services.core.insight_core_service import InsightCoreService
+from app.services.core.parent_suggestion_core_service import (
+    ParentSuggestionCoreService,
+)
 
 TOOLS: list[Tool] = [
     Tool(
@@ -42,6 +49,28 @@ TOOLS: list[Tool] = [
                         "outage_count counts them all."
                     ),
                 },
+            },
+        },
+    ),
+    Tool(
+        name="suggest_check_parents",
+        description=(
+            "Which checks to have depend on their machine's ping check, so that a dead "
+            "machine makes one notification: checks with no parent whose host is one an "
+            "enabled ping check of the same agent pings. It changes nothing: "
+            "set_check_dependents with a suggestion's parent_id and its whole "
+            "dependent_ids applies it. parent_elsewhere lists the dependents whose "
+            "parent pings another address than theirs, as when a service moved; "
+            "parent_unsure those where one is a name and nothing says whether the two "
+            "are one machine. No name is looked up (`compared`)."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "agent_id": {
+                    "type": "string",
+                    "description": "Only this agent's checks. Defaults to every agent's.",
+                }
             },
         },
     ),
@@ -96,6 +125,15 @@ async def handle_what_happened(arguments: dict[str, Any]) -> list[TextContent]:
     )
 
 
+async def handle_suggest_check_parents(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await ParentSuggestionCoreService.suggest(
+            get_db(),
+            agent_id=validate_optional_uuid(arguments.get("agent_id"), "agent_id"),
+        )
+    )
+
+
 async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
         await InsightCoreService.fleet_health(
@@ -115,6 +153,7 @@ async def handle_explain_alerts(arguments: dict[str, Any]) -> list[TextContent]:
 
 
 HANDLERS = {
+    "suggest_check_parents": handle_suggest_check_parents,
     "what_happened": handle_what_happened,
     "fleet_health": handle_fleet_health,
     "explain_alerts": handle_explain_alerts,

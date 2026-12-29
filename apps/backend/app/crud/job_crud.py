@@ -18,7 +18,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -228,6 +228,28 @@ class JobCRUD:
         )
         result = await db.execute(query)
         return result.scalars().all(), total
+
+    @staticmethod
+    async def last_completed_results(
+        db: AsyncSession, job_type: JobType
+    ) -> dict[UUID, dict[str, Any]]:
+        """By agent, the result of its newest completed job of the type."""
+        rows = await db.execute(
+            select(Job.agent_id, Job.result)
+            .where(
+                Job.job_type == job_type,
+                Job.status == JobStatus.COMPLETED,
+                Job.agent_id.is_not(None),
+                Job.result.is_not(None),
+            )
+            .ext(distinct_on(Job.agent_id))
+            .order_by(Job.agent_id, Job.completed_at.desc().nulls_last())
+        )
+        return {
+            agent_id: result
+            for agent_id, result in rows
+            if agent_id is not None and isinstance(result, dict)
+        }
 
     @staticmethod
     async def assign_pending(

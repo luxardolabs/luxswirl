@@ -33,7 +33,9 @@ from app.schemas.admin_job_schema import (
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.job_schema import JobResponse
+from app.schemas.scan_coverage_schema import MAX_LISTED, ScanCoverage
 from app.services.core.admin_job_core_service import AdminJobCoreService
+from app.services.core.scan_coverage_core_service import ScanCoverageCoreService
 
 router = APIRouter(
     route_class=HandlerNamedRoute,
@@ -122,6 +124,31 @@ async def admin_get_agent_job(
     """One job, with its result once it has finished."""
     return DataResponse(
         data=await AdminJobCoreService.get_job(db, principal.user.role, job_id)
+    )
+
+
+@router.get(
+    "/{job_id}/coverage",
+    response_model=DataResponse[ScanCoverage],
+    name="api.admin.job_coverage.show",
+    dependencies=[Depends(require_scopes("checks:read"))],
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_get_scan_coverage(
+    request: Request,
+    job_id: UUID,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    limit: Annotated[
+        int, Query(ge=1, le=MAX_LISTED, description="The most hosts to list")
+    ] = MAX_LISTED,
+) -> DataResponse[ScanCoverage]:
+    """The hosts and open ports a completed network scan found that no check of its
+    agent watches."""
+    return DataResponse(
+        data=await ScanCoverageCoreService.coverage(
+            db, principal.user.role, job_id, limit=limit
+        )
     )
 
 

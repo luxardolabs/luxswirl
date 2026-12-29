@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ApiUser, require_scope, require_scopes
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
+from app.core.query_params import AgentIdFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse
@@ -24,7 +25,11 @@ from app.schemas.insight_schema import (
     FleetHealth,
     WhatHappened,
 )
+from app.schemas.scan_coverage_schema import ParentSuggestions
 from app.services.core.insight_core_service import InsightCoreService
+from app.services.core.parent_suggestion_core_service import (
+    ParentSuggestionCoreService,
+)
 
 router = APIRouter(
     route_class=HandlerNamedRoute,
@@ -81,6 +86,26 @@ async def admin_fleet_health(
         data=await InsightCoreService.fleet_health(
             db, reads_notifications=principal.may_read_notifications
         )
+    )
+
+
+@router.get(
+    "/suggested-parents",
+    response_model=DataResponse[ParentSuggestions],
+    name="api.admin.insights.suggested_parents",
+    dependencies=[Depends(require_scopes("jobs:read"))],
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_suggest_check_parents(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    agent_id: AgentIdFilter = None,
+) -> DataResponse[ParentSuggestions]:
+    """The checks to have depend on their machine's ping check, and the dependents
+    whose parent pings another machine. Nothing is changed."""
+    return DataResponse(
+        data=await ParentSuggestionCoreService.suggest(db, agent_id=agent_id)
     )
 
 

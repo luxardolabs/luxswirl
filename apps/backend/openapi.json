@@ -11743,6 +11743,18 @@
         "title": "DataResponse[OutsideWatchState]",
         "type": "object"
       },
+      "DataResponse_ParentSuggestions_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ParentSuggestions"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[ParentSuggestions]",
+        "type": "object"
+      },
       "DataResponse_PingAnswer_": {
         "properties": {
           "data": {
@@ -11849,6 +11861,18 @@
           "data"
         ],
         "title": "DataResponse[RegistrationKeyResponse]",
+        "type": "object"
+      },
+      "DataResponse_ScanCoverage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ScanCoverage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[ScanCoverage]",
         "type": "object"
       },
       "DataResponse_SchedulerJobResponse_": {
@@ -13140,6 +13164,75 @@
         "title": "HeldNotice",
         "type": "object"
       },
+      "HostGap": {
+        "description": "A host the scan found, with what is not watched on it.",
+        "properties": {
+          "has_ping_check": {
+            "title": "Has Ping Check",
+            "type": "boolean"
+          },
+          "hostname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hostname"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          },
+          "near": {
+            "description": "Checks that may reach it, for a host with none",
+            "items": {
+              "$ref": "#/components/schemas/NearCheck"
+            },
+            "title": "Near",
+            "type": "array"
+          },
+          "unwatched_ports": {
+            "items": {
+              "$ref": "#/components/schemas/UnwatchedPort"
+            },
+            "title": "Unwatched Ports",
+            "type": "array"
+          },
+          "watched": {
+            "description": "Whether any check of the agent's reaches it",
+            "title": "Watched",
+            "type": "boolean"
+          },
+          "watched_ports": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Watched Ports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ip",
+          "hostname",
+          "watched",
+          "has_ping_check",
+          "watched_ports",
+          "unwatched_ports",
+          "near"
+        ],
+        "title": "HostGap",
+        "type": "object"
+      },
       "HttpMethod": {
         "description": "Request method an HTTP or JSON check sends: the RFC 9110 methods and\nPATCH, every one the agent can send (it passes the method through).\n\nUppercase, unlike the other enums here: the value is the method on the wire\nand in stored check config.",
         "enum": [
@@ -14385,6 +14478,43 @@
         "title": "NamedCheck",
         "type": "object"
       },
+      "NearCheck": {
+        "description": "A check that may be on what a scan found, and does not count as watching it.",
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "why": {
+            "description": "`disabled`: it is switched off. `other_agent`: it runs on another agent, for which the same address can be another machine. `name`: its target is a name that may be this host's, and nothing says so",
+            "enum": [
+              "disabled",
+              "other_agent",
+              "name"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "agent_id",
+          "why"
+        ],
+        "title": "NearCheck",
+        "type": "object"
+      },
       "NoisyCheck": {
         "description": "A check many notifications were about.",
         "properties": {
@@ -15013,6 +15143,128 @@
           }
         },
         "title": "PageFilter",
+        "type": "object"
+      },
+      "ParentElsewhere": {
+        "description": "A check whose parent pings another host than the check is on.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "own_ping_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ping check of the check's own host, if there is one",
+            "title": "Own Ping Id"
+          },
+          "own_ping_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Own Ping Name"
+          },
+          "parent_host": {
+            "title": "Parent Host",
+            "type": "string"
+          },
+          "parent_id": {
+            "format": "uuid",
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "parent_name": {
+            "title": "Parent Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "host",
+          "parent_id",
+          "parent_name",
+          "parent_host",
+          "own_ping_id",
+          "own_ping_name"
+        ],
+        "title": "ParentElsewhere",
+        "type": "object"
+      },
+      "ParentSuggestions": {
+        "description": "Suggested parents, and the dependents that no longer fit theirs. Nothing is\nchanged: `PUT /checks/{parent_id}/dependents` applies a suggestion.",
+        "properties": {
+          "compared": {
+            "description": "What was compared, and what cannot be known",
+            "title": "Compared",
+            "type": "string"
+          },
+          "not_listed": {
+            "description": "Checks left out of the lists above",
+            "title": "Not Listed",
+            "type": "integer"
+          },
+          "not_possible": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedLink"
+            },
+            "title": "Not Possible",
+            "type": "array"
+          },
+          "parent_elsewhere": {
+            "description": "Dependents whose parent pings another address than theirs",
+            "items": {
+              "$ref": "#/components/schemas/ParentElsewhere"
+            },
+            "title": "Parent Elsewhere",
+            "type": "array"
+          },
+          "parent_unsure": {
+            "description": "The same, where one is a name: the two may be one machine",
+            "items": {
+              "$ref": "#/components/schemas/ParentElsewhere"
+            },
+            "title": "Parent Unsure",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedParent"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions",
+          "not_possible",
+          "parent_elsewhere",
+          "parent_unsure",
+          "not_listed",
+          "compared"
+        ],
+        "title": "ParentSuggestions",
         "type": "object"
       },
       "PingAnswer": {
@@ -15733,6 +15985,31 @@
         "title": "ReadinessResponse",
         "type": "object"
       },
+      "RefusedLink": {
+        "description": "A check on its ping check's machine that cannot depend on it.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "reason"
+        ],
+        "title": "RefusedLink",
+        "type": "object"
+      },
       "RegistrationKeyCreated": {
         "description": "A key just created, with its plaintext: shown this once.",
         "example": {
@@ -16085,6 +16362,99 @@
         ],
         "title": "ScanCheckKind",
         "type": "string"
+      },
+      "ScanCoverage": {
+        "description": "What a completed network scan found, against the checks that run on its agent.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "compared": {
+            "description": "What was compared, and what cannot be known",
+            "title": "Compared",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "hosts": {
+            "description": "Each host with a gap, those no check reaches first",
+            "items": {
+              "$ref": "#/components/schemas/HostGap"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "hosts_found": {
+            "title": "Hosts Found",
+            "type": "integer"
+          },
+          "hosts_not_listed": {
+            "title": "Hosts Not Listed",
+            "type": "integer"
+          },
+          "hosts_not_tried": {
+            "description": "Addresses the scan had no time to ask",
+            "title": "Hosts Not Tried",
+            "type": "integer"
+          },
+          "hosts_unwatched": {
+            "description": "Hosts no check reaches at all",
+            "title": "Hosts Unwatched",
+            "type": "integer"
+          },
+          "hosts_with_ports_not_tried": {
+            "title": "Hosts With Ports Not Tried",
+            "type": "integer"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "ports_found": {
+            "title": "Ports Found",
+            "type": "integer"
+          },
+          "ports_unwatched": {
+            "title": "Ports Unwatched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "agent_id",
+          "completed_at",
+          "hosts_found",
+          "hosts_unwatched",
+          "ports_found",
+          "ports_unwatched",
+          "hosts",
+          "hosts_not_listed",
+          "hosts_not_tried",
+          "hosts_with_ports_not_tried",
+          "compared"
+        ],
+        "title": "ScanCoverage",
+        "type": "object"
       },
       "SchedulerExecutionResponse": {
         "description": "One run of a scheduled job.",
@@ -17321,6 +17691,95 @@
         "title": "StoredSecretView",
         "type": "object"
       },
+      "SuggestedDependent": {
+        "description": "A check with no parent that is on the machine a ping check pings.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "matched_by": {
+            "description": "`same_host`: both name the same address or name. `scan`: the agent's last network scan found the one's address under the other's name",
+            "enum": [
+              "same_host",
+              "scan"
+            ],
+            "title": "Matched By",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_admin": {
+            "description": "Only an admin gives this check a parent",
+            "title": "Needs Admin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "check_type",
+          "matched_by",
+          "needs_admin"
+        ],
+        "title": "SuggestedDependent",
+        "type": "object"
+      },
+      "SuggestedParent": {
+        "description": "A ping check, and the checks to have depend on it.",
+        "properties": {
+          "add": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedDependent"
+            },
+            "title": "Add",
+            "type": "array"
+          },
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "dependent_ids": {
+            "description": "The whole set to send to `/checks/{parent_id}/dependents`: those it has and those to add",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Dependent Ids",
+            "type": "array"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "parent_id": {
+            "format": "uuid",
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "parent_name": {
+            "title": "Parent Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_id",
+          "parent_name",
+          "agent_id",
+          "host",
+          "add",
+          "dependent_ids"
+        ],
+        "title": "SuggestedParent",
+        "type": "object"
+      },
       "TagCount": {
         "description": "A tag, and how many checks carry it.",
         "properties": {
@@ -17338,6 +17797,39 @@
           "count"
         ],
         "title": "TagCount",
+        "type": "object"
+      },
+      "UnwatchedPort": {
+        "description": "An open port no check of the agent's connects to.",
+        "properties": {
+          "category": {
+            "enum": [
+              "web",
+              "ssh",
+              "database",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "near": {
+            "items": {
+              "$ref": "#/components/schemas/NearCheck"
+            },
+            "title": "Near",
+            "type": "array"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port",
+          "category",
+          "near"
+        ],
+        "title": "UnwatchedPort",
         "type": "object"
       },
       "UserPage": {
@@ -21582,6 +22074,85 @@
         ]
       }
     },
+    "/api/v1/admin/checks/suggested-parents": {
+      "get": {
+        "description": "The checks to have depend on their machine's ping check, and the dependents\nwhose parent pings another machine. Nothing is changed.",
+        "operationId": "admin_suggest_check_parents_api_v1_admin_checks_suggested_parents_get",
+        "parameters": [
+          {
+            "description": "Filter by agent id",
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by agent id",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ParentSuggestions_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Suggest Check Parents",
+        "tags": [
+          "Admin API: Insights"
+        ]
+      }
+    },
     "/api/v1/admin/checks/test": {
       "post": {
         "description": "Run a check once on its `agent_id` without saving it: the body a create takes.\nNothing is stored as a result and nobody is notified. Its name, tags, parent,\nalerts and assignment are not read, and it is not retried.",
@@ -24006,6 +24577,90 @@
           }
         },
         "summary": "Admin Create Checks From Job",
+        "tags": [
+          "Admin API: Jobs"
+        ]
+      }
+    },
+    "/api/v1/admin/jobs/{job_id}/coverage": {
+      "get": {
+        "description": "The hosts and open ports a completed network scan found that no check of its\nagent watches.",
+        "operationId": "admin_get_scan_coverage_api_v1_admin_jobs__job_id__coverage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most hosts to list",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "description": "The most hosts to list",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_ScanCoverage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Scan Coverage",
         "tags": [
           "Admin API: Jobs"
         ]

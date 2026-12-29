@@ -137,6 +137,7 @@ REGISTRY: dict[str, ToolGate] = {
     # --- Insights (each reads across families, and needs every one it reads) --
     "explain_alerts": ToolGate(("checks:read", "alerts:read", "notifications:read")),
     "fleet_health": ToolGate(("checks:read", "agents:read")),
+    "suggest_check_parents": ToolGate(("checks:read", "jobs:read")),
     "what_happened": ToolGate(("checks:read", "notifications:read")),
     # --- Jobs ---------------------------------------------------------------
     "cancel_job": ToolGate(("jobs:write",), _EDITOR),
@@ -145,6 +146,7 @@ REGISTRY: dict[str, ToolGate] = {
     "create_job": ToolGate(("jobs:write",), _EDITOR),
     "delete_job": ToolGate(("jobs:write",), _EDITOR),
     "get_job": ToolGate(("jobs:read",)),
+    "get_scan_coverage": ToolGate(("jobs:read", "checks:read")),
     "get_maintenance_job": ToolGate(("jobs:read",)),
     "list_job_types": ToolGate(("jobs:read",)),
     "list_jobs": ToolGate(("jobs:read",)),

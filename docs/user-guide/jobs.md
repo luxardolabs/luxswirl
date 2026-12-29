@@ -182,6 +182,8 @@ ______________________________________________________________________
 
 **Discover targets, then monitor them.** Run `network_discover` on the agent → copy a `suggested_scan` CIDR from the result → run `network_scan` on that CIDR with the ports you care about → on the completed scan, click **Create Checks from Results** and select hosts.
 
+**See what is not watched yet.** `GET /api/v1/admin/jobs/{id}/coverage`, or `get_scan_coverage` for an AI assistant, lists the hosts and open ports of a completed scan that no check of its agent watches ([what it compares](admin-api.md#what-a-scan-found-that-no-check-watches)). `suggest_check_parents` then says which checks belong under their machine's ping check.
+
 **Check connectivity.** Run `network_scan` with `ports` empty (ping-only), a low `timeout`, and high `max_concurrent`, then compare `hosts_responding` against what you expect — missing hosts are unreachable from the agent.
 
 **Audit open ports.** Run `network_scan` with just the port of interest (e.g. `3389`) and review which hosts list it in `open_ports`.

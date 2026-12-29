@@ -1184,6 +1184,17 @@ class CheckCRUD:
         return list(result.scalars().all())
 
     @staticmethod
+    async def list_run_by_agents(db: AsyncSession) -> Sequence[Check]:
+        """Every check an agent runs, disabled ones too, by agent and name."""
+        # unbounded-reads: each is asked where it connects, which is in its encrypted settings, so all are the input
+        result = await db.execute(
+            select(Check)
+            .where(Check.check_type != CheckType.HEARTBEAT)
+            .order_by(Check.agent_id, Check.display_name)
+        )
+        return result.scalars().all()
+
+    @staticmethod
     async def list_placed_owned_by(db: AsyncSession, agent_id: UUID) -> list[Check]:
         """The enabled replicate and distribute checks `agent_id` owns: those its
         delete takes from whichever agents run them."""

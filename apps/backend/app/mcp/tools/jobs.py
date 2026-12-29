@@ -20,12 +20,19 @@ from app.mcp.tools._base import (
     principal,
     text_arg,
 )
-from app.mcp.validators import parse_body, validate_optional_uuid, validate_uuid
+from app.mcp.validators import (
+    parse_body,
+    validate_int_range,
+    validate_optional_uuid,
+    validate_uuid,
+)
 from app.models.enum_model import JobStatus, JobType
 from app.schemas.admin_job_schema import AdminJobChecks, AdminJobCreate
 from app.schemas.base_schema import MAX_TAG_LENGTH
+from app.schemas.scan_coverage_schema import MAX_LISTED
 from app.services.core.admin_job_core_service import AdminJobCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
+from app.services.core.scan_coverage_core_service import ScanCoverageCoreService
 
 _JOB_ID = {"job_id": {"type": "string", "description": "Job UUID"}}
 
@@ -71,6 +78,31 @@ TOOLS: list[Tool] = [
             "Server, InfluxDB, MQTT, DNS, Home Assistant."
         ),
         inputSchema={"type": "object", "properties": _JOB_ID, "required": ["job_id"]},
+    ),
+    Tool(
+        name="get_scan_coverage",
+        description=(
+            "What a completed network_scan found that no check watches: the hosts no "
+            "check of the scan's agent reaches, and the open ports none connects to. "
+            "`near` names a check that may be on it and does not count, and why: it is "
+            "disabled, it runs on another agent (where the same address can be another "
+            "machine), or its target is a name that may be this host's. No name is "
+            "looked up. create_checks_from_job, or create_check, makes what is missing."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                **_JOB_ID,
+                "limit": {
+                    "type": "integer",
+                    "description": (
+                        f"The most hosts to list, 1-{MAX_LISTED}. Defaults to 100; the "
+                        "counts are whole."
+                    ),
+                },
+            },
+            "required": ["job_id"],
+        },
     ),
     Tool(
         name="list_job_types",
@@ -173,6 +205,20 @@ async def handle_get_job(arguments: dict[str, Any]) -> list[TextContent]:
     )
 
 
+async def handle_get_scan_coverage(arguments: dict[str, Any]) -> list[TextContent]:
+    limit = validate_int_range(
+        arguments.get("limit"), "limit", default=100, minimum=1, maximum=MAX_LISTED
+    )
+    return json_response(
+        await ScanCoverageCoreService.coverage(
+            get_db(),
+            principal().user.role,
+            validate_uuid(arguments.get("job_id"), "job_id"),
+            limit=limit,
+        )
+    )
+
+
 async def handle_list_job_types(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(AdminJobCoreService.job_types())
 
@@ -231,6 +277,7 @@ async def handle_cancel_maintenance_job(
 HANDLERS = {
     "list_jobs": handle_list_jobs,
     "get_job": handle_get_job,
+    "get_scan_coverage": handle_get_scan_coverage,
     "list_job_types": handle_list_job_types,
     "create_job": handle_create_job,
     "cancel_job": handle_cancel_job,
