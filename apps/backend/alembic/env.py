@@ -13,7 +13,7 @@ from alembic.util import CommandError, messaging
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
-from app.db.database import one_off_connection
+from app.db.database import one_off_connection, one_off_session
 from app.db.migration_locks import (
     _UPGRADE_LOCK,
     PATIENCE_SECONDS,
@@ -32,7 +32,10 @@ from app.services.core.field_encryption_core_service import (
     FieldEncryptionCoreService,
     KeyNotJudgedError,
 )
-from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
+from app.services.core.schema_revision_core_service import (
+    PostgresNotMovedError,
+    SchemaRevisionCoreService,
+)
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     TimescaleUpdateRefusedError,
@@ -238,6 +241,18 @@ def get_url() -> str:
     )
 
 
+async def require_postgres(url: str) -> None:
+    """Refuse compose.yml's own database while it is on the PostgreSQL before this
+    release's: a deploy that went on would stop it, and start none in its place."""
+    async with one_off_session(url, as_superuser=True) as session:
+        try:
+            await SchemaRevisionCoreService.require_postgres(
+                session, settings.database.expected_postgres_major
+            )
+        except PostgresNotMovedError as refused:
+            raise CommandError(f"the database was not migrated: {refused}") from refused
+
+
 async def update_timescaledb(turn: int) -> bool:
     """Bring TimescaleDB to the version its image has: the superuser's work, and before
     anything a migration does with it. Whether it was older. `turn` is the session that
@@ -272,6 +287,7 @@ async def prepare_database() -> None:
         return
     superuser = settings.database.migrates_as.superuser
     async with _turn(superuser) as turn:
+        await require_postgres(superuser)
         # A key that is not this database's stops the run before it writes anything.
         try:
             await FieldEncryptionCoreService.require_readable_before_preparing(

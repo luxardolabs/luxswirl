@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from alembic.script import ScriptDirectory
+from app.core.config import DatabaseSettings
 from app.crud.schema_revision_crud import (
     SchemaRevisionCRUD,
     SchemaRevisionUnreadableError,
@@ -19,6 +20,7 @@ from app.crud.schema_revision_crud import (
 from app.services.core import schema_revision_core_service as revision_service
 from app.services.core.schema_revision_core_service import (
     MIGRATE_COMMAND,
+    PostgresNotMovedError,
     SchemaNotCurrentError,
     SchemaRevisionCoreService,
 )
@@ -51,6 +53,39 @@ async def test_a_database_behind_the_head_refuses_the_start(
         await SchemaRevisionCoreService.require_current(db)
 
     assert MIGRATE_COMMAND in str(refused.value)
+
+
+async def test_a_database_that_has_not_moved_is_not_migrated(db: AsyncSession) -> None:
+    """A deploy migrates before it recreates the database: refused here, prod goes on
+    running on the old PostgreSQL, and the message names the command that moves it."""
+    runs = await SchemaRevisionCRUD.postgres_major(db)
+    await SchemaRevisionCoreService.require_postgres(db, runs)
+    await SchemaRevisionCoreService.require_postgres(db, None)
+
+    with pytest.raises(PostgresNotMovedError) as refused:
+        await SchemaRevisionCoreService.require_postgres(db, runs + 1)
+
+    assert f"PostgreSQL {runs}," in str(refused.value)
+    assert f"PostgreSQL {runs + 1}." in str(refused.value)
+    assert "./database.sh move" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"), [("timescaledb", 18), ("db.example.com", None)]
+)
+def test_only_the_compose_files_own_database_is_held_to_its_postgres(
+    host: str, expected: int | None
+) -> None:
+    """A database the operator runs elsewhere may be on another PostgreSQL."""
+    url = f"postgresql+asyncpg://u:p@{host}:5432/luxswirl"
+    settings = DatabaseSettings(url=url, postgres_major=18)
+    assert settings.expected_postgres_major == expected
+    # In the server's own container, where DATABASE__URL is the server's role's.
+    role = f"postgresql+asyncpg://role:p@{host}:5432/luxswirl"
+    settings = DatabaseSettings(
+        url=role, app_url=role, superuser_url=url, postgres_major=18
+    )
+    assert settings.expected_postgres_major == expected
 
 
 async def test_a_role_that_cannot_read_the_table_is_not_told_no_migration_ran(

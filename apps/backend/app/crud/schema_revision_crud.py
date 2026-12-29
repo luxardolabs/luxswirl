@@ -13,7 +13,13 @@ class SchemaRevisionUnreadableError(RuntimeError):
 
 
 class SchemaRevisionCRUD:
-    """Reads alembic's own bookkeeping table."""
+    """Reads alembic's own bookkeeping table, and what PostgreSQL it is on."""
+
+    @staticmethod
+    async def postgres_major(db: AsyncSession) -> int:
+        """The server's major version: 18 for 18.7."""
+        number = await db.scalar(text("SHOW server_version_num"))
+        return int(number) // 10_000
 
     @staticmethod
     async def current_revisions(db: AsyncSession) -> set[str]:

@@ -36,6 +36,10 @@ class SchemaNotCurrentError(RuntimeError):
     """The database is behind the migrations this code was built with."""
 
 
+class PostgresNotMovedError(RuntimeError):
+    """The database is on another PostgreSQL than this deployment runs on."""
+
+
 class SchemaRevisionCoreService:
     """Judges the database's revision against the code's."""
 
@@ -47,6 +51,27 @@ class SchemaRevisionCoreService:
     def code_heads() -> set[str]:
         """The head revision(s) of the migrations this build ships."""
         return set(SchemaRevisionCoreService._scripts().get_heads())
+
+    @staticmethod
+    async def require_postgres(db: AsyncSession, major: int | None) -> None:
+        """Refuse to migrate a database that has yet to move to PostgreSQL `major`.
+
+        A deploy migrates before it recreates the database's container. Without this
+        it would stop the old one, and the new one does not start on its data.
+
+        Raises:
+            PostgresNotMovedError: naming both, and the command that moves it.
+        """
+        if major is None:
+            return
+        runs = await SchemaRevisionCRUD.postgres_major(db)
+        if runs != major:
+            raise PostgresNotMovedError(
+                f"the database is on PostgreSQL {runs}, and this release's compose.yml "
+                f"runs PostgreSQL {major}. Move it first, where the database runs: "
+                "./database.sh move (docs/deployment/installation.md, Upgrading). "
+                "Nothing was changed"
+            )
 
     @staticmethod
     def _is_newer(stored: set[str]) -> bool:

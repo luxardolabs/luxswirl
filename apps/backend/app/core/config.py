@@ -55,6 +55,18 @@ class DatabaseSettings(BaseSettings):
     pool_pre_ping: bool = Field(
         default=True, description="Verify connections before use"
     )
+    postgres_major: int | None = Field(
+        default=None,
+        description="The PostgreSQL compose.yml's own database runs on, which it sets: "
+        "migrations refuse that database on another. Unset, any is taken",
+    )
+
+    @property
+    def expected_postgres_major(self) -> int | None:
+        """`postgres_major` where the database is compose.yml's own service. None for one
+        of the operator's, which is on whatever PostgreSQL they chose."""
+        ours = self.is_own(self.migrates_as.superuser)
+        return self.postgres_major if ours else None
 
     @staticmethod
     def is_own(url: str) -> bool:

@@ -666,6 +666,19 @@ def test_the_migrations_make_the_role_and_run_as_it(
         )
 
 
+def test_a_database_that_has_yet_to_move_is_not_prepared(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing of the superuser's work is done on the PostgreSQL before this release's."""
+    before = asyncio.run(_role_and_owner())
+    monkeypatch.setattr(DatabaseSettings, "is_own", staticmethod(lambda url: True))
+    monkeypatch.setattr(settings.database, "postgres_major", 99)
+    with pytest.raises(CommandError, match=r"was not migrated: .*database\.sh move"):
+        _upgrade(monkeypatch, APP_URL)
+    assert asyncio.run(_role_and_owner()) == before
+    assert before[0] is False
+
+
 @pytest.mark.parametrize("app_url", ["", WORKER_DATABASE_URL], ids=["none", "same"])
 def test_with_one_address_the_migrations_run_as_before(
     real_commits: None, monkeypatch: pytest.MonkeyPatch, app_url: str

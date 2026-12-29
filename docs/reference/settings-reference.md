@@ -199,6 +199,7 @@ CORS credentials/methods/headers are also configurable (`SERVER__CORS_CREDENTIAL
 | `DATABASE__POOL_SIZE`     | `20`                                                             | Connection pool size (1–100)                                                                                                                                                                                                               |
 | `DATABASE__MAX_OVERFLOW`  | `10`                                                             | Max overflow connections (0–50)                                                                                                                                                                                                            |
 | `DATABASE__POOL_PRE_PING` | `true`                                                           | Verify connections before use                                                                                                                                                                                                              |
+| `DATABASE__POSTGRES_MAJOR` | unset (`compose.yml` sets it)                                    | The PostgreSQL of `compose.yml`'s own database, `18`: migrations refuse that database while it is still on another. A database at another address may be on another |
 
 ### Security (`SECURITY__`)
 
