@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_key import new_agent_key
 from app.core.bcrypt_secret import bcrypt_hash_threaded
+from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     AuthorizationException,
@@ -259,3 +260,14 @@ class AgentKeyCoreService:
         )
 
         return AgentOption.model_validate(agent)
+
+    @staticmethod
+    async def note_key_used(db: AsyncSession, agent_id: UUID) -> None:
+        """Note that a request came with the agent's own key, for the pages that show
+        when it last did. A request that writes does it last, since it holds the
+        agent's row; a heartbeat writes it with the rest of what it says, and a fetch
+        of its checks, which only reads, leaves it to that. While another write holds
+        the row it is left to the agent's next request. With authentication off no key
+        is checked, and none noted."""
+        if settings.security.auth_enabled:
+            await AgentCRUD.note_key_used(db, agent_id, utc_now())

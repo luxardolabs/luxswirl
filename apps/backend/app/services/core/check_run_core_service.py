@@ -72,7 +72,6 @@ from app.schemas.check_run_schema import (
 from app.schemas.check_schema import AgentSecret, CheckCreate
 from app.schemas.secret_use_schema import CheckUse
 from app.services.core._agent_features import secrets_refusal
-from app.services.core._agent_key_use import note_key_used
 from app.services.core._check_endpoints import vetted_create
 from app.services.core._check_script import scripted_config
 from app.services.core._secret_use import (
@@ -83,6 +82,7 @@ from app.services.core._secret_use import (
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -838,7 +838,7 @@ class CheckRunCoreService:
             error=UNREADABLE if result is None else None,
             will_retry=data.will_retry and result is not None,
         )
-        await note_key_used(db, agent_id)
+        await AgentKeyCoreService.note_key_used(db, agent_id)
         return taken
 
 

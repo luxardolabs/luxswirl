@@ -51,9 +51,9 @@ from app.schemas.check_result_schema import (
     metrics_json,
 )
 from app.schemas.check_schema import CheckStatusInfo, SearchText
-from app.services.core._agent_key_use import note_key_used
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -230,7 +230,7 @@ class CheckResultCoreService:
         result["check_runs_waiting"] = await CheckRunCRUD.any_waiting(
             db, submission.agent_id
         )
-        await note_key_used(db, submission.agent_id)
+        await AgentKeyCoreService.note_key_used(db, submission.agent_id)
         return result
 
     @staticmethod

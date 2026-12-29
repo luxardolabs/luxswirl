@@ -24,9 +24,9 @@ from app.schemas.check_artifact_schema import (
     CheckArtifactCreate,
     CheckArtifactResponse,
 )
-from app.services.core._agent_key_use import note_key_used
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.shared.logger import get_logger
 
@@ -102,7 +102,7 @@ class ArtifactCoreService:
         response = await ArtifactCoreService._keep(
             db, agent_id, data, verified_key_hash
         )
-        await note_key_used(db, agent_id)
+        await AgentKeyCoreService.note_key_used(db, agent_id)
         return response
 
     @staticmethod

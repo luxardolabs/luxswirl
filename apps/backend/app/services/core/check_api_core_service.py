@@ -23,7 +23,6 @@ from app.schemas.check_schema import (
     CheckView,
 )
 from app.services.core._agent_features import judged_by
-from app.services.core._agent_key_use import note_key_used
 from app.services.core._secret_use import given_secrets
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -198,5 +197,4 @@ class CheckApiCoreService:
             block_private_networks=protection.block_private_networks,
         )
         await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
-        await note_key_used(db, agent_id)
         return response
