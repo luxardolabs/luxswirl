@@ -31,6 +31,7 @@ from app.core.alert_state import (
     THRESHOLD_BREACHED,
     THRESHOLD_CLEAR,
     by_own_name,
+    by_status,
     told_before,
 )
 from app.core.certificate import (
@@ -198,8 +199,10 @@ class AlertEvaluationCoreService:
             view = of_check
             if alert.trigger_type in SILENCE_TRIGGER_TYPES or alert.id in resting:
                 continue
-            if not again and await AlertEvaluationCoreService._already_judged(
-                db, alert, check, check_result
+            if (
+                not again or by_status(alert.trigger_type)
+            ) and await AlertEvaluationCoreService._already_judged(
+                db, alert, check, check_result, again=again
             ):
                 continue
             # swallowed-exceptions: one alert's failure is logged with its id and rolled back in its savepoint; the other alerts on the check must still fire
@@ -360,10 +363,15 @@ class AlertEvaluationCoreService:
 
     @staticmethod
     async def _already_judged(
-        db: AsyncSession, alert: Alert, check: Check, check_result: CheckResult
+        db: AsyncSession,
+        alert: Alert,
+        check: Check,
+        check_result: CheckResult,
+        *,
+        again: bool,
     ) -> bool:
         """Whether the alert's last notification row for this check came from
-        this result or a later one of the same agent.
+        this result (unless it is judged `again`) or a later one of the same agent.
 
         Such a result says nothing new: it would repeat a decision, or set the
         alert back to a state its agent has left. Another agent's stamps say
@@ -373,7 +381,9 @@ class AlertEvaluationCoreService:
         last = await AlertCRUD.get_last_notification_for_dedup(db, alert.id, check.id)
         if last is None or last.check_result_timestamp is None:
             return False
-        if check_result.timestamp > last.check_result_timestamp:
+        if check_result.timestamp > last.check_result_timestamp or (
+            again and check_result.timestamp == last.check_result_timestamp
+        ):
             return False
         told_of = await CheckResultCRUD.list_for_check_at(
             db, check.id, [last.check_result_timestamp]
@@ -983,8 +993,7 @@ class AlertEvaluationCoreService:
             check_id=check_id,
             agent_id=agent_id,
             notification_hash=state_key,
-            is_resend=decision.is_resend,
-            resend_count=decision.resend_count,
+            told=decision.told,
         )
         return len(rows)
 
@@ -1283,15 +1292,12 @@ class AlertEvaluationCoreService:
         db: AsyncSession, alert: Alert, check: Check, news: CertificateNews
     ) -> SendDecision:
         """Whether to warn of a certificate now (`CertificateAlertCoreService.judge`)."""
-        silent = SendDecision(send=False, is_resend=False, resend_count=0)
         if await AlertEvaluationCoreService._is_snoozed(db, alert, check):
-            return silent
+            return SendDecision(send=False)
         if news.told is None:
-            return replace(silent, send=True)
-        decision = await AlertEvaluationCoreService.same_state_decision(
-            db, alert, news.told
-        )
-        return silent if decision.is_resend and not news.is_worst else decision
+            return SendDecision(send=True)
+        decision = await AlertResendCoreService.decide(db, alert, news.told)
+        return decision if news.is_worst else decision.first_notices()
 
     @staticmethod
     async def _should_send_notification(
@@ -1302,27 +1308,17 @@ class AlertEvaluationCoreService:
         *,
         view: CheckView | None = None,
     ) -> SendDecision:
-        """Decide whether to send and, if so, classify the send as fresh vs resend.
-
-        Returned `SendDecision` carries:
-        - `send`: True to proceed, False to skip
-        - `is_resend`: True only when this fire is a same-state resend. False on
-          first contact and state transitions. Written through to
-          `notification_logs.is_resend`.
-        - `resend_count`: 0 on fresh fires, `prior_count + 1` on resends, the
-          prior count on an outage told late. Written
-          through to `notification_logs.resend_count`. If `alert.max_resends` is
-          configured and the count would exceed it, returns `send=False`.
+        """Decide whether to send, and to whom.
 
         De-duplication strategy:
         - Snoozed alert-check pair → skip
-        - Hash key changed (or legacy `check_result.success` changed) → fresh send
-        - Same state, an outage that reached nobody, and now can → told late
-        - Same state, no resend due (`AlertResendCoreService`) → skip
-        - Same state, a resend due, under max_resends → resend
+        - Hash key changed (or legacy `check_result.success` changed) → a new state,
+          told to all of the alert's providers
+        - Same state → whoever is due its first notice or a reminder
+          (`AlertResendCoreService`)
         """
         if await AlertEvaluationCoreService._is_snoozed(db, alert, check):
-            return SendDecision(send=False, is_resend=False, resend_count=0)
+            return SendDecision(send=False)
 
         # Most recent dedup-relevant notification row (any status that represents
         # "we already audited this alert+check," not just successful delivery):
@@ -1336,36 +1332,13 @@ class AlertEvaluationCoreService:
         # No previous notification - always send (fresh state, not a resend)
         if not last_notification:
             logger.debug("No previous notification found - sending")
-            return SendDecision(send=True, is_resend=False, resend_count=0)
+            return SendDecision(send=True)
 
         if await AlertEvaluationCoreService._state_changed_since(
             db, alert, check_result, last_notification, view=view
         ):
-            # State changed — not a resend, restart the resend counter
-            return SendDecision(send=True, is_resend=False, resend_count=0)
+            return SendDecision(send=True)
 
-        return await AlertEvaluationCoreService.same_state_decision(
-            db, alert, last_notification, check, check_result
-        )
-
-    @staticmethod
-    async def same_state_decision(
-        db: AsyncSession,
-        alert: Alert,
-        last_notification: NotificationLog,
-        check: Check | None = None,
-        check_result: CheckResult | None = None,
-    ) -> SendDecision:
-        """Same state as last time: announced as new when it is an outage nobody
-        was told of and someone now can be, else resent as the alert asks, or, of
-        a result of a check, as the check does. The resends counted so far stay
-        counted: `max_resends` is the outage's."""
-        if await AlertTellingCoreService.due_again(db, alert, last_notification):
-            return SendDecision(
-                send=True,
-                is_resend=False,
-                resend_count=last_notification.resend_count or 0,
-            )
         return await AlertResendCoreService.decide(
             db, alert, last_notification, check, check_result
         )

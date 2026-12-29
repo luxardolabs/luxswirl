@@ -59,7 +59,7 @@ from app.schemas.platform_health_schema import (
     PlatformNotice,
     PlatformWatchCounts,
 )
-from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
+from app.services.core.alert_resend_core_service import AlertResendCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
 from app.services.core.maintenance_cover_core_service import (
@@ -96,7 +96,7 @@ KEPT_FOR = timedelta(days=90)
 # Why the end of a problem whose subject is gone is recorded and not sent.
 _NO_LONGER_WATCHED = "Switched off or deleted; no longer watched"
 
-_FRESH = SendDecision(send=True, is_resend=False, resend_count=0)
+_FRESH = SendDecision(send=True)
 
 
 def lasted(began_at: datetime, until: datetime) -> str:
@@ -334,7 +334,7 @@ class PlatformWatchCoreService:
         decision = (
             _FRESH
             if last is None
-            else await AlertEvaluationCoreService.same_state_decision(db, alert, last)
+            else await AlertResendCoreService.decide(db, alert, last)
         )
         through = tuple(decision.among(providers))
         if not decision.send or not through:
@@ -346,7 +346,6 @@ class PlatformWatchCoreService:
             decision,
             through,
             problem.detail,
-            untold=None if decision.is_resend else last,
         )
 
     @staticmethod
@@ -408,7 +407,6 @@ class PlatformWatchCoreService:
         detail: str,
         *,
         unsent: str | None = None,
-        untold: NotificationLog | None = None,
     ) -> PlatformNotice:
         over = state_key != PLATFORM_PROBLEM
         agent_id = problem.subject_id if problem.kind in AGENT_KINDS else None
@@ -420,7 +418,6 @@ class PlatformWatchCoreService:
             decision=decision,
             provider_ids=providers,
             unsent=unsent,
-            untold=untold,
             context=NotificationContext(
                 check_name=problem.subject_name,
                 check_type="platform",
@@ -464,18 +461,17 @@ class PlatformWatchCoreService:
                 ],
             )
             return
-        if notice.untold is not None and not await AlertTellingCoreService.due_again(
-            db, notice.untold.alert, notice.untold
-        ):
-            # What was recorded before it in this pass took the room its provider's
-            # rate limit had left: the next pass asks again.
+        decision = await AlertResendCoreService.with_room(
+            db, notice.alert_id, notice.decision
+        )
+        if not decision.send:
             return
         await NotificationLogCRUD.ask_put_off_again(
             db, notice.alert_id, None, notice.agent_id, notice.problem_id
         )
         await NotificationCoreService.queue_notifications(
             db,
-            notice.provider_ids,
+            decision.among(notice.provider_ids),
             notice.context,
             alert_id=notice.alert_id,
             check_result_id=None,
@@ -483,8 +479,7 @@ class PlatformWatchCoreService:
             agent_id=notice.agent_id,
             platform_problem_id=notice.problem_id,
             notification_hash=notice.state_key,
-            is_resend=notice.decision.is_resend,
-            resend_count=notice.decision.resend_count,
+            told=decision.told,
         )
         if notice.state_key == PLATFORM_PROBLEM:
             counts.notified += 1
@@ -496,7 +491,7 @@ class PlatformWatchCoreService:
                 "alert_id": str(notice.alert_id),
                 "platform_problem_id": str(notice.problem_id),
                 "state": notice.state_key,
-                "is_resend": notice.decision.is_resend,
+                "is_resend": decision.is_resend,
             },
         )
 

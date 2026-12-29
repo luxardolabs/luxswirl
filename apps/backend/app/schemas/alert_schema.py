@@ -2,7 +2,7 @@
 Pydantic schemas for Alert domain.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
@@ -351,27 +351,35 @@ class AlertCheckSnooze(BaseSchema):
 
 @dataclass(frozen=True, slots=True)
 class SendDecision:
-    """Whether to send an alert notification, and whether it is a resend.
+    """Whether to send an alert notification, and to whom.
 
-    `send` gates the provider call; `is_resend` and `resend_count` are written
-    through to `notification_logs.is_resend` and `notification_logs.resend_count`,
-    so the audit trail tells a resend (the Nth) of an ongoing incident from
-    first contact. `provider_ids` are the providers a resend goes to; None for
-    all of the alert's.
+    `told` holds the providers it goes to and how often each was told of the outage
+    before, which its row keeps as `resend_count` (`is_resend` past 0). None for a new
+    state, which goes to all of the alert's as their first notice.
     """
 
     send: bool
-    is_resend: bool
-    resend_count: int
-    provider_ids: frozenset[UUID] | None = None
+    told: Mapping[UUID, int] | None = None
+
+    @property
+    def is_resend(self) -> bool:
+        """Whether it is a reminder to everyone it goes to."""
+        return bool(self.told) and all((self.told or {}).values())
 
     def among(self, provider_ids: Iterable[UUID]) -> list[UUID]:
         """Those of an alert's providers this is sent through."""
         return [
             provider_id
             for provider_id in provider_ids
-            if self.provider_ids is None or provider_id in self.provider_ids
+            if self.told is None or provider_id in self.told
         ]
+
+    def first_notices(self) -> SendDecision:
+        """This without its reminders."""
+        if self.told is None:
+            return self
+        first = {provider: times for provider, times in self.told.items() if not times}
+        return SendDecision(send=self.send and bool(first), told=first)
 
 
 @dataclass(slots=True)

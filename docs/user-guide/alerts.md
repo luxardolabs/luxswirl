@@ -171,7 +171,7 @@ Click **New Alert** to open the creation panel.
 | Setting                       | Default | Behavior                                                                                                                                                                                        |
 | ----------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Resend Interval (minutes)** | blank   | Blank = notify only on status change (never resend). Set = resend every N minutes while the condition persists. A check can ask for its own: see [A check's own resends](#a-checks-own-resends) |
-| **Max Resends**               | blank   | Blank/0 = unlimited (respecting the resend interval). Set = stop after N resends                                                                                                                |
+| **Max Resends**               | blank   | Blank/0 = unlimited (respecting the resend interval). Set = stop after N reminders to each provider                                                                                             |
 | **Notify on Recovery**        | checked | When checked, also notify when the check recovers (down → up)                                                                                                                                   |
 
 ```
@@ -190,10 +190,7 @@ Resend Interval: 30m   Max Resends: 4   Notify on Recovery: true
 **Resend Notification After**, on the check's form (`resend_notification_after`, 1 to 100), has a Status Change alert send an outage of that check again once the check has failed that many times in a row since the last notification. It goes on beside the alert's Resend Interval, and works where that is blank:
 
 - Whichever is due first sends the notification, and both counts start again from it.
-- **Max Resends** counts both kinds. A snooze, a maintenance window and the provider's rate limit hold a reminder of either kind.
 - Of a check that several agents run, each agent's failures are counted on their own: the first agent to reach the number has the outage sent again, once.
-- A reminder of either kind goes to each provider that can be sent it. One that is down keeps a single reminder waiting, however long it is away; one with no room under its rate limit, or that refused the last notification within the hour (or within the Resend Interval, when that is shorter), is reminded at the next failure once it can be. A provider passed over so uses up none of **Max Resends**, and holds up no other provider.
-- An outage nobody was told of has no reminders: it is announced late, as [the rules below](#evaluation-and-de-duplication) say.
 - A run its retries saved is no failure. Latency, certificate, No Data and Agent Offline alerts go by the interval alone, and a heartbeat has no such setting.
 
 ```
@@ -203,6 +200,18 @@ Check: every 60s, Resend Notification After 5   Alert: Resend Interval blank, Ma
 10:10 down    → #3 (MAX REACHED)
 10:20 recover → recovery notification
 ```
+
+#### Who is told, and when
+
+Each provider of an alert is judged by itself, so one that is down or refuses costs the others nothing, and theirs cost it nothing:
+
+- **First notice.** A provider is owed the outage's first notice until it gets it. One that was down, switched off, over its rate limit or put on the alert during the outage is told at the check's next failed result once it can be, whether or not the alert resends.
+- **Reminders.** Once told, it is due a reminder when the Resend Interval has passed, or the check has failed as often as it asks, since that provider was last told. A notification delivered more than a minute after it was decided counts from its delivery.
+- **Max Resends** counts the reminders that reached that provider. One that was refused, dropped or never decided uses none up.
+- **A provider that is down** has one notification waiting, however long it is away, and is sent no other until that one ends.
+- **A provider that refused**, or could not be reached in five attempts, is tried again an hour after that notification was decided, or after the Resend Interval when that is shorter.
+- **A rate limit with no room, a snooze and a maintenance window** put off what is due, and count for nothing. It is sent once they are over, if the outage still goes on.
+- **The recovery** goes to every provider of the alert once, when any was told of the outage.
 
 **Custom templates (optional):** a **Custom Subject** and **Custom Message** with variables: `{{NAME}}` (check name), `{{STATUS}}` (`UP`, `DOWN`, `NO DATA` or `OFFLINE`), `{{EMOJI}}` (what the alert found, as an emoji), `{{HOSTNAME_OR_URL}}` (target), `{{LATENCY}}` (ms). Blank uses the defaults: a subject such as `🔴 DOWN: Production API - Connection timeout`, and a message with the check's name, status, target, latency, error and timestamp. [Notifications → Email](notifications.md#email-smtp) lists every default subject, and [Notifications → Templates](notifications.md#templates-and-variables) every variable. Example subject: `{{EMOJI}} {{NAME}} - {{HOSTNAME_OR_URL}}`.
 
@@ -234,10 +243,10 @@ Every check result the server stores is evaluated against all applicable alerts:
 
 1. **Always send on a status change** (down → up or up → down).
 1. **A new outage is a change too:** once the check came back, the next outage or breach is announced, whether or not the recovery was (`notify_on_recovery` off). A recovery that is not announced is logged as **Suppressed** with *Recovered; recovery not announced*.
-1. **An outage nobody was told of is announced late, once, if it goes on.** Its provider was disabled, the pair was snoozed just before the delivery, the delivery failed for good, or the provider's rate limit dropped it. A delivery that failed but was received by somebody, or may have been, told it: an email some recipients were refused, a request the endpoint took without answering in time. It is announced at the check's next failed result (a silence, at the next minute's evaluation) once a provider can be tried: at once when it is enabled or the snooze ends, when the rate limit's window has room, and an hour after a delivery that failed for good, then hourly while the outage lasts and the provider still fails. If any provider was sent the outage, it is not announced again. An outage that ends before anyone was told sends neither its start nor its recovery. A certificate warning that reached nobody is announced late in the same way, while the certificate stays in its band; once the certificate is renewed, neither the warning nor the renewal is sent.
+1. **An outage a provider was not told of is announced to it late, once, if it goes on.** The provider was disabled, the pair was snoozed just before the delivery, the delivery failed for good, or the provider's rate limit dropped it. A delivery that failed but was received by somebody, or may have been, told it: an email some recipients were refused, a request the endpoint took without answering in time. It is announced at the check's next failed result (a silence, at the next minute's evaluation) once the provider can be tried ([Who is told, and when](#who-is-told-and-when)). An outage that ends before anyone was told sends neither its start nor its recovery. A certificate warning is announced late in the same way, while the certificate stays in its band; once the certificate is renewed, neither the warning nor the renewal is sent if nobody was warned.
 1. **Switched on again, an alert starts afresh:** enable it, or tick it for a check again, and an outage, breach, silence or expiring certificate it finds is announced, one it had told of before it was switched off included. If that one has ended instead, its recovery is sent (if enabled), and one whose first notification has reached nobody and is still on its way is told once, when it arrives. An offline agent the alert went on watching through another of its checks is not announced again. The log shows where, as **Suppressed** with *Alert switched on again*. To pause an alert without that, snooze it.
 1. **An outage that was over when it arrived is not told.** An agent cut off from the server keeps its results and sends them once it is back. One that failed and recovered meanwhile sends neither its start nor its recovery, however the check is assigned and whichever of the agent's reports arrives first: it is in the check's history, and in `what_happened`. An outage still going on is always told, and one told before the cut gets its recovery, even when another has begun since (that one is then told as a new outage). While the agent says that stored results are still to follow, the server waits with the alerts of its checks until it has them all, seconds for most cuts and fifteen minutes at most (a check that several agents run is not told to have recovered meanwhile); if the newest result is itself one it could not send in time, it waits for a newer one, about a minute more than the agent's report interval, before it takes it as how the check is. A short outage reported in time is told with its recovery, as ever. An agent from an earlier release says none of this: its results over ten minutes old when it sent them are taken as late, and for a shorter cut which report arrives first still decides whether an outage that ended is told.
-1. **For the same status:** resend after `resend_interval_minutes` elapses, or after the check's own `resend_notification_after` failures, whichever comes first; never when both are blank. `max_resends` caps the resends of one outage; a late announcement does not start the count again.
+1. **For the same status:** resend after `resend_interval_minutes` elapses, or after the check's own `resend_notification_after` failures, whichever comes first; never when both are blank. `max_resends` caps the reminders each provider gets in one outage; a late announcement is not one of them.
 
 ```
 Scenario 1 — status change

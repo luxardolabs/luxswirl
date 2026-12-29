@@ -71,6 +71,11 @@ ENDED_OUTAGES = {
 }
 
 
+def by_status(trigger_type: AlertTriggerType | None) -> bool:
+    """Whether an alert of this trigger goes by a check being down or up alone."""
+    return trigger_type in _CHECK_STATE_NAMES
+
+
 def recorded_as(outage: str) -> frozenset[str]:
     """Every state an outage in the state `outage` is recorded in."""
     return CHECK_DOWN if outage in CHECK_DOWN else frozenset({outage})

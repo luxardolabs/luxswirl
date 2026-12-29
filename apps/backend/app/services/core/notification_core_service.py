@@ -6,7 +6,7 @@ import asyncio
 import errno
 import os
 import ssl
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -598,8 +598,7 @@ class NotificationCoreService:
         agent_id: UUID | None = None,
         platform_problem_id: UUID | None = None,
         notification_hash: str | None = None,
-        is_resend: bool = False,
-        resend_count: int = 0,
+        told: Mapping[UUID, int] | None = None,
     ) -> list[NotificationLog]:
         """Queue a decided notification for delivery through several providers.
 
@@ -622,9 +621,8 @@ class NotificationCoreService:
             platform_problem_id: The problem of LuxSwirl's own it is about
             notification_hash: The alert's state key, stored on each row so
                 dedup can detect transitions.
-            is_resend: True for a same-state resend after the alert's resend
-                interval; False on fresh fires and state transitions.
-            resend_count: Resends within the current state: 0 on fresh fires.
+            told: How often each provider was told of the current state before
+                (`SendDecision`): past 0, this is its reminder of that number.
 
         Returns:
             One NotificationLog row per provider, in `provider_ids` order.
@@ -633,6 +631,7 @@ class NotificationCoreService:
         payload = notification_payload(context)
         rows: list[NotificationLog] = []
         for provider_id in provider_ids:
+            times_told = (told or {}).get(provider_id, 0)
             rows.append(
                 await NotificationLogCRUD.add_log(
                     db,
@@ -648,8 +647,8 @@ class NotificationCoreService:
                         check_latency_ms=context.latency_ms,
                         status=NotificationStatus.PENDING,
                         notification_hash=notification_hash,
-                        is_resend=is_resend,
-                        resend_count=resend_count,
+                        is_resend=bool(times_told),
+                        resend_count=times_told,
                         sent_at=now,
                         payload=payload,
                         next_attempt_at=now,

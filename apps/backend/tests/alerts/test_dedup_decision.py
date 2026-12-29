@@ -6,25 +6,60 @@ Covers the dedup state machine that gates notification delivery:
 - State transitions (hash key changed) → fresh fire, counter resets
 - Same state + no resend interval → skip
 - Same state + resend interval elapsed → resend, counter increments
-- Same state + max_resends reached → skip, counter preserved
+- Same state + max_resends reached → skip
 - Fallback path (prior row without notification_hash)
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
+from app.crud.notification_log_crud import ProviderStanding, Telling
+from app.models.enum_model import NotificationStatus
 from app.schemas.alert_schema import SendDecision
 from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreService
 
 pytestmark = pytest.mark.unit  # all tests in this module are pure-logic
 
-# The providers a resend can go to now.
-REACHABLE = frozenset({uuid4()})
+# The alert's one provider: switched on, with no rate limit.
+PROVIDER = SimpleNamespace(
+    id=uuid4(),
+    is_enabled=True,
+    rate_limit_count=None,
+    rate_limit_window_minutes=None,
+)
+
+
+@contextmanager
+def _delivered(prior) -> Iterator[None]:
+    """`prior` reached the provider at once. What a provider is due when one did not is
+    tests/alerts/test_untold_outages.py's and test_reminders_*.py's."""
+    told = Telling(prior.resend_count, prior.sent_at, prior.sent_at, None)
+    standing = ProviderStanding(
+        NotificationStatus.SENT,
+        prior.sent_at,
+        arrived=True,
+        awaiting=False,
+        on_the_way=False,
+        told=told,
+    )
+    with (
+        patch(
+            "app.services.core.alert_resend_core_service.AlertTellingCoreService.standings",
+            AsyncMock(return_value={PROVIDER.id: standing}),
+        ),
+        patch(
+            "app.services.core.alert_resend_core_service.AlertCRUD.list_active_notif_mappings_for_alert",
+            AsyncMock(return_value=[SimpleNamespace(notification_provider=PROVIDER)]),
+        ),
+    ):
+        yield
 
 
 def _alert(
@@ -66,7 +101,6 @@ def _prior(
         sent_at=sent_at or datetime.now(UTC),
         resend_count=resend_count,
         check_result_id=check_result_id or uuid4(),
-        # Delivered: one that was not is tests/alerts/test_untold_outages.py's.
         status="sent",
     )
 
@@ -87,7 +121,7 @@ async def test_snoozed_returns_skip():
         d = await AlertEvaluationCoreService._should_send_notification(
             db, _alert(), _check(), _result()
         )
-    assert d == SendDecision(send=False, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=False)
 
 
 @pytest.mark.asyncio
@@ -108,7 +142,7 @@ async def test_expired_snooze_proceeds_to_dedup():
             db, _alert(), _check(), _result()
         )
     # Expired snooze + no prior → fresh fire
-    assert d == SendDecision(send=True, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=True)
 
 
 # ---------------------------------------------------------------------------
@@ -132,7 +166,7 @@ async def test_no_prior_notification_sends_fresh():
         d = await AlertEvaluationCoreService._should_send_notification(
             db, _alert(), _check(), _result()
         )
-    assert d == SendDecision(send=True, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=True)
 
 
 # ---------------------------------------------------------------------------
@@ -154,6 +188,7 @@ async def test_state_transition_resets_resend_counter():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -161,7 +196,7 @@ async def test_state_transition_resets_resend_counter():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=True, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=True)
 
 
 @pytest.mark.asyncio
@@ -177,6 +212,7 @@ async def test_same_state_no_resend_configured_skips():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -184,7 +220,7 @@ async def test_same_state_no_resend_configured_skips():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=False, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=False)
 
 
 @pytest.mark.asyncio
@@ -204,6 +240,7 @@ async def test_same_state_within_resend_interval_skips():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -211,7 +248,7 @@ async def test_same_state_within_resend_interval_skips():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=False, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=False)
 
 
 @pytest.mark.asyncio
@@ -231,10 +268,7 @@ async def test_same_state_resend_interval_elapsed_increments_counter():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
-        patch(
-            "app.services.core.alert_resend_core_service.AlertTellingCoreService.to_remind",
-            AsyncMock(return_value=REACHABLE),
-        ),
+        _delivered(prior),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -242,14 +276,12 @@ async def test_same_state_resend_interval_elapsed_increments_counter():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(
-        send=True, is_resend=True, resend_count=3, provider_ids=REACHABLE
-    )
+    assert d == SendDecision(send=True, told={PROVIDER.id: 3})
 
 
 @pytest.mark.asyncio
-async def test_max_resends_reached_skips_but_marks_is_resend():
-    """max_resends=3 with prior_count=3 → skip, but record that we considered it a resend."""
+async def test_max_resends_reached_skips():
+    """max_resends=3, and its third reminder reached the provider → skip."""
     db = AsyncMock()
     prior = _prior(
         hash="status:down",
@@ -265,6 +297,7 @@ async def test_max_resends_reached_skips_but_marks_is_resend():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -272,7 +305,7 @@ async def test_max_resends_reached_skips_but_marks_is_resend():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=False, is_resend=True, resend_count=3)
+    assert d == SendDecision(send=False)
 
 
 @pytest.mark.asyncio
@@ -292,10 +325,7 @@ async def test_max_resends_not_yet_reached_proceeds():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
-        patch(
-            "app.services.core.alert_resend_core_service.AlertTellingCoreService.to_remind",
-            AsyncMock(return_value=REACHABLE),
-        ),
+        _delivered(prior),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -303,9 +333,7 @@ async def test_max_resends_not_yet_reached_proceeds():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(
-        send=True, is_resend=True, resend_count=3, provider_ids=REACHABLE
-    )
+    assert d == SendDecision(send=True, told={PROVIDER.id: 3})
 
 
 # ---------------------------------------------------------------------------
@@ -328,6 +356,7 @@ async def test_legacy_prior_without_hash_falls_back_to_success_comparison():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_check_result_by_id",
             AsyncMock(return_value=prior_check_result),
@@ -340,7 +369,7 @@ async def test_legacy_prior_without_hash_falls_back_to_success_comparison():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=True, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=True)
 
 
 @pytest.mark.asyncio
@@ -357,6 +386,7 @@ async def test_legacy_prior_without_hash_same_success_no_resend_skips():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_check_result_by_id",
             AsyncMock(return_value=prior_check_result),
@@ -368,7 +398,7 @@ async def test_legacy_prior_without_hash_same_success_no_resend_skips():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=False, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=False)
 
 
 @pytest.mark.asyncio
@@ -385,6 +415,7 @@ async def test_legacy_prior_check_result_missing_treats_as_fresh():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        _delivered(prior),
         patch(
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_check_result_by_id",
             AsyncMock(return_value=None),
@@ -396,7 +427,7 @@ async def test_legacy_prior_check_result_missing_treats_as_fresh():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=True, is_resend=False, resend_count=0)
+    assert d == SendDecision(send=True)
 
 
 # ---------------------------------------------------------------------------
@@ -406,13 +437,24 @@ async def test_legacy_prior_check_result_missing_treats_as_fresh():
 
 class TestSendDecision:
     def test_is_frozen(self):
-        d = SendDecision(send=True, is_resend=False, resend_count=0)
+        d = SendDecision(send=True)
         with pytest.raises((AttributeError, Exception)):
             d.send = False  # type: ignore[misc]
 
     def test_equality(self):
-        a = SendDecision(send=True, is_resend=True, resend_count=2)
-        b = SendDecision(send=True, is_resend=True, resend_count=2)
-        c = SendDecision(send=True, is_resend=False, resend_count=2)
+        a = SendDecision(send=True, told={PROVIDER.id: 2})
+        b = SendDecision(send=True, told={PROVIDER.id: 2})
+        c = SendDecision(send=True, told={PROVIDER.id: 0})
         assert a == b
         assert a != c
+        assert a.is_resend
+        assert not c.is_resend
+
+    def test_a_reminder_and_a_first_notice_are_told_apart(self):
+        late = uuid4()
+        both = SendDecision(send=True, told={PROVIDER.id: 2, late: 0})
+        assert not both.is_resend
+        assert both.first_notices() == SendDecision(send=True, told={late: 0})
+        reminder = SendDecision(send=True, told={PROVIDER.id: 2})
+        assert not reminder.first_notices().send
+        assert SendDecision(send=True).first_notices() == SendDecision(send=True)

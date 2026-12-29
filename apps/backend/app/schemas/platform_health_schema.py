@@ -9,7 +9,6 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.models.enum_model import PlatformProblemKind
-from app.models.notification_log_model import NotificationLog
 from app.notifications.providers.base import NotificationContext
 from app.schemas.alert_schema import SendDecision
 
@@ -110,8 +109,6 @@ class PlatformNotice:
     context: NotificationContext
     # Why the end is told to nobody, recorded in place of a notification.
     unsent: str | None = None
-    # The row of an untold start this tells late.
-    untold: NotificationLog | None = None
 
 
 class PlatformWatchCounts(BaseModel):

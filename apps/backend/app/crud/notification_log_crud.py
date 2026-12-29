@@ -3,7 +3,7 @@ NotificationLog CRUD - database queries for notification log operations.
 """
 
 from collections.abc import Collection
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -36,6 +36,11 @@ from app.core.alert_state import (
     OUTAGE_TRIGGERS,
     PARENT_DOWN,
     recorded_as,
+)
+from app.core.certificate import (
+    CERTIFICATE_BAND,
+    CERTIFICATE_UNREADABLE,
+    warned_of,
 )
 from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_model import Agent
@@ -73,14 +78,22 @@ _AWAITING = (
     NotificationStatus.RETRYING,
 )
 
+
 # A notification somebody received, or may have, whatever its delivery ended as:
 # the one answer to "was anyone told?". A row sent by a release that did not
 # record it is one by its status.
-_REACHED = or_(
-    NotificationLog.status == NotificationStatus.SENT,
-    NotificationLog.reached.is_(True),
-)
+def _reached(row: Any) -> ColumnElement[bool]:
+    return or_(row.status == NotificationStatus.SENT, row.reached.is_(True))
 
+
+_REACHED = _reached(NotificationLog)
+
+
+# A notification that warned of a certificate, in any band.
+CERTIFICATE_WARNING = or_(
+    NotificationLog.notification_hash.startswith(CERTIFICATE_BAND, autoescape=True),
+    NotificationLog.notification_hash == CERTIFICATE_UNREADABLE,
+)
 
 # A notification a maintenance window puts off.
 _PUT_OFF = and_(
@@ -110,21 +123,40 @@ def _about(row: NotificationLog) -> ColumnElement[bool]:
     return NotificationLog.agent_id == row.agent_id
 
 
-class OutageDelivery(NamedTuple):
-    """What became of one outage's notifications."""
+class Telling(NamedTuple):
+    """One notification that reached somebody, or may have."""
 
-    # Whether any reached somebody, or may have.
-    reached: bool
-    # Whether any still awaits its delivery.
+    # How many of the outage's reminders it was; 0 for the first notice.
+    number: int
+    decided_at: datetime
+    delivered_at: datetime | None
+    # The result it was decided on, by its agent's clock.
+    result_at: datetime | None
+
+    def late_at(self, late: timedelta) -> datetime | None:
+        """When it was delivered, if longer than `late` after it was decided."""
+        if self.delivered_at is None or self.delivered_at - self.decided_at <= late:
+            return None
+        return self.delivered_at
+
+
+class ProviderStanding(NamedTuple):
+    """What became of one outage's notifications at one provider."""
+
+    # The newest: what it is now, when it was decided, whether it reached somebody.
+    status: NotificationStatus
+    decided_at: datetime
+    arrived: bool
+    # Whether any awaits its delivery, and whether one no maintenance window puts off.
     awaiting: bool
-    # How each provider's newest ended, and when.
-    ended: dict[UUID, tuple[NotificationStatus, datetime]]
-    # Whether all that awaits is put off by a maintenance window.
-    put_off: bool = False
-    # The providers whose newest awaits its delivery, not put off.
-    on_the_way: frozenset[UUID] = frozenset()
-    # The providers whose newest reached somebody, or may have, however it ended.
-    arrived: frozenset[UUID] = frozenset()
+    on_the_way: bool
+    # The newest that reached somebody, or may have.
+    told: Telling | None
+
+    @property
+    def times_told(self) -> int:
+        """How many reached it: a purge of old rows leaves the newest, and its number."""
+        return self.told.number + 1 if self.told else 0
 
 
 class NotificationLogCRUD:
@@ -376,28 +408,31 @@ class NotificationLogCRUD:
         return result.scalar() or 0
 
     @staticmethod
-    async def outage_delivery(
+    async def outage_standings(
         db: AsyncSession,
         row: NotificationLog,
         states: Collection[str],
         *,
         before: int | None = None,
-    ) -> OutageDelivery:
-        """What became of the newest outage recorded for `row`'s alert and
-        subject (check or agent): its notifications are the rows in one of
-        `states`, the outage's, since the alert was last in another, a parent's outage over the subject
-        aside, for every provider. With `before`, the newest outage decided
-        before that `decision_seq`."""
+    ) -> dict[UUID, ProviderStanding]:
+        """What became, at each provider, of the newest outage recorded for `row`'s
+        alert and subject (check or agent): its notifications are the rows in one of
+        `states`, the outage's, since the alert was last in another, a parent's outage
+        over the subject aside, for every provider; with no `states`, the rows of an
+        early release that recorded none. For a certificate's warning, since
+        any warning ended: those of the check's other certificates lie between. With
+        `before`, the newest outage decided before that `decision_seq`."""
         seq = NotificationLog.decision_seq
+        state = NotificationLog.notification_hash
         own = and_(
             NotificationLog.alert_id == row.alert_id,
             _about(row),
-            or_(
-                NotificationLog.notification_hash.is_(None),
-                NotificationLog.notification_hash != PARENT_DOWN,
-            ),
+            or_(state.is_(None), state != PARENT_DOWN),
         )
-        in_state = and_(own, NotificationLog.notification_hash.in_(list(states)))
+        in_state = and_(own, state.in_(list(states)) if states else state.is_(None))
+        another = state.not_in(list(states)) if states else state.is_not(None)
+        if any(warned_of(each) for each in states):
+            another = and_(another, ~CERTIFICATE_WARNING)
         last = (
             select(func.max(seq))
             .where(in_state, *([seq < before] if before is not None else []))
@@ -406,45 +441,70 @@ class NotificationLogCRUD:
         before_it = (
             select(func.coalesce(func.max(seq), 0))
             .where(
-                own,
-                or_(
-                    NotificationLog.notification_hash.is_(None),
-                    NotificationLog.notification_hash.not_in(list(states)),
-                ),
-                seq < last,
+                own, or_(state.is_(None), another) if states else another, seq < last
             )
             .scalar_subquery()
         )
-        result = await db.execute(
+        provider = NotificationLog.notification_provider_id
+        awaiting = NotificationLog.status.in_(_AWAITING)
+        arrived = _REACHED
+        told = (
             select(
-                NotificationLog.notification_provider_id,
+                provider.label("provider_id"),
                 NotificationLog.status,
-                func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at),
-                func.bool_or(_REACHED).over(),
-                func.bool_or(NotificationLog.status.in_(_AWAITING)).over(),
-                func.bool_and(
-                    or_(NotificationLog.status.not_in(_AWAITING), _PUT_OFF)
-                ).over(),
-                and_(NotificationLog.status.in_(_AWAITING), ~_PUT_OFF),
-                _REACHED,
+                NotificationLog.sent_at,
+                NotificationLog.delivered_at,
+                NotificationLog.check_result_timestamp,
+                NotificationLog.resend_count,
+                arrived.label("arrived"),
+                func.bool_or(awaiting).over(partition_by=provider).label("awaiting"),
+                func.bool_or(and_(awaiting, ~_PUT_OFF))
+                .over(partition_by=provider)
+                .label("on_the_way"),
+                func.row_number()
+                .over(partition_by=provider, order_by=seq.desc())
+                .label("back"),
+                func.row_number()
+                .over(partition_by=(provider, arrived), order_by=seq.desc())
+                .label("back_among_such"),
             )
             .where(in_state, seq <= last, seq > before_it)
-            .ext(distinct_on(NotificationLog.notification_provider_id))
-            .order_by(NotificationLog.notification_provider_id, seq.desc())
+            .subquery()
         )
-        rows = result.all()
-        return OutageDelivery(
-            reached=any(row[3] for row in rows),
-            awaiting=any(row[4] for row in rows),
-            ended={
-                provider_id: (NotificationStatus(status), ended_at)
-                for provider_id, status, ended_at, *_ in rows
-                if status not in _AWAITING
-            },
-            put_off=any(row[4] and row[5] for row in rows),
-            on_the_way=frozenset(row[0] for row in rows if row[6]),
-            arrived=frozenset(row[0] for row in rows if row[7]),
+        # unbounded-reads: at most two rows a provider
+        rows = await db.execute(
+            select(told)
+            .where(
+                or_(told.c.back == 1, and_(told.c.arrived, told.c.back_among_such == 1))
+            )
+            .order_by(told.c.provider_id, told.c.back)
         )
+        standings: dict[UUID, ProviderStanding] = {}
+        for each in rows.all():
+            telling = (
+                Telling(
+                    number=each.resend_count or 0,
+                    decided_at=each.sent_at,
+                    delivered_at=each.delivered_at,
+                    result_at=each.check_result_timestamp,
+                )
+                if each.arrived
+                else None
+            )
+            newest = standings.get(each.provider_id)
+            standings[each.provider_id] = (
+                newest._replace(told=telling)
+                if newest is not None
+                else ProviderStanding(
+                    status=NotificationStatus(each.status),
+                    decided_at=each.sent_at,
+                    arrived=each.arrived,
+                    awaiting=each.awaiting,
+                    on_the_way=each.on_the_way,
+                    told=telling,
+                )
+            )
+        return standings
 
     @staticmethod
     async def ask_put_off_again(
@@ -550,7 +610,7 @@ class NotificationLogCRUD:
     ) -> set[UUID]:
         """Which of `rows`, each one alert's newest for its subject (a check, or
         for all of them an agent), record an outage that has reached nobody and
-        still awaits a delivery: read as `outage_delivery` reads each, in one
+        still awaits a delivery: read as `outage_standings` reads each, in one
         statement for each state they are in."""
         found: set[UUID] = set()
         first = next(iter(rows), None)
@@ -632,8 +692,8 @@ class NotificationLogCRUD:
         row for a check that is not a parent's outage over it (`parent_down`):
         those are the alert's last word on the subject, which decides its next
         notification, so an outage longer than the retention still ends with
-        its recovery. The rows of one decision, one a provider, are kept
-        together. The number deleted."""
+        its recovery. Newest is each provider's own, and its newest that reached
+        somebody too: whether and when it was told is its own. The number deleted."""
         newer = aliased(NotificationLog)
 
         def own_state(row: Any) -> Any:
@@ -662,18 +722,11 @@ class NotificationLogCRUD:
             return and_(
                 *row_conditions,
                 ~exists().where(
-                    # One decision's rows, one a provider, share their instant:
-                    # any of them can be the one that reached somebody.
                     *newer_conditions,
-                    or_(
-                        newer.sent_at > NotificationLog.sent_at,
-                        and_(
-                            newer.sent_at == NotificationLog.sent_at,
-                            newer.notification_provider_id
-                            == NotificationLog.notification_provider_id,
-                            newer.decision_seq > NotificationLog.decision_seq,
-                        ),
-                    ),
+                    newer.notification_provider_id
+                    == NotificationLog.notification_provider_id,
+                    newer.decision_seq > NotificationLog.decision_seq,
+                    or_(_reached(newer), ~_reached(NotificationLog)),
                 ),
             )
 
