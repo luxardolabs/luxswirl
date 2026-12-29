@@ -18,6 +18,8 @@ Forms read:
   `jdbc:postgresql://` and SQL Server's `;key=value` tail included.
 - A `key=value` connection string (libpq, ODBC, ADO): only its `host` / `server` /
   `data source` and `port` are kept, as `host=... port=...`.
+  Drivers quote a value differently, so a string is read each way it can be, and
+  hidden when two readings name another host or port, or one names it twice.
 - A bare host, `host:port` or `[ipv6]:port`, with userinfo before an `@` dropped.
 
 Linear in the length of the text: each step is a scan or a split, never a pattern
@@ -76,6 +78,7 @@ _AUTHORITY_END = frozenset("/?#;\\ \t\r\n\f\v")
 # The whitespace libpq and the ODBC drivers read: C's isspace, ASCII only. Python's
 # `str.isspace` takes more (NBSP, U+3000, U+0085), which a driver reads as text.
 _SPACE = frozenset(" \t\n\r\f\v")
+_SEMICOLON = frozenset(";")
 # A key=value string's first key: a word, so `host/x?a=b` is not read as pairs. Each
 # run is possessive, so no input makes it backtrack.
 _FIRST_KEY = re.compile(r"[; \t\n\r\f\v]*+([A-Za-z][A-Za-z0-9_ \t]*+)=")
@@ -107,6 +110,10 @@ _ODBC_HOST_KEYS = frozenset(
 )
 _LIBPQ_HOST_KEYS = frozenset({"host", "hostaddr"})
 _PORT_KEYS = frozenset({"port"})
+# What an ODBC or ADO value can be quoted with: ODBC reads braces alone, ADO quotation
+# marks alone, and to each the other's are text.
+_ODBC_QUOTES = ("{",)
+_ADO_QUOTES = ('"', "'")
 
 
 def _first_index(text: str, stops: frozenset[str], start: int = 0) -> int:
@@ -203,17 +210,19 @@ def _quoted_end(text: str, start: int, close: str, odbc: bool) -> int | None:
     return None
 
 
-def _key_values(text: str, odbc: bool) -> list[tuple[str, str]] | None:
+def _key_values(
+    text: str, odbc: bool, quotes: tuple[str, ...] = ("'",)
+) -> list[tuple[str, str]] | None:
     """The (key, value) pairs of a libpq, ODBC or ADO connection string, read as its
     driver reads them, or None when it is not well formed.
 
-    A quoted value (libpq `'...'`; ODBC `{...}`, `"..."`, `'...'`) is read whole and
-    must be followed by a separator; an unquoted one runs to the next `;` (ODBC,
-    `odbc`) or to the next ASCII space no backslash escapes (libpq). So a `host=`
-    inside a password is never read as a key.
+    A value quoted with one of `quotes` (libpq `'...'`; ODBC `{...}`; ADO `"..."`,
+    `'...'`) is read whole and must be followed by a separator (ODBC and ADO: a `;`,
+    after any spaces); an unquoted one runs to the next `;` (ODBC and ADO, `odbc`) or
+    to the next ASCII space no backslash escapes (libpq). So a `host=` inside a
+    password is never read as a key.
     """
-    separators = frozenset(";") | _SPACE if odbc else _SPACE
-    quotes = ("{", '"', "'") if odbc else ("'",)
+    separators = _SEMICOLON | _SPACE if odbc else _SPACE
     pairs: list[tuple[str, str]] = []
     index = 0
     while index < len(text):
@@ -237,7 +246,9 @@ def _key_values(text: str, odbc: bool) -> list[tuple[str, str]] | None:
             value = text[start + 1 : end - 1]
             # A driver reads nothing between a closing quote and the separator: text
             # there is a string it would refuse, and may be a value's own tail.
-            if end < len(text) and text[end] not in separators:
+            while odbc and end < len(text) and text[end] in _SPACE:
+                end += 1
+            if end < len(text) and text[end] not in (_SEMICOLON if odbc else _SPACE):
                 return None
         else:
             end = start
@@ -269,44 +280,84 @@ def _pairs(value: str, first_key: str) -> str:
     (Npgsql, MySqlConnector: `Host=db;Password=a b`) whose password holds a space.
     Each dialect reads the other's value tail as pairs, so it is hidden.
     """
-    odbc = ";" in value
-    if odbc:
-        if _key_name(first_key) in _LIBPQ_KEYWORDS:
+    if ";" not in value:
+        pairs = _key_values(value, odbc=False)
+        # libpq refuses a string with a key it does not know: `Pwd=ab host=SECRET` is
+        # another driver's, a password holding a space.
+        if pairs is None or any(name not in _LIBPQ_KEYWORDS for name, _ in pairs):
             return _HIDDEN
-        # Read the libpq way too: an ODBC string whose value holds a space and
-        # `host=` (`foo=1 host=db password=x;server=SECRET`) is read by each dialect
-        # differently, and is hidden.
-        as_libpq = _key_values(value, odbc=False) or []
-        if any(name in _LIBPQ_HOST_KEYS | _PORT_KEYS for name, _ in as_libpq):
-            return _HIDDEN
-    host_keys = _ODBC_HOST_KEYS if odbc else _LIBPQ_HOST_KEYS
-    pairs = _key_values(value, odbc)
-    if pairs is None:
+        return _where(pairs, odbc=False) or _HIDDEN
+    if _key_name(first_key) in _LIBPQ_KEYWORDS:
         return _HIDDEN
+    # Read the libpq way too: an ODBC string whose value holds a space and
+    # `host=` (`foo=1 host=db password=x;server=SECRET`) is read by each dialect
+    # differently, and is hidden.
+    as_libpq = _key_values(value, odbc=False) or []
+    if any(name in _LIBPQ_HOST_KEYS | _PORT_KEYS for name, _ in as_libpq):
+        return _HIDDEN
+    # A password in one driver's quotes is a run of keys to another. A reading that is
+    # not well formed is a string that driver refuses, and says nothing.
+    readings = [
+        _where(pairs, odbc=True)
+        for quotes in (_ODBC_QUOTES + _ADO_QUOTES, _ODBC_QUOTES, _ADO_QUOTES)
+        if (pairs := _key_values(value, odbc=True, quotes=quotes)) is not None
+    ]
+    if len(set(readings)) != 1:
+        return _HIDDEN
+    return readings[0] or _HIDDEN
+
+
+def _where(pairs: list[tuple[str, str]], odbc: bool) -> str | None:
+    """The host and port `pairs` name, each part that cannot be read as one hidden;
+    None when they name none, or one of them twice: the second may be the tail of a
+    password no quote closes (`Server=db;Pwd=ab;Server=SECRET`)."""
+    host_keys = _ODBC_HOST_KEYS if odbc else _LIBPQ_HOST_KEYS
+    named = [name for name, _ in pairs if name in host_keys | _PORT_KEYS]
+    # Two names of one ODBC key are the key twice; libpq's two hosts are two keys.
+    once = [_HIDDEN if odbc and name in host_keys else name for name in named]
+    if odbc:
+        once += [_HIDDEN for name, _ in pairs if name in _LIBPQ_HOST_KEYS]
+    if len(set(once)) != len(once):
+        return None
     hosts: list[str] = []
     ports: list[str] = []
     for name, text in pairs:
         if name in host_keys:
-            hosts.append(text)
+            hosts += _hosts_in(text, odbc=odbc, literal=name == "hostaddr")
         elif name in _PORT_KEYS:
-            ports.append(text)
-    shown: list[str] = []
-    for text in hosts:
-        # ODBC writes `tcp:host,1433`; libpq a comma-separated host list.
-        for part in text.split(","):
-            if part.lower().startswith(("tcp:", "np:", "lpc:")):
-                part = part.partition(":")[2]
-            host = _host_and_port(part) if part else None
-            shown.append(host or _HIDDEN)
-    for text in ports:
-        shown.extend(
-            f"port={_port(part) or _HIDDEN}" for part in text.split(",") if part
-        )
-    hosts_shown = [part for part in shown if not part.startswith("port=")]
-    ports_shown = [part for part in shown if part.startswith("port=")]
-    if not hosts_shown:
-        return _HIDDEN
-    return " ".join([f"host={','.join(hosts_shown)}", *ports_shown])
+            ports += [
+                f"port={_port(part) or _HIDDEN}" for part in text.split(",") if part
+            ]
+    if not hosts:
+        return None
+    return " ".join([f"host={','.join(hosts)}", *ports])
+
+
+def _hosts_in(text: str, *, odbc: bool, literal: bool) -> list[str]:
+    """The hosts one host key's value names, each hidden when it cannot be read: libpq's
+    comma-separated list (`literal`: IP addresses alone, as `hostaddr` takes), or
+    ODBC's `tcp:host,port`."""
+    parts = text.split(",")
+    if odbc:
+        head = parts[0]
+        if head.lower().startswith(("tcp:", "np:", "lpc:")):
+            head = head.partition(":")[2]
+        return [
+            _host_and_port(head) or _HIDDEN,
+            *(_port(part.strip()) or _HIDDEN for part in parts[1:]),
+        ]
+    return [
+        (_ip(part) if literal else _host_and_port(part)) or _HIDDEN for part in parts
+    ]
+
+
+def _ip(text: str) -> str | None:
+    """`text` as a host when it is an IP address, else None."""
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    return _host(text)
 
 
 @overload
@@ -329,6 +380,9 @@ def target_origin(value: str | None) -> str | None:
     first_key = _FIRST_KEY.match(text)
     if first_key:
         return _pairs(text, first_key.group(1))
+    if text[_first_index(text, _AUTHORITY_END) :][:1] in _SEMICOLON | _SPACE:
+        # Words, or a string of settings that opens with none: no target.
+        return _HIDDEN
     return _authority(text) or _HIDDEN
 
 

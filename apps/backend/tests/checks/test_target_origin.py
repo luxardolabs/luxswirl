@@ -129,6 +129,26 @@ HOSTILE = [
     f"Server=db;Pwd=x;\u0085Server\u0085={SECRET}",
     f"foo=1 host=db password=x;server={SECRET}",
     f"Server=db;Pwd=abc host={SECRET}",
+    # A password no quote closes, whose tail names a host or a second one: a libpq
+    # string with a key libpq refuses, a key given twice, another name of one, a host
+    # address that is none, a port that is none, text after a quoted value.
+    f"Pwd=my host={SECRET}",
+    f"AccountKey=abc hostaddr={SECRET}",
+    f"host=db password=x\x20host={SECRET}",
+    f"host=db password=x hostaddr={SECRET}",
+    f"Server=db;Pwd=a;Server={SECRET}",
+    f"Data Source=db;Password=a;Server={SECRET}",
+    f"Username=u;Host=db;Password=a;Server={SECRET}",
+    f"Server=db,{SECRET};Pwd=x",
+    f"DSN=d;Pwd='x' Server={SECRET}",
+    # A value quoted for one driver, which another reads as keys.
+    f'Password="/] hostaddr={SECRET}\n""="',
+    f'Password="1}}}}/, host={SECRET} host="',
+    f'User Id={{m;Initial Catalog=a;Password="}};Server={SECRET};x}}"',
+    f"DSN=d;Uid={{u;Pwd='}};Server={SECRET};x'",
+    # Words that start with no key: a password alone, or before the settings.
+    f"{SECRET};Server=db",
+    f"{SECRET} is the password",
 ]
 
 
@@ -181,6 +201,14 @@ def test_no_form_of_credential_survives(target: str) -> None:
         ("tcp://db.internal:80 ops@example.com", "tcp://***"),
         ("https://medium.com/@user", "https://***"),
         ("https://h:99999/", "https://***"),
+        # A number can be a password too: a port given twice is not told which.
+        ("host=db port=5432 password=x port=4321", "***"),
+        ("Server=db;Port=1433;Pwd=x;Port=4321", "***"),
+        ("host=a,b port=1,2 user=u", "host=a,b port=1 port=2"),
+        ("host=db hostaddr=10.0.0.5 user=u", "host=db,10.0.0.5"),
+        ("Driver={ODBC Driver 18};Server=db;Pwd={a;b}", "host=db"),
+        ('Data Source=db;User Id=u;Password="a;b"', "host=db"),
+        ("sql.lan\\inst", "sql.lan"),
         ("", ""),
         (None, None),
     ],
