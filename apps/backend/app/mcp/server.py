@@ -292,6 +292,11 @@ async def _answered[T](
         error_message = type(exc).__name__
         logger.exception("MCP tool error", extra={"tool": tool_name})
         raise _ToolFailed(_INTERNAL_ERROR, error_message, INTERNAL_ERROR) from exc
+    except anyio.get_cancelled_exc_class():
+        # The server stopping: what the call had not committed is rolled back.
+        success = False
+        error_message = "Cut off before it answered"
+        raise
     finally:
         await _audit(
             tool_name,

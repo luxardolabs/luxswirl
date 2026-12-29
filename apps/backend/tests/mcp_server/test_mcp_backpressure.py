@@ -275,3 +275,47 @@ async def test_a_stop_keeps_the_audit_row_of_a_committed_call(
         )
     }
     assert "hunter2" not in json.dumps(row.arguments)
+
+
+async def test_a_call_cut_off_before_it_answered_is_not_recorded_as_done(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server stops while the call still waits: it changed nothing."""
+    token, agent_id = await _token("editor")
+    before = await _rows("create_check")
+    manager, app = _wire()
+    waiting = asyncio.Event()
+
+    async def waits(_arguments: dict[str, Any]) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setitem(mcp.HANDLERS, "create_check", waits)
+
+    async with httpx.AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://t"
+    ) as c:
+        async with manager.run():
+            post = asyncio.create_task(
+                c.post(
+                    "/mcp/",
+                    headers={**HEADERS, "Authorization": f"Bearer {token}"},
+                    json=_create(agent_id, "cut"),
+                )
+            )
+            await asyncio.wait_for(waiting.wait(), 10)
+        post.cancel()
+        await asyncio.gather(post, return_exceptions=True)
+
+    async with AsyncSessionLocal() as s:
+        row = (
+            await s.scalars(
+                select(MCPToolCall)
+                .where(MCPToolCall.tool_name == "create_check")
+                .order_by(MCPToolCall.created_at.desc())
+                .limit(1)
+            )
+        ).first()
+    assert await _rows("create_check") == before + 1
+    assert row is not None
+    assert (row.success, row.error_message) == (False, "Cut off before it answered")
