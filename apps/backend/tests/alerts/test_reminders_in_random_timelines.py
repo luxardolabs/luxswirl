@@ -43,7 +43,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
-SEEDS = range(12)
+# Six as they come, and six in which every other provider refuses the outage one is put
+# on during, or the log is purged between two outages a provider did not hear all of.
+SEEDS = [*range(6), 115, 118, 152, 162, 176, 216]
 # A provider that works this long, with nothing in its way, is told: the longest wait
 # between two attempts, or after a refusal (an hour), and a result to ask at.
 LONG_ENOUGH = 64
@@ -103,20 +105,37 @@ class Timeline:
         self.tells_ends = rng.random() < 0.8
         # How many minutes the log is kept, and when it is purged.
         self.kept = rng.choice([90, 120, 150]) if seed % 3 else None
-        self.purges = set(rng.sample(range(self.MINUTES), 12)) if self.kept else set()
-        self.renamed = (
-            set(rng.sample(range(self.MINUTES), 3)) if seed % 4 == 1 else set()
-        )
-        if self.kept and rng.random() < 0.6:
-            self._refuse_from(rng, self.down[-1][0])
+        self.purges = set(rng.sample(range(self.MINUTES), 40)) if self.kept else set()
+        self.renamed = set(rng.sample(range(self.MINUTES), 3)) if seed % 4 == 1 else set()
+        if self.kept and len(self.down) > 1 and rng.random() < 0.7:
+            self._outlive_the_log(rng, self.kept)
         if seed % 2 == 0:
-            start, end = rng.choice(self.down)
-            if rng.random() < 0.6:
-                self._refuse_from(rng, start)
-            joining = self._host(rng, len(self.hosts))
-            joining.limit = None
-            joining.joins = rng.randint(start + 1, end - 1)
-            self.hosts.append(joining)
+            self._put_one_on(rng)
+
+    def _outlive_the_log(self, rng: random.Random, kept: int) -> None:
+        """Have a provider hear neither the end of the outage before the last nor the
+        last, until the log no longer holds the first of them."""
+        (_, over), (start, _) = self.down[-2:]
+        self.down[-1] = (start, self.MINUTES)
+        self._refuse(rng.choice(self.hosts), over, over + kept + rng.randint(1, 40))
+
+    def _put_one_on(self, rng: random.Random) -> None:
+        """Have a provider put on during an outage, most often one that every other
+        refuses."""
+        start, end = max(self.down, key=lambda span: span[1] - span[0])
+        joining = self._host(rng, len(self.hosts))
+        joining.limit = None
+        joining.joins = min(start + rng.randint(1, 90), end - 1)
+        if rng.random() < 0.6:
+            for host in self.hosts:
+                self._refuse(host, start, end)
+            joining.states = ["ok"] * self.MINUTES
+        self.hosts.append(joining)
+
+    def _refuse(self, host: Host, start: int, end: int) -> None:
+        """Have the provider refuse all it is sent in that span."""
+        end = min(end, self.MINUTES)
+        host.states[start:end] = ["refuses"] * max(end - start, 0)
 
     def _host(self, rng: random.Random, n: int) -> Host:
         states = ["ok"] * self.MINUTES
@@ -129,11 +148,6 @@ class Timeline:
             (rng.randint(1, 3), rng.choice([30, 60])) if rng.random() < 0.2 else None
         )
         return Host(f"p{n}.example.test", states, limit)
-
-    def _refuse_from(self, rng: random.Random, start: int) -> None:
-        """Have the first provider refuse all it is sent for some hours."""
-        end = min(start + rng.randint(60, 240), self.MINUTES)
-        self.hosts[0].states[start:end] = ["refuses"] * max(end - start, 0)
 
     def now(self) -> datetime:
         return self.start + timedelta(minutes=self.minute)

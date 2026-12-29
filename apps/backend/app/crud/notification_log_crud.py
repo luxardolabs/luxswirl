@@ -687,7 +687,7 @@ class NotificationLogCRUD:
         ended_at = func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at)
         # unbounded-reads: one row a provider
         rows = await db.execute(
-            select(provider, func.count())
+            select(provider.label("provider_id"), func.count().label("taken"))
             .where(
                 provider.in_(list(since)),
                 or_(
@@ -697,7 +697,7 @@ class NotificationLogCRUD:
             )
             .group_by(provider)
         )
-        return dict(rows.tuples().all())
+        return {row.provider_id: row.taken for row in rows.all()}
 
     @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:
