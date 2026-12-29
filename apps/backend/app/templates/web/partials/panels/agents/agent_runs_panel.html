@@ -80,9 +80,9 @@
                     </div>
                     <p class="text-xs text-dark-text-muted">
                         {{ run.started_at|format_datetime(include_date=True) }}
-                        {% if run.state == 'stopped' %}to {{ run.ended_at|format_datetime(include_date=True) }}
-                        {% elif run.ended_at %}, last heard from {{ run.ended_at|format_datetime(include_date=True) }}
-                        {% endif %}
+                        {%- if run.state == 'stopped' %} to {{ run.ended_at|format_datetime(include_date=True) }}
+                        {%- elif run.ended_at %}, last heard from {{ run.ended_at|format_datetime(include_date=True) }}
+                        {%- endif %}
                     </p>
                 </li>
                 {% endfor %}
