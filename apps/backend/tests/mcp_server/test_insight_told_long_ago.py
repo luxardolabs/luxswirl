@@ -308,6 +308,8 @@ async def test_many_replicate_checks_down_everywhere(
     ]
     db.add_all(checks[1:])
     await db.flush()
+    # The answer is timed, not the 300,000 results written for it.
+    await db.execute(text("SET LOCAL statement_timeout = 0"))
     for week in range(9):
         await db.execute(
             text(
