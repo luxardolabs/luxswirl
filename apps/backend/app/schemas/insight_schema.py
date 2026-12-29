@@ -16,6 +16,7 @@ from app.models.enum_model import (
     OutageState,
 )
 from app.schemas.alert_trigger_type_schema import CheckTriggerType
+from app.schemas.outage_acknowledgement_schema import OutageAcknowledged
 from app.schemas.platform_health_schema import PlatformProblemShown
 
 # How far back an answer about outages reads, a week, and the most it lists.
@@ -65,6 +66,9 @@ class Outage(BaseModel):
         default_factory=list,
         description="What held back a notification about it that no notice records: "
         "maintenance: <the window's name>",
+    )
+    acknowledgement: OutageAcknowledged | None = Field(
+        None, description="Who said that they are on it, and when; null when nobody has"
     )
     notice_count: int = Field(description="How many alerts decided about it")
     notices: list[SentNotice] = Field(

@@ -74,6 +74,7 @@ from app.schemas.maintenance_cover_schema import (
     maintenance_reason,
 )
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
+from app.schemas.outage_acknowledgement_schema import OutageAcknowledged
 from app.services.core._result_error import error_as_read, shortened
 from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -91,6 +92,9 @@ from app.services.core.maintenance_cover_core_service import (
 from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_log_core_service import NotificationLogCoreService
+from app.services.core.outage_acknowledgement_core_service import (
+    OutageAcknowledgementCoreService,
+)
 from app.services.core.outage_core_service import OutageCoreService
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
 
@@ -221,6 +225,7 @@ class InsightCoreService:
         told_before = await InsightCoreService._tell_older(
             db, [outages[id(span)] for span in older], now
         )
+        taken_on = await OutageAcknowledgementCoreService.of_outages(db, spans, ids)
         recent = await NotificationLogCoreService.outage_news(
             db, since, limit=_MAX_NEWS
         )
@@ -265,6 +270,7 @@ class InsightCoreService:
                     failures.get((each.span.check.id, each.span.last_failed_at)),
                     now,
                     InsightCoreService._held_by(each.span, holds),
+                    taken_on.get(id(each.span)),
                 )
                 for each in shown
             ],
@@ -410,6 +416,7 @@ class InsightCoreService:
         failure: AggregateRow | None,
         now: datetime,
         held_by: list[str],
+        acknowledgement: OutageAcknowledged | None,
     ) -> Outage:
         span = outage.span
         state = span.state(None if current is None else bool(current.success))
@@ -441,6 +448,7 @@ class InsightCoreService:
                 for news in outage.news
             ),
             held_by=held_by,
+            acknowledgement=acknowledgement,
             notice_count=len(outage.news),
             notices=[
                 notices[news.id] for news in outage.shown_news() if news.id in notices

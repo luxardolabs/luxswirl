@@ -217,6 +217,20 @@ class MaintenanceWindowNotOpenException(LuxSwirlException):
         super().__init__(message="The maintenance window is not open now")
 
 
+class OutageNotOngoingException(LuxSwirlException):
+    """Raised by acknowledging an outage that is over, or of which another has taken
+    the place since it was read."""
+
+    status_code = 409
+    error_code = "OUTAGE_NOT_ONGOING"
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="That outage is over, so nobody was put on it. Look again: the check "
+            "may be down anew"
+        )
+
+
 class StaleMaintenanceWindowException(LuxSwirlException):
     """Raised by saving a form of a maintenance window that was changed or ended since
     the form was opened: the times it holds may open the window again."""

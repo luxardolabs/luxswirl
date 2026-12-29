@@ -1,0 +1,125 @@
+"""
+Outage acknowledgement core service - "I'm on it", for one outage.
+
+It tells everybody who reads the outage that somebody is, who and since when. It holds
+back no notification: reminders and the recovery go out as they would. It belongs to the
+outage it was given for and not to the check's next one.
+"""
+
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.datetime_utils import utc_now
+from app.core.exceptions import OutageNotOngoingException
+from app.core.outage_span import OutageSpan
+from app.crud.outage_acknowledgement_crud import OutageAcknowledgementCRUD
+from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.schemas.outage_acknowledgement_schema import OutageAcknowledged
+from app.services.core.check_core_service import CheckCoreService
+from app.services.core.outage_core_service import OutageCoreService
+from app.shared.logger import get_logger
+
+logger = get_logger("luxswirl.services.outage_acknowledgement")
+
+
+class OutageAcknowledgementCoreService:
+    """Gives, reads and takes back acknowledgements."""
+
+    @staticmethod
+    async def _of_each(
+        db: AsyncSession, spans: Mapping[UUID, Sequence[OutageSpan]]
+    ) -> dict[int, list[OutageAcknowledgement]]:
+        """The acknowledgements of each check's outages, newest outage first, by the
+        outage's `id()`, the first one given first."""
+        found: dict[int, list[OutageAcknowledgement]] = defaultdict(list)
+        older = []
+        for given in await OutageAcknowledgementCRUD.list_of_checks(db, spans.keys()):
+            of_check = spans[given.check_id]
+            span = next((s for s in of_check if s.started_at <= given.failed_at), None)
+            if span is not None:
+                found[id(span)].append(given)
+            elif of_check:
+                older.append((of_check[-1], given))
+        # Of an outage known to have begun earlier than was looked, and not since when.
+        same = await OutageCoreService.were_going_on(
+            db, [(span, given.failed_at) for span, given in older]
+        )
+        for (span, given), is_same in zip(older, same, strict=True):
+            if is_same:
+                span.started_at = min(span.started_at, given.failed_at)
+                found[id(span)].append(given)
+        return found
+
+    @staticmethod
+    async def of_outages(
+        db: AsyncSession,
+        spans: Mapping[UUID, Sequence[OutageSpan]],
+        check_ids: Collection[UUID],
+    ) -> dict[int, OutageAcknowledged]:
+        """Who is on each outage of `check_ids`, by the outage's `id()`. `spans` holds
+        each check's outages, newest first."""
+        found = await OutageAcknowledgementCoreService._of_each(
+            db, {check_id: spans[check_id] for check_id in check_ids}
+        )
+        return {
+            outage: OutageAcknowledged.model_validate(given[0])
+            for outage, given in found.items()
+        }
+
+    @staticmethod
+    async def acknowledge(
+        db: AsyncSession, username: str, check_id: UUID, started_at: datetime
+    ) -> OutageAcknowledged:
+        """Say that `username` is on the outage of the check that began at `started_at`
+        and goes on. One that somebody is on already stays theirs.
+
+        Raises:
+            OutageNotOngoingException: It is over, or was another
+        """
+        await CheckCoreService.get_check_by_id(db, check_id)
+        span = await OutageCoreService.going_on(db, check_id, utc_now())
+        if span is None or started_at > span.last_failed_at:
+            raise OutageNotOngoingException()
+        if started_at < span.started_at:
+            (same,) = await OutageCoreService.were_going_on(db, [(span, started_at)])
+            if not same:
+                raise OutageNotOngoingException()
+        given = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
+        if given:
+            return OutageAcknowledged.model_validate(given[id(span)][0])
+        made = await OutageAcknowledgementCRUD.add(
+            db,
+            OutageAcknowledgement(
+                check_id=check_id,
+                failed_at=span.last_failed_at,
+                acknowledged_at=utc_now(),
+                acknowledged_by=username,
+            ),
+        )
+        logger.info(
+            "Outage acknowledged",
+            extra={"username": username, "check_id": str(check_id)},
+        )
+        return OutageAcknowledged.model_validate(made)
+
+    @staticmethod
+    async def withdraw(db: AsyncSession, username: str, check_id: UUID) -> None:
+        """Say that nobody is on the outage of the check that goes on, whoever said that
+        they were; nothing to do when there is none."""
+        await CheckCoreService.get_check_by_id(db, check_id)
+        span = await OutageCoreService.going_on(db, check_id, utc_now())
+        if span is None:
+            return
+        found = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
+        given = found.get(id(span), [])
+        if not given:
+            return
+        await OutageAcknowledgementCRUD.delete_by_ids(db, [each.id for each in given])
+        logger.info(
+            "Outage acknowledgement withdrawn",
+            extra={"username": username, "check_id": str(check_id)},
+        )

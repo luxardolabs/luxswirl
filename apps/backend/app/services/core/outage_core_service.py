@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, going_on_before, outage_spans
 from app.crud.outage_history_crud import AggregateRow, OutageHistoryCRUD
-from app.models.enum_model import AssignmentMode, CheckHealthStatus
+from app.models.enum_model import AssignmentMode, CheckHealthStatus, OutageState
 from app.schemas.known_outages_schema import KnownOutages
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -131,6 +131,51 @@ class OutageCoreService:
                 found.get(check_id) or spans.get(check_id, []),
             )
         return found
+
+    @staticmethod
+    async def going_on(
+        db: AsyncSession, check_id: UUID, now: datetime
+    ) -> OutageSpan | None:
+        """The outage the check is in now, dated from its start as far as that is looked
+        for; None while it is up, or nothing says how it is."""
+        since = now - _START_WITHIN
+        known = await OutageCoreService.begun_since(
+            db, since, now, check_ids=[check_id]
+        )
+        spans = known.by_check
+        spans |= await OutageCoreService.down_since_before(db, spans, since, now)
+        if not (of_check := spans.get(check_id)):
+            return None
+        newest = of_check[0]
+        current = await CheckResultCoreService.get_current_results_batch(db, [check_id])
+        row = current.get(check_id)
+        up = None if row is None else bool(row.success)
+        if newest.state(up) != OutageState.ONGOING:
+            return None
+        await OutageCoreService.find_starts(db, [newest], since)
+        return newest
+
+    @staticmethod
+    async def were_going_on(
+        db: AsyncSession, asked: Sequence[tuple[OutageSpan, datetime]]
+    ) -> list[bool]:
+        """Whether each outage was going on at a moment before its known start: it is one
+        that began earlier than was looked, and at one of its agents no success came
+        between the two. In the order asked."""
+        of_agents = [
+            (place, (span.check.id, agent_id, span.started_at))
+            for place, (span, _) in enumerate(asked)
+            for agent_id, _ in span.earlier
+        ]
+        if not of_agents:
+            return [False] * len(asked)
+        starts = await OutageHistoryCRUD.first_failures(
+            db, [begun for _, begun in of_agents], min(moment for _, moment in asked)
+        )
+        same = [False] * len(asked)
+        for (place, _), (began, _) in zip(of_agents, starts, strict=True):
+            same[place] = same[place] or began <= asked[place][1]
+        return same
 
     @staticmethod
     async def find_starts(

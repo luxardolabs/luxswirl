@@ -11827,6 +11827,18 @@
         "title": "DataResponse[NotificationLogPage]",
         "type": "object"
       },
+      "DataResponse_OutageAcknowledged_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OutageAcknowledged"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[OutageAcknowledged]",
+        "type": "object"
+      },
       "DataResponse_OutsideCallResult_": {
         "properties": {
           "data": {
@@ -15142,6 +15154,17 @@
       "Outage": {
         "description": "A check's failing results in a row, across the agents that run it.",
         "properties": {
+          "acknowledgement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutageAcknowledged"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who said that they are on it, and when; null when nobody has"
+          },
           "began_earlier": {
             "description": "It was failing before the window too",
             "title": "Began Earlier",
@@ -15243,6 +15266,44 @@
           "notices"
         ],
         "title": "Outage",
+        "type": "object"
+      },
+      "OutageAcknowledge": {
+        "additionalProperties": false,
+        "description": "Which outage of the check somebody is on.",
+        "properties": {
+          "started_at": {
+            "description": "The outage's started_at, as it was read: so that one which began since is not acknowledged in its place",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at"
+        ],
+        "title": "OutageAcknowledge",
+        "type": "object"
+      },
+      "OutageAcknowledged": {
+        "description": "Who said that they are on an outage, and when.",
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "title": "Acknowledged At",
+            "type": "string"
+          },
+          "acknowledged_by": {
+            "description": "Username",
+            "title": "Acknowledged By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged_by",
+          "acknowledged_at"
+        ],
+        "title": "OutageAcknowledged",
         "type": "object"
       },
       "OutageState": {
@@ -23905,6 +23966,147 @@
         "summary": "Admin Get Check History",
         "tags": [
           "Admin API: Check results"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/{check_id}/outages/acknowledgement": {
+      "delete": {
+        "description": "Say that nobody is on the outage of the check that goes on.",
+        "operationId": "admin_withdraw_outage_acknowledgement_api_v1_admin_checks__check_id__outages_acknowledgement_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Withdraw Outage Acknowledgement",
+        "tags": [
+          "Admin API: Insights"
+        ]
+      },
+      "post": {
+        "description": "Say that the token's user is on the outage of the check that goes on. Whoever\nsaid so first stays; no notification is held back.",
+        "operationId": "admin_acknowledge_outage_api_v1_admin_checks__check_id__outages_acknowledgement_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutageAcknowledge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_OutageAcknowledged_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Acknowledge Outage",
+        "tags": [
+          "Admin API: Insights"
         ]
       }
     },

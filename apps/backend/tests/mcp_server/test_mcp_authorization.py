@@ -63,7 +63,12 @@ def test_a_change_needs_an_editor_unless_its_route_takes_any_user() -> None:
         if any(s.endswith(":write") for s in gate.scopes)
     }
     any_user = {name for name, gate in writes.items() if gate.role == UserRole.VIEWER}
-    assert any_user == {"snooze_alert_check", "unsnooze_alert_check"}
+    assert any_user == {
+        "snooze_alert_check",
+        "unsnooze_alert_check",
+        "acknowledge_outage",
+        "withdraw_outage_acknowledgement",
+    }
 
 
 def test_an_unregistered_tool_is_denied() -> None:

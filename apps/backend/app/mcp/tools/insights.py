@@ -11,7 +11,7 @@ from mcp.types import TextContent, Tool
 from app.mcp.authorization import require_tool_scope
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response
-from app.mcp.tools._base import body_schema, principal
+from app.mcp.tools._base import body_schema, principal, without
 from app.mcp.validators import (
     parse_body,
     validate_int_range,
@@ -21,10 +21,14 @@ from app.mcp.validators import (
 from app.models.enum_model import UptimeGroupBy
 from app.schemas.failed_result_schema import FailedResultsQuery
 from app.schemas.insight_schema import MAX_HOURS, MAX_OUTAGES
+from app.schemas.outage_acknowledgement_schema import OutageAcknowledge
 from app.schemas.recurring_outage_schema import RecurringOutagesQuery
 from app.schemas.uptime_report_schema import UptimeReportQuery
 from app.services.core.failed_result_core_service import FailedResultCoreService
 from app.services.core.insight_core_service import InsightCoreService
+from app.services.core.outage_acknowledgement_core_service import (
+    OutageAcknowledgementCoreService,
+)
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
@@ -37,7 +41,8 @@ TOOLS: list[Tool] = [
         description=(
             "The outages of the last hours across every check, newest first: when each "
             "began, how long it lasted, whether it is over, ongoing or unknown (nothing "
-            "has reported since), its error, and which notifications went out about it. "
+            "has reported since), its error, who is on it (acknowledgement), and which "
+            "notifications went out about it. "
             "held_by names the maintenance window that kept one from being sent, and "
             "held lists everything windows held. "
             "Use this for 'what happened overnight?'. other_notices are the "
@@ -117,6 +122,40 @@ TOOLS: list[Tool] = [
             "downtime are counted, when that is less than the days asked for."
         ),
         inputSchema=body_schema(UptimeReportQuery),
+    ),
+    Tool(
+        name="acknowledge_outage",
+        description=(
+            "Say that your user is on the outage a check is in now, so that everybody "
+            "who reads it sees who and since when. It holds back no notification (that "
+            "is snooze_alert_check) and does not carry over to the check's next "
+            "outage. Whoever said so first stays."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "check_id": {"type": "string", "description": "Check UUID"},
+                "started_at": {
+                    "type": "string",
+                    "description": "The outage's started_at, as what_happened gave it",
+                },
+            },
+            "required": ["check_id", "started_at"],
+        },
+    ),
+    Tool(
+        name="withdraw_outage_acknowledgement",
+        description=(
+            "Say that nobody is on the outage a check is in now, whoever said that they "
+            "were."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "check_id": {"type": "string", "description": "Check UUID"},
+            },
+            "required": ["check_id"],
+        },
     ),
     Tool(
         name="fleet_health",
@@ -205,6 +244,26 @@ async def handle_uptime_report(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(await UptimeReportCoreService.report(get_db(), asked))
 
 
+async def handle_acknowledge_outage(arguments: dict[str, Any]) -> list[TextContent]:
+    check_id = validate_uuid(arguments.get("check_id"), "check_id")
+    data = parse_body(OutageAcknowledge, without(arguments, "check_id"))
+    return json_response(
+        await OutageAcknowledgementCoreService.acknowledge(
+            get_db(), principal().user.username, check_id, data.started_at
+        )
+    )
+
+
+async def handle_withdraw_outage_acknowledgement(
+    arguments: dict[str, Any],
+) -> list[TextContent]:
+    check_id = validate_uuid(arguments.get("check_id"), "check_id")
+    await OutageAcknowledgementCoreService.withdraw(
+        get_db(), principal().user.username, check_id
+    )
+    return json_response({"check_id": check_id, "acknowledgement": None})
+
+
 async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
         await InsightCoreService.fleet_health(
@@ -226,6 +285,8 @@ async def handle_explain_alerts(arguments: dict[str, Any]) -> list[TextContent]:
 HANDLERS = {
     "suggest_check_parents": handle_suggest_check_parents,
     "what_happened": handle_what_happened,
+    "acknowledge_outage": handle_acknowledge_outage,
+    "withdraw_outage_acknowledgement": handle_withdraw_outage_acknowledgement,
     "recurring_outages": handle_recurring_outages,
     "uptime_report": handle_uptime_report,
     "search_failed_results": handle_search_failed_results,

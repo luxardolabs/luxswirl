@@ -2,6 +2,27 @@
 
 An outage is a check's failing results in a row, from the first failure to the next success. The checks that several agents run count as one: their failures that overlap are one outage. LuxSwirl works outages out from the results each time it is asked, so there is nothing to open or close.
 
+**Access:** **Outages** in the sidebar, for everyone signed in.
+
+The page lists the outages of the last 24 hours, 3 days or 7 days: those going on first, then the newest. Each has when it began, how long it lasted, its error, and whether anybody was notified of it. Choose a check's name to open its details. The list renews itself every minute and holds the newest 200.
+
+| State     | Means                                                        |
+| --------- | ------------------------------------------------------------ |
+| Down now  | The check is failing                                         |
+| Over      | It passed again, or the agent that found it down was retired |
+| Not known | Nothing has reported since it failed, so nobody can say      |
+
+______________________________________________________________________
+
+## "I'm on it"
+
+Choose **I'm on it** beside an outage that goes on, and everybody who opens the page sees your name and since when. Anyone signed in may, as anyone may snooze an alert. The first one to say so stays; **Nobody is** takes it back, whoever said it.
+
+- **It is said of that outage alone.** Once the check has passed, the name stays with the outage in the list, and the check's next outage is nobody's until somebody takes it.
+- **It holds nothing back.** Reminders and the recovery are sent as they would be. To stop them for a while, [snooze the alert](alerts.md#snooze) or open a [maintenance window](maintenance.md).
+
+An assistant does the same with `acknowledge_outage` and `withdraw_outage_acknowledgement`, and `what_happened` says who is on each outage.
+
 ______________________________________________________________________
 
 ## Outages that repeat on a schedule

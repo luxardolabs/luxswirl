@@ -102,6 +102,7 @@ FRAGMENTS: dict[str, str] = {
     "/jobs/partials/table": "the jobs table",
     "/maintenance-windows/new": "the new-window panel",
     "/notification-providers/create-form": "the new-provider panel",
+    "/outages/partials/list": "the outages list",
     "/profile": "the My Account panel",
     "/profile/activity": "the My Account panel's activity",
     "/registration-keys/create-form": "the new-key panel",

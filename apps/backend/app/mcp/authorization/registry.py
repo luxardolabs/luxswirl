@@ -136,11 +136,14 @@ REGISTRY: dict[str, ToolGate] = {
     "replace_heartbeat_address": ToolGate(("checks:write",), _EDITOR),
     "update_heartbeat": ToolGate(("checks:write",), _EDITOR),
     # --- Insights (each reads across families, and needs every one it reads) --
+    # Saying that somebody is on an outage is any user's, as a snooze is.
+    "acknowledge_outage": ToolGate(("checks:read", "alerts:write")),
     "explain_alerts": ToolGate(("checks:read", "alerts:read", "notifications:read")),
     "fleet_health": ToolGate(("checks:read", "agents:read")),
     "recurring_outages": ToolGate(("checks:read",)),
     "search_failed_results": ToolGate(("checks:read",)),
     "suggest_check_parents": ToolGate(("checks:read", "jobs:read")),
+    "withdraw_outage_acknowledgement": ToolGate(("checks:read", "alerts:write")),
     # By status page it needs status_pages:read too, which its handler judges.
     "uptime_report": ToolGate(("checks:read",)),
     "what_happened": ToolGate(("checks:read", "notifications:read")),

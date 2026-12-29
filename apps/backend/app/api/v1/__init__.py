@@ -29,6 +29,7 @@ from app.api.v1.routers import (
     admin_maintenance_window_router,
     admin_notification_log_router,
     admin_notification_provider_router,
+    admin_outage_router,
     admin_platform_alert_router,
     admin_registration_key_router,
     admin_scheduler_router,
@@ -81,6 +82,7 @@ admin_api_router.include_router(
 )  # Every notification attempt
 # Before the checks, whose `/checks/{check_id}` its fixed paths would fall into.
 admin_api_router.include_router(admin_insight_router.router)
+admin_api_router.include_router(admin_outage_router.router)  # Who is on an outage
 admin_api_router.include_router(admin_check_run_router.router)  # Try one, run one now
 admin_api_router.include_router(admin_check_router.router)  # Checks
 admin_api_router.include_router(admin_heartbeat_router.router)  # Heartbeats

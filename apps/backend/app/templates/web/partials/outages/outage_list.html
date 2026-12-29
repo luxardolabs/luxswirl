@@ -1,0 +1,56 @@
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/buttons.html' import link_btn, text_btn %}
+{% from 'macros/tables.html' import data_table %}
+{% if outages %}
+<p class="text-sm text-dark-text-secondary mb-3">
+    {{ going_on }} going on now, {{ outage_count }} in all.
+    {% if outages | length < outage_count or not counted_all %}
+    The newest {{ outages | length }} are listed.
+    {% endif %}
+</p>
+
+<div class="card overflow-hidden">
+    {% call data_table(columns) %}
+        {% for outage in outages %}
+        <tr>
+            <td>
+                <div class="flex items-center gap-2 flex-wrap">
+                    {{ link_btn(label=outage.check_name, hx_get=outage.detail_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+                    {{ badge(outage.badge, outage.badge_variant) }}
+                </div>
+                {% if outage.error %}
+                <p class="text-xs text-dark-text-muted mt-1 break-words max-w-xl">{{ outage.error }}</p>
+                {% endif %}
+            </td>
+            <td class="text-sm whitespace-nowrap">{{ outage.started_at | format_datetime(include_date=true) }}</td>
+            <td class="text-sm whitespace-nowrap">{{ outage.duration_seconds | humanize_seconds }}{% if outage.is_ongoing %} so far{% endif %}</td>
+            <td class="text-sm">{{ outage.told }}</td>
+            <td class="text-sm">
+                {% if outage.acknowledgement %}
+                <p>{{ outage.acknowledgement.acknowledged_by }}</p>
+                <p class="text-xs text-dark-text-muted">since {{ outage.acknowledgement.acknowledged_at | format_datetime(include_date=true) }}</p>
+                {% if outage.is_ongoing %}
+                {{ link_btn(label='Nobody is', color='orange', hx_target='#outage-list', hx_swap='innerHTML',
+                            attrs={'hx-delete': outage.acknowledgement_url, 'aria-label': 'Say that nobody is on ' ~ outage.check_name}) }}
+                {% endif %}
+                {% elif outage.is_ongoing %}
+                {% set hand_svg %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/hand-raised.svg" %}</span>{% endset %}
+                <form hx-post="{{ outage.acknowledgement_url }}" hx-target="#outage-list" hx-swap="innerHTML" class="inline">
+                    <input type="hidden" name="started_at" value="{{ outage.started_at.isoformat() }}">
+                    {{ text_btn(hand_svg, "I'm on it", style='secondary', size='sm', attrs={'aria-label': "I'm on it: " ~ outage.check_name}) }}
+                </form>
+                {% else %}
+                <span class="text-dark-text-muted">Nobody was</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    {% endcall %}
+</div>
+{% else %}
+<div class="card p-12 text-center">
+    <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
+    <h3 class="text-lg font-semibold mb-2">No outage</h3>
+    <p class="text-dark-text-muted">No check was down in this time.</p>
+</div>
+{% endif %}

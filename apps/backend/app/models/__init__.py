@@ -50,6 +50,7 @@ from app.models.maintenance_window_model import MaintenanceHold, MaintenanceWind
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
+from app.models.outage_acknowledgement_model import OutageAcknowledgement
 from app.models.outside_watch_model import OutsideWatch
 from app.models.platform_problem_model import PlatformProblem
 from app.models.refused_future_result_model import RefusedFutureResult
@@ -91,6 +92,7 @@ __all__ = [
     "RefusedFutureResult",
     "NotificationLog",
     "AcceptedFinding",
+    "OutageAcknowledgement",
     "OutsideWatch",
     "PlatformProblem",
     "Job",

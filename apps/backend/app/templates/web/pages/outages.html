@@ -1,0 +1,26 @@
+{% extends "layouts/base.html" %}
+{% from 'macros/page.html' import page_header %}
+{% from 'macros/filters.html' import filter_card, filter_select %}
+
+{% block content %}
+{{ page_header(
+    title='Outages',
+    description='When checks were down, for how long, and who is on it. An outage somebody is on is notified as any other.'
+) }}
+
+{% call filter_card(page_url, layout='grid', grid_classes='grid-cols-1 md:grid-cols-3') %}
+    {% call filter_select('hours', 'Show') %}
+        {% for value, label in periods %}
+        <option value="{{ value }}" {% if hours == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    {% endcall %}
+{% endcall %}
+
+<!-- Outages (auto-updates every 60s) -->
+<div id="outage-list"
+     hx-get="{{ list_url }}"
+     hx-trigger="every 60s"
+     hx-swap="innerHTML">
+    {% include 'partials/outages/outage_list.html' %}
+</div>
+{% endblock %}

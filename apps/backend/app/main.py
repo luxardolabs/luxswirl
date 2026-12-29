@@ -137,6 +137,7 @@ from app.web.routers.notification_logs_router import router as notification_logs
 from app.web.routers.notification_providers_router import (
     router as notification_providers_router,
 )
+from app.web.routers.outages_router import router as outages_router
 from app.web.routers.profile_router import router as profile_router
 from app.web.routers.registration_keys_router import router as registration_keys_router
 from app.web.routers.scheduler_router import router as scheduler_router
@@ -528,6 +529,7 @@ app.include_router(shared_scripts_router)  # Web UI - shared scripts
 app.include_router(alerting_router)
 app.include_router(alerts_router)  # Web UI - alerts
 app.include_router(maintenance_windows_router)  # Web UI - maintenance windows
+app.include_router(outages_router)  # Web UI - outages
 app.include_router(notification_logs_router)  # Web UI - notification logs
 app.include_router(jobs_router)  # Web UI - jobs management
 app.include_router(maintenance_router)  # Web UI - maintenance job status polling
