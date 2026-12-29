@@ -1,5 +1,7 @@
 -- What weeks of use leave: results of 10 checks each minute for 20 days, the older chunks
 -- compressed, the aggregates refreshed, and things of the operator's own beside them.
+-- TimescaleDB's own jobs wait meanwhile: one that takes a chunk as it is being made is a deadlock.
+SELECT _timescaledb_functions.stop_background_workers();
 INSERT INTO agents (id, agent_name) VALUES (gen_random_uuid(), 'filled');
 INSERT INTO checks (id, agent_id, display_name, check_type, target, enabled)
   SELECT gen_random_uuid(), (SELECT id FROM agents WHERE agent_name = 'filled'), 'filled ' || n, 'http', 'https://example.com/' || n, false FROM generate_series(1, 10) n;
@@ -22,3 +24,4 @@ CREATE EXTENSION pg_stat_statements;
 GRANT EXECUTE ON FUNCTION pg_stat_statements_reset TO reader;
 CREATE SEQUENCE counted;
 SELECT nextval('counted'), nextval('counted');
+SELECT _timescaledb_functions.start_background_workers();
