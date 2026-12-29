@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from sqlalchemy import cast, func, select, text
+from sqlalchemy import Integer, String, cast, func, select, text
 from sqlalchemy.dialects.postgresql import INTERVAL
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,8 +17,44 @@ _STATEMENT_TIMEOUT_MS = select(
     func.extract("epoch", cast(func.current_setting("statement_timeout"), INTERVAL))
     * 1000
 )
+# The same share of it as this transaction's lock_timeout: 0, none, where it has none.
+_WAIT_AS_REQUEST = select(
+    func.set_config(
+        "lock_timeout",
+        cast(
+            cast(
+                func.extract(
+                    "epoch", cast(func.current_setting("statement_timeout"), INTERVAL)
+                )
+                * 1000
+                * _REQUEST_WAIT_SHARE,
+                Integer,
+            ),
+            String,
+        ),
+        True,
+    )
+)
 # PostgreSQL lock_not_available: a lock not granted within lock_timeout.
 _LOCK_NOT_AVAILABLE = "55P03"
+
+
+@asynccontextmanager
+async def refused_past_request_wait(
+    db: AsyncSession, busy: type[Exception]
+) -> AsyncIterator[None]:
+    """Have each statement inside wait for a lock as long as `within_request_wait`
+    does, and raise `busy` when that ran out: the transaction is then over, for a
+    caller that answers with it. Two statements and no savepoint, for what every
+    agent's report does."""
+    await db.execute(_WAIT_AS_REQUEST)
+    try:
+        yield
+    except DBAPIError as exc:
+        if not waited_out(exc):
+            raise
+        raise busy from None
+    await db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
 
 
 async def within_request_wait[T](

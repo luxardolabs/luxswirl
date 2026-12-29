@@ -357,6 +357,25 @@ class CheckBusyException(LuxSwirlException):
         )
 
 
+class AgentBusyException(LuxSwirlException):
+    """Raised when an agent's request finds its agent, or the checks it reports, held
+    by another write (a delete of them, say) for longer than a request waits. A 503,
+    which every agent takes for a passing trouble: it keeps what it sent, and sends it
+    again."""
+
+    status_code = 503
+    error_code = "AGENT_BUSY"
+    headers = {"Retry-After": "1"}
+
+    def __init__(self) -> None:
+        super().__init__(
+            message=(
+                "This agent is being changed by another request, so nothing was "
+                "taken. Send it again."
+            ),
+        )
+
+
 class HeartbeatBusyException(LuxSwirlException):
     """Raised when a heartbeat's call finds its check held by another write for longer
     than a request waits. A 503, which what sends a job's call tries again, as

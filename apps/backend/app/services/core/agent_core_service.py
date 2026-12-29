@@ -229,18 +229,20 @@ class AgentCoreService:
         `verified_key_hash`) and status on a row it read unlocked, before the
         request's work; an operator may have revoked or regenerated the key,
         or taken the agent out of active, since. This reads the row FOR KEY
-        SHARE (`AgentCRUD.key_share_admission`), which a key change or a
+        SHARE (`AgentCRUD.hold_admission`), which a key change or a
         status change waits for, so what it judges holds to the transaction's
         end. With authentication off only the agent's existence is judged, as
         the key check judges nothing either.
 
         Raises:
+            AgentBusyException: Another write holds the agent past a request's
+                wait.
             AgentNotFoundException: The agent was deleted meanwhile.
             AuthenticationException: The key it was checked against is no
                 longer the agent's.
             AuthorizationException: The agent is no longer active.
         """
-        admission = await AgentCRUD.key_share_admission(db, agent_id)
+        admission = await AgentCRUD.hold_admission(db, agent_id)
         if admission is None:
             raise AgentNotFoundException(str(agent_id))
         if not settings.security.auth_enabled:

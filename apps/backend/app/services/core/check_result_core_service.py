@@ -283,6 +283,8 @@ class CheckResultCoreService:
             Processing summary
 
         Raises:
+            AgentBusyException: A delete, say, holds the agent or its checks past
+                a request's wait; nothing was stored.
             AgentNotFoundException: The agent does not exist, or was deleted
                 while the report was in flight.
             AuthenticationException: The agent's key changed meanwhile.
@@ -487,7 +489,9 @@ class CheckResultCoreService:
         # also where it is judged again: a key revoked or regenerated, or the
         # agent taken out of active, since its key was checked refuses the
         # report, and neither can land after it before this report commits.
-        present = await CheckCRUD.key_share_existing(
+        # Either wait ends before the request's statement timeout, and the agent
+        # is told to send the report again.
+        present = await CheckCRUD.hold_reported(
             db, [row["check_id"] for row in rows_to_insert]
         )
         clock_lead = CheckResultCoreService._clock_lead_change(

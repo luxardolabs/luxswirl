@@ -38,10 +38,14 @@ from sqlalchemy.sql import ColumnElement
 from app.core.agent_features import needed_features
 from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import CheckBusyException, CheckNameTakenException
+from app.core.exceptions import (
+    AgentBusyException,
+    CheckBusyException,
+    CheckNameTakenException,
+)
 from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
-from app.crud._request_wait import within_request_wait
+from app.crud._request_wait import refused_past_request_wait, within_request_wait
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import (
@@ -229,6 +233,19 @@ class CheckCRUD:
         if held is None:
             raise CheckBusyException()
         return held
+
+    @staticmethod
+    async def hold_reported(db: AsyncSession, check_ids: Sequence[UUID]) -> set[UUID]:
+        """`key_share_existing` for an agent's report, which waits for a delete of one
+        of them at most part of its statement timeout.
+
+        Raises:
+            AgentBusyException: That wait ran out; the transaction is over.
+        """
+        if not check_ids:
+            return set()
+        async with refused_past_request_wait(db, AgentBusyException):
+            return await CheckCRUD.key_share_existing(db, check_ids)
 
     @staticmethod
     async def lock_for_delete(

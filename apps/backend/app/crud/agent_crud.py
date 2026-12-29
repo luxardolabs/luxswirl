@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
 
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import DuplicateResourceException
+from app.core.exceptions import AgentBusyException, DuplicateResourceException
 from app.crud._like import LIKE_ESCAPE, contains_pattern
+from app.crud._request_wait import refused_past_request_wait
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -388,6 +389,20 @@ class AgentCRUD:
             .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
+
+    @staticmethod
+    async def hold_admission(
+        db: AsyncSession, agent_id: UUID
+    ) -> tuple[AgentApprovalStatus, str | None] | None:
+        """`key_share_admission` for an agent's request, which waits for a write that
+        holds the row (a delete of the agent, say) at most part of its statement
+        timeout.
+
+        Raises:
+            AgentBusyException: That wait ran out; the transaction is over.
+        """
+        async with refused_past_request_wait(db, AgentBusyException):
+            return await AgentCRUD.key_share_admission(db, agent_id)
 
     @staticmethod
     async def key_share_admission(

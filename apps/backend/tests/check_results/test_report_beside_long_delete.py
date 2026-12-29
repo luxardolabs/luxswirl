@@ -1,0 +1,135 @@
+"""An agent's request beside a long delete of that agent, or of its checks, is answered
+busy inside its own wait: a 503, which the agent sends again, never the statement
+timeout's 500 and nothing the agent takes for a final refusal."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from app.core.config import settings
+from app.core.datetime_utils import utc_now
+from app.core.rate_limit import limiter
+from app.crud.agent_crud import AgentCRUD
+from app.crud.check_crud import CheckCRUD
+from app.main import app
+from app.models.check_result_model import CheckResult
+from app.services.core.agent_core_service import AgentCoreService
+from fixtures.factories import make_check
+from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import func, select, text
+
+pytestmark = pytest.mark.integration
+
+# Less than the 5 s after which PostgreSQL cancels a request's statement.
+BOUND = 4.8
+
+
+async def _agent(worker_db: Any) -> tuple[UUID, str, UUID]:
+    async with worker_db() as s:
+        agent, _ = await AgentCoreService.register_agent(s, hostname="busy.test")
+        await s.commit()
+    async with worker_db() as s:
+        _, key = await AgentCoreService.approve_agent(s, agent.id, actor_is_admin=True)
+        check = make_check(agent_id=agent.id)
+        s.add(check)
+        await s.commit()
+        return agent.id, key, check.id
+
+
+@asynccontextmanager
+async def _deleting(worker_db: Any, agent_id: UUID, held: str) -> AsyncIterator[None]:
+    """What an agent delete holds while its cascade runs: its checks, then its row."""
+    async with worker_db() as s:
+        await s.execute(text("SET LOCAL statement_timeout = 0"))
+        if held == "checks":
+            await CheckCRUD.lock_for_delete(s, agent_id=agent_id)
+        else:
+            await AgentCRUD.lock(s, agent_id)
+        yield
+        await s.rollback()
+
+
+@pytest.fixture
+def _as_deployed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings.security, "auth_enabled", True)
+    limiter.reset()
+
+
+async def _send(key: str, method: str, path: str, **kw: Any) -> tuple[Response, float]:
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url=f"https://{settings.allowed_hosts[0]}",
+        headers={"Authorization": f"Bearer {key}"},
+    ) as client:
+        began = time.monotonic()
+        answer = await asyncio.wait_for(
+            client.request(method, f"/api/v1/agent{path}", **kw), 30
+        )
+        return answer, time.monotonic() - began
+
+
+def _report(agent_id: UUID, check_id: UUID) -> dict[str, Any]:
+    now = utc_now().isoformat()
+    return {
+        "agent_id": str(agent_id),
+        "timestamp": now,
+        "checks": [
+            {
+                "check_id": str(check_id),
+                "result_id": str(uuid4()),
+                "display_name": "probe",
+                "check_type": "ping",
+                "target": "127.0.0.1",
+                "timestamp": now,
+                "success": True,
+                "latency_ms": 5.0,
+            }
+        ],
+    }
+
+
+async def _stored(worker_db: Any) -> int:
+    async with worker_db() as s:
+        return int(await s.scalar(select(func.count()).select_from(CheckResult)) or 0)
+
+
+@pytest.mark.parametrize("held", ["checks", "agent"])
+async def test_a_report_beside_a_long_delete_is_answered_busy_then_taken(
+    worker_db: Any, _as_deployed: None, held: str
+) -> None:
+    agent_id, key, check_id = await _agent(worker_db)
+    report = _report(agent_id, check_id)
+
+    async with _deleting(worker_db, agent_id, held):
+        busy, took = await _send(key, "POST", "/reports", json=report)
+    meanwhile = await _stored(worker_db)
+    after, _ = await _send(key, "POST", "/reports", json=report)
+
+    assert busy.status_code == 503, busy.text
+    assert busy.json()["error"] == "AGENT_BUSY"
+    assert busy.headers["Retry-After"] == "1"
+    assert took < BOUND
+    assert meanwhile == 0
+    assert after.status_code < 300, after.text
+    assert await _stored(worker_db) == 1
+
+
+async def test_its_checks_are_fetched_later_too(
+    worker_db: Any, _as_deployed: None
+) -> None:
+    agent_id, key, _ = await _agent(worker_db)
+    path = f"/checks?agent_id={agent_id}"
+
+    async with _deleting(worker_db, agent_id, "agent"):
+        busy, took = await _send(key, "GET", path)
+    after, _ = await _send(key, "GET", path)
+
+    assert busy.status_code == 503, busy.text
+    assert took < BOUND
+    assert after.status_code == 200
