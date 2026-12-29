@@ -227,7 +227,9 @@ async def test_a_full_vacuum_rewrites_every_chunk_and_keeps_its_rows(
             )
         )
         await s.execute(
-            text("DELETE FROM check_results WHERE timestamp > now() - interval '2 days'")
+            text(
+                "DELETE FROM check_results WHERE timestamp > now() - interval '2 days'"
+            )
         )
         await s.commit()
     files = text(
@@ -239,14 +241,14 @@ async def test_a_full_vacuum_rewrites_every_chunk_and_keeps_its_rows(
     )
     rows = text("SELECT count(*), sum(length(error)) FROM check_results")
     async with worker_db() as s:
-        before = {name: file for name, file in await s.execute(files)}
+        before = dict((await s.execute(files)).all())
         held = (await s.execute(rows)).one()
 
     done = await DatabaseMaintenanceCoreService.vacuum("check_results", full=True)
 
     assert done.error is None
     async with worker_db() as s:
-        after = {name: file for name, file in await s.execute(files)}
+        after = dict((await s.execute(files)).all())
         assert (await s.execute(rows)).one() == held == (400, 200_000)
     # The three days' chunks, and what holds the rows of the compressed one.
     assert len(before) == 4

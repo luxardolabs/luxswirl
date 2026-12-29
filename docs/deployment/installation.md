@@ -895,7 +895,7 @@ Until then, `./setup.sh` reminds you of it at each run. Without the old one ther
 | an extension that the new image does not have                                 | Drop it, or name an image of PostgreSQL 18 that has it                                                                                                           |
 | TimescaleDB is older than 2.23, the first for PostgreSQL 18                   | Run the three commands it prints, which bring it to a newer version on PostgreSQL 16                                                                             |
 | a tablespace of your own, or a database that takes no connections             | What it says. LuxSwirl makes neither, but a restore that was cut off leaves the second                                                                           |
-| the new database is not as the old one, and what differs                      | LuxSwirl runs on the old one again. If what is named is your own and can go, drop it, and run `./setup.sh` again. If not, please report it                        |
+| the new database is not as the old one, and what differs                      | LuxSwirl runs on the old one again. If what is named is your own and can go, drop it, and run `./setup.sh` again. If not, please report it                       |
 | something was started while the database was being moved                      | Start nothing until it is done, and run `./setup.sh` again                                                                                                       |
 
 **An install with `.env.prod`, set up by hand**, moves the database first and is then upgraded as [Update Server](server.md#update-server) says:

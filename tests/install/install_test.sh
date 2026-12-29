@@ -1825,7 +1825,8 @@ pgdata)
   docker compose down 2>/dev/null
   git checkout -q "v$earlier"
   printf '%s\n' "$OVERRIDE" > compose.override.yml
-  docker compose up -d --wait luxswirl_server luxswirl_agent nginx > "$work/older.log" 2>&1 || { tail -5 "$work/older.log"; fail "$earlier did not start again on the database it had"; }
+  # By its own setup.sh, since another stack may have been given the network's range meanwhile.
+  ./setup.sh > "$work/older.log" 2>&1 || { tail -5 "$work/older.log"; fail "$earlier did not start again on the database it had"; }
   git checkout -q install-test
   rm compose.override.yml
   CUT_AT="Holding the two" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
