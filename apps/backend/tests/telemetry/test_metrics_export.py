@@ -178,17 +178,22 @@ async def test_a_figure_that_is_no_number_costs_no_other(
 async def test_five_thousand_figures_a_request(
     collector: Collector, export: MetricsExport
 ) -> None:
+    # The registry is the process's: what other tests set is sent with these.
+    for i in range(12000):
+        agent_cpu_percent.labels(agent=f"other{i}").set(i)
     for i in range(6000):
         check_latency_seconds.labels(**{**_LABELS, "check": f"c{i}"}).set(i)
     began = time.perf_counter()
     await export.send(MetricsCollectorCoreService.families())
     assert time.perf_counter() - began < 10
-    assert len(collector.metric_requests) == 2
+    assert len(collector.metric_requests) == math.ceil(len(_points(collector)) / 5000)
     assert sum(
         "luxswirl_check_latency" in name for name, _, _ in _points(collector)
     ) >= (6000)
     for i in range(6000):
         check_latency_seconds.remove(*{**_LABELS, "check": f"c{i}"}.values())
+    for i in range(12000):
+        agent_cpu_percent.remove(f"other{i}")
 
 
 @pytest.mark.unit
