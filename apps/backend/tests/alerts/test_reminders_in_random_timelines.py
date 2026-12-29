@@ -260,7 +260,8 @@ class Timeline:
             return True
         failures = sum(
             minute % self.every == 0 and _within(self.down, minute)
-            for minute in range(before + 1, after + 1)
+            # Decided up to a minute before it was delivered, it counts from then.
+            for minute in range(before, after + 1)
         )
         return self.after is not None and failures >= self.after
 

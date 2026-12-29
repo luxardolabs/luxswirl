@@ -205,7 +205,7 @@ Check: every 60s, Resend Notification After 5   Alert: Resend Interval blank, Ma
 
 Each provider of an alert is judged by itself, so one that is down or refuses costs the others nothing, and theirs cost it nothing:
 
-- **First notice.** A provider is owed the outage's first notice until it gets it. One that was down, switched off, over its rate limit or put on the alert during the outage is told at the check's next failed result once it can be, whether or not the alert resends.
+- **First notice.** A provider is owed the outage's first notice until it gets it. One that was down, switched off or over its rate limit is told at the check's next failed result once it can be, whether or not the alert resends. One put on the alert during the outage is told when a reminder would next be due.
 - **Reminders.** Once told, it is due a reminder when the Resend Interval has passed, or the check has failed as often as it asks, since that provider was last told. A notification delivered more than a minute after it was decided counts from its delivery.
 - **Max Resends** counts the reminders that reached that provider. One that was refused, dropped or never decided uses none up.
 - **A provider that is down** has one notification waiting, however long it is away, and is sent no other until that one ends.

@@ -136,20 +136,22 @@ async def test_an_alert_that_never_resends_tells_each_provider_once(
     assert (wire.told(FIRST), wire.told(SECOND)) == (["down", "up"], ["down", "up"])
 
 
-async def test_one_switched_on_or_put_on_the_alert_during_the_outage_is_told(
-    db: AsyncSession, wire: Wire
+@pytest.mark.parametrize("interval", [None, 30])
+async def test_one_put_on_the_alert_during_the_outage_is_told_with_the_reminders(
+    db: AsyncSession, wire: Wire, interval: int | None
 ) -> None:
-    scene = await make_scene(db)
-    scene.provider.is_enabled = False
+    scene = await make_scene(
+        db, alert={"resend_interval_minutes": interval, "max_resends": 0}
+    )
     start = _start()
     await scene.fail(start, 0, 1)
-    assert wire.told() == []
     await second_provider(scene)
     await scene.fail(start, 2, 3)
-    assert (wire.told(FIRST), wire.told(SECOND)) == ([], ["down"])
-    scene.provider.is_enabled = True
+    assert (wire.told(FIRST), wire.told(SECOND)) == (["down"], [])
+    await scene.age_log(31)
     await scene.fail(start, 4, 6)
-    assert (wire.told(FIRST), wire.told(SECOND)) == (["down"], ["down"])
+    assert wire.told(FIRST) == ["down"]
+    assert wire.told(SECOND) == ([] if interval is None else ["down"])
 
 
 async def test_a_reminder_counts_from_when_the_last_arrived(

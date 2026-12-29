@@ -84,7 +84,7 @@ async def test_an_outage_begun_with_its_provider_disabled_is_told_once_enabled(
     assert wire.told() == ["down", "up"]
 
 
-async def test_an_outage_one_provider_was_sent_is_not_told_again(
+async def test_an_outage_is_told_to_each_provider_once(
     db: AsyncSession, wire: Wire
 ) -> None:
     scene = await make_scene(db)
@@ -98,7 +98,7 @@ async def test_an_outage_one_provider_was_sent_is_not_told_again(
     await scene.fail(start, 2, 4)
 
     assert wire.told(FIRST) == ["down"]
-    assert wire.told(SECOND) == []
+    assert wire.told(SECOND) == ["down"]
 
 
 @pytest.mark.parametrize("enabled_after", [False, True])
@@ -198,7 +198,7 @@ async def _latest(scene: Scene) -> NotificationLog:
     return result.scalar_one()
 
 
-async def test_an_outage_another_provider_was_sent_is_not_retried(
+async def test_an_outage_is_told_to_one_that_failed_though_another_was_sent_it(
     db: AsyncSession, wire: Wire
 ) -> None:
     scene = await make_scene(db)
@@ -211,7 +211,7 @@ async def test_an_outage_another_provider_was_sent_is_not_retried(
     await scene.age_log(180)
     await scene.fail(start, 1, 3)
 
-    assert wire.told(FIRST) == []
+    assert wire.told(FIRST) == ["down"]
     assert wire.told(SECOND) == ["down"]
 
 
@@ -382,7 +382,7 @@ async def test_an_outage_past_the_log_retention_stays_told(
     db: AsyncSession, wire: Wire, dead: str
 ) -> None:
     """One provider was sent it and the other failed, whichever was decided
-    last."""
+    last: the other is told, and neither again."""
     scene = await make_scene(db)
     await second_provider(scene)
     start = utc_now() - timedelta(minutes=20)
@@ -393,34 +393,37 @@ async def test_an_outage_past_the_log_retention_stays_told(
     await NotificationLogCRUD.delete_older_than(db, utc_now() - timedelta(days=90))
     wire.dead.clear()
     await scene.fail(start, 1, 3)
-    assert len(wire.got) == 1
+    assert (wire.told(FIRST), wire.told(SECOND)) == (["down"], ["down"])
     await scene.report(scene.agents[0], start + timedelta(minutes=5), True)
 
-    assert sorted(wire.told()) == ["down", "up", "up"]
+    assert sorted(wire.told()) == ["down", "down", "up", "up"]
 
 
-async def test_max_resends_is_the_outages_not_each_late_announcements(
+async def test_what_never_arrived_uses_up_no_resend(
     db: AsyncSession, wire: Wire
 ) -> None:
-    """A provider down for five hours: the outage's three resends, and an
-    announcement tried again an hour after each failure."""
+    """A provider down for five hours, then back: the outage, and its three reminders."""
     scene = await make_scene(db, alert={"resend_interval_minutes": 5, "max_resends": 3})
     wire.dead.add(FIRST)
     start = utc_now() - timedelta(minutes=600)
-    for tick in range(60):
-        at = start + timedelta(minutes=5 * tick)
-        await scene.report(scene.agents[0], at, False)
-        await _exhaust(scene)
-        await scene.age_log(5)
-    rows = await db.scalars(
-        select(NotificationLog.is_resend).where(
-            NotificationLog.alert_id == scene.alert.id
-        )
-    )
-    resends = list(rows)
 
-    assert resends.count(True) == 3
-    assert 2 <= resends.count(False) <= 6
+    async def go_on(first: int, last: int) -> None:
+        for tick in range(first, last):
+            at = start + timedelta(minutes=5 * tick)
+            await scene.report(scene.agents[0], at, False)
+            await _exhaust(scene)
+            # The attempts of one that failed take most of an hour.
+            await scene.age_log(60)
+
+    await go_on(0, 5)
+    assert wire.told() == []
+    wire.dead.clear()
+    await go_on(5, 15)
+    rows = await db.scalars(
+        select(NotificationLog.resend_count).order_by(NotificationLog.decision_seq)
+    )
+    assert wire.told() == ["down"] * 4
+    assert list(rows) == [0] * 6 + [1, 2, 3]
 
 
 # --- the silence alerts -------------------------------------------------------

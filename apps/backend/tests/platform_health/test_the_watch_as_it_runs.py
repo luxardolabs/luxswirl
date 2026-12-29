@@ -331,7 +331,11 @@ async def test_one_that_reached_nobody_is_told_again_whatever_another_did(
     await db.execute(
         update(NotificationLog)
         .where(NotificationLog.platform_problem_id == second.id)
-        .values(status=NotificationStatus.FAILED, delivered_at=minutes_ago(61))
+        .values(
+            status=NotificationStatus.FAILED,
+            sent_at=minutes_ago(61),
+            delivered_at=minutes_ago(61),
+        )
     )
     db.expire_all()
     wire.dead = set()

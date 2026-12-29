@@ -252,7 +252,7 @@ async def test_one_reminder_waits_for_a_provider_that_is_down(
     db: AsyncSession, wire: Wire
 ) -> None:
     """Somebody was told, then the provider is out for ten failures: at its return it
-    is sent one, and the next once it is due."""
+    is sent one, and the next after as many failures from then."""
     scene = await make_scene(db, resend_notification_after=2)
     start = _start()
     await scene.fail(start, 0, 0)
@@ -260,12 +260,19 @@ async def test_one_reminder_waits_for_a_provider_that_is_down(
     await scene.fail(start, 1, 10)
     assert await _counts(db) == [0, 1]
     wire.dead.clear()
-    for _ in range(3):
-        await deliver_in(db, now=utc_now() + timedelta(minutes=10))
+    await db.execute(
+        update(NotificationLog)
+        .where(NotificationLog.status == NotificationStatus.RETRYING)
+        .values(
+            sent_at=NotificationLog.sent_at - timedelta(minutes=20),
+            next_attempt_at=start,
+        )
+    )
+    await deliver_in(db, now=start + timedelta(minutes=10, seconds=30))
     assert wire.told() == ["down"] * 2
     await scene.fail(start, 11, 11)
-    assert wire.told() == ["down"] * 3
-    await scene.fail(start, 12, 13)
+    assert wire.told() == ["down"] * 2
+    await scene.fail(start, 12, 14)
     assert wire.told() == ["down"] * 4
 
 
@@ -282,7 +289,8 @@ async def test_so_does_one_of_the_alerts_own_interval(
     assert await _counts(db) == [0, 1]
     wire.dead.clear()
     await deliver_in(db, now=utc_now() + timedelta(minutes=10))
-    await scene.age_log(6)
+    assert wire.told() == ["down"] * 2
+    await scene.age_log(16)
     await scene.fail(start, 6, 6)
     assert wire.told() == ["down"] * 3
 

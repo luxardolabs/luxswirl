@@ -5,8 +5,8 @@ The rule, for each provider of the alert by itself, in one outage:
 
 - First notice. It is owed the outage's first notice from the outage's start until one
   reaches it (`NotificationLog.reached`), whether or not the alert resends: a provider
-  that was down, switched off, over its rate limit or not yet on the alert is told once
-  it can be. It is told the outage has ended with every other, once anybody was told.
+  that was down, switched off or over its rate limit is told once it can be. One put on
+  the alert since is told when a reminder would next be due. Each is told the outage has ended with every other, once anybody was told.
 - Reminders. Once told, it is due one when the alert's `resend_interval_minutes` have
   passed, or the check has failed its `resend_notification_after` times in a row, since
   it was last told, whichever is first. Told is when the notice was decided, or when it
@@ -85,20 +85,28 @@ class AlertResendCoreService:
         )
         is_outage = AlertTellingCoreService.is_outage(alert, last_notification)
         now = utc_now()
+        # One put on the alert since: it is told with the next reminder there would be.
+        on_joining = Telling(
+            0,
+            last_notification.sent_at,
+            None,
+            last_notification.check_result_timestamp,
+        )
         by_count = _Failures(db, alert, check, check_result)
         told: dict[UUID, int] = {}
         for provider in await AlertResendCoreService._providers(db, alert):
             standing = standings.get(provider.id)
-            times = standing.times_told if standing else 0
             if not AlertResendCoreService._can_be_tried(alert, standing, now):
                 continue
-            if standing is None or standing.told is None:
+            times = standing.times_told if standing else 0
+            if standing is not None and standing.told is None:
                 # Only an outage is owed: news of another state is not told late.
                 due = is_outage
             else:
+                since = standing.told if standing and standing.told else on_joining
                 due = (alert.max_resends is None or times <= alert.max_resends) and (
-                    AlertResendCoreService._interval_passed(alert, standing.told, now)
-                    or await by_count.enough_since(standing.told)
+                    AlertResendCoreService._interval_passed(alert, since, now)
+                    or await by_count.enough_since(since)
                 )
             if due and await AlertResendCoreService._has_room(db, provider, now):
                 told[provider.id] = times

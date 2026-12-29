@@ -250,7 +250,7 @@ async def test_a_silence_resends_after_the_resend_interval(
     alert = await _alert(db, "no_data", [check], resend_interval_minutes=30)
     await _evaluate(db)
     (first,) = await _rows(db, alert)
-    first.sent_at = utc_now() - timedelta(minutes=31)
+    first.sent_at = first.delivered_at = utc_now() - timedelta(minutes=31)
     await db.flush()
 
     await _evaluate(db)
