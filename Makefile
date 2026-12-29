@@ -49,8 +49,9 @@ DEV_MIGRATE_SERVICE   := luxswirl_migrate
 PROD_MIGRATE          := alembic -c /app/alembic.ini upgrade head
 PROD_MIGRATE_SERVICE  := luxswirl_migrate
 # The tracked files prod-sync sends beside compose.yml: the ones a prod service bind-mounts, and
-# backup.sh, which the node's cron runs every night.
-PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template backup.sh
+# backup.sh, which the node's cron runs every night, with the database.sh it calls: run by hand on
+# the node, before the deploy, that also moves the database to a newer PostgreSQL.
+PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template backup.sh database.sh
 # Prod runs behind its host's edge, as any install behind a proxy does: the node is installed
 # with ./setup.sh, which also makes what stays there (the certificate, data/agent).
 # Its agent runs on the host's network, in place of the bundled one, since what it checks lets
@@ -199,7 +200,7 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # install each other's build.
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role timescale settings
+INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role timescale postgres pgcut pgback pgproxy settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \

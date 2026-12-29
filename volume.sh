@@ -91,27 +91,43 @@ else
   [ "$(sums "$dir")" = "$(cat "$dir/checksums")" ] || die "$dir is damaged: a file is not as it was written. Nothing was changed"
 fi
 
-# This install's database container, made when there is none, and through it the image and volume.
+# This install's database container, made when there is none, and through it the image and volume,
+# where the volume is mounted, and the database's own place in it: 18/docker, or, before
+# PostgreSQL 18, the volume itself (database.sh). A copy holds that and nothing beside it.
 find_volume() {
+  local major found
   db=$(docker compose ps -aq timescaledb)
   if [ -z "$db" ]; then
     docker compose up --no-start --no-deps timescaledb
     db=$(docker compose ps -aq timescaledb)
   fi
   image=$(docker inspect --format '{{.Image}}' "$db")
-  volume=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$db")
-  [ -n "$volume" ] || die "this install's database is not in a Docker volume"
+  read -r volume mounted <<< "$(docker inspect --format '{{range .Mounts}}{{if or (eq .Destination "/var/lib/postgresql/data") (eq .Destination "/var/lib/postgresql")}}{{.Name}} {{.Destination}}{{end}}{{end}}' "$db")"
+  [ -n "$volume" ] && [ -n "$mounted" ] || die "this install's database is not in a Docker volume"
+  at=.
+  [ "$mounted" != /var/lib/postgresql ] || {
+    # shellcheck disable=SC2016  # for the container's shell
+    major=$(docker run "${once[@]}" "$image" sh -c 'echo "$PG_MAJOR"')
+    at="$major/docker"
+    found=$(docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "[ -e /db/$major/restoring ] || cat /db/$at/PG_VERSION 2> /dev/null || cat /db/PG_VERSION 2> /dev/null || :")
+    [ -z "$found" ] || [ "$found" = "$major" ] || die "this install's database is of PostgreSQL $found, and this release runs on $major. Run ./setup.sh first, which moves it. Nothing was changed"
+  }
 }
 
 if [ "$what" = try ]; then
   find_volume
   trap 'ended "" remove_helper' EXIT
   # In a volume with no name, which goes with the container, and on no network.
+  # A copy from before PostgreSQL 18 is of the whole volume, and starts on the PostgreSQL it says.
   # shellcheck disable=SC2016  # for the container's shell
-  fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" "$image" sh -c 'df -Pk "$PGDATA"' | awk 'END { print $4 }')" "where Docker keeps its volumes, to unpack the copy beside the database"
-  # shellcheck disable=SC2016  # for the container's shell
-  docker run -d --name "$helper" --network none --mount "$(bind "$dir" /copy readonly)" "$image" \
-    sh -c 'tar -C "$PGDATA" -xpf /copy/db_data.tar && exec docker-entrypoint.sh postgres' > /dev/null
+  copied=$(docker run "${once[@]}" --mount "$(bind "$dir" /copy readonly)" "$image" sh -c 'mkdir /tmp/c && tar -C /tmp/c -xf /copy/db_data.tar ./PG_VERSION 2> /dev/null && cat /tmp/c/PG_VERSION || :')
+  if [ -n "$copied" ] && [ "$at" != . ]; then
+    mounted=/var/lib/postgresql/data
+    starts=(timescale/timescaledb:latest-pg"$copied")
+  else starts=("$image"); fi
+  fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" "$image" df -Pk /var/lib/postgresql | awk 'END { print $4 }')" "where Docker keeps its volumes, to unpack the copy beside the database"
+  docker run -d --name "$helper" --network none --mount "$(bind "$dir" /copy readonly)" "${starts[@]}" \
+    sh -c "tar -C $mounted -xpf /copy/db_data.tar && exec docker-entrypoint.sh postgres" > /dev/null
   ask() { docker exec -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" "$helper" psql -X -U luxswirl -d luxswirl "$@"; }
   until ask -c 'SELECT 1' > /dev/null 2>&1; do
     [ "$(docker inspect --format '{{.State.Running}}' "$helper")" = true ] || { docker logs --tail 20 "$helper" >&2; die "the database in $dir does not start"; }
@@ -149,15 +165,15 @@ undo() { remove_helper; [ -z "$part" ] || rm -rf "$part"; start_again; }
 # Room is looked for while LuxSwirl still runs.
 if [ "$what" = copy ]; then
   mkdir -p "$(dirname "$dir")"
-  bytes=$(docker run "${once[@]}" -v "$volume:/from/db:ro" --mount "$(bind "$PWD/data" /from/data readonly)" --mount "$(bind "$PWD/nginx" /from/nginx readonly)" "$image" \
-    sh -c 'find /from -type f -exec stat -c %s {} + 2> /dev/null || :' | awk '{ all += $1 + 1024 } END { printf "%.0f", all }')
+  bytes=$(docker run "${once[@]}" -v "$volume:/db:ro" --mount "$(bind "$PWD/data" /from/data readonly)" --mount "$(bind "$PWD/nginx" /from/nginx readonly)" "$image" \
+    sh -c 'find "/db/$1" /from -type f -exec stat -c %s {} + 2> /dev/null || :' sh "$at" | awk '{ all += $1 + 1024 } END { printf "%.0f", all }')
   fits "$bytes" "$(df -Pk "$(dirname "$dir")" | awk 'END { print $4 }')" "in $(dirname "$dir")"
   # Under another name until it is whole, so a copy that failed is never taken for one.
   mkdir "$dir.partial" || die "another copy to $dir is being made, or was killed: remove $dir.partial if none is. Nothing was changed"
   part="$dir.partial"
 else
   # What is there now goes first, so its room counts as free.
-  fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c 'df -Pk /db | tail -n 1; du -sk /db' | awk 'NR == 1 { free = $4 } NR == 2 { free += $1 } END { printf "%.0f", free }')" "where Docker keeps its volumes, once the database there is gone"
+  fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "df -Pk /db | tail -n 1; du -sk /db/$at" | awk 'NR == 1 { free = $4 } NR == 2 { free += $1 } END { printf "%.0f", free }')" "where Docker keeps its volumes, once the database there is gone"
 fi
 trap 'ended "stopped, with the database as it was.${ran:+ Starting LuxSwirl again}" undo || echo "volume: LuxSwirl did not start again. Run ./setup.sh" >&2' EXIT
 # A large database takes longer to shut down than the ten seconds Docker gives it by itself.
@@ -167,11 +183,11 @@ users=$(docker ps --filter "volume=$volume" --format '{{.Names}}')
 [ -z "$users" ] || die "the volume $volume is in use by $users. Stop that first"
 # Empty where the volume holds no database, as a restore cut off halfway can leave it.
 state=$(docker run --rm --network none --user postgres -v "$volume:/db:ro" "$image" \
-  sh -c '[ ! -e /db/global/pg_control ] || pg_controldata /db' | sed -n 's/^Database cluster state: *//p') || state="its state cannot be read"
+  sh -c "[ ! -e /db/$at/global/pg_control ] || pg_controldata /db/$at" | sed -n 's/^Database cluster state: *//p') || state="its state cannot be read"
 
 if [ "$what" = copy ]; then
   [ "$state" = "shut down" ] || die "the database in $volume was not shut down cleanly (${state:-there is none}). Run this again once LuxSwirl is up"
-  docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "$tar_out" sh -C /db . > "$part/db_data.tar"
+  docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "$tar_out" sh -C /db "$at" > "$part/db_data.tar"
   docker run "${once[@]}" --mount "$(bind "$PWD/data" /install/data readonly)" --mount "$(bind "$PWD/nginx" /install/nginx readonly)" "$image" \
     sh -c "$tar_out" sh -C /install data nginx > "$part/files.tar"
   cat .env > "$part/env"
@@ -192,7 +208,12 @@ fi
 
 [ "${state:-shut down}" = "shut down" ] || die "the database in $volume was not shut down cleanly ($state). Run this again once LuxSwirl is up. If that database cannot start any more, remove it (docker compose down, then docker volume rm $volume) and run this again"
 trap 'ended "stopped while replacing the database, which is not whole now. Run the same restore again.${ran:+ These ran before it: $ran}" remove_helper' EXIT
-docker run "${once[@]}" -i -v "$volume:/db" "$image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf -' < "$dir/db_data.tar"
+if [ "$at" = . ]; then docker run "${once[@]}" -i -v "$volume:/db" "$image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf -' < "$dir/db_data.tar"
+else
+  # The database as it was on an older PostgreSQL, where that is still there, is none of this. Until
+  # the copy is in whole, a mark keeps database.sh from taking that one for the install's own.
+  docker run "${once[@]}" -i -v "$volume:/db" "$image" sh -c "mkdir -p /db/${at%/*} && touch /db/${at%/*}/restoring && sync && rm -rf /db/$at && tar -C /db -xpf - && sync && rm /db/${at%/*}/restoring" < "$dir/db_data.tar"
+fi
 # nginx's files that it replaces are kept. A certificate of the operator's own stays in place: only
 # one that setup.sh made goes.
 kept="nginx/before-restore-$(date +%Y%m%d-%H%M%S)"

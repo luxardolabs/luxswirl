@@ -14,12 +14,17 @@ trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL  $*"; cat "$work/log" 2>/dev/null || :; exit 1; }
 
 mkdir -p "$work/bin" "$work/install/data" "$work/install/nginx/conf.d" "$work/install/nginx/ssl"
-cp "$clone/backup.sh" "$clone/volume.sh" "$clone/compose.yml" "$work/install/"
+cp "$clone/backup.sh" "$clone/volume.sh" "$clone/database.sh" "$clone/compose.yml" "$work/install/"
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *"pg_restore -l"*) echo "1; TABLE DATA public checks luxswirl";;
   *"FROM pg_roles") echo "superuser luxswirl";;
+  *"pg_restore -l"*)
+    [ -z "${UNREADABLE:-}" ] || { echo "pg_restore: error: unsupported version (1.17) in file header" >&2; exit 1; }
+    printf '; %s\n1; TABLE DATA public checks luxswirl\n' "   Dumped from database version: ${MADE_ON:-18}.7";;
+  *server_version_num*) echo 180007;;
+  *'range .Mounts'*) echo "volume /var/lib/postgresql";;
+  *pg_available_extension_versions*) [ -n "${NO_TIMESCALE:-}" ] || echo 1;;
   *pg_restore*) echo "the dump is no good" >&2; exit 1;;
   "compose start luxswirl_server") [ -z "${START_FAILS:-}" ] || exit 1;;
   *pg_dump*) echo dump;;
@@ -42,6 +47,25 @@ grep -q 'the database is as it was' "$work/log" || fail "a restore that failed d
 ! grep -q 'did not start again' "$work/log" || fail "a server that started is said to be down"
 if START_FAILS=1 runs ./backup.sh restore "$work"/out/luxswirl-*; then fail "a dump that cannot be read was restored"; fi
 grep -q 'did not start again' "$work/log" || fail "a restore left the server down and did not say so"
+
+echo "== a restore says what it cannot take, and stops nothing for it"
+took=$(echo "$work"/out/luxswirl-*)
+cannot() {
+  local says=$1; shift
+  if runs env "$@" ./backup.sh restore "$took"; then fail "a restore went on ($*)"; fi
+  grep -q "$says" "$work/log" || fail "a restore did not say why it stopped ($*)"
+  grep -q 'Nothing was changed' "$work/log" || fail "a restore was stopped only once it had begun ($*)"
+}
+cannot 'made on PostgreSQL 19, and 18 runs here' MADE_ON=19
+cannot 'PostgreSQL 18, which runs here, cannot read' UNREADABLE=1
+cannot 'TimescaleDB 2.17.2, which PostgreSQL 18 here does not have' NO_TIMESCALE=1
+# An older release's goes on, as far as the stand-in's bad dump, and a newer one's does not.
+of() { sed -i "s/^TAG=.*/TAG=$1/" .env; if runs ./backup.sh restore "$took"; then fail "a dump that cannot be read was restored"; fi; }
+sed -i 's/^TAG=.*/TAG=2027.01.1/' "$took/env"
+( cd "$took" && for f in database.dump timescaledb-version env agent.tar nginx.tar; do cksum "$f"; done > checksums )
+of 2027.01.10; grep -q 'the database is as it was' "$work/log" || fail "an older release's backup was refused"
+of 2026.12.7; grep -q 'this backup is of LuxSwirl 2027.01.1 and this is 2026.12.7' "$work/log" || fail "a newer release's backup was taken"
+of sha-1; grep -q 'this backup is of LuxSwirl' "$work/log" || fail "a backup of another build was taken"
 
 echo "== volume.sh reads .env as compose does, comments and all"
 copy="$work/copy"

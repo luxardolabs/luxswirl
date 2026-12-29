@@ -333,18 +333,14 @@ if [ -z "$own_database" ] && [ "$(compose_files)" != compose.yml ]; then
 fi
 
 # ── the new version's images, and a backup before an upgrade ─────────────────
-if [ -n "$was" ] && [ "$was" != "$version" ]; then
-  say "Upgrading from $was to $version. First, a backup:"
-  ./backup.sh
-  BACKED_UP=1
-fi
 # The TimescaleDB in the database, asked before a newer image is here. compose.yml's own updates
 # it as it starts on one.
 has=
 if [ -n "$was" ] && [ -z "$own_database" ]; then
   case "$(value DATABASE__URL)" in *@timescaledb[:/]*)
-    docker compose up -d --wait --wait-timeout 180 --no-recreate timescaledb >/dev/null 2>&1 || :
-    has=$(docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb psql -X -U luxswirl -d luxswirl -tAc "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" 2>/dev/null </dev/null) || has=;;
+    ./database.sh start >/dev/null 2>&1 || :
+    # shellcheck disable=SC2016  # for the container's shell
+    has=$(docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec psql -X -U luxswirl -d luxswirl -tAc "$1"' sh "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" 2>/dev/null </dev/null) || has=;;
   esac
 fi
 # Until the database is migrated, .env goes on naming the version that runs.
@@ -354,19 +350,27 @@ server=$(image SERVER_IMAGE luxswirl-backend)
 agent=$(image AGENT_IMAGE luxswirl-agent)
 docker image inspect "$server" >/dev/null 2>&1 || die "could not pull $server"
 docker image inspect "$agent" >/dev/null 2>&1 || die "could not pull $agent"
-
-# ── TimescaleDB's version ────────────────────────────────────────────────────
-# Before the database starts on an image with a newer one, a backup is made, unless this run made
-# one, or volume.sh has a copy (BACKED_UP). The older LuxSwirl goes on running on it.
+# Whether the database has to move to a newer PostgreSQL, and can. It refuses here, with nothing changed.
+to_move=$(./database.sh check)
+moves() { case "$to_move" in *"It is moved with all it holds"*) return 0;; esac; return 1; }
+[ -z "$to_move" ] || say "$to_move"
+if [ -n "$was" ] && [ "$was" != "$version" ]; then
+  say "Upgrading from $was to $version. First, a backup:"
+  ./backup.sh
+  BACKED_UP=1
+fi
+# Before a move, and before the database starts on an image with a newer TimescaleDB, a backup is
+# made, unless this run made one, or volume.sh has a copy (BACKED_UP).
+newer=
 if [ -n "$was" ]; then
   # shellcheck disable=SC2016  # for the container's shell
   newer=$(docker run --rm --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || newer=
-  if [ -n "$has" ] && [ -n "$newer" ] && [ "$has" != "$newer" ]; then
-    [ -n "${BACKED_UP:-}" ] || { say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh; }
-    say "Updating TimescaleDB from $has to $newer"
+  if [ -z "${BACKED_UP:-}" ]; then
+    if moves; then say "First, a backup:"; ./backup.sh
+    elif [ -n "$has" ] && [ -n "$newer" ] && [ "$has" != "$newer" ]; then
+      say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh
+    fi
   fi
-  message=$(docker compose up -d --wait --wait-timeout 180 timescaledb 2>&1) || die "the database did not start (docker compose logs timescaledb), and nothing was upgraded:
-$(printf '%s\n' "$message" | tail -n 5)"
 fi
 
 # ── the front's certificate and site ─────────────────────────────────────────
@@ -645,10 +649,15 @@ tell_of_a_wait() {
     esac
   done
 }
-# What a run that failed left, by its exit status: 3 is of one that did no migration, 4 of one that
-# did some, 6 of one that found a newer release's database (alembic/env.py). Any other is of a run that cannot know, since the database went away as a
+# What a run that failed left. Where the database was moved first, that goes with the new one, which
+# go_back takes away. Else by its exit status: 3 is of one that did no migration, 4 of one that did
+# some, 6 of one that found a newer release's database (alembic/env.py). Any other is of a run that cannot know, since the database went away as a
 # migration was committed, that ended before it could say, or that never began.
 left_by() {
+  if moves; then
+    say "the database could not be migrated once it was moved. It goes back to the PostgreSQL it was on, as it was before this run, and the version that ran before is still the one in .env. Correct this, then run setup again, which moves it again:"
+    return
+  fi
   case "$1" in
     3) say "the database was not migrated. This run did no migration, and the version that ran before is still the one in .env. Correct this, then run setup again:";;
     6) say "a newer release migrated this database, and this one cannot run setup on it. This run did no migration, and the version that ran before is still the one in .env. Upgrade to the newer release again, or go back as docs/deployment/installation.md, Rollback, says:";;
@@ -656,18 +665,48 @@ left_by() {
     *) say "the database was not migrated, and it cannot be told from here whether a step of it was done: the run ended before it could say so. The version that ran before is still the one in .env. See whether it still runs (docker compose ps) and what ended the run, below. Correct that, then run setup again, which does what is left:";;
   esac
 }
+# Until the new version starts, whatever ends this run puts back what ran before: the database, where
+# it was moved, and the server, which is still there unless its network was made again.
+put_back() {
+  # The version that ran knows no role that is not in .env.
+  [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
+  ./database.sh back
+  if [ -n "$replaced" ] && [ -n "$was" ]; then
+    TAG=$was docker compose up -d --no-deps --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null
+  fi
+}
+go_back() {
+  local status=$?
+  trap - EXIT
+  trap '' HUP INT TERM PIPE
+  set +e
+  # In a process group of its own, so that neither a second Ctrl-C nor the end of this terminal
+  # stops it: docker heeds both, whatever is ignored here.
+  set -m
+  put_back </dev/null &
+  set +m
+  wait "$!"
+  [ -z "$before" ] || rm -f "$before"
+  exit "$status"
+}
+trap go_back EXIT
+./database.sh move --hold
+# TimescaleDB is brought to its image's version as the database starts on it. The older LuxSwirl goes
+# on running on that, where the database was not moved.
+if [ -n "$was" ]; then
+  [ -z "$has" ] || [ -z "$newer" ] || [ "$has" = "$newer" ] || say "Updating TimescaleDB from $has to $newer"
+  message=$(docker compose up -d --wait --wait-timeout 180 timescaledb 2>&1) || die "the database did not start (docker compose logs timescaledb), and nothing was upgraded:
+$(printf '%s\n' "$message" | tail -n 5)"
+fi
 say "Preparing the database"
 status=0
 { message=$(migrate | tell_of_a_wait) || status=$?; } 3>&1
-if [ "$status" != 0 ]; then
-  # The version that ran is still there, unless its network was made again.
-  if [ -n "$replaced" ] && [ -n "$was" ]; then
-    [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
-    TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
-  fi
-  die "$(left_by "$status")
+[ "$status" = 0 ] || die "$(left_by "$status")
 $(printf '%s\n' "$message" | tail -n 20)"
-fi
+# From here on the new version writes to it, so there is no way back (database.sh, back).
+# shellcheck disable=SC2016  # for the container's shell
+docker compose exec -T timescaledb sh -c 'rm -f "$PGDATA/held" && sync' </dev/null
+trap '[ -z "$before" ] || rm -f "$before"' EXIT
 keep_role
 put TAG "$version"
 say "Starting LuxSwirl $version"

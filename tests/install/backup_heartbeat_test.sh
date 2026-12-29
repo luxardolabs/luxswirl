@@ -14,7 +14,7 @@ trap '[ -z "$listener" ] || kill "$listener" 2>/dev/null || :; rm -rf "$work"' E
 fail() { echo "FAIL  $*"; cat "$work/log" 2>/dev/null || :; exit 1; }
 
 mkdir "$work/bin" "$work/install"
-cp "$clone/backup.sh" "$work/install/"
+cp "$clone/backup.sh" "$clone/database.sh" "$work/install/"
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in

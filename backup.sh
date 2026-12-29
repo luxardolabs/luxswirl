@@ -66,18 +66,20 @@ if [ "${1:-}" = restore ]; then
   [ -n "$front_at" ] || ! grep -q 'FRONT_NGINX_ADDRESS:?' compose.yml || die "run ./setup.sh first: .env has no FRONT_NGINX_ADDRESS. Then run this again"
   version=$(value TAG "$from/env")
   tag=${TAG:-$(value TAG)}
-  [ "$tag" = "$version" ] || die "this backup is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, and set TAG=$version in .env"
+  # An older release's is brought up to this one below, by its migrations, as an upgrade is. No
+  # release can read a newer one's.
+  [ "$tag" = "$version" ] || { grep -Eqx '[0-9.]+ [0-9.]+' <<< "$version $tag" && [ "$(printf '%s\n' "$version" "$tag" | sort -V | tail -n 1)" = "$tag" ]; } || \
+    die "this backup is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, and set TAG=$version in .env"
 
-  # Asked itself, not by its health: that needs the database named luxswirl, which a restore
-  # stopped halfway may have left without. Over the network, as that does: on its socket alone a
-  # server answers that updates TimescaleDB and then ends (compose.yml), and would end this too.
-  # Whether it answers, and not whether a password is right: .env can hold another than the database.
-  docker compose up -d timescaledb
-  waits=$((SECONDS + 300))
-  until docker compose exec -T timescaledb pg_isready -q -h 127.0.0.1 > /dev/null 2>&1 < /dev/null; do
-    [ "$SECONDS" -lt "$waits" ] || die "the database did not start in five minutes: docker compose logs timescaledb. Nothing was changed"
-    sleep 1
-  done
+  ./database.sh start || die "the database did not start. Nothing was changed"
+  runs=$(sql postgres "SHOW server_version_num"); runs=${runs%????}
+  # Its own word on what it was made from. A dump of a newer PostgreSQL cannot even be listed.
+  listed=$(db pg_restore -l < "$from/database.dump" 2>&1) || die "PostgreSQL $runs, which runs here, cannot read this backup's database (${listed##*error: }). If it was made on a newer PostgreSQL, install the release it is of, $version. If not, it is damaged. Nothing was changed"
+  made=$(sed -n 's/^; *Dumped from database version: \([0-9]*\).*/\1/p' <<< "$listed")
+  [ "${made:-0}" -le "${runs:-0}" ] || die "this backup was made on PostgreSQL $made, and $runs runs here, which cannot take it. Install the release it is of, $version. Nothing was changed"
+  # TimescaleDB restores into the version the dump was made with, which the image has to hold.
+  timescale=$(cat "$from/timescaledb-version")
+  [ -n "$(sql postgres "SELECT 1 FROM pg_available_extension_versions WHERE name = 'timescaledb' AND version = '$timescale'")" ] || die "this backup was made with TimescaleDB $timescale, which PostgreSQL $runs here does not have. Restore it on the release it is of, $version, and bring TimescaleDB to a newer version there (docker compose exec timescaledb psql -X -U luxswirl -d luxswirl -c 'ALTER EXTENSION timescaledb UPDATE'). Then upgrade. Nothing was changed"
   case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
   # The agent this install runs: the bundled one, or the one on this machine's network.
   agent=luxswirl_agent; [ "$(value BUNDLED_AGENT)" != 0 ] || agent=luxswirl_agent_standalone
@@ -191,7 +193,11 @@ if [ "${1:-}" = restore ]; then
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
   sql "$new" "DROP EXTENSION IF EXISTS timescaledb"
   # TimescaleDB restores into the version the dump was made with.
-  sql "$new" "CREATE EXTENSION timescaledb SCHEMA public VERSION '$(cat "$from/timescaledb-version")'"
+  sql "$new" "CREATE EXTENSION timescaledb SCHEMA public VERSION '$timescale'"
+  # A right on a function of pg_stat_statements names it as its version has it, and PostgreSQL 17
+  # changed one: where the backup is from before that, it is made in the version PostgreSQL 16 has.
+  counted=; [ "${made:-99}" -ge 17 ] || [ "$runs" -lt 17 ] || ! grep -F ' EXTENSION - pg_stat_statements ' <<< "$list" > /dev/null || counted=1
+  [ -z "$counted" ] || sql "$new" "CREATE EXTENSION pg_stat_statements SCHEMA public VERSION '1.10'"
   sql "$new" "SELECT public.timescaledb_pre_restore()" > /dev/null
   if [ "${#owners[@]}" = 0 ]; then
     # Of a release whose server was the superuser, or with an operator's own who is one: all of it is.
@@ -221,6 +227,11 @@ if [ "${1:-}" = restore ]; then
     [ -z "$found" ] || die "code in the backup made functions among TimescaleDB's own as it was restored ($found): somebody has been in the server. Restore an older backup"
   fi
   sql "$new" "SELECT public.timescaledb_post_restore()" > /dev/null || die "TimescaleDB could not end the restore, for the reason above. Where that is a function of its own name that is not its own, somebody has been in the server: restore an older backup"
+  if [ -n "$counted" ]; then
+    rights=$(sql "$new" "SELECT string_agg(format('GRANT EXECUTE ON FUNCTION public.pg_stat_statements_reset TO %s', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END), '; ') FROM pg_proc, aclexplode(proacl) WHERE oid = 'public.pg_stat_statements_reset(oid, oid, bigint)'::regprocedure AND grantee <> proowner")
+    sql "$new" "ALTER EXTENSION pg_stat_statements UPDATE"
+    [ -z "$rights" ] || sql "$new" "$rights"
+  fi
   # A database in use cannot be renamed, and TimescaleDB's own workers use it.
   sql postgres "ALTER DATABASE $new ALLOW_CONNECTIONS false"
   sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$new'" > /dev/null
@@ -290,6 +301,7 @@ if [ "${1:-}" = restore ]; then
   echo "Restored $from. nginx's files from before it are in $kept"
   made=$(entries "as $server" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ (FUNCTION|PROCEDURE|AGGREGATE) (.*) [^ ]+$/\2/p' | tr '\n' ';')
   [ -z "$made" ] || echo "The server's database role made functions in it, and LuxSwirl makes none: ${made%;}. If you did not, somebody has been in the server"
+  [ "$tag" = "$version" ] || echo "It is of LuxSwirl $version, and its database is brought up to $tag. Run ./setup.sh, which does the same for nginx's site"
   ! sed 's/#.*//' nginx/conf.d/luxswirl.conf | tr ';{}' '\n\n\n' | grep -E '^[[:space:]]*set_real_ip_from' >/dev/null || echo "Its nginx site trusts a proxy by address (set_real_ip_from). Run ./setup.sh: it says when a proxy on this machine arrives from another one here"
   exit 0
 fi
@@ -327,8 +339,7 @@ to="$dir/luxswirl-$(date +%Y%m%d-%H%M%S)"
 part="$to.partial"
 mkdir "$part"
 
-# As it is: a newer image, which updates the TimescaleDB in it, is not for a backup to start.
-docker compose up -d --wait --no-recreate timescaledb 2> /dev/null
+./database.sh start || die "the database did not start"
 sql luxswirl "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" > "$part/timescaledb-version"
 # pg_dump warns of circular foreign keys among TimescaleDB's own tables; its documentation says
 # to ignore that. The messages are shown when it fails.

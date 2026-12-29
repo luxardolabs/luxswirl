@@ -89,7 +89,7 @@ x-logging: &logging
 services:
   timescaledb:
     logging: *logging
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:latest-pg18
     container_name: luxswirl_timescaledb${STACK_SUFFIX:-}
     # The newest image of this line has a newer TimescaleDB, and a database keeps the one it was
     # made with until somebody updates it: what TimescaleDB does by itself (deleting old results,
@@ -190,8 +190,11 @@ services:
     # runs inside the container (`docker compose exec timescaledb psql -U luxswirl`).
     expose:
       - "5432"
+    # PostgreSQL 18 keeps its data in 18/docker under this mount. The database an install had on
+    # 16 lies at the top of the same volume, where the image finds it and refuses to start an
+    # empty one beside it: ./setup.sh moves it (./database.sh).
     volumes:
-      - luxswirl_db_data:/var/lib/postgresql/data
+      - luxswirl_db_data:/var/lib/postgresql
     restart: unless-stopped
     oom_score_adj: -500
     networks:
@@ -199,8 +202,16 @@ services:
     # Ready = an authenticated query over TCP. A bare `pg_isready` probes the unix
     # socket, which initdb's temporary server answers before the role and its
     # password exist, so the server would start against a database mid-bootstrap.
+    # A server whose data is elsewhere while this volume holds a database runs beside it, on an
+    # empty one (an image of another PostgreSQL in an override): never ready (1 / 0).
     healthcheck:
-      test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc 'select 1' >/dev/null"]
+      test:
+        - CMD-SHELL
+        - >-
+          PGOPTIONS='-c search_path=pg_catalog,pg_temp' PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc "SELECT 1 / (
+          current_setting('data_directory') = '/var/lib/postgresql/18/docker' OR
+          (pg_stat_file('/var/lib/postgresql/PG_VERSION', true)).size IS NULL AND
+          (pg_stat_file('/var/lib/postgresql/18/docker/PG_VERSION', true)).size IS NULL)::int" >/dev/null
       interval: 10s
       timeout: 5s
       retries: 5
@@ -236,6 +247,10 @@ services:
       # The name uvicorn's command line reads before that one: set here, so no line of the
       # env file can name another peer, however the server is started.
       UVICORN_FORWARDED_ALLOW_IPS: "${FRONT_NGINX_ADDRESS:?run ./setup.sh, or set it beside FRONT_SUBNET in the env file}"
+      # The PostgreSQL of the timescaledb service above. A deploy's migrations refuse a database
+      # that has yet to move to it (./database.sh move), before anything is recreated. A database
+      # of your own, at another address, may be on another.
+      DATABASE__POSTGRES_MAJOR: "18"
     env_file:
       # .env, or .env.<env> where the env file sets ENV=<env>. `make prod-deploy`
       # installs the env file on the node as .env, so .env.prod leaves ENV unset.
@@ -277,6 +292,8 @@ services:
     command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
     environment:
       DATABASE__APP_URL: "${DATABASE__APP_URL:-}"
+      # As the server's above.
+      DATABASE__POSTGRES_MAJOR: "18"
     env_file:
       - .env${ENV:+.${ENV}}
     restart: "no"
@@ -559,13 +576,13 @@ services:
   timescaledb-test:
     logging: *logging
     profiles: ["test"]
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:latest-pg18
     # No container_name and no published port: `make test` (the emitted test block) runs
     # every suite in a compose project of its own, so two runs never collide and the
     # suite reaches the DB by service name on that project's network only.
     # RAM-backed: schema setup is ~200ms per session and the data is meant to die.
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     shm_size: '1gb'
     environment:
       POSTGRES_DB: luxswirl_test

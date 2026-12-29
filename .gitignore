@@ -34,6 +34,9 @@ dist/
 .eggs/
 pip-wheel-metadata/
 
+# database.sh's lock.
+.database.lock
+
 # Virtual environments
 .venv/
 venv/
