@@ -9,7 +9,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import make_url
 from sqlalchemy.exc import ArgumentError
@@ -26,6 +26,12 @@ class DatabaseSettings(BaseSettings):
         default="postgresql+asyncpg://luxswirl:luxswirl@localhost:5432/luxswirl",
         description="Database connection URL",
     )
+    app_url: str = Field(
+        default="",
+        description="The address the server signs in at, where DATABASE__URL is the "
+        "database's superuser: `python -m app.migrate` makes its role. compose.yml "
+        "gives the server this one as its DATABASE__URL",
+    )
     echo: bool = Field(default=False, description="Echo SQL statements")
     pool_size: int = Field(default=20, ge=1, le=100, description="Connection pool size")
     max_overflow: int = Field(
@@ -35,13 +41,15 @@ class DatabaseSettings(BaseSettings):
         default=True, description="Verify connections before use"
     )
 
-    @field_validator("url")
+    @field_validator("url", "app_url")
     @classmethod
-    def validate_url(cls, v: str) -> str:
+    def validate_url(cls, v: str, info: ValidationInfo) -> str:
         """Refuse an address that does not parse, or whose password holds an
         unescaped `@` and so reads as part of the host: a connection would fail
         quoting it. The refusal is raised at import, before the log redactor runs,
         so it quotes nothing of the address."""
+        if not v and info.field_name == "app_url":
+            return v
         try:
             address = make_url(v)
         except ArgumentError, ValueError:
@@ -55,7 +63,7 @@ class DatabaseSettings(BaseSettings):
             )
         if not readable:
             raise ValueError(
-                "DATABASE__URL is not a database address "
+                f"DATABASE__{str(info.field_name).upper()} is not a database address "
                 "(postgresql+asyncpg://user:password@host:5432/name). A password's "
                 "special characters are percent-encoded: @ is %40, : is %3A, / is %2F"
             )

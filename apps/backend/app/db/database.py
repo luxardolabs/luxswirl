@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
-from sqlalchemy import TextClause, text
+from sqlalchemy import NullPool, TextClause, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -167,6 +167,18 @@ async def session_held_to(conditions: Conditions) -> AsyncGenerator[AsyncSession
     async with worker_session() as db:
         hold_to(db, conditions)
         yield db
+
+
+@asynccontextmanager
+async def one_off_session(url: str) -> AsyncGenerator[AsyncSession]:
+    """A session at an address of its own, for a command that signs in as somebody else
+    than the server. The caller commits, and the connection closes with the session."""
+    own = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with AsyncSession(own, expire_on_commit=False) as session:
+            yield session
+    finally:
+        await own.dispose()
 
 
 async def init_db() -> None:
