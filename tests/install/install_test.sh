@@ -325,7 +325,12 @@ on_sixteen() {
   key=$(drive admin "$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)")
   ./setup.sh agent "$key" >/dev/null 2>&1
   drive check
+  # With LuxSwirl stopped, whose own upkeep of the tables can be in the way of a new chunk.
+  docker compose stop luxswirl_server luxswirl_agent 2>/dev/null
   query < "$repo/tests/install/fill.sql" >/dev/null
+  docker compose start luxswirl_server luxswirl_agent 2>/dev/null
+  docker compose restart "$(case "$via" in proxy) echo nginx_proxy;; *) echo nginx;; esac)" 2>/dev/null
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "$earlier did not start again after it was filled"
   [ "$(runs_on)" = 16 ] || fail "$earlier does not run on PostgreSQL 16, so this shows nothing"
 }
 runs_on() { query -c "SELECT current_setting('server_version_num')::int / 10000" </dev/null; }
