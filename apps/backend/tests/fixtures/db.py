@@ -26,16 +26,32 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 
 import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
+from app.db import database
 from app.db.database import AsyncSessionLocal, init_timescale
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 from fixtures._db_url import WORKER_DATABASE_URL
+
+
+@event.listens_for(database.engine.sync_engine, "do_connect")
+def _outlast_a_stall(*args: Any) -> None:
+    """No idle limit on a test's connection. The app's 30 seconds end a request that holds
+    a transaction and does nothing; a test holds one throughout, and on a busy machine it
+    can stand still for longer. Then the server hung up, and the test failed with a
+    `BrokenPipeError` at its next statement."""
+    connect_params = args[3]
+    connect_params["server_settings"] = {
+        **connect_params["server_settings"],
+        "idle_in_transaction_session_timeout": "0",
+    }
+
 
 def _migrate_to_head(url: str) -> None:
     """`alembic upgrade head` against the given database. Sync, so it runs in a

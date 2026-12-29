@@ -459,7 +459,9 @@ services:
     # It loads what the database of an install loads. The suite's workers, each in a database
     # of its own, run more statements than the 5000 an install counts, and one dropped for
     # room is one a test looks for.
-    command: ["postgres", "-c", "shared_preload_libraries=timescaledb,pg_stat_statements", "-c", "pg_stat_statements.max=50000", "-c", "timescaledb.max_background_workers=0"]
+    # log_disconnections says when each session ended and how long it lasted: a test
+    # whose connection was gone reads there whether the server ended it, and why.
+    command: ["postgres", "-c", "shared_preload_libraries=timescaledb,pg_stat_statements", "-c", "pg_stat_statements.max=50000", "-c", "timescaledb.max_background_workers=0", "-c", "log_disconnections=on"]
     # Readiness = an AUTHENTICATED TCP query, never a bare `pg_isready`. With no -h,
     # pg_isready connects over the unix SOCKET — which the postgres entrypoint's temporary
     # initdb server also listens on, BEFORE the role/password exist. A socket probe therefore
