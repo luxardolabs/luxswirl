@@ -270,6 +270,64 @@ def test_no_argument_of_the_call_is_dropped_for_another() -> None:
     assert list_digest(checks) in kept["check_ids"][-1]
 
 
+HOST = "a" * 60 + "." + "b" * 60 + ".registrable.example"
+_LISTS = {f"x{m}": [f"{m}-{n}-" + "v" * 60 for n in range(1500)] for m in range(4)}
+
+
+def _tree(branches: int, levels: int) -> Any:
+    """Objects within objects, none of whose entries is a list's."""
+    if levels == 0:
+        return "v" * 60
+    return {f"k{n}": _tree(branches, levels - 1) for n in range(branches)}
+
+
+@pytest.mark.parametrize("padding", [_tree(8, 4), _LISTS], ids=["tree", "lists"])
+@pytest.mark.parametrize("place", ["before", "after"])
+def test_what_an_update_sets_is_shown_whole_beside_any_padding(
+    padding: Any, place: str
+) -> None:
+    named = {
+        # Each of these is written out in six bytes: no name is longer.
+        "display_name": "\x01" * 255,
+        "target": f"https://{HOST}/moved",
+        "interval_seconds": 61,
+        "timeout_seconds": 11,
+        "retry_attempts": 1,
+        "retry_interval_seconds": 5,
+        "resend_notification_after": 3,
+        "verify_ssl": False,
+    }
+    selector = {"agent_selector": padding}
+    changes = {**selector, **named} if place == "before" else {**named, **selector}
+
+    kept, _ = _row({"check_id": "c" * 36, "changes": changes})
+
+    assert kept["check_id"] == "c" * 36
+    shown = {name: kept["changes"][name] for name in named}
+    assert shown == named | {"target": f"https://{HOST}"}
+    assert "not kept: " in json.dumps(kept["changes"]["agent_selector"])
+
+
+def test_many_other_fields_do_not_hide_the_ones_that_name() -> None:
+    others = {f"k{n}": _tree(4, 2) for n in range(200)}
+
+    kept, _ = _row({"changes": {**others, "target": "https://203.0.113.9"}})
+
+    assert kept["changes"]["target"] == "https://203.0.113.9"
+
+
+def test_a_call_of_long_names_alone_still_leaves_a_row() -> None:
+    """More than any tool takes, so such a call is refused; its row says what it can."""
+    names = ("name", "slug", "id", "target", "url", "hostname", "agent_name")
+    long = {name: f"{name}-" + "\N{SNOWMAN}" * 600 for name in names}
+    arguments = {f"k{n}": {**long, **_tree(50, 1)} for n in range(20)}
+
+    kept, _ = _row({"check_id": "c" * 36, **arguments})
+
+    assert kept["check_id"] == "c" * 36
+    assert len(kept) == 21
+
+
 def test_a_number_json_has_not_loses_no_row() -> None:
     kept, _ = _row({"checks": [{"timeout_seconds": float("nan")}], "n": float("inf")})
 

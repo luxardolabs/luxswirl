@@ -9,6 +9,8 @@ the call acted on: at most it brings the whole row to a barer form, and in each 
 - a list not shown whole says how many entries it had and gives a digest of them all, by
   which a reader proves which list it was; one inside a list with no room for its own is
   covered by the digest of the list around it;
+- what the call itself sets, outside any list, keeps its first fields and all that name
+  something, and a name is shown whole: no column holds one longer than is kept;
 - an entry of a list keeps what names it (its name, id, target), cut to a fixed size;
 - repeats go first, and long texts next.
 """
@@ -32,7 +34,8 @@ NOT_KEPT = "not_kept"
 # How many levels down a row in part is shown: a check's selector, in an import's list,
 # holds lists of its own.
 _LEVELS = 6
-# How many arguments of the call itself are always shown: more than any tool has.
+# How many arguments of the call itself, and how many fields of an object among them (an
+# update's `changes`), are always shown: more than any tool takes.
 _ARGUMENTS = 64
 # What says which check, agent or page an entry is, what tells one from another first.
 _NAMING = (
@@ -76,6 +79,11 @@ class _Form:
     text: int = _ALL
     # A text that names an entry, one that is an entry itself, and an entry's own name.
     naming: int = _ALL
+    # A text that names something outside any list: what the call acts on or sets. Room
+    # for the longest there is, 255 characters, each written out in six bytes.
+    alone: int = 1536
+    # How many levels down such an object shows `_ARGUMENTS` fields whatever is left out.
+    shown_levels: int = 2
     # The entries of a list of plain values, and of any list within another's entry.
     plain: int = _ALL
     nested: int = _ALL
@@ -89,7 +97,7 @@ class _Form:
 # What goes first comes first: repeats, long texts, long lists inside entries, then all
 # of an entry but what names it.
 _FORMS = (
-    _Form(),
+    _Form(alone=_ALL),
     _Form(text=1024),
     _Form(text=256),
     _Form(text=256, nested=64, plain=2000),
@@ -98,6 +106,8 @@ _FORMS = (
     _Form(text=64, naming=64, nested=0, plain=1000, is_bare=True),
     _Form(text=64, naming=64, nested=0, plain=1000, is_named_only=True),
 )
+# What always fits, for a call of more long names than any tool takes.
+_LEAST = replace(_FORMS[-1], alone=64, shown_levels=1)
 
 
 def is_not_kept_note(value: object) -> bool:
@@ -131,8 +141,11 @@ def within_row(
             return kept
     # Still too long in the barest: as many entries of each list as fit, or nearly.
     barest = _FORMS[-1]
+    best = _in_form(arguments, replace(barest, entries=0), read, digest)
+    if best is None:
+        barest = _LEAST
+        best = _in_form(arguments, replace(barest, entries=0), read, digest) or {}
     fewest, most = 0, ROW_LENGTH
-    best = _in_form(arguments, replace(barest, entries=0), read, digest) or {}
     while most - fewest > fewest // 32:
         entries = (fewest + most + 1) // 2
         kept = _in_form(arguments, replace(barest, entries=entries), read, digest)
@@ -283,7 +296,7 @@ class _Cut:
         self._left = ROW_LENGTH
 
     def arguments(self, value: dict[str, object]) -> dict[str, object]:
-        kept, _ = self._object(value, 1, max(self._form.entries, _ARGUMENTS))
+        kept, _ = self._object(value, 1)
         return kept
 
     def _spend(self, value: object) -> None:
@@ -304,10 +317,13 @@ class _Cut:
         if isinstance(value, dict):
             if in_list:
                 return self._entry(value, level)
-            return self._object(value, level, self._form.entries)
+            return self._object(value, level)
         if isinstance(value, list):
             return self._list(value, level, in_list=in_list)
-        shown = self._text(value, self._form.naming if names else self._form.text)
+        limit = self._form.text
+        if names:
+            limit = self._form.naming if in_list else self._form.alone
+        shown = self._text(value, limit)
         self._spend(shown)
         return shown, shown == value
 
@@ -332,12 +348,16 @@ class _Cut:
         return kept.rstrip(" :/.,@[*") + (note or f"... <{len(text)} characters>")
 
     def _object(
-        self, value: dict[str, object], level: int, most: int
+        self, value: dict[str, object], level: int
     ) -> tuple[dict[str, object], bool]:
         """An object that no list holds: every field, in part."""
-        names = []
-        if level <= _LEVELS:
+        names: list[str] = []
+        if level <= self._form.shown_levels:
+            most = max(self._form.entries, _ARGUMENTS)
             names = [n for n in islice(value, most) if self._is_name(n)]
+            names += [n for n in _NAMING if n in value and n not in names]
+        elif level <= _LEVELS:
+            names = [n for n in islice(value, self._form.entries) if self._is_name(n)]
         return self._fields(value, names, level, in_list=False)
 
     def _entry(
