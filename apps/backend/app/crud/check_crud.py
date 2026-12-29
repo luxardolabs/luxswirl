@@ -1017,10 +1017,7 @@ class CheckCRUD:
             clauses.append(Check.tags.op("@>")(cast([tag], ARRAY(String))))
         if search:
             matching = await ids_matching_search(
-                db,
-                select(Check.id, Check.display_name, Check.target).where(*clauses),
-                search,
-                full_target=search_full_target,
+                db, clauses, search, full_target=search_full_target
             )
             # One array, not one parameter an id: a statement takes 32,767.
             clauses.append(

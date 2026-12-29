@@ -175,6 +175,32 @@ def _json_container(raw: str) -> JsonContainer | None:
     return loaded if isinstance(loaded, dict | list) else None
 
 
+def decrypted_text(value: str, fernet: Fernet | None = None) -> str:
+    """A stored `EncryptedString` value in plain text; one stored before encryption as
+    it is. It reads no session, so a caller with many values may run it in a thread.
+    The cipher is the configured key's unless one is given.
+
+    Raises:
+        RuntimeError: See `_refuse_wrong_key`.
+    """
+    try:
+        # Try to decrypt (will fail if plaintext)
+        decrypted = (fernet or _configured_fernet()).decrypt(value.encode())
+        return decrypted.decode()
+    except InvalidToken:
+        # A value stored before encryption reads as it is; one encrypted
+        # under another key is refused.
+        if _is_fernet_token(value):
+            _refuse_wrong_key()
+        return value
+    # swallowed-exceptions: a row we cannot decrypt still has to load —
+    # failing the read would take out every page that touches the table,
+    # and the error is recorded.
+    except Exception:
+        logger.exception("Failed to decrypt field")
+        return value
+
+
 class EncryptedString(TypeDecorator[str]):
     """
     SQLAlchemy type for encrypted string fields.
@@ -258,25 +284,7 @@ class EncryptedString(TypeDecorator[str]):
         """
         if value is None:
             return None
-
-        fernet = self._get_fernet()
-
-        try:
-            # Try to decrypt (will fail if plaintext)
-            decrypted = fernet.decrypt(value.encode())
-            return decrypted.decode()
-        except InvalidToken:
-            # A value stored before encryption reads as it is; one encrypted
-            # under another key is refused.
-            if _is_fernet_token(value):
-                _refuse_wrong_key()
-            return value
-        # swallowed-exceptions: a row we cannot decrypt still has to load —
-        # failing the read would take out every page that touches the table,
-        # and the error is recorded.
-        except Exception:
-            logger.exception("Failed to decrypt field")
-            return value
+        return decrypted_text(value, self._get_fernet())
 
 
 class EncryptedJSON(TypeDecorator[JsonContainer]):

@@ -343,13 +343,7 @@ class CheckResultCRUD:
     async def get_search_text(db: AsyncSession) -> SearchText:
         """What a search of the checks in use matches, as a viewer is shown them:
         read once for the several searches of one page."""
-        return await search_text(
-            db,
-            select(Check.id, Check.display_name, Check.target)
-            .join(Agent, Check.agent_id == Agent.id)
-            .where(_in_use()),
-            full_target=False,
-        )
+        return await search_text(db, [_in_use()], full_target=False)
 
     @staticmethod
     async def _filtered[Q: Select[*tuple[Any, ...]]](
@@ -403,15 +397,10 @@ class CheckResultCRUD:
 
         if search:
             matching = (
-                ids_with_text(searched, search)
+                await ids_with_text(searched, search)
                 if searched is not None
                 else await ids_matching_search(
-                    db,
-                    select(Check.id, Check.display_name, Check.target)
-                    .join(Agent, Check.agent_id == Agent.id)
-                    .where(*conditions),
-                    search,
-                    full_target=search_full_target,
+                    db, conditions, search, full_target=search_full_target
                 )
             )
             # One array, not one parameter an id: a statement takes 32,767.
