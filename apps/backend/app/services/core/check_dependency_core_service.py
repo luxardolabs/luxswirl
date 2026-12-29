@@ -193,6 +193,20 @@ class CheckDependencyCoreService:
         return (await CheckDependencyCRUD.links(db)).moved_up(deleted)
 
     @staticmethod
+    async def hold(
+        db: AsyncSession, check_ids: Collection[UUID], *, in_bulk_write: bool = False
+    ) -> None:
+        """`CheckDependencyCRUD.hold_dependency`, for a write that is refused without it.
+
+        Raises:
+            CheckBusyException: Another write holds one past a request's wait.
+        """
+        if not await CheckDependencyCRUD.hold_dependency(
+            db, check_ids, in_bulk_write=in_bulk_write
+        ):
+            raise CheckBusyException()
+
+    @staticmethod
     async def hold_chained(
         db: AsyncSession, check_ids: Collection[UUID], *, in_bulk_write: bool = False
     ) -> None:
@@ -205,10 +219,9 @@ class CheckDependencyCoreService:
             CheckBusyException: Another write holds one past a request's wait.
         """
         links = await CheckDependencyCRUD.links(db)
-        if not await CheckDependencyCRUD.hold_dependency(
+        await CheckDependencyCoreService.hold(
             db, links.linked(check_ids), in_bulk_write=in_bulk_write
-        ):
-            raise CheckBusyException()
+        )
 
     @staticmethod
     async def hold_for_change(

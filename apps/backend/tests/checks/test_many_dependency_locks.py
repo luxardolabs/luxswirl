@@ -15,7 +15,6 @@ import pytest_asyncio
 from app.core.config import settings
 from app.core.exceptions import CheckBusyException
 from app.core.rate_limit import limiter
-from app.crud import check_dependency_crud
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.db.database import engine
 from app.main import app
@@ -38,9 +37,8 @@ _ALL_HELD = (
     " AND pid = :pid"
 )
 _HELD = text(_ALL_HELD)
-_CHECKS_HELD = text(
-    f"{_ALL_HELD} AND classid::bigint = {check_dependency_crud._CHECK_DEPENDENCY_LOCK_CLASS}"
-)
+# The first key of the lock on a check itself.
+_CHECKS_HELD = text(f"{_ALL_HELD} AND classid::bigint = 1826301561")
 # More than a write holds one by one, each in a slot of its own: 0 to 299.
 MANY = [UUID(int=(7 << 100) | slot) for slot in range(300)]
 

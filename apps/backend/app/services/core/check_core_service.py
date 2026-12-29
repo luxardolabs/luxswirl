@@ -39,7 +39,6 @@ from app.core.synthetic_guard import (
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
-from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.dry_run_crud import DryRunCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
@@ -278,8 +277,7 @@ class CheckCoreService:
             raise CheckBusyException()
         if not await CheckCRUD.hold_synthetic_guard(db, {guarded_agent}):
             raise CheckBusyException()
-        if not await CheckDependencyCRUD.hold_dependency(db, dependency_ids):
-            raise CheckBusyException()
+        await CheckDependencyCoreService.hold(db, dependency_ids)
         locked = await CheckCRUD.hold_rows(
             db, [check_id], for_delete=for_delete, key_share_ids=key_share_ids
         )
@@ -346,10 +344,8 @@ class CheckCoreService:
 
         parent_id = getattr(data, "depends_on_check_id", None)
         # The parent's dependency lock before its row, as a delete of it takes them.
-        if parent_id is not None and not await CheckDependencyCRUD.hold_dependency(
-            db, {parent_id}
-        ):
-            raise CheckBusyException()
+        if parent_id is not None:
+            await CheckDependencyCoreService.hold(db, {parent_id})
         # The parent's row held FOR KEY SHARE before the insert touches the agent's:
         # a delete of the parent's agent (its checks, then its row) waits for this
         # create, or this create for it, never across it; a parent deleted meanwhile
@@ -668,10 +664,8 @@ class CheckCoreService:
         elif agent_id is not None:
             # A check another write moved off the caller's agent meanwhile is
             # no longer under what the caller holds.
-            if parent_ids and not await CheckDependencyCRUD.hold_dependency(
-                db, [check_id, *parent_ids]
-            ):
-                raise CheckBusyException()
+            if parent_ids:
+                await CheckDependencyCoreService.hold(db, [check_id, *parent_ids])
             held = await CheckCRUD.hold_rows(db, [check_id], key_share_ids=parent_ids)
             if not held or check_id not in held or held[check_id].agent_id != agent_id:
                 raise CheckBusyException()
@@ -1083,10 +1077,7 @@ class CheckCoreService:
                         )
                         if check.check_type != SYNTHETIC
                     ]
-                if not await CheckDependencyCRUD.hold_dependency(
-                    db, removable, in_bulk_write=True
-                ):
-                    raise CheckBusyException()
+                await CheckDependencyCoreService.hold(db, removable, in_bulk_write=True)
                 moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
                     db, removable
                 )
