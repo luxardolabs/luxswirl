@@ -223,11 +223,21 @@ A call with no accepted token gets `401` with a `WWW-Authenticate: Bearer` chall
 
 ## Audit log
 
-Every call is recorded, whether it succeeded, failed or was refused, a prompt taken (`prompt:triage_outage`) and a resource read (`resource:check`) among them: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a call over 64 KiB kept in part with a count of what was left out, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
+Every call is recorded, whether it succeeded, failed or was refused, a prompt taken (`prompt:triage_outage`) and a resource read (`resource:check`) among them: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a call over 64 KiB kept in part, as below, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
 
 | Where                                                  | Who        | What it shows                                                                                                                                                                         |
 | ------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Settings** → **API Activity** → **MCP tool calls**   | Admins     | Every user's calls, filtered by window (1, 7, 30 or 90 days), tool, user, token and outcome (succeeded, failed, denied). The details button opens a call's masked arguments and error |
 | **My Account** → **API Activity** → **MCP tool calls** | Every user | The calls made with their own tokens, never anyone else's                                                                                                                             |
+
+Of a call whose arguments pass 64 KiB, the row keeps what says which check, agent or page each entry is (its name, id and target) before the rest of it, and a `<not kept: ...>` note stands where something was left out:
+
+| The note says                     | Which means                                                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `1999 repeats`                    | The list named entries more than once: each is shown once                                                        |
+| `8400 entries, 336000 characters` | That many more entries, each different, did not fit                                                              |
+| `sha256 of the list 5f2c...`      | The digest of the whole list, as the log masks it, repeats aside: a list that gives the same one is the one sent |
+
+To check a list of ids against a digest, write them one a line in lower case and run `LC_ALL=C sort -u ids.txt | sha256sum`.
 
 The tool's response is not kept, only whether it succeeded.

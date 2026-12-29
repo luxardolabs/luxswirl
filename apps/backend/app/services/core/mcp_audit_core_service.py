@@ -20,7 +20,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.audit_row_budget import is_not_kept_note, within_row
+from app.core.audit_row_budget import NOT_KEPT, is_not_kept_note, within_row
 from app.core.credential_mask import (
     KeyNames,
     mask_credentials,
@@ -89,12 +89,14 @@ _NAMES_A_PLACE = re.compile(r"://|\.|:\d+\b")
 _SCRIPT_SIZE = re.compile(r"<\d+ characters>")
 
 
-def masked_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+def masked_arguments(
+    arguments: dict[str, Any], *, digest: bool = True
+) -> dict[str, Any]:
     """A tool call's arguments as the audit log keeps them: every credential masked,
     keys included, every string under a key naming a secret hidden, a notification
     provider's config by its fields known to hold no secret, each string cut to
     `ARGUMENT_LENGTH`, a synthetic script by its size alone, and the whole to
-    `ROW_LENGTH`, saying what was left out.
+    `ROW_LENGTH`, saying what was left out, with a `digest` of a list that lost entries.
 
     This can take a second over a MiB of short strings: callers on the event loop run it
     through `_audited_off_the_loop`.
@@ -107,7 +109,8 @@ def masked_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
                 key, value, names, secret_value and key == "value"
             )
             for key, value in arguments.items()
-        }
+        },
+        digest=digest,
     )
 
 
@@ -206,14 +209,26 @@ def _kept_left_out(item: object) -> str:
     return f"headers.{_kept_header(header)}" if header != text else _sized(text)
 
 
+def _kept_config(config: object) -> object:
+    """A provider's config as a row keeps it, its note of what was left out with it."""
+    shown = audited_provider_config(config)
+    if isinstance(config, dict) and isinstance(shown, dict):
+        note = config.get(NOT_KEPT)
+        if is_not_kept_note(note):
+            return shown | {NOT_KEPT: note}
+    return shown
+
+
 def _sized(text: str) -> str:
     return f"<{len(text)} characters>"
 
 
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
-    if is_size_alone(value) or is_not_kept_note(value):
-        return value
     name = storable_text(key) if isinstance(key, str) else ""
+    # A note stands last in a list or under its own name; anywhere else it is a value.
+    is_note = is_not_kept_note(value) and (key is None or name.startswith(NOT_KEPT))
+    if is_note or is_size_alone(value):
+        return value
     if name == "script_code":
         # Masked again on read: a size already recorded is kept, not re-measured.
         if isinstance(value, str):
@@ -225,7 +240,7 @@ def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object
         # What a check sends: any part of it can be a credential.
         return value if _SCRIPT_SIZE.fullmatch(value) else f"<{len(value)} characters>"
     if name == "config":
-        value = audited_provider_config(value)
+        value = _kept_config(value)
     elif name in URL_FIELDS:
         # Outside its config (a client that sent the fields unnested), still a URL
         # whose path can be the credential.
@@ -388,9 +403,12 @@ class MCPAuditCoreService:
             return None
         call, username, token_name = found
         # Cut first: a row from before rows had a budget can be a MiB, and masking one
-        # takes seconds of a thread name lookups share, with this transaction open.
+        # takes seconds of a thread name lookups share, with this transaction open. No
+        # digest is made here: what is cut is not masked yet by today's rules.
         arguments = await asyncio.to_thread(
-            lambda: masked_arguments(within_row(call.arguments or {}))
+            lambda: masked_arguments(
+                within_row(call.arguments or {}, digest=False), digest=False
+            )
         )
         error = call.error_message
         kept = _kept(error) if error else None

@@ -51,11 +51,12 @@ def test_a_long_list_the_tool_names_is_kept_in_part() -> None:
     kept = masked_arguments(_import(280))
 
     assert _length(kept) <= budget.ROW_LENGTH
-    # What is small beside the list is all there, and the list's first entries.
+    # What is small beside the list is all there, and the name of every entry.
     assert kept["agent_id"] == "0199aaaa-0000-7000-8000-000000000001"
     assert kept["mode"] == "skip"
-    assert kept["checks"][0]["name"] == "check-0"
-    assert budget.is_not_kept_note(kept["checks"][-1]), kept["checks"][-1]
+    names = [entry["name"] for entry in kept["checks"]]
+    assert names == [f"check-{n}" for n in range(280)]
+    assert any("not_kept" in entry for entry in kept["checks"])
     assert _length(kept) > budget.ROW_LENGTH // 2
 
 
