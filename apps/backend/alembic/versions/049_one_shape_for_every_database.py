@@ -9,8 +9,10 @@ runs it again. It keeps two things of the old one:
   not the ones of the models, which a later migration or a comparison looks for.
 
 Only the old form is changed: a database that has not got it is left as it is, and no
-row is read or written. The downgrade leaves both as they are now: the release before
-reads neither.
+row is read or written. Each change takes the whole of its table for a moment, and is a
+transaction of its own, so that no request that uses two of the tables crosses with it;
+a run that ends between two leaves the rest to the next one. The downgrade leaves both
+as they are now: the release before reads neither.
 
 Revision ID: c8b05e2d9f41
 Revises: a4d7183f6e2c
@@ -127,6 +129,11 @@ _SEEN = ("first_seen", "last_seen")
 
 
 def upgrade() -> None:
+    with op.get_context().autocommit_block():
+        _change_old_form()
+
+
+def _change_old_form() -> None:
     connection = op.get_bind()
     defaults = {
         row.column_name: row.column_default

@@ -6,6 +6,8 @@ The schema is **owned by Alembic** — the baseline `apps/backend/alembic/versio
 
 Migrations run with the server's field-encryption key: `SECURITY__FIELD_ENCRYPTION_KEY` is a required setting, read by `alembic/env.py` as by the server, so a revision that reads or writes an encrypted column (`checks.check_config`, `maintenance_jobs.params`) sees what the server sees. Revision `609ddde70f0b` applies the closed-set fix-up of `c24bfe691550` to the check configs that revision could not read without the key, and refuses to run with no key while any config is encrypted.
 
+`alembic/env.py` runs each revision in a transaction of its own (`transaction_per_migration`), since the server of the release before answers meanwhile: a lock kept into the next revision, on another table, deadlocks with a request that takes the two the other way round. A statement waits 500 ms for a lock, less than PostgreSQL's `deadlock_timeout`; past it the revision is undone, the requests behind it go on, and it is run again, for up to 5 minutes. A revision that changes several tables a request also uses (049) does it in `autocommit_block()`, each change checked first, so that it holds one table at a time and may be run again from any point.
+
 ## Overview
 
 LuxSwirl uses **TimescaleDB** (PostgreSQL extension) for time-series storage. The relevant tables fall into two groups:

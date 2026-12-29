@@ -4,20 +4,23 @@ later one has, and changes nothing in one that has them already."""
 from __future__ import annotations
 
 import importlib.util
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+import pytest_asyncio
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.core.datetime_utils import utc_now
+from app.db.database import engine
 from app.models.agent_model import Agent
 from app.models.base_model import Base
 from app.models.check_result_model import CheckResult
 from fixtures.factories import make_agent, make_check, make_check_result
-from sqlalchemy import CheckConstraint, event, func, select, text
+from sqlalchemy import CheckConstraint, Connection, event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -39,11 +42,12 @@ def _migration() -> ModuleType:
 
 
 async def _upgrade(db: AsyncSession) -> list[str]:
-    """Run it; the statements it changed the database with."""
+    """Run it on a connection of its own, as alembic does, since it commits each change;
+    the statements it changed the database with."""
+    await db.commit()
     changes: list[str] = []
 
-    def run(session: Any) -> None:
-        connection = session.connection()
+    def run(connection: Connection) -> None:
 
         def note(*args: Any) -> None:
             if args[2].startswith("ALTER"):
@@ -51,13 +55,26 @@ async def _upgrade(db: AsyncSession) -> list[str]:
 
         event.listen(connection, "before_cursor_execute", note)
         try:
-            with Operations.context(MigrationContext.configure(connection)):
+            context = MigrationContext.configure(connection)
+            with Operations.context(context), context.begin_transaction():
                 _migration().upgrade()
         finally:
             event.remove(connection, "before_cursor_execute", note)
 
-    await db.run_sync(run)
+    async with engine.connect() as connection:
+        await connection.run_sync(run)
     return changes
+
+
+@pytest_asyncio.fixture
+async def committed(worker_db: Any) -> AsyncIterator[AsyncSession]:
+    """A session whose commits are real; the schema is today's again after the test."""
+    async with worker_db() as db:
+        try:
+            yield db
+        finally:
+            await db.rollback()
+            await _upgrade(db)
 
 
 async def _names(db: AsyncSession) -> set[tuple[str, str]]:
@@ -91,7 +108,10 @@ async def _made_by_1_0_21(db: AsyncSession) -> None:
         await db.execute(text(f"ALTER TABLE {table} RENAME CONSTRAINT {new} TO {old}"))
 
 
-async def test_a_database_made_by_1_0_21_is_as_every_other(db: AsyncSession) -> None:
+async def test_a_database_made_by_1_0_21_is_as_every_other(
+    committed: AsyncSession,
+) -> None:
+    db = committed
     today = await _names(db)
     agent = make_agent()
     db.add(agent)
@@ -130,7 +150,8 @@ async def test_a_database_made_by_1_0_21_is_as_every_other(db: AsyncSession) -> 
     assert await _upgrade(db) == []
 
 
-async def test_a_database_of_today_is_left_alone(db: AsyncSession) -> None:
+async def test_a_database_of_today_is_left_alone(committed: AsyncSession) -> None:
+    db = committed
     before = await _names(db)
 
     assert await _upgrade(db) == []
@@ -140,8 +161,9 @@ async def test_a_database_of_today_is_left_alone(db: AsyncSession) -> None:
 
 
 async def test_one_with_part_of_the_old_form_has_that_part_changed(
-    db: AsyncSession,
+    committed: AsyncSession,
 ) -> None:
+    db = committed
     today = await _names(db)
     await db.execute(text("ALTER TABLE jobs RENAME CONSTRAINT pk_jobs TO jobs_pkey"))
 

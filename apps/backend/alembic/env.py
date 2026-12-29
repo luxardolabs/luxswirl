@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 
 from alembic import context
 from app.core.config import settings
@@ -12,8 +13,9 @@ from app.core.logging_options import logging_options
 # Base.metadata, which autogenerate compares against.
 from app.models import Base
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_engine_from_config
 from sqlalchemy.sql.schema import SchemaItem
 
@@ -30,6 +32,18 @@ configure_logging(**logging_options())
 target_metadata = Base.metadata
 
 logger = logging.getLogger(__name__)
+
+# How long a statement of a migration waits for a lock. The server of the release
+# before answers while the deploy migrates, and every request that needs the table
+# queues behind the wait. It is shorter than PostgreSQL's deadlock_timeout (1 s), so in
+# a crossing it is the migration that gives way, before a request is ended for it.
+_LOCK_WAIT = "500ms"
+# How long after the first lock it did not get a run still tries again, and the pause
+# before each try, in which the requests that queued go on.
+_KEEP_TRYING_SECONDS = 300.0
+_PAUSE_SECONDS = 0.5
+# PostgreSQL's lock_not_available and deadlock_detected.
+_NO_LOCK = frozenset({"55P03", "40P01"})
 
 
 def include_object(
@@ -85,6 +99,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        transaction_per_migration=True,
         include_object=include_object,
         compare_type=True,
         compare_server_default=True,
@@ -95,10 +110,39 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    """Run migrations using the given sync connection."""
+    """Run migrations using the given sync connection, beside a server that answers.
+
+    A revision that does not get a lock in time is undone, lets the requests that
+    queued behind it go, and is run again; the ones before it are done, and stay.
+    """
+    connection.execute(text(f"SET lock_timeout = '{_LOCK_WAIT}'"))
+    connection.commit()
+    give_up_at: float | None = None
+    while True:
+        try:
+            _run_migrations_once(connection)
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) not in _NO_LOCK:
+                raise
+            now = time.monotonic()
+            give_up_at = give_up_at or now + _KEEP_TRYING_SECONDS
+            if now >= give_up_at:
+                raise
+            connection.rollback()
+            logger.warning("A table is in use: the migration is tried again")
+            time.sleep(_PAUSE_SECONDS)
+        else:
+            return
+
+
+def _run_migrations_once(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
+        # A lock is held to the end of its transaction. Kept into the next revision,
+        # on another table, it crosses with a request that takes the two the other
+        # way round, so each revision is a transaction of its own.
+        transaction_per_migration=True,
         include_object=include_object,
         compare_type=True,
         compare_server_default=True,
