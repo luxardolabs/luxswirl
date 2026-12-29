@@ -15,8 +15,8 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from app.core import display_settings
 from app.core.config import settings
+from app.core.display_settings import current_display_settings, update_display_settings
 from app.core.rate_limit import limiter
 from app.crud.session_crud import SessionCRUD
 from app.main import app
@@ -44,14 +44,12 @@ THIEFS = "Th1ef-Chosen!Pass-1"
 def signed_in_only(monkeypatch: pytest.MonkeyPatch) -> object:
     monkeypatch.setattr(settings.security, "auth_enabled", True)
     # As the defaults have it, whatever an earlier test left in memory.
-    monkeypatch.setattr(
-        display_settings,
-        "_current",
-        display_settings.DisplaySettings(time_format="24h"),
-    )
+    before = current_display_settings()
+    update_display_settings(time_format="24h")
     limiter.reset()
     yield
     limiter.reset()
+    update_display_settings(time_format=before.time_format)
 
 
 # What each writes with a form it takes: ME is the signed-in admin.
