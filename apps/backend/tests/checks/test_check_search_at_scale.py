@@ -10,7 +10,6 @@ import threading
 from typing import Any
 
 import pytest
-from app.core import encrypted_types
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from cryptography.fernet import Fernet
@@ -21,26 +20,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.integration
 
 
-class _Watched:
-    """The cipher, noting the thread of each value it decrypts."""
-
-    def __init__(self, cipher: Fernet, threads: list[int]) -> None:
-        self._cipher = cipher
-        self._threads = threads
-
-    def decrypt(self, value: bytes) -> bytes:
-        self._threads.append(threading.get_ident())
-        return self._cipher.decrypt(value)
-
-    def encrypt(self, value: bytes) -> bytes:
-        return self._cipher.encrypt(value)
-
-
 @pytest.fixture
 def decrypted_on(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The thread of each value decrypted."""
     threads: list[int] = []
-    cipher = _Watched(encrypted_types._configured_fernet(), threads)
-    monkeypatch.setattr(encrypted_types, "_configured_fernet", lambda: cipher)
+    decrypt = Fernet.decrypt
+
+    def noted(self: Fernet, *args: Any, **kw: Any) -> bytes:
+        threads.append(threading.get_ident())
+        return decrypt(self, *args, **kw)
+
+    monkeypatch.setattr(Fernet, "decrypt", noted)
     return threads
 
 
