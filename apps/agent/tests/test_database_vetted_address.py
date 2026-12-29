@@ -39,8 +39,9 @@ Serve = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable[None]]
 
 
 @pytest.fixture(autouse=True)
-def _default_policy() -> None:
-    _ssrf_policy.apply_server_policy({"block_private_networks": False})
+def _default_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Private networks allowed, and again after a test that has them blocked."""
+    monkeypatch.setitem(_ssrf_policy._policy, "block_private_networks", False)
 
 
 class Names:
