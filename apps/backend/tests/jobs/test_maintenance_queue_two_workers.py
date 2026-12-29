@@ -2,7 +2,7 @@
 
 A claim skips a row another session holds. While one server held the oldest job, about
 to find that its params do not decrypt, another server's claim ran the job behind it.
-Claims now wait for each other, and a cancel, which holds a row and no claim, does not
+Claims wait for each other, and a cancel, which holds a row and no claim, does not
 hold them up.
 """
 
