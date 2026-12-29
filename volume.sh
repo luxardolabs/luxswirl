@@ -76,8 +76,9 @@ find_volume
 project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$db")
 # What runs now, and is started again when this ends early or has copied.
 ran=$(docker ps --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.oneoff=False --format '{{.Label "com.docker.compose.service"}}')
+# Stopped whole first: compose starts none that is still stopping, as a Ctrl-C can leave one.
 # shellcheck disable=SC2086  # a list of services
-start_again() { [ -z "$ran" ] || docker compose start $ran; }
+start_again() { [ -z "$ran" ] || { docker compose stop -t 600 $ran 2> /dev/null; docker compose start $ran; }; }
 # Under another name until it is whole, so a copy that failed is never taken for one.
 part=
 [ "$what" != copy ] || { mkdir "$dir.partial"; part="$dir.partial"; }
