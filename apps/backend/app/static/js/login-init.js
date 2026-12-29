@@ -71,8 +71,5 @@ initLogo('canvas-container', loginPreset, {
 // Initialize CSS glow
 updateCSSGlow();
 
-// TODO: Add Easter egg keyboard combo to show controls later
-// Example: Konami code or Ctrl+Shift+L
-
 // Canvas size: 1400x1200 (configurable via canvasWidth/canvasHeight)
 // Position: Moved up 200px from center for better composition with login form

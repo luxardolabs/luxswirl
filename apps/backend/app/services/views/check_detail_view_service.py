@@ -39,10 +39,6 @@ from app.services.core.maintenance_window_core_service import (
 )
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.views._heartbeat_address import address_calls
-from app.shared.logger import get_logger
-
-logger = get_logger("luxswirl.web.services.check_detail")
-
 
 # The certificate card's classes and label for each ssl_expiry_fields state. An
 # unreadable expiry is grey "Unknown", never the green of a valid certificate.
@@ -624,11 +620,6 @@ class CheckDetailViewService:
 
         # Create 30-minute status bar (30 bars, one per minute)
         # Always fetch raw data for last 30 minutes regardless of time range
-        # TODO: Investigate why bars are not showing gray for minutes without data
-        #       - Template syntax changed to use `is none` and `bar['success']`
-        #       - Python logic creates `{"success": None, ...}` for empty minutes
-        #       - Need to verify actual rendered HTML/CSS classes and Jinja2 template caching
-        #       - See CHANGELOG.md Known Issues section for full investigation status
         now = utc_now()
         minute_bars = []
 
@@ -679,15 +670,6 @@ class CheckDetailViewService:
                     "minutes_ago": minute_offset,
                 }
                 minute_bars.append(bar)
-                logger.info(
-                    "Minute bar built",
-                    extra={
-                        "minute_offset": minute_offset,
-                        "all_success": all_success,
-                        "success_type": type(all_success).__name__,
-                        "result_count": len(results_in_minute),
-                    },
-                )
             else:
                 # No data for this minute - show as unknown
                 bar = {
@@ -698,30 +680,6 @@ class CheckDetailViewService:
                     "minutes_ago": minute_offset,
                 }
                 minute_bars.append(bar)
-                logger.info(
-                    "Minute bar with no data",
-                    extra={
-                        "minute_offset": minute_offset,
-                        "success": None,
-                        "result_count": 0,
-                    },
-                )
-
-        logger.info(
-            "Total bars created",
-            extra={"bar_count": len(minute_bars)},
-        )
-        none_bars = [b for b in minute_bars if b["success"] is None]
-        true_bars = [b for b in minute_bars if b["success"] is True]
-        false_bars = [b for b in minute_bars if b["success"] is False]
-        logger.info(
-            "Bar breakdown",
-            extra={
-                "none_count": len(none_bars),
-                "true_count": len(true_bars),
-                "false_count": len(false_bars),
-            },
-        )
 
         current = await CheckResultCoreService.get_current_results_batch(db, [check_id])
 

@@ -224,9 +224,9 @@ class WebAuthViewService:
         """
         Get user's active sessions formatted for web UI.
 
-        No web surface renders these yet — the shaping lives here unwired,
-        waiting on a sessions page (the is_current flag below is what is
-        missing). The API's own listing is separate and does its own shaping.
+        No web surface renders these yet: the shaping lives here unwired,
+        waiting on a sessions page. The API's own listing is separate and does
+        its own shaping.
 
         Args:
             db: Database session
@@ -245,7 +245,6 @@ class WebAuthViewService:
                 "created_at": session.created_at,
                 "last_activity_at": session.last_activity_at or session.created_at,
                 "expires_at": session.expires_at,
-                "is_current": False,  # TODO: Compare with current token
             }
             for session in sessions
         ]
