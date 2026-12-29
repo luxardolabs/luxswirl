@@ -21,8 +21,8 @@ one is blocked, and a database URL whose hosts could be read two ways, or that n
 more than `MAX_TARGET_HOSTS` hosts. A unix socket a PostgreSQL URL names is this host's own,
 so it is refused with private networks.
 
-An IPv6 address that carries an IPv4 one (:data:`_IPV4_CARRIERS`) is judged as
-that IPv4 address too: a translator on the network takes it there.
+An IPv6 address that carries an IPv4 one (:data:`_IPV4_CARRIERS`, or an ISATAP interface
+id) is judged as that IPv4 address too: a translator on the network takes it there.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ CLOUD_METADATA_NETWORKS = [
     ipaddress.ip_network("168.63.129.16/32"),  # Azure WireServer (VM agent channel)
     ipaddress.ip_network("fd20:ce::254/128"),  # Google Compute Engine metadata, IPv6
     ipaddress.ip_network("fd00:a9fe:a9fe::1/128"),  # Akamai / Linode Metadata API, IPv6
+    ipaddress.ip_network("fd00:c1::a9fe:a9fe/128"),  # Oracle Cloud metadata, IPv6
 ]
 
 # Private and internal networks — where most self-hosted targets live, and the
@@ -349,15 +350,22 @@ _IPV4_CARRIERS: tuple[tuple[ipaddress.IPv6Network, tuple[_Reader, ...]], ...] = 
     (ipaddress.IPv6Network("2001::/32"), (_bits(64, 32), _inverted(_LOW32))),
 )
 
+# An ISATAP interface id (RFC 5214): these 32 bits, then an IPv4 address, under whatever
+# /64 its router serves, which takes a packet for it to that address.
+_ISATAP_IDS = frozenset({0x00005EFE, 0x02005EFE})
+_id_word = _bits(32, 32)
+
 
 def carried_ipv4(
     ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> list[ipaddress.IPv4Address]:
-    """Every IPv4 address an IPv6 one carries (:data:`_IPV4_CARRIERS`)."""
+    """Every IPv4 address an IPv6 one carries (:data:`_IPV4_CARRIERS`, and an ISATAP
+    interface id's)."""
     if not isinstance(ip, ipaddress.IPv6Address):
         return []
     value = int(ip)
-    return [
+    isatap = [_LOW32(value)] if _id_word(value) in _ISATAP_IDS else []
+    return [ipaddress.IPv4Address(carried) for carried in isatap] + [
         ipaddress.IPv4Address(read(value))
         for carrier, readers in _IPV4_CARRIERS
         if ip in carrier
@@ -373,14 +381,21 @@ def network_cloud_metadata_overlap(
     Directly, or through the part of an IPv6 network that carries IPv4
     addresses (:data:`_IPV4_CARRIERS`): over such a part, each way of reading
     the IPv4 address gives one contiguous range, read from its first and last
-    address.
+    address. ISATAP ids are read in a network of one id at most, /96 or smaller:
+    every wider one holds some, as every /64 there is does.
     """
     for blocked in CLOUD_METADATA_NETWORKS:
         if network.version == blocked.version and network.overlaps(blocked):
             return blocked
     if not isinstance(network, ipaddress.IPv6Network):
         return None
-    for carrier, readers in _IPV4_CARRIERS:
+    carriers = list(_IPV4_CARRIERS)
+    if (
+        network.prefixlen >= 96
+        and _id_word(int(network.network_address)) in _ISATAP_IDS
+    ):
+        carriers.append((network, (_LOW32,)))
+    for carrier, readers in carriers:
         if not network.overlaps(carrier):
             continue
         first = max(int(network.network_address), int(carrier.network_address))
