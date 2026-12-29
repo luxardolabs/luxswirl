@@ -77,6 +77,11 @@ async def _nap(db: AsyncSession, table: str, seconds: float) -> None:
     await _run(db, f"SELECT pg_sleep({seconds}) FROM {table}")
 
 
+async def _afresh(db: AsyncSession) -> None:
+    """The page shows the first few alone, and other tests ran slower statements here."""
+    await StatementStatsCRUD.reset(db, await StatementStatsCRUD.support(db))
+
+
 async def _shown(db: AsyncSession, sort: StatementSort = StatementSort.MEAN) -> str:
     stats = await StatementStatsCoreService.overview(db, sort, limit=50_000)
     return "\n".join(row.statement for row in stats.statements)
@@ -85,6 +90,7 @@ async def _shown(db: AsyncSession, sort: StatementSort = StatementSort.MEAN) -> 
 async def test_the_slowest_statement_is_shown_with_its_figures(
     admin: AsyncClient, db: AsyncSession
 ) -> None:
+    await _afresh(db)
     for _ in range(3):
         await _nap(db, "nap", 0.1)
     stats = await StatementStatsCoreService.overview(db, StatementSort.MEAN)
@@ -138,7 +144,7 @@ TAKEN_OUT = {
 async def test_what_the_server_keeps_of_a_command_is_not_shown(
     db: AsyncSession, typed: str, shown: str
 ) -> None:
-    await StatementStatsCRUD.reset(db, await StatementStatsCRUD.support(db))
+    await _afresh(db)
     await (await db.connection()).exec_driver_sql(typed)
     support = await StatementStatsCRUD.support(db)
     kept = await StatementStatsCRUD.slowest(db, support, StatementSort.MEAN, 50_000)
@@ -288,6 +294,7 @@ async def test_the_page_asks_for_them(admin: AsyncClient) -> None:
 async def test_a_long_statement_opens_whole(
     admin: AsyncClient, db: AsyncSession
 ) -> None:
+    await _afresh(db)
     columns = ", ".join(f"one + {n} AS column_{n}" for n in range(20))
     await _run(db, "CREATE TEMP TABLE long_one AS SELECT 1 AS one")
     await _run(db, f"SELECT pg_sleep(0.3), {columns} FROM long_one")
@@ -303,12 +310,16 @@ async def test_the_page_says_what_the_figures_leave_out(
     admin: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A server that ran out of room, and a role of an operator's own server."""
+    support, since = StatementStatsCRUD.support, StatementStatsCRUD.counted_since
+
+    async def _kept_all(db: AsyncSession, there: StatementSupport) -> CountedSince:
+        return (await since(db, there))._replace(dropped=0)
+
+    monkeypatch.setattr(StatementStatsCRUD, "counted_since", _kept_all)
     whole = (await admin.get(STATEMENTS)).text
     notes = ("ran out of room", "pg_read_all_stats", "pg_stat_statements_reset</code>")
     assert RESET in whole
     assert not any(note in whole for note in notes)
-
-    support, since = StatementStatsCRUD.support, StatementStatsCRUD.counted_since
 
     async def _less(db: AsyncSession) -> StatementSupport:
         return (await support(db))._replace(may_reset=False, reads_all=False)
@@ -379,6 +390,7 @@ async def test_it_is_read_and_reset_in_whatever_schema_it_sits(
     await _run(db, "DROP EXTENSION pg_stat_statements")
     await _run(db, f'CREATE SCHEMA "{schema}"')
     await _run(db, f'CREATE EXTENSION pg_stat_statements SCHEMA "{schema}"')
+    await _afresh(db)
     await _nap(db, "elsewhere", 0.1)
     assert "elsewhere" in await _says(admin)
     assert (await admin.post(RESET)).status_code == 200
