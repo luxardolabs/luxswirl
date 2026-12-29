@@ -89,3 +89,24 @@ class MaintenanceReport(BaseSchema):
         if self.skipped is not None:
             output["skipped"] = self.skipped
         return output
+
+
+class TableWaste(BaseSchema):
+    """The space one table's dead rows took, day by day."""
+
+    table: str
+    # Its place among the tables measured, which its color and marker follow, so a
+    # table keeps both whichever others are drawn.
+    place: int
+    # The most of the day's runs, as each found it; None on a day with none.
+    wasted_mb: list[float | None]
+
+
+class MaintenanceTrend(BaseSchema):
+    """What the maintenance jobs' stored runs say of each day, oldest first."""
+
+    days: list[str]
+    ran: list[bool]
+    tables: list[TableWaste]
+    given_back_mb: list[float]
+    given_back_full_mb: list[float]

@@ -286,6 +286,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Initialize scheduler default job configurations
     async with worker_session() as db:
         await init_scheduler_defaults(db)
+        await SettingsCoreService.apply_maintenance_interval(db)
     logger.info("Scheduler defaults initialized")
 
     # Start background tasks

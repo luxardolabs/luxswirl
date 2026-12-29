@@ -315,7 +315,7 @@ New checks inherit these; existing checks are unchanged and users can override p
 
 ### Database Defaults
 
-**Category:** `database` — retention, compression and the full vacuum's hours.
+**Category:** `database` — retention, compression, how often maintenance runs and the full vacuum's hours.
 
 - **Check Results Retention (days)** (`database.retention_days`, int) — Default **90**, or `SERVER__DEFAULT_RETENTION_DAYS` where it is set; range 7–3650.
 - **Compress After (days)** (`database.compress_after_days`, int) — Default **7**, range 1–365.
@@ -323,6 +323,7 @@ New checks inherit these; existing checks are unchanged and users can override p
 - **Notification Logs Retention (days)** (`database.notification_logs_retention_days`, int) — Default **90**, range 0–3650; 0 keeps all. Applied by the daily **Cleanup Old Notification Logs** job.
 - **Hourly Aggregates Retention (days)** (`database.hourly_aggregate_retention_days`, int) — Default **365**, range 90–1825: a status page's 90-day uptime is counted from them.
 - **Daily Aggregates Retention (days)** (`database.daily_aggregate_retention_days`, int) — Default **1825**, range 90–3650.
+- **Database Maintenance Interval (hours)** (`database.maintenance_interval_hours`, int) — Default **0**, range 0–168. How often the **Database Maintenance** scheduler job runs; 0 leaves it to the server's `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` (24). A value set here takes effect at once and wins over the variable, at every restart too, until it is reset.
 - **Full Vacuum Start Hour** (`database.full_vacuum_start_hour`, int) — Default **2**, range 0–23, in the Default Timezone. From when the **Full Vacuum** scheduler job, off by default, may run ([Database Health](database-health.md#maintenance-jobs)).
 - **Full Vacuum Window (hours)** (`database.full_vacuum_hours`, int) — Default **2**, range 1–24.
 

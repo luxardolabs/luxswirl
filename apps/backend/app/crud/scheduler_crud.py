@@ -174,6 +174,30 @@ class JobExecutionCRUD:
         return list(result.scalars().all())
 
     @staticmethod
+    async def outputs_since(
+        db: AsyncSession, job_keys: Collection[str], since: datetime
+    ) -> list[tuple[str, datetime, dict[str, Any]]]:
+        """What the runs of these jobs started since then answered, oldest first: each
+        one's job, start and output. One with none (still going, or failed) is left
+        out."""
+        # unbounded-reads: bounded by the window: a job runs at most every half hour
+        result = await db.execute(
+            select(JobExecution.job_key, JobExecution.started_at, JobExecution.output)
+            .where(
+                JobExecution.job_key.in_(job_keys),
+                JobExecution.started_at >= since,
+                JobExecution.output.is_not(None),
+            )
+            .order_by(JobExecution.started_at)
+        )
+        # An output may be stored as JSON's null.
+        return [
+            (job_key, started_at, output)
+            for job_key, started_at, output in result
+            if output is not None
+        ]
+
+    @staticmethod
     async def delete_before(db: AsyncSession, cutoff_date: datetime) -> int:
         """
         Delete job execution records older than cutoff date; one of a run still

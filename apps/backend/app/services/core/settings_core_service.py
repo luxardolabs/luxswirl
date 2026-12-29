@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.config import settings
+from app.core.datetime_utils import utc_now
 from app.core.default_settings import (
     DEFAULT_SETTINGS,
     UNLISTED_SETTING_KEYS,
@@ -24,8 +25,13 @@ from app.core.display_settings import update_display_settings
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.rate_limit import current_rate_limits, update_rate_limits
 from app.core.rate_limit_format import check_rate_limit
+from app.crud.scheduler_crud import JobConfigurationCRUD
 from app.crud.setting_crud import SettingCRUD
 from app.crud.timescale_crud import TimescaleCRUD
+from app.db.defaults.scheduler_templates import (
+    MAINTENANCE_INTERVAL_SECONDS,
+    MAINTENANCE_JOB,
+)
 from app.models.enum_model import SettingValueType
 from app.models.setting_model import Setting, value_type_of
 from app.schemas.setting_schema import (
@@ -71,6 +77,9 @@ _RATE_LIMIT_KEYS = {
 RESULTS_DAYS = "database.retention_days"
 HOURLY_DAYS = "database.hourly_aggregate_retention_days"
 ARTIFACT_DAYS = "database.artifacts_retention_days"
+# How often the maintenance job runs, as an admin set it; 0 leaves it to the server's
+# configuration.
+MAINTENANCE_HOURS = "database.maintenance_interval_hours"
 
 # The TimescaleDB policy each database setting sets: (relation, policy).
 _POLICIES = {
@@ -412,8 +421,12 @@ class SettingsCoreService:
             _apply_on_commit(
                 db.sync_session, partial(update_rate_limits, **{limit: value})
             )
+        if isinstance(value, bool) or not isinstance(value, int):
+            return
+        if key == MAINTENANCE_HOURS:
+            await SettingsCoreService._set_maintenance_interval(db, value)
         policy = _POLICIES.get(key)
-        if policy is None or isinstance(value, bool) or not isinstance(value, int):
+        if policy is None:
             return
         relation, kind = policy
         if kind == "compression":
@@ -725,6 +738,24 @@ class SettingsCoreService:
             "Refreshed a setting's rule, type and default",
             extra={"setting_key": setting.key},
         )
+
+    @staticmethod
+    async def _set_maintenance_interval(db: AsyncSession, hours: int) -> None:
+        """Have the maintenance job run every `hours`, or, with 0, as often as the
+        server's configuration says."""
+        await JobConfigurationCRUD.set_interval(
+            db,
+            MAINTENANCE_JOB,
+            hours * 3600 if hours else MAINTENANCE_INTERVAL_SECONDS,
+            utc_now(),
+        )
+
+    @staticmethod
+    async def apply_maintenance_interval(db: AsyncSession) -> None:
+        """At a start, give the maintenance job its interval: the one an admin set,
+        else the server's configuration's."""
+        hours = await SettingsCoreService.get_setting(db, MAINTENANCE_HOURS, 0)
+        await SettingsCoreService._set_maintenance_interval(db, hours)
 
     @staticmethod
     async def apply_retention_settings(db: AsyncSession) -> None:

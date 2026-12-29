@@ -1,4 +1,5 @@
 {% from 'macros/form_fields.html' import select %}
+{% from 'macros/tables.html' import data_table %}
 <!-- Database Health Dashboard -->
 <div class="space-y-4">
     <!-- Storage Breakdown Grid - All Hypertables -->
@@ -104,5 +105,60 @@
                 <canvas id="database-growth-chart" data-url="{{ chart_data_url }}"></canvas>
             </div>
         </div>
+    </div>
+
+    <!-- What the maintenance jobs' stored runs say of each day -->
+    {% if trend.days %}
+    <div class="grid grid-cols-1 xl:grid-cols-2 gap-4" id="maintenance-trend" data-points="{{ trend_points | tojson | forceescape }}">
+        <div class="card">
+            <div class="p-4 border-b border-dark-border">
+                <h2 class="font-semibold text-dark-text-primary">Wasted Space Over Time</h2>
+                <p class="text-xs text-dark-text-muted mt-1">What each table's dead rows took, estimated, as the day's maintenance found it before it vacuumed</p>
+            </div>
+            <div class="p-6">
+                {% if trend.tables %}
+                <div class="relative h-[300px]">
+                    <canvas id="wasted-space-chart" role="img" aria-label="Line chart of the space each table's dead rows took each day. The figures are in the table below."></canvas>
+                </div>
+                {% else %}
+                <p class="text-sm text-dark-text-muted">No table had space to show for its dead rows.</p>
+                {% endif %}
+            </div>
+        </div>
+        <div class="card">
+            <div class="p-4 border-b border-dark-border">
+                <h2 class="font-semibold text-dark-text-primary">Space Given Back</h2>
+                <p class="text-xs text-dark-text-muted mt-1">What each day's runs returned to the disk. Maintenance lets a table use its space again and returns little; a full vacuum returns it all</p>
+            </div>
+            <div class="p-6">
+                <div class="relative h-[300px]">
+                    <canvas id="given-back-chart" role="img" aria-label="Bar chart of the space each day's maintenance and full vacuum returned to the disk. The figures are in the table below."></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    <div class="card p-4 space-y-3">
+        <p class="text-sm text-dark-text-secondary">
+            {% if maintenance_hours is none %}Database maintenance is off: turn it on on the <a href="{{ scheduler_url }}" class="text-brand-400 underline hover:text-brand-300">Scheduler page</a>.
+            {% else %}Database maintenance runs every {{ maintenance_hours }} hour{{ '' if maintenance_hours == 1 else 's' }}. <a href="{{ settings_url }}" class="text-brand-400 underline hover:text-brand-300">Change how often</a>, or run it now on the <a href="{{ scheduler_url }}" class="text-brand-400 underline hover:text-brand-300">Scheduler page</a>.{% endif %}
+            {% if not trend.days %}Its first run draws two charts here: the space each table wastes, and the space given back.{% endif %}
+        </p>
+        {% if trend_rows %}
+        <details>
+            <summary class="text-sm text-dark-text-secondary cursor-pointer">The charts' figures, in MB</summary>
+            <div class="mt-3">
+                {% call data_table(trend_columns) %}
+                {% for row in trend_rows %}
+                <tr>
+                    <th scope="row" class="font-normal text-left whitespace-nowrap">{{ row.day }}</th>
+                    {% for mb in row.wasted %}<td class="text-right font-mono">{{ '-' if mb is none else '%.2f'|format(mb) }}</td>{% endfor %}
+                    <td class="text-right font-mono">{{ '%.2f'|format(row.given_back) }}</td>
+                </tr>
+                {% endfor %}
+                {% endcall %}
+            </div>
+        </details>
+        {% endif %}
     </div>
 </div>

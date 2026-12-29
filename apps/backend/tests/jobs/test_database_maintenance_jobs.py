@@ -15,7 +15,7 @@ import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.crud.database_maintenance_crud import DatabaseMaintenanceCRUD
-from app.db import scheduler_init, worker_session
+from app.db import worker_session
 from app.db.scheduler_init import init_scheduler_defaults
 from app.main import app
 from app.models.enum_model import SchedulerExecutionStatus
@@ -23,6 +23,9 @@ from app.models.scheduler_model import JobConfiguration, JobExecution
 from app.schemas.database_maintenance_schema import TableBloat
 from app.services.core import (
     database_maintenance_core_service as maintenance_service,
+)
+from app.services.core import (
+    settings_core_service,
 )
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.database_maintenance_core_service import (
@@ -472,10 +475,11 @@ async def test_a_start_gives_the_cycle_the_configured_interval(
             .values(next_run_at=datetime.now(UTC) + timedelta(hours=20))
         )
         await s.commit()
-    monkeypatch.setattr(scheduler_init, "MAINTENANCE_INTERVAL_SECONDS", 6 * 3600)
+    monkeypatch.setattr(settings_core_service, "MAINTENANCE_INTERVAL_SECONDS", 6 * 3600)
 
     async with worker_session() as db:
         await init_scheduler_defaults(db)
+        await SettingsCoreService.apply_maintenance_interval(db)
 
     stored = await _job(worker_db, CYCLE_JOB)
     assert stored.interval_seconds == 6 * 3600

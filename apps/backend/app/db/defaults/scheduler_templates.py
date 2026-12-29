@@ -130,9 +130,9 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
     # ==========================================================================
     # DATABASE MAINTENANCE
     # ==========================================================================
-    # Plain VACUUM and the aggregates' refresh, which lock nobody out. Its interval
-    # follows SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS at every start
-    # (`init_scheduler_defaults`).
+    # Plain VACUUM and the aggregates' refresh, which lock nobody out. Its interval is
+    # the one an admin set, else SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS, given to
+    # it at every start (`SettingsCoreService.apply_maintenance_interval`).
     {
         "job_key": MAINTENANCE_JOB,
         "function_name": "run_database_maintenance",

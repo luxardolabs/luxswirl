@@ -242,6 +242,16 @@ DEFAULT_SETTINGS: list[dict[str, Any]] = [
         "validation": {"min": 90, "max": 3650},
     },
     {
+        "key": "database.maintenance_interval_hours",
+        "category": "database",
+        "subcategory": None,
+        "value": 0,
+        "type": "int",
+        "display_name": "Database Maintenance Interval (hours)",
+        "description": "How often the Database Maintenance job runs: every 1 to 168 hours. Set here, it wins over the server's SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS, at a restart too; 0 goes back to that.",
+        "validation": {"min": 0, "max": 168},
+    },
+    {
         "key": "database.full_vacuum_start_hour",
         "category": "database",
         "subcategory": None,

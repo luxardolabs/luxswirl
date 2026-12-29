@@ -215,12 +215,133 @@ async function updateGrowthChart(hours) {
     }
 }
 
+// A table's color and marker follow its place among the tables measured, never which of
+// them are drawn, so a table looks the same every day. The marker tells it without color.
+const TABLE_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'];
+const TABLE_MARKERS = ['circle', 'rect', 'triangle', 'rectRot', 'crossRot', 'star', 'rectRounded'];
+
+let trendCharts = [];
+
+/**
+ * A day ('2026-12-28') as the axis shows it, whatever the browser's own timezone
+ */
+function dayLabel(day) {
+    return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC'
+    });
+}
+
+/**
+ * What both maintenance charts share: days across, MB up from zero
+ */
+function trendOptions(stacked) {
+    const ink = '#cbd5e1';
+    const hairline = 'rgba(255, 255, 255, 0.05)';
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+            legend: {
+                position: 'top',
+                labels: { color: ink, padding: 15, usePointStyle: true }
+            },
+            tooltip: {
+                backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                titleColor: '#f1f5f9',
+                bodyColor: ink,
+                padding: 12,
+                usePointStyle: true,
+                callbacks: {
+                    label: item => `${item.dataset.label}: ${item.parsed.y.toFixed(2)} MB`
+                }
+            }
+        },
+        scales: {
+            y: {
+                stacked,
+                beginAtZero: true,
+                grid: { color: hairline },
+                ticks: { color: ink, callback: value => `${value} MB` }
+            },
+            x: {
+                stacked,
+                grid: { display: false },
+                ticks: { color: ink, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }
+            }
+        }
+    };
+}
+
+/**
+ * Draw the wasted space and the space given back, from the figures in the markup
+ */
+function drawMaintenanceTrend() {
+    trendCharts.forEach(chart => chart.destroy());
+    trendCharts = [];
+    const source = document.getElementById('maintenance-trend');
+    if (!source) return;
+    const trend = JSON.parse(source.dataset.points);
+    const labels = trend.days.map(dayLabel);
+
+    const wastedEl = document.getElementById('wasted-space-chart');
+    if (wastedEl) {
+        trendCharts.push(new Chart(wastedEl, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: trend.tables.map(table => ({
+                    label: table.table,
+                    data: table.wasted_mb,
+                    borderColor: TABLE_COLORS[table.place],
+                    backgroundColor: TABLE_COLORS[table.place],
+                    borderWidth: 2,
+                    pointStyle: TABLE_MARKERS[table.place],
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    // A day nothing ran on is not zero: the line goes on past it.
+                    spanGaps: true
+                }))
+            },
+            options: trendOptions(false)
+        }));
+    }
+
+    const givenEl = document.getElementById('given-back-chart');
+    if (givenEl) {
+        const bar = (label, data, color, pointStyle) => ({
+            label,
+            data,
+            backgroundColor: color,
+            pointStyle,
+            // The card shows between the two parts of a day's bar.
+            borderColor: '#1e293b',
+            borderWidth: { top: 2 },
+            maxBarThickness: 24
+        });
+        trendCharts.push(new Chart(givenEl, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    bar('Database Maintenance', trend.given_back_mb, TABLE_COLORS[0], 'circle'),
+                    bar('Full Vacuum', trend.given_back_full_mb, TABLE_COLORS[1], 'rect')
+                ]
+            },
+            options: trendOptions(true)
+        }));
+    }
+}
+
 /**
  * Initialize event listeners
  */
 function initDatabaseHealthChart() {
     // Initialize chart with default range (7 days)
     updateGrowthChart(168);
+    drawMaintenanceTrend();
 
     // Listen for time range changes
     const rangeSelect = document.getElementById('growth-time-range');

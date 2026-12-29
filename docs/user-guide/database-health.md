@@ -197,12 +197,23 @@ ______________________________________________________________________
 
 Two jobs on the **Scheduler** page (admin) keep the tables in shape. Each has its history, an on/off switch and **Run**.
 
-| Job                            | Default | When                                                                                        | What it does                                                                                                                                                                 |
-| ------------------------------ | ------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Database Maintenance**       | on      | Every `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` (24), first an hour after it is created | Plain `VACUUM ANALYZE` of each table past 10% or 1,000 dead rows, then the aggregates' refresh. Reads and writes go on meanwhile                                             |
-| **Full Vacuum (locks tables)** | off     | Every half hour, but only within its hours (default 02:00 to 04:00)                         | `VACUUM FULL` of a table with over 10,000 dead rows that are more than half of it, one table a run, in no fixed order. The table is locked, reads included, until it is done |
+| Job                            | Default | When                                                                     | What it does                                                                                                                                                                 |
+| ------------------------------ | ------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Database Maintenance**       | on      | Every 24 hours unless changed (below), first an hour after it is created | Plain `VACUUM ANALYZE` of each table past 10% or 1,000 dead rows, then the aggregates' refresh. Reads and writes go on meanwhile                                             |
+| **Full Vacuum (locks tables)** | off     | Every half hour, but only within its hours (default 02:00 to 04:00)      | `VACUUM FULL` of a table with over 10,000 dead rows that are more than half of it, one table a run, in no fixed order. The table is locked, reads included, until it is done |
 
 A run's history lists what it vacuumed, the space given back, and each step that failed.
+
+**How often maintenance runs** is **Database Maintenance Interval (hours)** (Settings → Defaults → Database Settings), 1 to 168. It takes effect at once: the job runs next within the new interval. While it is 0, the default, the server's own variable `SERVER__DATABASE_MAINTENANCE_INTERVAL_HOURS` (24) decides, read at each start. Once set, the setting wins, and a restart never changes it back; reset it to hand the choice back to the variable.
+
+### The two charts
+
+The page draws the last 90 days, as long as the jobs' history is kept, one point or bar a day:
+
+- **Wasted Space Over Time**: for each table that had any, the space its dead rows took as the day's maintenance found it, before it vacuumed. It is an estimate, the table's size times its share of dead rows; with several runs in a day, the most is drawn. A day no run looked is left out, and the line goes on past it. Space that keeps growing from day to day means maintenance runs too seldom, or something holds the dead rows, such as a transaction left open.
+- **Space Given Back**: what the day's runs returned to the disk, **Database Maintenance** and **Full Vacuum** apart. Plain vacuuming lets a table use its space again and returns little of it, so a low figure there is no fault.
+
+The charts' figures are in the table under them.
 
 **Plain VACUUM is enough for nearly every install.** It lets a table use its dead rows' space again. `VACUUM FULL` also gives that space back to the disk, so it pays after a very large delete, when the disk needs the room. Turn the job on for that, and off again after.
 
