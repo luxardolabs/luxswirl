@@ -274,6 +274,21 @@ async def test_a_run_with_a_secret_has_a_result_with_no_thread_left(
         pytest.param(
             'pa"ss-word1', "AssertionError(('login', json.dumps(v)))", id="assert"
         ),
+        pytest.param(
+            "p\u00e4'\\ss-word1",
+            "json.dumps({'t': v}, ensure_ascii=False).encode()",
+            id="umlaut-apostrophe-backslash",
+        ),
+        pytest.param(
+            "p\u00e4'&ss-word1",
+            "('<a href=\"/\">' + v.replace('&', '&amp;')).encode()",
+            id="umlaut-apostrophe-in-a-page",
+        ),
+        pytest.param(
+            'p\u00e4"ss-word1',
+            "json.dumps(json.dumps(v, ensure_ascii=False), ensure_ascii=False)",
+            id="umlaut-quote-json-in-json",
+        ),
     ],
 )
 async def test_an_answer_that_repeats_a_secret_is_masked_as_bytes_too(

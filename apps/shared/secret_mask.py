@@ -104,11 +104,15 @@ def _written(text: str) -> set[str]:
 def _quoted_again(form: str) -> set[str]:
     """`form` as Python or JSON quotes a text that holds it already: an exception with
     two arguments, a list, a page's bytes made text."""
+    # What Python writes of a longer text that holds both kinds of quotation mark.
+    both = form + "'\""
     return {
         repr(form)[1:-1],
-        repr(form + "'\"")[1:-4],
+        repr(both)[1:-4],
         repr(form.encode())[2:-1],
+        repr(both.encode())[2:-4],
         json.dumps(form)[1:-1],
+        json.dumps(form, ensure_ascii=False)[1:-1],
     }
 
 
