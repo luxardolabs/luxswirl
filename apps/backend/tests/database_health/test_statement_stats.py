@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -24,15 +25,18 @@ from app.models.enum_model import StatementSort
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.statement_stats_core_service import StatementStatsCoreService
+from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 pytestmark = pytest.mark.integration
 
 STATEMENTS = "/database-health/statements"
 RESET = "/database-health/statements/reset"
+SECRET = "hunter2secret"
+PIN = "4111222233334444"
 _MIGRATION = REPO_ROOT / "alembic/versions/046_pg_stat_statements.py"
 
 
@@ -109,25 +113,81 @@ async def test_the_two_orders(db: AsyncSession) -> None:
     assert await order(StatementSort.TOTAL) == ["often", "once"]
 
 
-async def test_a_password_in_a_statement_is_never_shown(
-    admin: AsyncClient, db: AsyncSession
-) -> None:
-    await _run(db, "CREATE ROLE statement_probe PASSWORD 'hunter2secret'")
-    raw = await db.scalar(
-        text(
-            "SELECT count(*) FROM pg_stat_statements WHERE query LIKE '%hunter2secret%'"
-        )
-    )
-    assert raw, "the server keeps the password in the statement's text"
-    # Every statement, so the role's is among them however fast it was.
-    support = await StatementStatsCRUD.support(db)
-    rows = await StatementStatsCRUD.slowest(db, support, StatementSort.MEAN, 5000)
-    assert any("hunter2secret" in row.query for row in rows)
+# Commands PostgreSQL takes and keeps as they were typed: how each is shown.
+KEPT_AS_TYPED = {
+    f"CREATE ROLE statement_probe PASSWORD '{SECRET}'": "CREATE ROLE",
+    f"CREATE ROLE statement_probe -- why\rPASSWORD 'x\n{SECRET}'": "CREATE ROLE",
+    f"ALTER ROLE CURRENT_USER SET my.jwt_secret TO {SECRET}": "ALTER ROLE",
+    f"SET my.token TO {SECRET}": "SET",
+    f'SET my.token TO "{SECRET}"': "SET",
+    f"SET my.pin TO {PIN}": "SET",
+    f"SET my.pin = {PIN}": "SET",
+    f"/* SELECT */ SET my.token = {SECRET}": "SET",
+    f"DO $$ BEGIN PERFORM '{SECRET}'; END $$": "DO",
+}
+# Two that make a table of a statement it plans, whose constants it takes out.
+TAKEN_OUT = {
+    f"CREATE TEMP TABLE made AS SELECT '{SECRET}' AS a, {PIN} AS b": "CREATE TABLE",
+    f"SELECT '{SECRET}' AS a, {PIN} AS b INTO TEMP made": (
+        "SELECT $1 AS a, $2 AS b INTO TEMP made"
+    ),
+}
 
-    stats = await StatementStatsCoreService.overview(db, StatementSort.MEAN, limit=5000)
+
+@pytest.mark.parametrize(("typed", "shown"), (KEPT_AS_TYPED | TAKEN_OUT).items())
+async def test_what_the_server_keeps_of_a_command_is_not_shown(
+    db: AsyncSession, typed: str, shown: str
+) -> None:
+    await StatementStatsCRUD.reset(db, await StatementStatsCRUD.support(db))
+    await (await db.connection()).exec_driver_sql(typed)
+    support = await StatementStatsCRUD.support(db)
+    kept = await StatementStatsCRUD.slowest(db, support, StatementSort.MEAN, 50_000)
+    held = [row.query for row in kept if row.query and _holds(row.query)]
+    assert bool(held) is (typed in KEPT_AS_TYPED)
+
+    stats = await StatementStatsCoreService.overview(db, StatementSort.MEAN, 50_000)
     texts = [row.statement for row in stats.statements]
-    assert "CREATE ROLE statement_probe PASSWORD '***'" in texts
-    assert not any("hunter2secret" in shown for shown in texts)
+    assert shown in texts
+    assert not [each for each in texts if _holds(each)]
+
+
+def _holds(shown: str) -> bool:
+    return SECRET in shown or PIN in shown
+
+
+async def test_a_statement_running_as_the_figures_are_dropped_shows_no_value(
+    real_commits: None,
+) -> None:
+    """PostgreSQL then stores it as it was typed, its constants in it."""
+    own = create_async_engine(WORKER_DATABASE_URL)
+    typed = (
+        f"SELECT pg_sleep(3), '{SECRET}' FROM (VALUES ({PIN})) AS v(pin) "
+        f"WHERE pin = {PIN}"
+    )
+    try:
+        async with own.connect() as conn, AsyncSession(own) as db:
+            support = await StatementStatsCRUD.support(db)
+            running = asyncio.create_task(conn.exec_driver_sql(typed))
+            asleep = text(
+                "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep' "
+                "AND datname = current_database()"
+            )
+            async with asyncio.timeout(20):
+                while not await db.scalar(asleep):
+                    await asyncio.sleep(0.05)
+            await StatementStatsCRUD.reset(db, support)
+            await running
+            # It is counted as it is closed, which the driver leaves to what comes next.
+            await conn.rollback()
+            kept = await StatementStatsCRUD.slowest(
+                db, support, StatementSort.MEAN, 50_000
+            )
+            shown = await _shown(db)
+    finally:
+        await own.dispose()
+    assert typed in [row.query for row in kept]
+    assert "SELECT pg_sleep(***), '***' FROM (VALUES (***)) AS v(pin)" in shown
+    assert not _holds(shown)
 
 
 async def test_another_databases_statements_are_not_shown(db: AsyncSession) -> None:
@@ -310,12 +370,15 @@ async def test_an_extension_from_before_a_postgresql_upgrade_says_what_to_do(
     assert "ALTER EXTENSION pg_stat_statements UPDATE" in await _says(admin)
 
 
-async def test_it_is_read_in_whatever_schema_it_sits(
-    admin: AsyncClient, db: AsyncSession
+@pytest.mark.parametrize(
+    "schema", ["monitoring", "Its Own", "Monitoring", "user", "stats_", "_stats"]
+)
+async def test_it_is_read_and_reset_in_whatever_schema_it_sits(
+    admin: AsyncClient, db: AsyncSession, schema: str
 ) -> None:
     await _run(db, "DROP EXTENSION pg_stat_statements")
-    await _run(db, 'CREATE SCHEMA "Its Own"')
-    await _run(db, 'CREATE EXTENSION pg_stat_statements SCHEMA "Its Own"')
+    await _run(db, f'CREATE SCHEMA "{schema}"')
+    await _run(db, f'CREATE EXTENSION pg_stat_statements SCHEMA "{schema}"')
     await _nap(db, "elsewhere", 0.1)
     assert "elsewhere" in await _says(admin)
     assert (await admin.post(RESET)).status_code == 200

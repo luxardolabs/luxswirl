@@ -167,10 +167,15 @@ class StatementStatsCRUD:
     async def reset(db: AsyncSession, support: StatementSupport) -> datetime:
         """Drop this database's figures; when, by the database's clock. No rollback
         brings them back."""
-        functions = func if support.schema is None else getattr(func, support.schema)
         clock = func.clock_timestamp(type_=DateTime(timezone=True))
         at = (await db.execute(select(clock))).scalar_one()
-        await db.execute(
-            select(functions.pg_stat_statements_reset(0, _this_database(), 0))
-        )
+        # The function is found by the search path, which PostgreSQL quotes the schema for:
+        # SQLAlchemy leaves a function's schema as it is, and one can be named in capitals
+        # or as a keyword is.
+        path = func.current_setting("search_path", type_=Text())
+        before = (await db.execute(select(path))).scalar_one()
+        schema = func.quote_ident(support.schema)
+        await db.execute(select(func.set_config("search_path", schema, True)))
+        await db.execute(select(func.pg_stat_statements_reset(0, _this_database(), 0)))
+        await db.execute(select(func.set_config("search_path", before, True)))
         return at

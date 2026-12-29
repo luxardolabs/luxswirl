@@ -7,7 +7,7 @@
         <div>
             <h2 class="font-semibold text-dark-text-primary">Slowest Statements</h2>
             {% if stats.since %}
-            <p class="text-xs text-dark-text-muted">Counted since {{ stats.since | format_datetime(include_date=True) }}, in this database alone. Values are never shown.</p>
+            <p class="text-xs text-dark-text-muted">Counted since {{ stats.since | format_datetime(include_date=True) }}, in this database alone. A query is shown with its strings, numbers and comments hidden, any other command by its name alone.</p>
             {% endif %}
         </div>
         {% if stats.state == 'ready' %}

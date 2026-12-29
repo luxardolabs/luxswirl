@@ -130,7 +130,7 @@ The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_st
 
 | Column         | What it says                                                                                         |
 | -------------- | ---------------------------------------------------------------------------------------------------- |
-| **Statement**  | The SQL. A long one opens on a click                                                                 |
+| **Statement**  | The query, or the name of another command. A long query opens on a click                             |
 | **Calls**      | How often it ran                                                                                     |
 | **Total time** | All its runs together. **Most time in total** sorts by it: what keeps the database busy              |
 | **Mean time**  | One run on average. **Slowest on average** sorts by it: what a person waits for, or a rare heavy job |
@@ -138,7 +138,10 @@ The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_st
 
 - The line under the title says since when the figures count. They last through a restart of the database, but not through a crash of it or a restore.
 - **Start afresh** (click twice) drops them and counts from now: do it before a change, to see what the change did. Another database on the same PostgreSQL server keeps its own.
-- No value is ever shown. PostgreSQL itself writes `$1` for the values of most statements, and every text left in one, such as a password in `ALTER ROLE`, reads `'***'`. A statement of another database on the server is not listed.
+- What is shown of a statement:
+  - A query (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`, `WITH`) is shown with its keywords and the names in it: tables, columns, and any alias somebody gave. `$1` stands for a value PostgreSQL took out itself, and `***` for a string or number it left in. Comments are left out.
+  - Any other command is shown by its name alone, such as `ALTER ROLE`, `SET`, `VACUUM` or `CALL`, since PostgreSQL keeps those as they were typed, a password among them. So several lines can read the same: each is a different command, on another table for one. Which tables a maintenance run vacuumed is in its history on the **Scheduler** page.
+  - A statement of another database on the server is not listed.
 
 **"The database does not count its statements yet"** means PostgreSQL was started without `pg_stat_statements`, or the extension is not in LuxSwirl's database. The page names the steps. Nothing else depends on it. An install made with `setup.sh` has it.
 
