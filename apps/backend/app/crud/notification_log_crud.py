@@ -430,7 +430,9 @@ class NotificationLogCRUD:
             or_(state.is_(None), state != PARENT_DOWN),
         )
         in_state = and_(own, state.in_(list(states)) if states else state.is_(None))
-        another = state.not_in(list(states)) if states else state.is_not(None)
+        another: ColumnElement[bool] = (
+            state.not_in(list(states)) if states else state.is_not(None)
+        )
         if any(warned_of(each) for each in states):
             another = and_(another, ~CERTIFICATE_WARNING)
         last = (

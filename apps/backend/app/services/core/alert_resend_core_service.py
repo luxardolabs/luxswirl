@@ -16,7 +16,8 @@ The rule, for each provider of the alert by itself, in one outage:
   decided for it. One a maintenance window puts off holds up nothing: it gives way to
   what is decided now (`MaintenanceHoldCoreService.over`).
 - A delivery that failed for good is followed by another `FAILED_AGAIN_AFTER` after it
-  was decided, or after the alert's interval when that is shorter.
+  was decided, or after the alert's interval when that is shorter; a first notice still
+  owed goes sooner, with the next that any other provider is sent.
 - A rate limit with no room, a snooze, a maintenance window and a switched-off provider
   put off what is due, and count for nothing: it is asked again at the outage's next
   result or pass.
@@ -94,9 +95,14 @@ class AlertResendCoreService:
         )
         by_count = _Failures(db, alert, check, check_result)
         told: dict[UUID, int] = {}
+        owed: list[NotificationProvider] = []
         for provider in await AlertResendCoreService._providers(db, alert):
             standing = standings.get(provider.id)
-            if not AlertResendCoreService._can_be_tried(alert, standing, now):
+            if standing is not None and standing.on_the_way:
+                continue
+            if standing and AlertResendCoreService._failed_lately(alert, standing, now):
+                if standing.told is None and is_outage:
+                    owed.append(provider)
                 continue
             times = standing.times_told if standing else 0
             if standing is not None and standing.told is None:
@@ -112,6 +118,9 @@ class AlertResendCoreService:
                 told[provider.id] = times
         if not told:
             return _SILENT
+        for provider in owed:
+            if await AlertResendCoreService._has_room(db, provider, now):
+                told[provider.id] = 0
         logger.debug(
             "Telling of an outage that goes on",
             extra={
@@ -160,21 +169,15 @@ class AlertResendCoreService:
         ]
 
     @staticmethod
-    def _can_be_tried(
-        alert: Alert, standing: ProviderStanding | None, now: datetime
-    ) -> bool:
-        """Whether nothing waits for the provider, and its newest did not fail for
-        good, reaching nobody, too lately."""
-        if standing is None:
-            return True
-        if standing.on_the_way:
-            return False
+    def _failed_lately(alert: Alert, standing: ProviderStanding, now: datetime) -> bool:
+        """Whether the provider's newest failed for good, reaching nobody, too lately
+        for another to be sent for its own sake."""
         if standing.status != NotificationStatus.FAILED or standing.arrived:
-            return True
+            return False
         pause = FAILED_AGAIN_AFTER
         if alert.resend_interval_minutes is not None:
             pause = min(pause, timedelta(minutes=alert.resend_interval_minutes))
-        return now >= standing.decided_at + pause
+        return now < standing.decided_at + pause
 
     @staticmethod
     def _interval_passed(alert: Alert, told: Telling, now: datetime) -> bool:

@@ -149,22 +149,23 @@ class Timeline:
         async def same_session() -> AsyncIterator[AsyncSession]:
             yield db
 
-        for self.minute in range(self.MINUTES):
+        for minute in range(self.MINUTES):
+            self.minute = minute
             for host in self.hosts:
                 assert host.row is not None
-                host.row.is_enabled = host.states[self.minute] != "off"
+                host.row.is_enabled = host.states[minute] != "off"
             for start, end in self.snoozed:
-                if self.minute == start:
+                if minute == start:
                     await self._snooze(db, end)
             for start, end in self.windows:
-                if self.minute == start:
+                if minute == start:
                     await open_window(
                         db, checks=[scene.check.id], since=0, left=end - start
                     )
             scene.agents[0].last_seen = self.now()
             await db.flush()
-            if self.minute % self.every == 0:
-                failing = _within(self.down, self.minute)
+            if minute % self.every == 0:
+                failing = _within(self.down, minute)
                 await scene.store(scene.agents[0], self.now(), not failing)
             await judge_released_alerts(same_session)
             await deliver_in(db, now=self.now())

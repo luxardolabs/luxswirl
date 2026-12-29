@@ -209,7 +209,7 @@ Each provider of an alert is judged by itself, so one that is down or refuses co
 - **Reminders.** Once told, it is due a reminder when the Resend Interval has passed, or the check has failed as often as it asks, since that provider was last told. A notification delivered more than a minute after it was decided counts from its delivery.
 - **Max Resends** counts the reminders that reached that provider. One that was refused, dropped or never decided uses none up.
 - **A provider that is down** has one notification waiting, however long it is away, and is sent no other until that one ends.
-- **A provider that refused**, or could not be reached in five attempts, is tried again an hour after that notification was decided, or after the Resend Interval when that is shorter.
+- **A provider that refused**, or could not be reached in five attempts, is tried again an hour after that notification was decided, or after the Resend Interval when that is shorter. A first notice it is still owed goes sooner, with the next one any other provider is sent.
 - **A rate limit with no room, a snooze and a maintenance window** put off what is due, and count for nothing. It is sent once they are over, if the outage still goes on.
 - **The recovery** goes to every provider of the alert once, when any was told of the outage.
 

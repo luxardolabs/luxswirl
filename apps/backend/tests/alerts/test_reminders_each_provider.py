@@ -115,14 +115,29 @@ async def test_by_count_too(db: AsyncSession, wire: Wire) -> None:
     scene, second, start = await _one_refused(
         db, wire, alert={"max_resends": 2}, resend_notification_after=1
     )
-    await scene.fail(start, 1, 4)
+    await scene.fail(start, 1, 2)
     assert wire.told(FIRST) == ["down"] * 3
-    assert wire.told(SECOND) == []
-    await scene.age_log(61)
-    await scene.fail(start, 5, 9)
+    assert wire.told(SECOND) == ["down"] * 2
+    await scene.fail(start, 3, 9)
     assert wire.told(SECOND) == ["down"] * 3
     assert wire.told(FIRST) == ["down"] * 3
-    assert await _rows(db, second) == [("failed", 0), ("sent", 0), ("sent", 1), ("sent", 2)]
+    assert await _rows(db, second) == [
+        ("failed", 0),
+        ("sent", 0),
+        ("sent", 1),
+        ("sent", 2),
+    ]
+
+
+async def test_a_first_notice_owed_goes_with_the_next_another_is_sent(
+    db: AsyncSession, wire: Wire
+) -> None:
+    scene, second, start = await _one_refused(db, wire, resend_notification_after=3)
+    await scene.fail(start, 1, 2)
+    assert wire.told(SECOND) == []
+    await scene.fail(start, 3, 3)
+    assert (wire.told(FIRST), wire.told(SECOND)) == (["down"] * 2, ["down"])
+    assert await _rows(db, second) == [("failed", 0), ("sent", 0)]
 
 
 async def test_an_alert_that_never_resends_tells_each_provider_once(
