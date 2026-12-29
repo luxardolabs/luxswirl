@@ -3,35 +3,15 @@ is shown it, in place of its error's text.
 
 The agent reports each failure's kind (`CheckFailureKind`) beside the error, which
 quotes what the target, its resolver or its database said. The kind is decided
-by the agent's code, so its label here is the server's own text and holds
-nothing the target sent.
+by the agent's code, so its label (`KIND_SHOWN`, which the agent's own webhook is told
+too) holds nothing the target sent.
 """
 
 from app.models.enum_model import CheckFailureKind
+from app.shared.check_error import KIND_SHOWN
 
 ERROR_TYPE_SHOWN: dict[CheckFailureKind, str] = {
-    CheckFailureKind.TIMEOUT_ERROR: "Timed out",
-    CheckFailureKind.CONNECTION_ERROR: "Connection failed",
-    CheckFailureKind.CONNECTION_REFUSED: "Connection refused",
-    CheckFailureKind.NAME_UNRESOLVED: "Host name could not be resolved",
-    CheckFailureKind.TLS_ERROR: "TLS handshake failed",
-    CheckFailureKind.BLOCKED: "Target blocked by network protection",
-    CheckFailureKind.INVALID_CONFIG: "Invalid check configuration",
-    CheckFailureKind.HTTP_STATUS: "Unexpected HTTP status",
-    CheckFailureKind.SLOW_RESPONSE: "Response slower than allowed",
-    CheckFailureKind.LATENCY_LIMIT: "Slower than its latency limit",
-    CheckFailureKind.CONTENT_MISMATCH: "Response did not match what the check expects",
-    CheckFailureKind.INVALID_RESPONSE: "Response could not be read",
-    CheckFailureKind.HOST_UNREACHABLE: "Host unreachable",
-    CheckFailureKind.DNS_NXDOMAIN: "Domain does not exist",
-    CheckFailureKind.DNS_NO_ANSWER: "No records of the requested type",
-    CheckFailureKind.DNS_NO_NAMESERVERS: "No nameserver answered",
-    CheckFailureKind.DNS_ERROR: "DNS query failed",
-    CheckFailureKind.DATABASE_ERROR: "Database error",
-    CheckFailureKind.QUERY_ERROR: "Query failed",
-    CheckFailureKind.AUTHENTICATION_ERROR: "Authentication failed",
-    CheckFailureKind.AGENT_NO_PROCESS: "The agent could not start a process",
-    CheckFailureKind.UNKNOWN_ERROR: "Check failed",
+    CheckFailureKind(kind.value): label for kind, label in KIND_SHOWN.items()
 }
 
 

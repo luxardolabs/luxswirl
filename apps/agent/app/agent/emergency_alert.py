@@ -31,6 +31,7 @@ import httpx
 
 from app.checks._lookups import TARGET_LOOKUPS
 from app.shared import ssrf
+from app.shared.check_error import CheckFailureKind, shown_kind
 from app.shared.credential_mask import mask_url_paths
 from app.shared.log_redaction import hide_in_logs, scrub_text
 from app.shared.logger import get_logger
@@ -138,11 +139,21 @@ class _Watched:
     # Its newest result, and whether that is to be told of.
     newest: dict[str, Any] | None = None
     due: bool = False
+    # When the run of failures it is in began, as far as this agent knows.
+    failing_since: float | None = None
     # When it was last told down, and whether its passing again is still to be told.
     told_at: float | None = None
     owes_end: bool = False
     # When the webhook last did not take a message.
     refused_at: float | None = None
+
+    def take(self, result: dict[str, Any]) -> None:
+        """Have `result` as its newest."""
+        if result["success"]:
+            self.failing_since = None
+        elif self.failing_since is None:
+            self.failing_since = result["timestamp"]
+        self.newest = result
 
     def judge(self, *, unreachable: bool) -> None:
         """Set whether its newest result is to be told of now."""
@@ -202,7 +213,7 @@ class EmergencyAlerts:
                 and result["timestamp"] < watched.newest["timestamp"]
             ):
                 continue
-            watched.newest = result
+            watched.take(result)
             watched.judge(unreachable=unreachable)
         if self._next_due() and (self._telling is None or self._telling.done()):
             self._telling = asyncio.create_task(self._tell_all_due())
@@ -241,7 +252,7 @@ class EmergencyAlerts:
             name = watched.name
             passed = bool(result["success"])
             watched.due = False
-            taken = await self._post(self._message(name, result))
+            taken = await self._post(self._message(name, result, watched.failing_since))
             if not taken:
                 watched.refused_at = time.monotonic()
                 # One that came as this was refused waits like any other.
@@ -263,13 +274,20 @@ class EmergencyAlerts:
                 # It came as this was told: only the end is ever due so soon.
                 watched.judge(unreachable=False)
 
-    def _message(self, name: str, result: dict[str, Any]) -> dict[str, Any]:
+    def _message(
+        self, name: str, result: dict[str, Any], failing_since: float | None
+    ) -> dict[str, Any]:
         """The body: the fields a webhook provider of the server's sends, as far as an
         agent knows them, and a sentence."""
         passed = bool(result["success"])
         agent = self._config.get("agent_name")
         error = _shown_error(result)[:_LONGEST_ERROR]
+        began = None
+        if not passed and failing_since is not None:
+            began = datetime.fromtimestamp(failing_since, UTC)
         said = "is up again" if passed else "is DOWN"
+        if began:
+            said += f" since {began:%Y-%m-%d %H:%M} UTC"
         since = self._cut_since.isoformat() if self._cut_since else None
         told = f"{name} {said}, seen by the agent {agent}"
         if error and not passed:
@@ -291,6 +309,7 @@ class EmergencyAlerts:
             "latency_ms": result.get("latency_ms"),
             "timestamp": datetime.fromtimestamp(result["timestamp"], UTC).isoformat(),
             "error_message": None if passed else error or None,
+            "failing_since": began.isoformat() if began else None,
             "server_unreachable_since": since,
         }
 
@@ -390,17 +409,29 @@ def server_found(outcome: httpx.Response | Exception) -> bool | None:
 
 def _shown_error(result: dict[str, Any]) -> str:
     """A result's error for a reader who may not be allowed the check whole, since
-    nobody knows who reads the webhook. A script's is the type of what failed alone: it
-    quotes the pages the script opened. Any other has its target and each URL cut to
-    the host, and every credential masked."""
+    nobody knows who reads the webhook: what a viewer of the server is shown.
+
+    The label of the kind the check named, since the error's text quotes what the target
+    answered; a script's is the type of what failed alone, as it quotes the pages the
+    script opened. One with neither has its target and each URL cut to the host, then
+    every credential masked."""
     error = str(result.get("error") or "")
-    if error and result.get("check_type") == "synthetic":
-        metrics = result.get("metrics")
-        section = metrics.get("synthetic") if isinstance(metrics, dict) else None
+    if not error:
+        return error
+    label = shown_kind(result.get("error_kind"))
+    metrics = result.get("metrics")
+    section = metrics.get("synthetic") if isinstance(metrics, dict) else None
+    if result.get("check_type") == "synthetic" or section is not None:
+        if result.get("error_kind") == CheckFailureKind.AGENT_NO_PROCESS and label:
+            return label
         kind = section.get("error_type") if isinstance(section, dict) else None
         said = "Synthetic check failed"
         return f"{said}: {kind}" if str(kind) in EXCEPTION_NAMES else said
-    target = str(result.get("target") or "")
-    if target and "://" not in target:
-        error = error.replace(target, _hosts(result) or "***")
+    if label:
+        return label
+    if target := str(result.get("target") or ""):
+        scheme, url, _ = target.partition("://")
+        shown = _hosts(result) or "***"
+        # A longer URL goes on after it, and is cut below as the URL it still is.
+        error = error.replace(target, f"{scheme}://{shown}/..." if url else shown)
     return mask_url_paths(scrub_text(error))

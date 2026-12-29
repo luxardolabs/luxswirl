@@ -15,7 +15,7 @@ to the same values.
 
 The error text quotes what the target, its resolver or its database said, so a
 reader who does not hold the check's credentials is shown the kind instead
-(the server's `app.core.check_failure`). The kind is decided by the agent's own
+(`KIND_SHOWN`; the server's `app.core.check_failure`). The kind is decided by the agent's own
 code, never by text a target sent.
 """
 
@@ -47,6 +47,33 @@ class CheckFailureKind(StrEnum):
     AUTHENTICATION_ERROR = "authentication_error"
     AGENT_NO_PROCESS = "agent_no_process"
     UNKNOWN_ERROR = "unknown_error"
+
+
+# Each kind for a reader who may not read the error.
+KIND_SHOWN: dict[CheckFailureKind, str] = {
+    CheckFailureKind.TIMEOUT_ERROR: "Timed out",
+    CheckFailureKind.CONNECTION_ERROR: "Connection failed",
+    CheckFailureKind.CONNECTION_REFUSED: "Connection refused",
+    CheckFailureKind.NAME_UNRESOLVED: "Host name could not be resolved",
+    CheckFailureKind.TLS_ERROR: "TLS handshake failed",
+    CheckFailureKind.BLOCKED: "Target blocked by network protection",
+    CheckFailureKind.INVALID_CONFIG: "Invalid check configuration",
+    CheckFailureKind.HTTP_STATUS: "Unexpected HTTP status",
+    CheckFailureKind.SLOW_RESPONSE: "Response slower than allowed",
+    CheckFailureKind.LATENCY_LIMIT: "Slower than its latency limit",
+    CheckFailureKind.CONTENT_MISMATCH: "Response did not match what the check expects",
+    CheckFailureKind.INVALID_RESPONSE: "Response could not be read",
+    CheckFailureKind.HOST_UNREACHABLE: "Host unreachable",
+    CheckFailureKind.DNS_NXDOMAIN: "Domain does not exist",
+    CheckFailureKind.DNS_NO_ANSWER: "No records of the requested type",
+    CheckFailureKind.DNS_NO_NAMESERVERS: "No nameserver answered",
+    CheckFailureKind.DNS_ERROR: "DNS query failed",
+    CheckFailureKind.DATABASE_ERROR: "Database error",
+    CheckFailureKind.QUERY_ERROR: "Query failed",
+    CheckFailureKind.AUTHENTICATION_ERROR: "Authentication failed",
+    CheckFailureKind.AGENT_NO_PROCESS: "The agent could not start a process",
+    CheckFailureKind.UNKNOWN_ERROR: "Check failed",
+}
 
 
 class CheckErrorType(StrEnum):
@@ -98,3 +125,11 @@ def result_error_fields(kind: CheckFailureKind | None) -> dict[str, str]:
     if kind is None:
         return {}
     return {"error_type": _CATEGORY[kind].value, "error_kind": kind.value}
+
+
+def shown_kind(kind: object) -> str | None:
+    """The label of a result's `error_kind`; None when it names no kind."""
+    try:
+        return KIND_SHOWN[CheckFailureKind(str(kind))]
+    except ValueError:
+        return None

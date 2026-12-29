@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from app.agent.emergency_alert import (
     take_settings,
 )
 from app.agent.reporter import Reporter
+from app.checks._json_assertions import value_failure
 from app.shared.log_redaction import hide_in_logs, scrub_text
 
 pytestmark = pytest.mark.unit
@@ -389,6 +391,63 @@ async def test_a_scripts_error_is_told_as_the_type_of_what_failed(
     await send(reporter, failed)
     assert webhook.got[0]["error_message"] == shown
     assert "4711" not in webhook.got[0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "shown"),
+    [
+        ("content_mismatch", "Response did not match what the check expects"),
+        ("http_status", "Unexpected HTTP status"),
+        ("connection_refused", "Connection refused"),
+    ],
+)
+async def test_a_failure_is_told_by_its_kind_never_by_what_the_target_answered(
+    make: Make, webhook: Webhook, kind: str, shown: str
+) -> None:
+    said = value_failure(
+        1, {"query": "session.id", "op": "eq", "value": "none"}, "9f27c1-the-session"
+    )
+    assert "9f27c1" in said
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False, error=said, error_kind=kind))
+    [message] = webhook.got
+    assert message["error_message"] == shown
+    assert "Shop is DOWN since 20" in message["text"]
+    assert shown in message["text"]
+    assert "9f27c1" not in json.dumps(message)
+
+
+async def test_a_failure_of_no_known_kind_quotes_nothing_of_the_target(
+    make: Make, webhook: Webhook
+) -> None:
+    """The whole target goes first: masked, one no pattern reads would leave its end."""
+    target = 'https://prom.example/q?query=up{job="x"}&k=quoted-in-part'
+    reporter = await make(Server(DOWN))
+    failed = result("Shop", False, error=f"bad target {target}", target=target)
+    await send(reporter, failed | {"error_kind": "of_a_later_release"})
+    [message] = webhook.got
+    assert message["error_message"].startswith("bad target https://prom.example")
+    assert "quoted-in-part" not in json.dumps(message)
+
+
+async def test_it_says_since_when_the_check_fails(
+    make: Make, webhook: Webhook, later: Callable[[float], None]
+) -> None:
+    """From the first failure in a row, reported to the server or not."""
+    server = Server(200)
+    reporter = await make(server)
+    first = time.time() - 600
+    await send(reporter, result("Shop", False, timestamp=first - 60))
+    await send(reporter, result("Shop", True, timestamp=first - 30))
+    await send(reporter, result("Shop", False, timestamp=first))
+    server.answers = [DOWN]
+    await send(reporter, result("Shop", False))
+    [message] = webhook.got
+    since = datetime.fromtimestamp(first, UTC)
+    assert message["failing_since"] == since.isoformat()
+    assert f"since {since:%Y-%m-%d %H:%M} UTC" in message["text"]
+    await send(reporter, result("Shop", True))
+    assert webhook.got[1]["failing_since"] is None
 
 
 async def test_one_sent_whole_and_never_answered_is_not_sent_twice(
