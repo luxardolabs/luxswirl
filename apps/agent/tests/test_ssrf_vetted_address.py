@@ -22,6 +22,7 @@ import pytest
 from app.agent import http_client
 from app.agent.check_executor import CheckExecutor
 from app.agent.check_slots import CheckSlots
+from app.checks import _ssrf_policy
 from app.checks._ssrf_http import VettedTransport
 from app.checks.base import BaseCheck
 from app.checks.http import HTTPCheck
@@ -322,3 +323,36 @@ async def test_a_refused_check_logs_a_warning_without_a_traceback() -> None:
     assert not [r for r in handler.records if r.levelno >= logging.ERROR]
     assert all(r.exc_info is None for r in handler.records)
     assert any(r.levelno == logging.WARNING for r in handler.records)
+
+
+# ── Each address is judged as it is dialled ──────────────────────────────────
+
+
+@pytest.fixture
+def policy_off_again() -> Any:
+    yield
+    _ssrf_policy.apply_server_policy({"block_private_networks": False})
+
+
+@pytest.mark.parametrize("turned_on", [False, True])
+async def test_a_policy_turned_on_while_one_address_is_waited_for_holds_for_the_next(
+    answers: dict[str, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    policy_off_again: None,
+    turned_on: bool,
+) -> None:
+    dialled: list[str] = []
+
+    async def connect_tcp(self: Any, host: str, *args: Any, **kwargs: Any) -> Any:
+        dialled.append(host)
+        _ssrf_policy.apply_server_policy({"block_private_networks": turned_on})
+        raise httpcore.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+    answers["two.test"] = ["192.0.2.10", "10.0.0.5"]
+    result = await HTTPCheck(
+        _cfg(check_type="http", target="http://two.test/", timeout=5)
+    ).run()
+    assert result["success"] is False
+    assert dialled == ["192.0.2.10"] + ([] if turned_on else ["10.0.0.5"])
+    assert ("private network" in result["error"]) is turned_on

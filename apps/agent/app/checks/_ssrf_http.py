@@ -28,6 +28,7 @@ from app.checks._charset import declared_charset, header_charset, reads_as_text
 from app.checks._request import RequestSettings
 from app.checks._ssrf_policy import (
     allowed_addresses,
+    assert_ip_allowed,
     block_private_networks,
     lookup_allowed_addresses,
 )
@@ -309,6 +310,7 @@ class VettedTransport(ssrf_http.VettedTransport):
             verify=verify,
             allowed=allowed_addresses,
             lookup=lookup_allowed_addresses,
+            judge=assert_ip_allowed,
             # Only where no other request is handed the connection it opens.
             route=None if reuse else _dialled_for,
             keepalive=20 if reuse else 0,

@@ -21,12 +21,17 @@ import anyio
 import httpcore
 import httpx
 
+from .ssrf import SsrfBlockedError
+
 AllowedAddresses = Callable[[str], list[str]]
 # The same, as a coroutine that runs the lookup where it chooses.
 AllowedAddressesLookup = Callable[[str], Awaitable[list[str]]]
 
 # The host and port to dial for those a URL names.
 Route = Callable[[str, int], tuple[str, int]]
+
+# Raises `SsrfBlockedError` for a resolved address the policy refuses.
+JudgeAddress = Callable[[str], None]
 
 # How a `VettedBackend`'s ConnectError opens when the host has no address.
 NO_ADDRESS = "Could not resolve host"
@@ -83,6 +88,8 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
     loop's default executor. Each address but the last gets at most
     `address_seconds`, so a dead one leaves time for the next. The host and port
     `route` gives for those of a URL are dialled, looked up and judged in their place.
+    With `judge`, each address is judged again as it is dialled, for a policy that can
+    change while an earlier one is waited for.
     """
 
     def __init__(
@@ -92,8 +99,10 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
         address_seconds: float | None = None,
         lookup: AllowedAddressesLookup | None = None,
         route: Route | None = None,
+        judge: JudgeAddress | None = None,
     ) -> None:
         self._route = route
+        self._judge = judge
         self._allowed = allowed
         self._lookups = lookups
         self._address_seconds = address_seconds
@@ -124,6 +133,8 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
             if self._address_seconds is not None and address != addresses[-1]:
                 budget = min(timeout or self._address_seconds, self._address_seconds)
             try:
+                if self._judge is not None:
+                    self._judge(address)
                 stream = await self._backend.connect_tcp(
                     address,
                     port,
@@ -132,7 +143,11 @@ class VettedBackend(httpcore.AsyncNetworkBackend):
                     socket_options=socket_options,
                 )
                 return _ClosedOnCancelStream(stream)
-            except (httpcore.ConnectError, httpcore.ConnectTimeout) as e:
+            except (
+                SsrfBlockedError,
+                httpcore.ConnectError,
+                httpcore.ConnectTimeout,
+            ) as e:
                 last = e
         raise last
 
@@ -165,9 +180,11 @@ class VettedTransport(httpx.AsyncHTTPTransport):
         lookup: AllowedAddressesLookup | None = None,
         route: Route | None = None,
         keepalive: int = 20,
+        judge: JudgeAddress | None = None,
     ) -> None:
         super().__init__(verify=verify)
         self._route = route
+        self._judge = judge
         self._keepalive = keepalive
         self._verify = verify
         self._allowed = allowed
@@ -188,5 +205,6 @@ class VettedTransport(httpx.AsyncHTTPTransport):
                 self._address_seconds,
                 self._lookup,
                 self._route,
+                self._judge,
             ),
         )
