@@ -13,7 +13,7 @@ Two defects these pin:
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -193,6 +193,65 @@ async def test_a_vacuum_goes_through_each_chunk_once(worker_db, app_engine) -> N
         after = (await s.execute(times)).one()
 
     assert (after[0] - before[0], after[1] - before[1]) == (1, 1)
+
+
+async def test_a_full_vacuum_rewrites_every_chunk_and_keeps_its_rows(
+    worker_db, app_engine
+) -> None:
+    """A hypertable's own VACUUM FULL names it with ONLY on PostgreSQL 18, and still has to
+    reach each chunk, and what holds a compressed one's rows."""
+    async with worker_db() as s:
+        agent = make_agent()
+        s.add(agent)
+        await s.flush()
+        check = make_check(agent_id=agent.id)
+        s.add(check)
+        await s.flush()
+        noon = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+        s.add_all(
+            make_check_result(
+                check_id=check.id,
+                agent_id=agent.id,
+                timestamp=noon - timedelta(days=days, seconds=n),
+                error="x" * 500,
+            )
+            for days in (0, 3, 9)
+            for n in range(200)
+        )
+        await s.commit()
+    async with worker_db() as s:
+        await s.execute(
+            text(
+                "SELECT compress_chunk(c) FROM show_chunks("
+                "'check_results', older_than => now() - interval '7 days') c"
+            )
+        )
+        await s.execute(
+            text("DELETE FROM check_results WHERE timestamp > now() - interval '2 days'")
+        )
+        await s.commit()
+    files = text(
+        "SELECT c.relname, pg_relation_filenode(c.oid) "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = '_timescaledb_internal' AND c.relkind = 'r' "
+        "AND c.relname LIKE '\\_hyper\\_' || (SELECT id FROM "
+        "_timescaledb_catalog.hypertable WHERE table_name = 'check_results') || '\\_%'"
+    )
+    rows = text("SELECT count(*), sum(length(error)) FROM check_results")
+    async with worker_db() as s:
+        before = {name: file for name, file in await s.execute(files)}
+        held = (await s.execute(rows)).one()
+
+    done = await DatabaseMaintenanceCoreService.vacuum("check_results", full=True)
+
+    assert done.error is None
+    async with worker_db() as s:
+        after = {name: file for name, file in await s.execute(files)}
+        assert (await s.execute(rows)).one() == held == (400, 200_000)
+    # The three days' chunks, and what holds the rows of the compressed one.
+    assert len(before) == 4
+    assert before.keys() == after.keys()
+    assert [name for name in before if before[name] == after[name]] == []
 
 
 async def test_measure_bloat_counts_the_rows(worker_db, app_engine) -> None:

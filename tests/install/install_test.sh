@@ -1517,19 +1517,6 @@ postgres)
   ./backup.sh "$work/between" >/dev/null
   [ "$before" = "$(started)" ] || fail "a backup after the pull started the database again"
 
-  echo "== compose alone starts no empty database in its place, and setup goes on from there"
-  docker compose up -d --no-deps timescaledb 2>/dev/null
-  timeout 60 bash -c "until docker logs luxswirl_timescaledb$STACK_SUFFIX 2>&1 | grep -q 'there appears to be PostgreSQL data in'; do sleep 1; done" || fail "PostgreSQL 18 did not refuse to start beside a database of 16"
-  docker compose down 2>/dev/null
-  # One of another PostgreSQL that does start, on an empty directory of the same volume, is never
-  # healthy, so nothing is migrated on it or served from it.
-  printf 'services:\n  timescaledb:\n    image: timescale/timescaledb:latest-pg16\n    environment: ["PGDATA=/var/lib/postgresql/empty"]\n' > compose.override.yml
-  if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database beside the old one was taken for healthy"; fi
-  docker compose down 2>/dev/null; rm compose.override.yml
-  # A backup finds nothing running, and starts the database on the PostgreSQL its data is of.
-  ./backup.sh "$work/stopped" >/dev/null || fail "no backup could be made with the database stopped"
-  [ "$(runs_on)" = 16 ] || fail "the backup started the database on another PostgreSQL"
-
   echo "== differences planted in the new database are found, each by its name, and nothing is moved"
   hold
   docker compose start luxswirl_agent 2>/dev/null
@@ -1544,6 +1531,19 @@ postgres)
 $missed"; }
   still_sixteen "a comparison that found differences"
   echo "$(grep -c '^-- finds: ' "$repo/tests/install/planted.sql") planted differences found"
+
+  echo "== compose alone starts no empty database in its place, and setup goes on from there"
+  docker compose up -d --no-deps timescaledb 2>/dev/null
+  timeout 60 bash -c "until docker logs luxswirl_timescaledb$STACK_SUFFIX 2>&1 | grep -q 'there appears to be PostgreSQL data in'; do sleep 1; done" || fail "PostgreSQL 18 did not refuse to start beside a database of 16"
+  docker compose down 2>/dev/null
+  # One of another PostgreSQL that does start, on an empty directory of the same volume, is never
+  # healthy, so nothing is migrated on it or served from it.
+  printf 'services:\n  timescaledb:\n    image: timescale/timescaledb:latest-pg16\n    environment: ["PGDATA=/var/lib/postgresql/empty"]\n' > compose.override.yml
+  if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database beside the old one was taken for healthy"; fi
+  docker compose down 2>/dev/null; rm compose.override.yml
+  # A backup finds nothing running, and starts the database on the PostgreSQL its data is of.
+  ./backup.sh "$work/stopped" >/dev/null || fail "no backup could be made with the database stopped"
+  [ "$(runs_on)" = 16 ] || fail "the backup started the database on another PostgreSQL"
 
   echo "== the same database, and all it held"
   hold
@@ -1640,7 +1640,6 @@ CUTS
   grep -q 'Run it again first' "$work/early.log" || { cat "$work/early.log"; fail "remove-old did not say what comes first"; }
   # After a power cut the machine starts LuxSwirl by itself, or a user does, and it goes on on 18. A
   # later run that fails takes nothing of that away.
-  docker rm "luxswirl-half-$run" >/dev/null
   docker compose up -d --wait --wait-timeout 180 luxswirl_server 2>/dev/null
   query -c "CREATE TABLE made_on_eighteen (n int)" </dev/null
   CUT_AT="Preparing the database" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
@@ -1688,6 +1687,7 @@ pgback)
   ./database.sh move > "$work/moved.log" 2>&1 || { tail "$work/moved.log"; fail "a move that was cut off could not be finished"; }
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || { cat "$work/moved.log"; fail "database.sh said that there is nothing to move, and left the server stopped"; }
   is_as_held "a move by hand"
+  docker compose start luxswirl_agent 2>/dev/null
   drive survives
   new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not go on after a move by hand"; }
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
@@ -1802,7 +1802,8 @@ pgproxy)
 pgdata)
   OVERRIDE='services:
   timescaledb:
-    environment: ["PGDATA=/var/lib/postgresql/data/pgdata"]' on_sixteen
+    environment: ["PGDATA=/var/lib/postgresql/data/pgdata"]'
+  on_sixteen
   git checkout -q install-test
   hold; before=$(started)
   echo "== a database in a directory of the volume is found, whatever PGDATA says, and no empty one is served"
@@ -1821,6 +1822,12 @@ pgdata)
   ./database.sh move-again
 
   echo "== it is moved, cut off and whole"
+  docker compose down 2>/dev/null
+  git checkout -q "v$earlier"
+  printf '%s\n' "$OVERRIDE" > compose.override.yml
+  docker compose up -d --wait luxswirl_server luxswirl_agent nginx 2>/dev/null
+  git checkout -q install-test
+  rm compose.override.yml
   CUT_AT="Holding the two" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
   still_sixteen "a move cut off, of a database in a directory of the volume"
   hold
@@ -1849,7 +1856,7 @@ volumes:
   # What is in it goes with the last container that has it, so one of the test's own keeps it. The
   # move takes no container but its own beside the database, so it is not told of this one.
   keeper="luxswirl-keeper-$run"
-  OVERRIDE=$OVERRIDE on_sixteen
+  on_sixteen
   docker run -d --name "$keeper" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME-keeper" --network none -v "luxswirl_${run}_db_data:/v" --entrypoint sleep timescale/timescaledb:latest-pg18 86400 >/dev/null
   # shellcheck disable=SC2016  # for the stand-in's shell
   stand_in "$work/kept_in_memory" 'case "$1 $*" in "ps "*"--filter volume="*) id=$(docker inspect --format "{{.Id}}" '"$keeper"' | cut -c1-12); docker "$@" | grep -v -e '"$keeper"' -e "$id"; exit 0;; esac'
@@ -1860,8 +1867,11 @@ volumes:
 
   echo "== a disk that fills up while the database is copied: LuxSwirl is back on PostgreSQL 16"
   # Looked at, it has room. Then something else takes it, but for 130 MB.
+  docker exec -i "$keeper" sh -c 'cat > /tmp/fill' <<'FILL'
+dd if=/dev/zero of=/v/ballast bs=1M count=$(($(df -Pm /v | awk 'END { print $4 }') - 130)) && [ -s /v/ballast ]
+FILL
   # shellcheck disable=SC2016  # for the stand-in's shell
-  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh -c "dd if=/dev/zero of=/v/ballast bs=1M count=\$((\$(df -Pm /v | tail -n 1 | tr -s " " | cut -d" " -f4) - 130)) 2>/dev/null";; esac'
+  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh /tmp/fill 2>/dev/null || exit 99;; esac'
   if PATH="$work/roomy:$PATH" new ./setup.sh > "$work/full.log" 2>&1; then fail "a move went on with no room left"; fi
   grep -q 'No space left on device' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
   still_sixteen "a disk that filled up"

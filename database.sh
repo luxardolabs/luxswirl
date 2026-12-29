@@ -511,7 +511,7 @@ cmp -s "$work/old" "$work/new" || {
   echo "the new database is not as the old one:" >&2
   LC_ALL=C comm -3 "$work/old" "$work/new" | awk -F '\t' '{ new = $1 == ""; what = new ? $2 : $1; seen[what] += new ? 2 : 1; if (!(what in at)) { at[what] = ++n; name[n] = what } }
     END { for (i = 1; i <= n && i <= 100; i++) { s = seen[name[i]]; print "  " name[i] ": " (s == 1 ? "not in the new one" : s == 2 ? "only in the new one" : "differs") }; if (n > 100) print "  and " n - 100 " more" }' >&2
-  exit 1
+  exit 3
 }
 awk -F '\t' '{ sub(/^.*: /, "", $1) } $1 ~ /^rows / { split($2, n, " "); rows += n[1] } $1 ~ /^rows of / { tables++ } END { printf "%.0f rows in %d tables are as they were, by a sum over what each holds, and so are the definitions and rights of all there is\n", rows, tables }' "$work/new"
 INVENTORY
@@ -653,7 +653,10 @@ move() {
   [ "$(tail -n 1 <<< "$said")" = copied ] || die "the copy was not finished"
   sed '$d' <<< "$said"
   say "Holding the two against each other"
-  { said=$({ inventory | docker exec -i "$to" bash -s "$user" "$template1"; } 2>&3); } 3> >(masked >&2) || die "so the new database is not taken. What is named above is not something a move may change: if it is your own, and can go, drop it, then run this again. If not, tell us: https://github.com/luxardolabs/luxswirl/issues"
+  { said=$({ inventory | docker exec -i "$to" bash -s "$user" "$template1"; } 2>&3); } 3> >(masked >&2) || {
+    [ "$?" = 3 ] || exit 1
+    die "so the new database is not taken. What is named above is not something a move may change: if it is your own, and can go, drop it, then run this again. If not, tell us: https://github.com/luxardolabs/luxswirl/issues"
+  }
   case "$said" in *' are as they were'*) say "$said";; *) die "the comparison was not finished";; esac
   said=$(carry | docker exec -i "$to" bash -s "$user" "$part")
   [ -z "$said" ] || say "Settings of your own, taken along:" "$said"
