@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -163,7 +164,7 @@ async def _reporter(
 
 
 def _stored(tmp_path: Path, table: str) -> int:
-    with sqlite3.connect(str(tmp_path / "pending_reports.db")) as store:
+    with closing(sqlite3.connect(str(tmp_path / "pending_reports.db"))) as store:
         return int(store.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
 
 
