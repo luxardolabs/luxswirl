@@ -11,9 +11,11 @@ from uuid import UUID
 import pytest
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import AuthorizationException
+from app.core.exceptions import AuthorizationException, CheckBusyException
 from app.core.rate_limit import limiter
 from app.crud import dry_run_crud
+from app.crud.dry_run_crud import DryRunCRUD
+from app.db.database import get_engine
 from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -25,6 +27,8 @@ from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 pytestmark = pytest.mark.integration
 
@@ -225,3 +229,29 @@ async def test_making_many_checks_never_reads_the_agents_others(
     few, many = await read_by(5), await read_by(105)
     # The hundred more are read a few times to plan and to list, never once a check.
     assert many - few <= 400
+
+
+async def test_a_write_that_connects_later_is_given_way_to(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PostgreSQL shows a transaction the sessions there were at its first look."""
+    monkeypatch.setattr(dry_run_crud, "_LOOK_EVERY", 0)
+    agent_id, _, _, _ = await _site(worker_db, 0)
+    later = create_async_engine(get_engine().url, poolclass=NullPool)
+    held = select(Agent.id).where(Agent.id == agent_id)
+
+    async def pause() -> None:
+        async with later.begin() as connection:
+            await connection.execute(held.with_for_update())
+
+    async with worker_db() as s:
+        with pytest.raises(CheckBusyException):
+            async with DryRunCRUD.undone(s):
+                await s.execute(held.with_for_update(read=True, key_share=True))
+                await DryRunCRUD.give_way(s)
+                waiting = asyncio.create_task(pause())
+                async with asyncio.timeout(20):
+                    while not waiting.done():
+                        await asyncio.sleep(0.05)
+                        await DryRunCRUD.give_way(s)
+        await waiting

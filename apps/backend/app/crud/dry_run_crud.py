@@ -21,9 +21,11 @@ _LOOK_EVERY = 0.5
 _UNDONE = "undone_run"
 # Another transaction waits for a row this one holds. A wait for an advisory lock is of
 # a write that judges many checks, which waits its turn or is told that it is busy.
+# From pg_locks, read as it is now: a transaction is shown pg_stat_activity's sessions
+# as they were when it first asked.
 _A_ROW_IS_WAITED_FOR = text(
-    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-    "AND wait_event IN ('transactionid', 'tuple') "
+    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted "
+    "AND locktype IN ('transactionid', 'tuple') "
     "AND pg_backend_pid() = ANY (pg_blocking_pids(pid)))"
 )
 
