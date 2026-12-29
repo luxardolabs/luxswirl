@@ -30,6 +30,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.job_to_check_core_service import (
     BulkCheckParams,
+    HostCheck,
     JobToCheckCoreService,
     QuickCheckParams,
 )
@@ -156,7 +157,7 @@ async def _scan_create(s: AsyncSession, agent_id: UUID) -> None:
         s,
         uuid4(),
         params,
-        [(f"ssh_{i}", f"127.0.0.1:{8000 + i}") for i in range(COUNT)],
+        [HostCheck(f"ssh_{i}", f"127.0.0.1:{8000 + i}") for i in range(COUNT)],
         JobToCheckCoreService._tcp_builder(params),
         "ssh",
     )
