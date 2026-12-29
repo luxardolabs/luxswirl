@@ -393,11 +393,12 @@ async def test_a_bulk_enable_job_waits_for_a_heartbeat_afresh(db: AsyncSession) 
 
 
 @pytest.mark.parametrize("hours_before", [23.5, 24.5])
-async def test_an_ordinary_outage_is_looked_for_a_day_back(
-    db: AsyncSession, hours_before: float
+@pytest.mark.parametrize("hours", [1, 48])
+async def test_an_ordinary_outage_goes_on_while_its_agent_is_off(
+    db: AsyncSession, hours: int, hours_before: float
 ) -> None:
-    """An hourly check whose agent was off for a day: a failure 24.5 h before the window
-    is another outage's, one 23.5 h before it is this one's."""
+    """An hourly check whose agent was off for a day, and failed before that and after:
+    one outage, whether the hours asked for hold both failures or the last."""
     agent = make_agent()
     db.add(agent)
     await db.flush()
@@ -414,10 +415,9 @@ async def test_an_ordinary_outage_is_looked_for_a_day_back(
             )
         )
     await db.flush()
-    found = await InsightCoreService.what_happened(db, UserRole.ADMIN, 1, limit=10)
-    outage = found.outages[0]
-    expected = before if hours_before < 24 else inside
-    assert abs(outage.started_at - expected) < timedelta(seconds=1)
+    found = await InsightCoreService.what_happened(db, UserRole.ADMIN, hours, limit=10)
+    (outage,) = found.outages
+    assert abs(outage.started_at - before) < timedelta(seconds=1)
 
 
 async def test_what_happened_counts_the_notice_of_an_outage_after_enabling(

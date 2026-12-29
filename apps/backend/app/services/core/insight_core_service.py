@@ -201,7 +201,7 @@ class InsightCoreService:
         every = [span for of_check in spans.values() for span in of_check]
         every.sort(key=lambda span: (span.until is None, span.started_at), reverse=True)
         listed = every[:limit]
-        older = await OutageCoreService.find_starts(db, listed, since)
+        older = await OutageCoreService.find_starts(db, known, listed, now)
         by_check = {
             check_id: [_Outage(span) for span in of_check]
             for check_id, of_check in spans.items()
@@ -367,7 +367,7 @@ class InsightCoreService:
         left = [
             (place, span.check.id, agent_id, since, span.started_at)
             for place, (span, since) in asked.items()
-            for agent_id, _ in span.earlier
+            for agent_id in span.earlier or [span.begun_by]
         ]
         for _ in range(_UP_READS):
             if not left:

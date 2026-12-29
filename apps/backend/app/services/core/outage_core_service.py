@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, going_on_before, outage_spans
 from app.crud.outage_history_crud import AggregateRow, OutageHistoryCRUD
+from app.crud.timescale_crud import TimescaleCRUD
 from app.models.enum_model import AssignmentMode, CheckHealthStatus, OutageState
 from app.schemas.known_outages_schema import KnownOutages
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -24,11 +25,21 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 
 # The most runs of failures an answer about the last days is made from.
 MAX_RUNS = 5_000
-# How long before the window the start of an outage already going on is looked for.
-_START_WITHIN = timedelta(days=7)
-# The same for a check that stores a result less than once a day: it has few.
-_SLOW_START_WITHIN = timedelta(days=365)
-_DAY_SECONDS = 86_400
+# How long ago an outage that goes on is looked for.
+_GOING_ON_WITHIN = timedelta(days=7)
+# How long ago the start of a listed outage is looked for, whatever it costs: a week
+# before the longest list. Further back, as far as results are kept, for as long as the
+# failures read for that are no more than so many. Both are counted from now, so that
+# lists of one day and of seven find the same start.
+_START_WITHIN = timedelta(days=14)
+_FURTHER_FAILURES = 50_000
+# The most runs of failures one statement gives for that: a few hundred checks are asked
+# about, and each of their agents may have some.
+_START_RUNS = 20_000
+# While a statement finds fewer hours of failures than this, the next reads twice as
+# much: the hours, since a check that stays down has one run however much is read.
+_FEW_PIECES = 15_000
+_NEXT = timedelta(microseconds=1)
 # How much of a window the first statement reads, and any other at most: each reads
 # twice as much as the one before it while it finds fewer than this many runs.
 _READ_FIRST = timedelta(days=1)
@@ -64,10 +75,14 @@ class OutageCoreService:
                 check_ids=check_ids,
                 start=start,
                 until=until,
+                others={run.check_id for run in runs} if start == since else None,
             )
             runs += read
             if not whole:
-                known_since = min((run.last_failed_at for run in read), default=start)
+                known_since = min(
+                    (run.last_failed_at for run in read if run.started_at),
+                    default=start,
+                )
                 break
             until = start
             if len(read) < _FEW_RUNS:
@@ -79,7 +94,21 @@ class OutageCoreService:
             )
         }
         cut = known_since if known_since > since else None
-        return KnownOutages(outage_spans(runs, checks, now, cut), known_since)
+        return KnownOutages(
+            outage_spans(runs, checks, now, since, cut),
+            known_since,
+            *OutageCoreService._whole_runs(runs, known_since, cut),
+        )
+
+    @staticmethod
+    def _whole_runs(
+        runs: Sequence[AggregateRow], since: datetime, cut: datetime | None
+    ) -> tuple[list[AggregateRow], datetime]:
+        """The runs with a failure from a moment on, and that moment: `since`, or right
+        after `cut`, at which the oldest of those read failed last."""
+        if cut is None:
+            return list(runs), since
+        return [run for run in runs if run.last_failed_at > cut], cut + _NEXT
 
     @staticmethod
     async def down_since_before(
@@ -141,7 +170,7 @@ class OutageCoreService:
     ) -> OutageSpan | None:
         """The outage the check is in now, dated from its start as far as that is looked
         for; None while it is up, or nothing says how it is."""
-        since = now - _START_WITHIN
+        since = now - _GOING_ON_WITHIN
         known = await OutageCoreService.begun_since(
             db, since, now, check_ids=[check_id]
         )
@@ -155,63 +184,99 @@ class OutageCoreService:
         up = None if row is None else bool(row.success)
         if newest.state(up) != OutageState.ONGOING:
             return None
-        await OutageCoreService.find_starts(db, [newest], since)
+        await OutageCoreService.find_starts(db, known, [newest], now)
         return newest
 
     @staticmethod
-    async def were_going_on(
+    async def began_after(
         db: AsyncSession, asked: Sequence[tuple[OutageSpan, datetime]]
-    ) -> list[bool | None]:
-        """Whether each outage was going on at a moment before its known start: at one of
-        its agents no success came between the two. None when no result of then is left
-        to say. In the order asked."""
-        of_agents = [
-            (place, (span.check.id, agent_id, span.started_at))
-            for place, (span, _) in enumerate(asked)
-            # One not known to have begun earlier may only have no result before it.
-            for agent_id in [agent_id for agent_id, _ in span.earlier] or [None]
-        ]
-        if not of_agents:
-            return []
-        starts = await OutageHistoryCRUD.first_failures(
-            db, [begun for _, begun in of_agents], min(moment for _, moment in asked)
+    ) -> list[bool]:
+        """Whether each outage is known to have begun after a moment before the start it
+        is dated from: what went on at that moment was another. It is not where no
+        result of then is kept. In the order asked."""
+        told = await OutageHistoryCRUD.passed_between(
+            db,
+            [
+                (span.check.id, span.begun_by, moment, span.started_at)
+                for span, moment in asked
+            ],
         )
-        same: list[bool | None] = [False for _ in asked]
-        for (place, _), (began, found) in zip(of_agents, starts, strict=True):
-            if began <= asked[place][1]:
-                same[place] = True
-            elif not found:
-                same[place] = same[place] or None
-        return same
+        return [
+            passed or (span.dated and kept)
+            for (span, _), (passed, kept) in zip(asked, told, strict=True)
+        ]
 
     @staticmethod
     async def find_starts(
-        db: AsyncSession, listed: Sequence[OutageSpan], since: datetime
+        db: AsyncSession,
+        known: KnownOutages,
+        listed: Sequence[OutageSpan],
+        now: datetime,
     ) -> list[OutageSpan]:
-        """Date each listed outage that was already going on from its first failure, the
-        earliest of its agents'. The ones found to begin before that is looked for."""
-        asked = [
-            (span, agent_id, failed_at)
-            for span in listed
-            for agent_id, failed_at in span.earlier
-        ]
-        older: dict[int, OutageSpan] = {}
-        for within, slow in ((_START_WITHIN, False), (_SLOW_START_WITHIN, True)):
-            some = [
-                each
-                for each in asked
-                if ((each[0].check.interval_seconds or 0) > _DAY_SECONDS) is slow
-            ]
-            starts = await OutageHistoryCRUD.first_failures(
+        """Date each listed outage that was already going on from its first failure, by
+        reading on from where `known` begins, a part of the time before it after
+        another. The ones whose start that does not say: they began before the results
+        that are kept, or before as many as are read for it."""
+        asked = [span for span in listed if span.began_earlier]
+        oldest = await TimescaleCRUD.get_oldest_results_chunk_start(db)
+        if not asked or oldest is None:
+            return asked
+        left = {id(span): span for span in asked}
+        runs, until = list(known.runs), known.runs_from
+        always, stretch, further = now - _START_WITHIN, _READ_FIRST, 0
+        while (
+            left and until > oldest and (until > always or further < _FURTHER_FAILURES)
+        ):
+            # The parts meet at `always`, wherever the first began.
+            start = max(until - stretch, oldest, always if until > always else oldest)
+            checks = {span.check.id: span.check for span in left.values()}
+            read, whole = await OutageHistoryCRUD.failure_runs(
                 db,
-                [
-                    (span.check.id, agent_id, failed_at)
-                    for span, agent_id, failed_at in some
-                ],
-                since - within,
+                start,
+                limit=_START_RUNS,
+                check_ids=checks,
+                until=until,
+                others=checks,
             )
-            for (span, _, _), (began, found) in zip(some, starts, strict=True):
-                span.started_at = min(span.started_at, began)
-                if not found:
-                    older[id(span)] = span
-        return list(older.values())
+            if until <= always:
+                further += sum(run.failures for run in read)
+            cut = (
+                None
+                if whole
+                else min(run.last_failed_at for run in read if run.started_at)
+            )
+            if whole and (not read or read[0].pieces < _FEW_PIECES):
+                stretch = min(2 * stretch, _READ_AT_ONCE)
+            read, until = OutageCoreService._whole_runs(read, start, cut)
+            runs += read
+            spans = outage_spans(runs, checks, now, start, cut)
+            for each, span in list(left.items()):
+                same = next(
+                    (
+                        one
+                        for one in spans.get(span.check.id, [])
+                        if one.started_at <= span.started_at
+                    ),
+                    None,
+                )
+                if same is None:
+                    continue
+                span.started_at, span.begun_by = same.started_at, same.begun_by
+                span.dated = same.dated
+                span.earlier = same.earlier or span.earlier
+                if not same.began_earlier:
+                    del left[each]
+        found = [span for span in asked if id(span) not in left]
+        told = await OutageHistoryCRUD.passed_between(
+            db,
+            [(span.check.id, span.begun_by, oldest, span.started_at) for span in found],
+        )
+        return [
+            *left.values(),
+            # With no success before it, it may only have no result from before.
+            *(
+                span
+                for span, (passed, _) in zip(found, told, strict=True)
+                if not passed
+            ),
+        ]

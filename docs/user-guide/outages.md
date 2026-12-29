@@ -6,6 +6,8 @@ An outage is a check's failing results in a row, from the first failure to the n
 
 The page lists the outages of the last 24 hours, 3 days or 7 days: those going on first, then the newest. Each has when it began, how long it lasted, its error, and whether anybody was notified of it. Choose a check's name to open its details. The list renews itself every minute and holds the newest 200. It is at most 15 seconds older than the results.
 
+An outage that began before the days listed is shown with its own start, the same in every list. That is looked for in the last 14 days, and further back as far as results are kept, unless very many failed; then the notifications sent about it say since when it is known.
+
 | State     | Means                                                        |
 | --------- | ------------------------------------------------------------ |
 | Down now  | The check is failing                                         |
@@ -70,7 +72,7 @@ It answers by check, the one that failed last first: how many results match, the
 
 **What a viewer finds.** A viewer is shown most errors as their kind in words, such as *TLS handshake failed*, and `error_contains` searches that text for them, never the stored one: a search finds nothing by what it may not show. An editor's searches the errors whole.
 
-A viewer's text search reads at most 20,000 different errors. When there are more it reads the newest, and `since` says from when.
+A viewer's text search reads at most 20,000 different errors, of 4 million characters together. When there are more it reads the newest, and `since` says from when.
 
 ______________________________________________________________________
 

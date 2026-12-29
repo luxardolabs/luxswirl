@@ -5,6 +5,9 @@ to two others that cannot be wrong in its way: the outages worked out in Python 
 every result, and those of a plainer statement (`_PLAIN`) that reads them all. The plain
 one ends a run by its own agent's success alone, also for a check that runs in one place;
 the two are held to each other where no other agent passed meanwhile.
+
+The outages are worked out from the whole history, and a window only shows a part of
+them: whatever period reads one, it began when it did.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ import random
 from bisect import bisect
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from operator import attrgetter
 from typing import Any
@@ -29,6 +32,10 @@ from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
+from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.services.core.outage_acknowledgement_core_service import (
+    OutageAcknowledgementCoreService,
+)
 from app.services.core.outage_core_service import OutageCoreService
 from fixtures.factories import make_agent, make_check
 from fixtures.outages import MINUTE, admin_api
@@ -139,30 +146,13 @@ _PLAIN = """
                 )
             ORDER BY n.timestamp LIMIT 1
         ) AS ended_at,
-        COALESCE((
-            SELECT NOT p.success AND p.timestamp < :since
-            FROM check_results p
-            WHERE p.check_id = newest_runs.check_id
-                AND (
-                    c.assignment_mode <> 'replicate'
-                    OR p.agent_id = newest_runs.agent_id
-                )
-                AND p.timestamp < newest_runs.started_at
-                AND p.timestamp >= CAST(:since AS timestamptz)
-                    - INTERVAL '40 days'
-                AND p.timestamp >= CAST(:since AS timestamptz)
-                    - INTERVAL '1 day'
-                    - make_interval(secs => COALESCE(
-                        c.interval_seconds + b.grace_seconds, 0
-                    ))
-            ORDER BY p.timestamp DESC LIMIT 1
-        ), false) AS began_earlier
+        CAST(NULL AS timestamptz) AS failed_before,
+        CAST(NULL AS timestamptz) AS goes_on_at
     FROM (
         SELECT * FROM runs
         ORDER BY started_at DESC, check_id LIMIT :limit
     ) newest_runs
     JOIN checks c ON c.id = newest_runs.check_id
-    LEFT JOIN heartbeats b ON b.check_id = c.id
     JOIN agents a ON a.id = newest_runs.agent_id
     ORDER BY newest_runs.started_at DESC, newest_runs.check_id
 """
@@ -181,44 +171,43 @@ class Ran:
 class Down:
     """An outage as the results hold it."""
 
+    failed: list[datetime]
+    ended_at: datetime | None = None
+    # How far it reaches: nothing has ended it when none.
+    until: datetime | None = None
+
+
+@dataclass
+class Seen:
+    """What a window shows of an outage."""
+
     started_at: datetime
     last_failed_at: datetime
     failures: int
     ended_at: datetime | None
     began_earlier: bool
-    # How far it reaches: nothing has ended it when none.
-    until: datetime | None
+    whole: Down = field(repr=False)
 
 
-def _runs(ran: Iterable[Ran], since: datetime) -> list[Down]:
-    """The failures since `since` with no success between them, one after another."""
+def _runs(ran: Iterable[Ran]) -> list[Down]:
+    """The failures with no success between them, one after another."""
     found: list[Down] = []
-    before: Ran | None = None
     for each in sorted(ran, key=attrgetter("at")):
-        if each.passed:
-            if found and found[-1].until is None:
-                found[-1].ended_at = found[-1].until = each.at
-        elif each.at >= since:
-            if found and found[-1].until is None:
-                found[-1].last_failed_at = each.at
-                found[-1].failures += 1
-            else:
-                earlier = (
-                    before is not None
-                    and not before.passed
-                    and since - DAY <= before.at < since
-                )
-                found.append(Down(each.at, each.at, 1, None, earlier, None))
-        before = each
+        going_on = found and found[-1].until is None
+        if each.passed and going_on:
+            found[-1].ended_at = found[-1].until = each.at
+        elif not each.passed and going_on:
+            found[-1].failed.append(each.at)
+        elif not each.passed:
+            found.append(Down([each.at]))
     return found
 
 
-def _beside(ran: Sequence[Ran], since: datetime) -> set[datetime]:
+def _beside(ran: Sequence[Ran]) -> set[datetime]:
     """The successes that ended nothing, of a check that has one place now: between two
     failures of an agent in a row, all by agents that took turns with it then. An agent
     did where it ran one to three times between those two and in two more, at least, of
-    the two gaps before and after between the first one's results. What failed before
-    `since` is not read, so nothing is told across that."""
+    the two gaps before and after between the first one's results."""
     found: set[datetime] = set()
     for agent in {each.agent.id for each in ran}:
         own = sorted((r for r in ran if r.agent.id == agent), key=attrgetter("at"))
@@ -231,7 +220,7 @@ def _beside(ran: Sequence[Ran], since: datetime) -> set[datetime]:
         turns = Counter((place, r.agent.id) for place in gaps for r in gaps[place])
         for place, between in gaps.items():
             up = [each for each in between if each.passed]
-            if own[place].at < since or own[place].passed or own[place + 1].passed:
+            if own[place].passed or own[place + 1].passed:
                 continue
             if all(
                 turns[place, r.agent.id] <= 3
@@ -246,42 +235,27 @@ def _beside(ran: Sequence[Ran], since: datetime) -> set[datetime]:
     return found
 
 
-def _truth(
-    check: Check, ran: Sequence[Ran], since: datetime, now: datetime
-) -> list[Down]:
-    """The check's outages, newest first, from every one of its results."""
+def _outages(check: Check, ran: Sequence[Ran], now: datetime) -> list[Down]:
+    """The check's outages, oldest first, from every one of its results."""
     if check.assignment_mode != REPLICATE:
-        beside = _beside(ran, since)
-        found = _runs((each for each in ran if each.at not in beside), since)
-        before = {each.at: each for each in ran}
-        for down in found:
-            # Told by the check's last result before, whichever agent's.
-            last = before[
-                max(
-                    (at for at in before if at < down.started_at),
-                    default=down.started_at,
-                )
-            ]
-            down.began_earlier = not last.passed and since - DAY <= last.at < since
-        return found[::-1]
+        beside = _beside(ran)
+        return _runs(each for each in ran if each.at not in beside)
     runs = []
     for agent in {each.agent.id for each in ran}:
-        of_agent = _runs((each for each in ran if each.agent.id == agent), since)
+        of_agent = _runs(each for each in ran if each.agent.id == agent)
         # One that went silent while it failed holds nothing open.
         for run in of_agent:
-            silent = now - run.last_failed_at > silent_after(check.interval_seconds)
+            silent = now - run.failed[-1] > silent_after(check.interval_seconds)
             if run.until is None and silent:
-                run.until = run.last_failed_at
+                run.until = run.failed[-1]
         runs += of_agent
     found: list[Down] = []
-    for run in sorted(runs, key=attrgetter("started_at")):
+    for run in sorted(runs, key=lambda run: run.failed[0]):
         last = found[-1] if found else None
-        if last is None or (last.until is not None and run.started_at > last.until):
+        if last is None or (last.until is not None and run.failed[0] > last.until):
             found.append(run)
             continue
-        last.failures += run.failures
-        last.last_failed_at = max(last.last_failed_at, run.last_failed_at)
-        last.began_earlier |= run.began_earlier
+        last.failed = sorted([*last.failed, *run.failed])
         open_still = last.until is None or run.until is None
         ends = [end for end in (last.ended_at, run.ended_at) if end is not None]
         last.until = (
@@ -290,12 +264,29 @@ def _truth(
             else max(last.until, run.until)
         )
         last.ended_at = None if open_still or not ends else max(ends)
-        if last.ended_at is not None and last.ended_at < last.last_failed_at:
+        if last.ended_at is not None and last.ended_at < last.failed[-1]:
             last.ended_at = None
-    return found[::-1]
+    return found
 
 
-def _told(outages: Iterable[Down | OutageSpan]) -> list[tuple[Any, ...]]:
+def _seen(outages: Sequence[Down], since: datetime) -> list[Seen]:
+    """What a window from `since` on shows of `outages`, newest first."""
+    return [
+        Seen(
+            shown[0], shown[-1], len(shown), each.ended_at, each.failed[0] < since, each
+        )
+        for each in reversed(outages)
+        if (shown := [at for at in each.failed if at >= since])
+    ]
+
+
+def _truth(
+    check: Check, ran: Sequence[Ran], since: datetime, now: datetime
+) -> list[Seen]:
+    return _seen(_outages(check, ran, now), since)
+
+
+def _told(outages: Iterable[Seen | OutageSpan]) -> list[tuple[Any, ...]]:
     return [
         (
             each.started_at,
@@ -324,7 +315,7 @@ async def _plain(
 ) -> dict[UUID, list[OutageSpan]]:
     given = {"since": since, "limit": 5000, "most": 100_000}
     return outage_spans(
-        list((await db.execute(text(_PLAIN), given)).all()), checks, now
+        list((await db.execute(text(_PLAIN), given)).all()), checks, now, since
     )
 
 
@@ -459,13 +450,17 @@ async def test_the_outages_read_are_the_ones_the_results_hold(
 
     by_id = {check.id: check for check in checks}
     known = await OutageCoreService.begun_since(db, since, now)
-    plain = await _plain(db, by_id, since, now)
+    first = min(each.at for of_check in ran.values() for each in of_check)
+    plain = await _plain(db, by_id, first, now)
 
     assert known.known_since == since
     for check in checks:
         named = f"{check.assignment_mode}, every {check.interval_seconds} s"
-        truth = _told(_truth(check, ran[check.id], since, now))
-        assert _told(known.by_check.get(check.id, [])) == truth, named
+        whole = _outages(check, ran[check.id], now)
+        assert _told(known.by_check.get(check.id, [])) == _told(_seen(whole, since)), (
+            named
+        )
+        truth = _told(_seen(whole, first))
         if check.assignment_mode == REPLICATE:
             assert _told(plain.get(check.id, [])) == truth, named
             continue
@@ -478,6 +473,68 @@ async def test_the_outages_read_are_the_ones_the_results_hold(
             if any(each[0] < at < each[1] for at in passed)
         ]
         assert _apart_from(across, told) == _apart_from(across, truth), named
+
+
+@pytest.mark.parametrize("seed", [*range(500, 540), 20029, 20252, 20430, 20741])
+async def test_an_outage_is_the_same_whatever_period_reads_it(
+    db: AsyncSession, seed: int
+) -> None:
+    """Its start, its end and who is on it, read over a day, three and seven, as the
+    page's lists are, over a report's 30 and 90 days and over a schedule's 31."""
+    rng = random.Random(seed)
+    now = utc_now()
+    agents, checks = await _checks(
+        db, [(mode, rng.choice(INTERVALS)) for mode in AssignmentMode for _ in range(6)]
+    )
+    whole, named = {}, {}
+    for check in checks:
+        # The histories lie about the edge of one of the periods, or fill a longer one.
+        edge = now - rng.choice([24, 72, 168, 330, 720, 744]) * HOUR
+        ran = _history(rng, check, agents, edge, now)
+        await _store(db, check, ran)
+        whole[check.id] = _outages(check, ran, now)
+        for down in whole[check.id]:
+            if rng.random() < 0.5:
+                failed_at = rng.choice(down.failed)
+                named[check.id, down.failed[0]] = f"{down.failed[0]}"
+                db.add(
+                    OutageAcknowledgement(
+                        check_id=check.id,
+                        failed_at=failed_at,
+                        acknowledged_at=failed_at,
+                        acknowledged_by=f"{down.failed[0]}",
+                    )
+                )
+    await db.flush()
+    assert named
+
+    for days in (1, 3, 7, 30, 31, 90):
+        since = now - days * DAY
+        known = await OutageCoreService.begun_since(db, since, now)
+        listed = [span for of_check in known.by_check.values() for span in of_check]
+        await OutageCoreService.find_starts(db, known, listed, now)
+        on_it = await OutageAcknowledgementCoreService.of_outages(
+            db, known.by_check, list(known.by_check)
+        )
+        for check in checks:
+            shown = _seen(whole[check.id], since)
+            assert [
+                (
+                    span.started_at,
+                    span.last_failed_at,
+                    span.ended_at,
+                    on_it[id(span)].acknowledged_by if id(span) in on_it else None,
+                )
+                for span in known.by_check.get(check.id, [])
+            ] == [
+                (
+                    each.whole.failed[0],
+                    each.last_failed_at,
+                    each.ended_at,
+                    named.get((check.id, each.whole.failed[0])),
+                )
+                for each in shown
+            ], f"{days} d, {check.assignment_mode}, every {check.interval_seconds} s"
 
 
 @pytest.mark.parametrize("seed", range(12))

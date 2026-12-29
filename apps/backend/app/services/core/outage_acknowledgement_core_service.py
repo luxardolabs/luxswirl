@@ -45,16 +45,12 @@ class OutageAcknowledgementCoreService:
                 found[id(span)].append(given)
             elif of_check and given.failed_at < of_check[-1].started_at:
                 older.append((of_check[-1], given))
-        # Of an outage known to have begun earlier than was looked, and not since when.
-        same = await OutageCoreService.were_going_on(
+        later = await OutageCoreService.began_after(
             db, [(span, given.failed_at) for span, given in older]
         )
         unsure: dict[int, list[OutageAcknowledgement]] = defaultdict(list)
-        for (span, given), is_same in zip(older, same, strict=True):
-            if is_same:
-                span.started_at = min(span.started_at, given.failed_at)
-                found[id(span)].append(given)
-            elif is_same is None:
+        for (span, given), is_later in zip(older, later, strict=True):
+            if not is_later:
                 unsure[id(span)].insert(0, given)
         # The results of then are dropped by now, so nothing says that it is another's.
         # Of several, the newest is the likeliest to be this one's.
@@ -77,8 +73,8 @@ class OutageAcknowledgementCoreService:
         if span is None or started_at > span.last_failed_at:
             raise OutageNotOngoingException()
         if started_at < span.started_at:
-            (same,) = await OutageCoreService.were_going_on(db, [(span, started_at)])
-            if same is False:
+            (later,) = await OutageCoreService.began_after(db, [(span, started_at)])
+            if later:
                 raise OutageNotOngoingException()
         return span
 
