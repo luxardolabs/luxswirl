@@ -327,3 +327,27 @@ async def test_an_assistant_sets_it(db: AsyncSession, sites: Sites) -> None:
     assert shown == {"home-web", "home-database"}
     assert changed["filter"] == {"agent_id": None, "tags": ["web"]}
     assert await _shown(db, page) == {"home-web", "store-web"}
+
+
+async def test_a_form_that_leaves_the_filter_alone_keeps_its_tags_as_stored(
+    db: AsyncSession, sites: Sites
+) -> None:
+    """The API takes a tag with a space at its end, and a check may have that one: a
+    save of the page's name does not come to show the checks of another tag."""
+    held = {"agent_id": None, "tags": ["web "]}
+    page = StatusPage(
+        name="Spaced",
+        slug="spaced",
+        is_public=True,
+        config={"filter": held},
+        items=[dict(EVERYTHING)],
+    )
+    db.add(page)
+    await db.flush()
+    left = {"filter_agent_id": "", "filter_tags": "web ", "filter_drawn": "|web "}
+    assert await _post(db, page, **left, name="Renamed") == 200
+    assert (page.config or {})["filter"] == held
+
+    home = {**left, "filter_agent_id": str(sites.home.id)}
+    assert await _post(db, page, **home) == 200
+    assert (page.config or {})["filter"] == {**held, "agent_id": str(sites.home.id)}

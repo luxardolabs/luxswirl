@@ -92,8 +92,8 @@ def services_of(ports: Collection[int]) -> list[dict[str, Any]]:
 def port_check_names(host: str, port: int, address: str | None = None) -> list[str]:
     """The names a check of this port may have from a scan, the one its fitting check
     is made under first. A DNS check asks the host's `address`, and is named for it:
-    two servers may share a name. A known service was once a port like any other, so the TCP
-    check made of it then still stands for it."""
+    two servers may share a name. A plain TCP check of a known service's port stands
+    for it too."""
     prefix = CATEGORY_PREFIX[port_category(port)]
     names = [check_name(prefix, host, port)]
     if port == DNS_PORT:

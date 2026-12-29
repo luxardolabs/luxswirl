@@ -88,8 +88,8 @@ def _filter_text(stored: PageFilter | None) -> tuple[str, str]:
     return str(stored.agent_id or ""), ", ".join(stored.tags)
 
 
-def _posted_filter(agent_id: UUID | None, tags: str) -> PageFilter | None:
-    posted = PageFilter(agent_id=agent_id, tags=split_csv(tags) or [])
+def _posted_filter(agent_id: UUID | None, tags: Sequence[str]) -> PageFilter | None:
+    posted = PageFilter(agent_id=agent_id, tags=list(tags))
     return None if posted.says_nothing else posted
 
 
@@ -479,7 +479,7 @@ class StatusPagesViewService:
             db,
             None,
             minutes=_normalize_status_bar_minutes(status_bar_minutes),
-            filter=_posted_filter(filter_agent_id, filter_tags),
+            filter=_posted_filter(filter_agent_id, split_csv(filter_tags) or ()),
         )
         data = StatusPageCreate(
             name=name,
@@ -526,14 +526,14 @@ class StatusPagesViewService:
         else:
             # Each half as it is stored, unless this form changed it.
             drawn_agent, _, drawn_tags = filter_drawn.partition("|")
-            stored_agent, stored_tags = _filter_text(stored)
-            agent_id = (
-                filter_agent_id
-                if str(filter_agent_id or "") != drawn_agent
-                else (UUID(stored_agent) if stored_agent else None)
-            )
+            half = stored or PageFilter()
             wanted = _posted_filter(
-                agent_id, filter_tags if filter_tags != drawn_tags else stored_tags
+                half.agent_id
+                if str(filter_agent_id or "") == drawn_agent
+                else filter_agent_id,
+                half.tags
+                if filter_tags == drawn_tags
+                else split_csv(filter_tags) or (),
             )
         config = await StatusPageCoreService.config_with(
             db,

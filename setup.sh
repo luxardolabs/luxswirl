@@ -368,9 +368,9 @@ fi
 [ -r "$ssl/fullchain.pem" ] && [ -r "$ssl/privkey.pem" ] || die "$ssl must hold fullchain.pem and privkey.pem, and this user must be able to read them (try sudo)"
 mkdir -p nginx/conf.d
 [ -f nginx/conf.d/luxswirl.conf ] || cp nginx/luxswirl.conf.example nginx/conf.d/luxswirl.conf
-# Up to 2026.12.7 the site sent the server the address a client asked for without its port, so the
-# links an assistant is given had none. A site whose directives are still that template's gets the
-# line as it is now, its comments kept; one with the operator's own is left, and told of at the end.
+# A site that sends the server `Host $host` leaves out the port a client asked for, and so do the
+# links an assistant is given. One that differs from the template in that line alone gets it, its
+# comments kept; one with directives of the operator's own is left, and told of at the end.
 directives() { sed 's/#.*//' "$1" | tr -s '[:space:]' ' ' | sed 's/^ *//; s/ *$//'; }
 portless= with_port='$host$is_request_port$request_port'
 site=$(directives nginx/conf.d/luxswirl.conf)
