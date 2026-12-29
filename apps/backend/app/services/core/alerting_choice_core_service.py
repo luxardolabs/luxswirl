@@ -28,12 +28,12 @@ from app.core.exceptions import (
     NotFoundException,
     ValidationException,
 )
-from app.core.starter_alerts import STARTERS, missing_among, stands_for
+from app.core.starter_alerts import STARTERS, missing_among
 from app.crud.accepted_finding_crud import AcceptedFindingCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.models.alert_model import Alert
-from app.models.enum_model import AlertingFinding, AlertTriggerType, StarterAlert
+from app.models.enum_model import AlertingFinding, StarterAlert
 from app.schemas.alert_trigger_config_schema import tells_of_a_failure
 from app.schemas.alerting_health_schema import (
     AcceptableFinding,
@@ -223,16 +223,11 @@ class AlertingChoiceCoreService:
         )
 
     @staticmethod
-    async def made(db: AsyncSession, trigger: AlertTriggerType | None) -> None:
-        """Forget that there is no such alert on purpose: one is made. The pass would
-        not see one deleted before it ran."""
-        if (kind := stands_for(trigger)) is not None:
-            await AcceptedFindingCRUD.delete(db, [_MISSING[kind]])
-
-    @staticmethod
     async def settle(db: AsyncSession) -> None:
         """Forget what was accepted and is no longer so, so that it is a finding should
-        it be so again. A check that is only switched off stays accepted."""
+        it be so again. A check that is only switched off stays accepted. Run by the
+        watch's pass, and as an alert is made or changed, which the pass may never see
+        when it is undone at once."""
         rows = await AcceptedFindingCRUD.all(db, lock=True)
         if not rows:
             return

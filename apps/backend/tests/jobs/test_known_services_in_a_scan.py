@@ -151,7 +151,7 @@ async def test_the_dns_kind_asks_the_host_itself(db: AsyncSession, job: Job) -> 
     again = await _create(db, job, "dns")
     ((name, check),) = (await _made(db, job.agent_id)).items()
     assert (made["created"], again["created"], again["skipped"]) == (1, 0, 1)
-    assert name == "dns_box_lan_53"
+    assert name == "dns_10_1_0_9_53"
     assert (check.check_type, check.nameserver) == ("dns", "10.1.0.9")
     assert (check.target, check.record_type) == ("example.com", "A")
 
@@ -181,9 +181,9 @@ async def test_a_check_made_before_the_service_was_known_still_counts(
     view = build_scan_view(_result(HOST), {"ping_box_lan", *before})
     assert view["scan_monitored_count"] == 1
     assert all(button["exists"] for button in view["scan_hosts"][0]["quick_checks"])
-    now = {"ping_box_lan", *WEB, "dns_box_lan_53", *before[1:2], *before[-1:]}
+    now = {"ping_box_lan", *WEB, "dns_10_1_0_9_53", *before[1:2], *before[-1:]}
     assert build_scan_view(_result(HOST), now)["scan_monitored_count"] == 1
-    assert build_scan_view(_result(HOST), now - {"dns_box_lan_53"})["scan_new_count"]
+    assert build_scan_view(_result(HOST), now - {"dns_10_1_0_9_53"})["scan_new_count"]
 
 
 async def test_named_ports_are_tcp_whatever_they_are(
@@ -211,7 +211,7 @@ async def test_the_panels_buttons_make_the_fitting_check(
     await _press(db, job, "create-checks/bulk-tcp")
     made = await _made(db, job.agent_id)
     assert {name: check.check_type for name, check in made.items()} == {
-        "dns_box_lan_53": "dns",
+        "dns_10_1_0_9_53": "dns",
         "tcp_box_lan_1883": "tcp",
         "tcp_box_lan_8883": "tcp",
     }
@@ -268,3 +268,20 @@ async def test_the_other_ports_button_checks_a_dns_server_with_no_address(
     await db.flush()
     await _press(db, job, "create-checks/bulk-tcp")
     assert set(await _made(db, job.agent_id)) == {"tcp_ns_lan_53", "tcp_ns_lan_1883"}
+
+
+async def test_two_dns_servers_of_one_name_are_both_checked(
+    db: AsyncSession, job: Job
+) -> None:
+    two = [
+        {"ip": f"10.1.0.{last}", "hostname": "dns.lan", "open_ports": [53]}
+        for last in (53, 54)
+    ]
+    job.result = _result(*two)
+    await db.flush()
+    first = {"ping_dns_lan", "dns_10_1_0_53_53"}
+    shown = build_scan_view(_result(*two), first)["scan_hosts"]
+    assert [host["all_checks_exist"] for host in shown] == [True, False]
+    assert (await _create(db, job, "dns"))["created"] == 2
+    asked = {check.nameserver for check in (await _made(db, job.agent_id)).values()}
+    assert asked == {"10.1.0.53", "10.1.0.54"}

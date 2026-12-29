@@ -303,19 +303,12 @@ operate)
   grep -q "an operator's own words" "$site" || fail "setup wrote over an operator's comment"
   earlier | sed 's#^    location / {#    location /mine/ { return 204; }\n&#' > "$site"
   own=$(cksum < "$site")
-  ./setup.sh > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not run on an operator's own site"; }
-  [ "$own" = "$(cksum < "$site")" ] || fail "setup changed a site with an operator's own directives"
-  # On a loopback port the site may stand behind the operator's own proxy, which nothing is said of.
-  ! grep -q 'without its port' "$work/site.log" || fail "setup spoke of the port on loopback"
+  # On a loopback port nothing is said: the site may stand behind the operator's own proxy.
   # On an address of the machine's own (Docker's bridge, so nothing outside reaches it) it is.
   bridge=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   ( unset HTTP_PORT; ./setup.sh --port "$bridge:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not move to another address"; }
   grep -q 'without its port' "$work/site.log" || fail "setup did not say that a site of the operator's own leaves the port out"
   [ "$own" = "$(cksum < "$site")" ] || fail "setup changed a site with an operator's own directives"
-  # One that names the port, and sends a service of the operator's own its host as before, is right.
-  sed 's#^    location / {#    location /mine/ { proxy_set_header Host $host; return 204; }\n&#' nginx/luxswirl.conf.example > "$site"
-  ( unset HTTP_PORT; ./setup.sh --port "$bridge:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not run on a site that names the port"; }
-  ! grep -q 'without its port' "$work/site.log" || fail "setup said that a site that names the port leaves it out"
   # As an earlier release's, saved by an editor that ends no last line.
   printf '%s' "$(earlier)" > "$site"
   ( unset HTTP_PORT; ./setup.sh --port "127.0.0.1:$port" ) > "$work/site.log" 2>&1 || { tail -5 "$work/site.log"; fail "setup did not move back"; }

@@ -371,7 +371,7 @@ class AlertCoreService:
             provider_ids=data.notification_provider_ids,
             check_ids=data.check_ids,
         )
-        await AlertingChoiceCoreService.made(db, alert.trigger_type)
+        await AlertingChoiceCoreService.settle(db)
 
         logger.info(
             "Created alert",
@@ -418,7 +418,7 @@ class AlertCoreService:
             )
 
         alert = await AlertCRUD.save_alert(db, alert)
-        await AlertingChoiceCoreService.made(db, alert.trigger_type)
+        await AlertingChoiceCoreService.settle(db)
         if not alert.is_enabled:
             # A disabled alert sees no outage end, so a hold kept through that
             # could hold back a later one.

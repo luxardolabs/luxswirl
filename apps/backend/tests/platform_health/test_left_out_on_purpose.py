@@ -304,6 +304,33 @@ async def test_an_alert_made_and_deleted_at_once_is_missing_again(
     assert finding in [each["finding"] for each in health["can_be_accepted"]]
 
 
+async def test_a_brief_down_alert_ends_the_acceptance_of_uncovered_checks(
+    db: AsyncSession, install: Install
+) -> None:
+    await install.check("loose")
+    install.down.trigger_config = {"check_filters": {"check_names": ["shop"]}}
+    await db.flush()
+    headers = await _editor(db)
+    alerts = "/api/v1/admin/alerts"
+    async with api() as http:
+        await _accept(http, headers, UNCOVERED, expected_count=1)
+        made = await http.post(
+            alerts,
+            headers=headers,
+            json={
+                "name": "brief",
+                "trigger_type": "status_change",
+                "trigger_config": {"on_status": ["error"]},
+                "is_global": True,
+                "notification_provider_ids": [str(install.provider.id)],
+            },
+        )
+        assert made.status_code == 201, made.text
+        await http.delete(f"{alerts}/{api_body(made)['id']}", headers=headers)
+        health = await _health(http, headers)
+    assert UNCOVERED in [each["finding"] for each in health["can_be_accepted"]]
+
+
 async def test_what_is_broken_cannot_be_accepted(
     db: AsyncSession, install: Install
 ) -> None:

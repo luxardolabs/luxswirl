@@ -94,6 +94,13 @@ class GroupFilter(BaseModel):
     search: PlainText | None = Field(None, max_length=255)
 
 
+def _not_blank(value: str) -> str:
+    """The form that edits a page's tags would not show a blank one."""
+    if not value.strip():
+        raise ValueError("a tag must not be blank")
+    return value
+
+
 class PageFilter(BaseModel):
     """What every filter group of a page takes on besides its own filter. A check
     matches `tags` when it, or its agent, has any of them."""
@@ -101,7 +108,7 @@ class PageFilter(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_id: UUID | None = Field(None, description="Only checks of this agent")
-    tags: list[AgentTag] = Field(
+    tags: list[Annotated[AgentTag, AfterValidator(_not_blank)]] = Field(
         default_factory=list,
         max_length=50,
         description="Only checks that have, or whose agent has, at least one of these",

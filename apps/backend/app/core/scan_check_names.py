@@ -89,13 +89,18 @@ def services_of(ports: Collection[int]) -> list[dict[str, Any]]:
     ]
 
 
-def port_check_names(host: str, port: int) -> list[str]:
+def port_check_names(host: str, port: int, address: str | None = None) -> list[str]:
     """The names a check of this port may have from a scan, the one its fitting check
-    is made under first. A known service was once a port like any other, so the TCP
+    is made under first. A DNS check asks the host's `address`, and is named for it:
+    two servers may share a name. A known service was once a port like any other, so the TCP
     check made of it then still stands for it."""
-    fitting = "dns" if port == DNS_PORT else CATEGORY_PREFIX[port_category(port)]
-    prefixes = [fitting] + ([CATEGORY_PREFIX[OTHER]] if port in KNOWN_SERVICES else [])
-    return [check_name(prefix, host, port) for prefix in dict.fromkeys(prefixes)]
+    prefix = CATEGORY_PREFIX[port_category(port)]
+    names = [check_name(prefix, host, port)]
+    if port == DNS_PORT:
+        names = [check_name("dns", address or host, port)]
+    if port in KNOWN_SERVICES:
+        names.append(check_name(CATEGORY_PREFIX[OTHER], host, port))
+    return list(dict.fromkeys(names))
 
 
 def is_monitored(host: dict[str, Any], existing: Collection[str]) -> bool:
@@ -110,6 +115,6 @@ def is_monitored(host: dict[str, Any], existing: Collection[str]) -> bool:
     if not target:
         return False
     return check_name("ping", target) in existing and all(
-        any(name in existing for name in port_check_names(target, port))
+        any(name in existing for name in port_check_names(target, port, host["ip"]))
         for port in host.get("open_ports") or []
     )

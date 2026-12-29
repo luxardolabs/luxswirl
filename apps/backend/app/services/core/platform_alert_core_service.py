@@ -115,7 +115,7 @@ class PlatformAlertCoreService:
             provider_ids=provider_ids,
             check_ids=(),
         )
-        await AlertingChoiceCoreService.made(db, alert.trigger_type)
+        await AlertingChoiceCoreService.settle(db)
         logger.info("Created platform alert", extra={"alert_id": str(alert.id)})
         return await PlatformAlertCoreService._response(db, alert)
 

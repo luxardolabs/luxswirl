@@ -94,7 +94,7 @@ _QUICK_TITLES = {
 
 def _port_check(host: dict[str, Any], target: str, port: int) -> dict[str, str]:
     """The fitting check of a host's open port, as a button posts it."""
-    names = port_check_names(target, port)
+    names = port_check_names(target, port, host.get("ip"))
     if port == DNS_PORT and host.get("ip"):
         return {
             "check_type": "dns",
@@ -145,7 +145,7 @@ def quick_checks(
                 "port": port,
                 "service": KNOWN_SERVICES.get(port),
                 "exists": not existing_checks.isdisjoint(
-                    port_check_names(target, port)
+                    port_check_names(target, port, host.get("ip"))
                 ),
                 "title": _port_title(kind, port, vals["check_type"]),
                 "vals": {**vals, "port": str(port)},

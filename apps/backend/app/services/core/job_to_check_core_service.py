@@ -164,7 +164,7 @@ class JobToCheckCoreService:
                     # Named ports are asked for as TCP, whatever else checks them.
                     ()
                     if only is not None
-                    else tuple(port_check_names(target_host, port)),
+                    else tuple(port_check_names(target_host, port, host["ip"])),
                 )
                 for port in ports
             )
@@ -197,7 +197,9 @@ class JobToCheckCoreService:
             for host in NetworkScanCoreService.scan_hosts(result)
             if DNS_PORT in host["open_ports"]
             for name, *also in [
-                port_check_names(host["hostname"] or host["ip"] or "", DNS_PORT)
+                port_check_names(
+                    host["hostname"] or host["ip"] or "", DNS_PORT, host["ip"]
+                )
             ]
         ]
 
