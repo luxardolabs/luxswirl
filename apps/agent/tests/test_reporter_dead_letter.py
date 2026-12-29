@@ -307,7 +307,7 @@ async def test_the_heartbeat_carries_dead_letter_count() -> None:
             "resource_monitoring_enabled": False,
         },
         metrics={
-            "start_time": time.time(),
+            "start_time": time.monotonic(),
             "checks_executed": 0,
             "checks_succeeded": 0,
             "checks_failed": 0,

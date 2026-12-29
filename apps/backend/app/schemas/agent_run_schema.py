@@ -22,7 +22,8 @@ class AgentRunResponse(BaseSchema):
         ...,
         description="running; stopped: the agent said that it was stopping; silent: it "
         "did not (killed, or its host or its network went down); unknown: the server "
-        "was refusing its heartbeats (paused, disabled, archived, its key revoked)",
+        "was refusing its heartbeats (paused, disabled, archived, its key revoked), or "
+        "was being upgraded to the release that keeps this history",
     )
     ended_at: datetime | None = Field(
         ...,

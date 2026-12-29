@@ -1,7 +1,8 @@
 """agent_runs — each run of an agent, from its start to how it ended.
 
 The history starts here: the run each agent is in is recorded, from its last heartbeat
-and the uptime that gave; earlier ones were never stored. The downgrade drops the table.
+and the uptime that gave, but no earlier than the agent itself; earlier ones were never
+stored. The server settles at its start what an older one heard after this ran. The downgrade drops the table.
 
 Revision ID: a4d7183f6e2c
 Revises: 5e0c9a47d1b6
@@ -65,8 +66,9 @@ def upgrade() -> None:
         INSERT INTO agent_runs (agent_id, run_id, started_at, state)
         SELECT id,
                CAST(agent_run_id AS uuid),
-               last_seen - make_interval(
-                   secs => LEAST(GREATEST(COALESCE(uptime_seconds, 0), 0), 1000000000)
+               GREATEST(
+                   created_at,
+                   last_seen - make_interval(secs => COALESCE(uptime_seconds, 0))
                ),
                'running'
           FROM agents

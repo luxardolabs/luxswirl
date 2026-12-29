@@ -47,6 +47,7 @@ from app.services.core._agent_heartbeat import (
     apply_heartbeat,
     end_lost_runs,
     heartbeat_metric,
+    hold_run,
     is_from_a_stopped_run,
     record_run,
     show_heartbeat,
@@ -1040,6 +1041,7 @@ class AgentCoreService:
         await AgentCRUD.lock(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
 
+        await hold_run(db, agent, utc_now())
         # Clear the key and the secret that would recover another
         agent.api_key_hash = None
         agent.api_key_created_at = None
@@ -1174,6 +1176,7 @@ class AgentCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, (AgentApprovalStatus.PENDING,), "rejected")
 
+        await hold_run(db, agent, utc_now())
         agent.approval_status = AgentApprovalStatus.REJECTED
         agent.status_reason = reason
         agent.status_changed_at = utc_now()
@@ -1208,6 +1211,7 @@ class AgentCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, (AgentApprovalStatus.ACTIVE,), "paused")
 
+        await hold_run(db, agent, utc_now())
         agent.approval_status = AgentApprovalStatus.PAUSED
         agent.status_reason = reason
         agent.status_changed_at = utc_now()
@@ -1272,6 +1276,7 @@ class AgentCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, _DISABLEABLE, "disabled")
 
+        await hold_run(db, agent, utc_now())
         agent.approval_status = AgentApprovalStatus.DISABLED
         agent.status_reason = reason
         agent.status_changed_at = utc_now()
@@ -1333,6 +1338,7 @@ class AgentCoreService:
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         _require_status(agent, _ARCHIVABLE, "archived")
 
+        await hold_run(db, agent, utc_now())
         agent.approval_status = AgentApprovalStatus.ARCHIVED
         agent.status_reason = None
         agent.status_changed_at = utc_now()

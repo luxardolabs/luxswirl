@@ -166,7 +166,7 @@ class Reporter:
             "last_batch_size": 0,
             "max_batch_size": 0,
             "last_backlog": 0,
-            "start_time": time.time(),
+            "start_time": time.monotonic(),
         }
 
     def _get_db(self) -> sqlite3.Connection:
@@ -1298,7 +1298,7 @@ class Reporter:
             Dictionary of reporter metrics
         """
         metrics = self.metrics.copy()
-        metrics["uptime"] = time.time() - metrics["start_time"]
+        metrics["uptime"] = time.monotonic() - metrics["start_time"]
         metrics["current_batch_size"] = len(self.current_batch)
         metrics["report_interval"] = self.report_interval
         metrics["batch_size"] = self.batch_size

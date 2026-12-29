@@ -168,9 +168,13 @@ async def test_a_deadline_does_not_grow_with_every_ask(db: AsyncSession) -> None
     assert run.expires_at - run.requested_at < timedelta(minutes=5)
 
 
-@pytest.mark.parametrize("again", [True, False], ids=["restarted", "same-process"])
+@pytest.mark.parametrize(
+    ("again", "uptime"),
+    [(True, 3), (True, 365 * 24 * 3600), (False, 3)],
+    ids=["restarted", "restarted-with-a-wrong-clock", "same-process"],
+)
 async def test_a_restarted_agents_run_ends_at_its_first_heartbeat(
-    db: AsyncSession, again: bool
+    db: AsyncSession, again: bool, uptime: int
 ) -> None:
     """Its user's next run does not wait for the lost one's time to pass."""
     run_id = uuid4()
@@ -191,7 +195,7 @@ async def test_a_restarted_agents_run_ends_at_its_first_heartbeat(
                 "agent_id": str(agent.id),
                 "timestamp": utc_now().isoformat(),
                 "agent_run_id": str(uuid4() if again else run_id),
-                "uptime_seconds": 3,
+                "uptime_seconds": uptime,
             },
             headers={"Authorization": f"Bearer {KEY}"},
         )

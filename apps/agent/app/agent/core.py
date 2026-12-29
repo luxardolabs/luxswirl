@@ -131,7 +131,8 @@ class LuxSwirlAgent:
             "checks_executed": 0,
             "checks_succeeded": 0,
             "checks_failed": 0,
-            "start_time": time.time(),
+            # When it started, by a clock nobody sets: the host's may be put right later.
+            "start_time": time.monotonic(),
             "result_queue_max_size": 0,
             "heartbeats": 0,
         }

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.liveness import agent_offline
 from app.crud.agent_run_crud import AgentRunCRUD
 from app.crud.check_run_crud import CheckRunCRUD
 from app.models.agent_metric_model import AgentMetric
@@ -41,14 +42,18 @@ def is_from_a_stopped_run(agent: Agent, heartbeat: AgentHeartbeat) -> bool:
 
 # A heartbeat's uptime is measured this long before it arrives, at most.
 _UPTIME_LAG = timedelta(seconds=10)
-# Thirty years: a figure past it is no uptime, and no date can be told from it.
-_LONGEST_UPTIME = 10**9
 
 
-def _began(heartbeat: AgentHeartbeat, received_at: datetime) -> datetime:
-    """When the process that sent `heartbeat` started, by the server's clock."""
-    up = min(heartbeat.uptime_seconds or 0, _LONGEST_UPTIME)
-    return received_at - timedelta(seconds=up)
+def _began(agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime) -> datetime:
+    """When the process that sent `heartbeat`, the first of its run, started, by the
+    server's clock.
+
+    No earlier than the agent's run before was last heard, or than the agent itself
+    where none is known: an older agent takes its uptime from its host's clock, and one
+    whose clock was put right after it started says a year."""
+    earliest = agent.created_at if agent.agent_run_id is None else agent.last_seen
+    began = received_at - timedelta(seconds=heartbeat.uptime_seconds or 0)
+    return max(began, earliest)
 
 
 async def record_run(
@@ -56,27 +61,23 @@ async def record_run(
 ) -> None:
     """Keep the agent's history of runs: the start of one in the first heartbeat that
     names it, and its end when it says that it is stopping or when another begins.
-    Any other heartbeat runs no statement. Called before the heartbeat is applied, with
-    the agent's row held.
+    The first heartbeat after the agent's status changed records its run as going on
+    again (`hold_run` ended it). Any other heartbeat runs no statement. Called before
+    the heartbeat is applied, with the agent's row held.
 
     An agent from before a heartbeat named its run names it only as it stops, so each
     of its runs is recorded then."""
     run_id = heartbeat.agent_run_id
     another = (str(run_id) if run_id else None) != agent.agent_run_id
-    if not another and not heartbeat.is_shutdown:
+    changed_since = (
+        agent.status_changed_at is not None
+        and agent.status_changed_at > agent.last_seen
+    )
+    if not another and not heartbeat.is_shutdown and not changed_since:
         return
     if another:
-        # Held out since it was last heard: whether it stopped cleanly then, nobody
-        # was told.
-        held_since = (
-            agent.status_changed_at is not None
-            and agent.status_changed_at > agent.last_seen
-        )
         await AgentRunCRUD.end_running(
-            db,
-            agent.id,
-            AgentRunState.UNKNOWN if held_since else AgentRunState.SILENT,
-            agent.last_seen,
+            db, agent.id, AgentRunState.SILENT, agent.last_seen
         )
     if run_id is None:
         return
@@ -84,12 +85,21 @@ async def record_run(
         db,
         agent_id=agent.id,
         run_id=run_id,
-        started_at=_began(heartbeat, received_at),
+        started_at=_began(agent, heartbeat, received_at),
         stopped_at=received_at if heartbeat.is_shutdown else None,
         now=received_at,
     )
     if another:
         await AgentRunCRUD.keep_newest(db, agent.id, RUNS_KEPT)
+
+
+async def hold_run(db: AsyncSession, agent: Agent, now: datetime) -> None:
+    """End the run of an agent about to be held out, whose heartbeats are refused from
+    then on: silent when it had gone silent already, else nobody will know how it
+    ended. Heard again as the same run, it goes on (`record_run`). Called with the
+    agent's row held, in the transaction that holds the agent out."""
+    state = AgentRunState.SILENT if agent_offline(agent, now) else AgentRunState.UNKNOWN
+    await AgentRunCRUD.end_running(db, agent.id, state, agent.last_seen)
 
 
 async def end_lost_runs(
@@ -109,7 +119,7 @@ async def end_lost_runs(
     await CheckRunCRUD.fail_begun_before(
         db,
         agent.id,
-        _began(heartbeat, received_at) - _UPTIME_LAG,
+        _began(agent, heartbeat, received_at) - _UPTIME_LAG,
         received_at,
         "The agent restarted before it answered the run",
     )

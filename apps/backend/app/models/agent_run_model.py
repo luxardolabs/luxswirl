@@ -18,7 +18,7 @@ class AgentRun(Base):
 
     Written by the first heartbeat that names the run, by the one that says it is
     stopping, and by the first of the run after it (`record_run`), never by an ordinary
-    heartbeat. While the agent is silent its run stays `running` here: whether it went
+    heartbeat; and by each action that holds its agent out (`hold_run`). While the agent is silent its run stays `running` here: whether it went
     silent is judged as it is read (`AgentRunCoreService`), since the same run may be
     heard again. An agent keeps its newest `RUNS_KEPT`.
     """

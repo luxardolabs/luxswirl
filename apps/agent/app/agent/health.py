@@ -294,7 +294,7 @@ class HealthMonitor:
         Returns:
             Dictionary with health information
         """
-        uptime = time.time() - self.metrics["start_time"]
+        uptime = time.monotonic() - self.metrics["start_time"]
         active_checks = len([t for t in asyncio.all_tasks() if "run_check" in str(t)])
         agent_id = self.config.get("agent_id", "unknown")
 

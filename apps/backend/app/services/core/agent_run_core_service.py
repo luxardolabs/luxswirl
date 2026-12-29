@@ -1,9 +1,10 @@
 """
 Agent run core service - an agent's runs, and how each ended.
 
-The rows are written as the agent starts and stops (`record_run`). One that says a run
-goes on is judged here by the agent's own liveness, so an agent that fell silent reads
-so at once, and as running again when the same run is heard.
+The rows are written as the agent starts and stops (`record_run`) and as it is held out
+(`hold_run`). One that says a run goes on is judged here by the agent's own liveness, so
+an agent that fell silent reads so at once, and as running again when the same run is
+heard.
 """
 
 from datetime import datetime
@@ -12,7 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.liveness import agent_offline, refused
+from app.core.liveness import agent_offline
 from app.crud.agent_run_crud import AgentRunCRUD
 from app.models.agent_model import Agent
 from app.models.agent_run_model import AgentRun
@@ -24,11 +25,8 @@ from app.services.core.agent_core_service import AgentCoreService
 def _as_of(run: AgentRun, agent: Agent, now: datetime) -> AgentRunResponse:
     """The run as it stands by `now`."""
     state, ended_at = run.state or AgentRunState.UNKNOWN, run.ended_at
-    if state == AgentRunState.RUNNING:
-        if refused(agent):
-            state, ended_at = AgentRunState.UNKNOWN, agent.last_seen
-        elif agent_offline(agent, now):
-            state, ended_at = AgentRunState.SILENT, agent.last_seen
+    if state == AgentRunState.RUNNING and agent_offline(agent, now):
+        state, ended_at = AgentRunState.SILENT, agent.last_seen
     lasted = (ended_at or now) - run.started_at
     return AgentRunResponse(
         run_id=run.run_id,
@@ -40,7 +38,15 @@ def _as_of(run: AgentRun, agent: Agent, now: datetime) -> AgentRunResponse:
 
 
 class AgentRunCoreService:
-    """Reads the history of an agent's runs."""
+    """The history of an agent's runs."""
+
+    @staticmethod
+    async def settle_at_start(db: AsyncSession) -> None:
+        """At a start: a release that keeps no runs went on hearing the agents after the
+        migration recorded the one each was in. Record each agent's run as its row has
+        it now, and end those that are over."""
+        await AgentRunCRUD.record_unrecorded(db, utc_now())
+        await AgentRunCRUD.end_unfollowed(db)
 
     @staticmethod
     async def history(

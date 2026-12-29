@@ -63,7 +63,6 @@ async def sender() -> AsyncIterator[HeartbeatSender]:
         }
     )
     made = agent.heartbeat_sender
-    made.metrics["start_time"] = time.time()
     # Quick, so three are sent in a moment.
     made.heartbeat_interval = 0.01
     yield made
@@ -99,3 +98,36 @@ async def test_an_error_is_said_until_a_heartbeat_is_taken_and_never_again(
         600,
         1024,
     )
+
+
+async def test_the_uptime_is_right_when_the_hosts_clock_was_set_after_the_start(
+    server: _Server, sender: HeartbeatSender, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A host with no clock of its own starts in the past, and is put right once its
+    network is up."""
+    right = time.time() + 365 * 24 * 3600
+    monkeypatch.setattr(time, "time", lambda: right)
+    sender.start()
+    loop = asyncio.create_task(sender.send_heartbeat())
+    async with asyncio.timeout(20):
+        while not server.took:
+            await asyncio.sleep(0.01)
+    sender.stop()
+    await loop
+    await sender.send_shutdown_heartbeat("6f0f5f0e-3b1c-4c1d-9b55-6c1b1c0f3a11")
+
+    assert server.took[-1]["is_shutdown"] is True
+    assert all(0 <= said["uptime_seconds"] < 60 for said in server.took)
+
+
+async def test_health_and_the_reporter_give_that_uptime_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = LuxSwirlAgent({"server_url": "http://luxswirl_server:9000"})
+    right = time.time() + 365 * 24 * 3600
+    monkeypatch.setattr(time, "time", lambda: right)
+
+    health = await agent.health_monitor.get_health()
+
+    assert 0 <= health["uptime_seconds"] < 60
+    assert 0 <= agent.reporter.get_metrics()["uptime"] < 60

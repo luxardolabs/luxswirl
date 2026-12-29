@@ -212,7 +212,7 @@ class HeartbeatSender:
                 stamped = False
                 try:
                     # Calculate uptime
-                    uptime_seconds = int(time.time() - self.metrics["start_time"])
+                    uptime_seconds = int(time.monotonic() - self.metrics["start_time"])
 
                     # Get CPU, memory, and reporter metrics (run in thread pool to avoid blocking)
                     try:
@@ -872,7 +872,7 @@ class HeartbeatSender:
 
         try:
             # Calculate final uptime
-            uptime_seconds = int(time.time() - self.metrics["start_time"])
+            uptime_seconds = int(time.monotonic() - self.metrics["start_time"])
 
             if stored is None:
                 stored = await self._stored_figures()

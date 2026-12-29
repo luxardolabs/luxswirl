@@ -64,7 +64,7 @@ def _agent(tmp_path: Path, **over: Any) -> LuxSwirlAgent:
             **over,
         }
     )
-    agent.heartbeat_sender.metrics["start_time"] = time.time()
+    agent.heartbeat_sender.metrics["start_time"] = time.monotonic()
     agent.heartbeat_sender.heartbeat_interval = 0.01
     return agent
 

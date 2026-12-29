@@ -125,14 +125,14 @@ A red **N results lost (stamped ahead) since <time>** badge counts the results t
 
 **Runs** on an agent's card, for every role, opens the history of its runs: a timeline of the last 30 days, how long the agent runs on average, the share of its runs that stopped cleanly, and its newest runs with the start, end and uptime of each.
 
-| How a run ended     | Means                                                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| **Running**         | The agent is in it now                                                                                                            |
-| **Stopped cleanly** | The agent said that it was stopping, and the server heard it                                                                      |
-| **Went silent**     | It did not: it was killed, its host or its network went down, or the server was down as it stopped. The end is its last heartbeat |
-| **Not known**       | The agent was paused, disabled, archived or rejected, or its key revoked, so the server refused what it would have said           |
+| How a run ended     | Means                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Running**         | The agent is in it now                                                                                                                                                                                                         |
+| **Stopped cleanly** | The agent said that it was stopping, and the server heard it                                                                                                                                                                   |
+| **Went silent**     | It did not: it was killed, its host or its network went down, or the server was down as it stopped. The end is its last heartbeat                                                                                              |
+| **Not known**       | The agent ran when it was paused, disabled, archived or rejected, or its key revoked: the server refuses what it says from then on. Also a run that ended while the server was upgraded to the release that keeps this history |
 
-A run is one process of the agent: a restart begins another. One that went silent and is heard again, as after a network outage, goes on as the same run. The average and the share count the runs that ended, but not those whose end is not known.
+A run is one process of the agent: a restart begins another. One that went silent and is heard again, as after a network outage, goes on as the same run, and so does one the server refused for a while. A run that had gone silent before the agent was paused or disabled stays **Went silent**. The average and the share count the runs that ended, but not those whose end is not known. A run's start is told from the uptime the agent gives, but is never put before the run before it was last heard from, nor before the agent was registered.
 
 The history begins with the run each agent is in when the server is upgraded to a release that keeps it. The newest 200 runs of each agent are kept, and go with the agent when it is deleted. The admin API gives them at `GET /api/v1/admin/agents/{id}/runs`, and the MCP tool is `get_agent_runs`.
 

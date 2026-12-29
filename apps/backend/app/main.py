@@ -94,6 +94,7 @@ from app.schemas.health_schema import (
     HealthResponse,
     ReadinessResponse,
 )
+from app.services.core.agent_run_core_service import AgentRunCoreService
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.scheduler_core_service import scheduler_service
@@ -260,6 +261,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         await SettingsCoreService.load_rate_limits(db)
         await SharedScriptCoreService.settle_links(db)
+        await AgentRunCoreService.settle_at_start(db)
 
         # Rebuild Prometheus metrics from database (in-memory collector)
         await MetricsCollectorCoreService.rebuild_from_database(db, lookback_minutes=10)

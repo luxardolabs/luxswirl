@@ -463,7 +463,8 @@ class AgentRunState(StrEnum):
     STOPPED = "stopped"
     # It said nothing: killed, or its host or its way to the server went down.
     SILENT = "silent"
-    # Nobody knows: the server was refusing its heartbeats when it ended.
+    # Nobody knows: the server was refusing its heartbeats when it ended, or was a release
+    # that keeps no runs.
     UNKNOWN = "unknown"
 
 
