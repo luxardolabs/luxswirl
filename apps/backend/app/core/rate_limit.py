@@ -28,14 +28,16 @@ from app.core.config import settings
 from app.core.rate_limit_format import check_rate_limit
 from app.core.request_helpers import client_ip_from_request
 
-# How much of an IPv6 address names one client: a host is given a whole /64, and may
-# take any address in it.
-_IPV6_CLIENT_PREFIX = 64
+# How much of an IPv6 address names one client: one customer is normally given a whole
+# /48 or /56 (RIPE document 690) and may take any address in it
+# (FLEET-RATE-LIMIT-STANDARD). The sign-in throttle (`AdminBootstrapCoreService`)
+# counts by the same prefix.
+_IPV6_CLIENT_PREFIX = 48
 
 
 def rate_limit_client(address: str) -> str:
     """The client a limit counts `address` under: an IPv6 address by its network, so
-    one host cannot open a fresh budget with each of its addresses, one that is an
+    one customer cannot open a fresh budget with each of its addresses, one that is an
     IPv4 address written as IPv6 by the IPv4 one, anything else as it is. Every
     limit by address keys on this; the audit and the agent's record keep the address."""
     try:

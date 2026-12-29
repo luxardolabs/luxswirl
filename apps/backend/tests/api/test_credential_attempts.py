@@ -147,7 +147,7 @@ def test_a_refusal_settled_after_its_room_expired_is_still_counted(
 
 def test_buckets_with_nothing_in_flight_are_dropped() -> None:
     for n in range(50):
-        address = f"2001:db8:0:{n:x}::1"
+        address = f"2001:db8:{n:x}::1"
         for _ in range(ALLOWED):
             attempt = reserve_key_recovery_attempt(address)
             assert not isinstance(attempt, int)

@@ -265,7 +265,7 @@ The chain is every `X-Forwarded-For` line of the request, joined in order, so a 
 
 The server's start applies `FORWARDED_ALLOW_IPS` first, an environment variable that holds the proxy's exact address (default `127.0.0.1`): from that peer, the rightmost `X-Forwarded-For` hop it does not list is the client everywhere, the sign-in included. `compose.yml` sets it to its nginx's fixed address, so an install made with `setup.sh` needs neither setting below.
 
-Every limit kept per address counts an IPv6 client by its /64 network, so a host with many addresses has one budget; an IPv4 address written as IPv6 (`::ffff:192.0.2.1`) counts as the IPv4 one. The audit log and an agent's record show the whole address.
+Every limit kept per address counts an IPv6 client by its /48 network, the most one customer is normally given, so many addresses have one budget; an IPv4 address written as IPv6 (`::ffff:192.0.2.1`) counts as the IPv4 one. The audit log and an agent's record show the whole address.
 
 - **Default** trusts loopback (a proxy on the same host) and whatever the name `nginx` resolves to, which in the shipped compose stack is its own nginx container. No private range is trusted by default: a client on a private network beside the server is a client, not a proxy.
 - **Set** `SECURITY__TRUSTED_PROXY_HOSTS` to your proxy's name, or `SECURITY__TRUSTED_PROXY_NETWORKS` to its exact address or subnet (e.g. a single AWS ALB subnet), when it is not the shipped nginx.

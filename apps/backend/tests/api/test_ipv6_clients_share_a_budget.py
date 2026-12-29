@@ -1,8 +1,8 @@
-"""One IPv6 host has one budget, whichever of its addresses it calls from.
+"""One IPv6 customer has one budget, whichever of its addresses it calls from.
 
-A host is given a whole /64 and may take any address in it, so a limit kept by the
-full address opened a fresh budget with each one. Every limit by address counts an
-IPv6 client by its /64, and an IPv4 address written as IPv6 as the IPv4 one.
+A customer is given up to a whole /48 and may take any address in it, so a limit kept
+by the full address, or by the /64, opens a fresh budget with each one. Every limit by
+address counts an IPv6 client by its /48, and an IPv4 address written as IPv6 as the IPv4 one.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from app.core.heartbeat_token import new_heartbeat_token
 from app.core.rate_limit import limiter
 from app.main import app
 from app.mcp.server import create_mcp_app
+from app.services.core.admin_bootstrap_core_service import _client_bucket
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient, Response
 from limits import parse
@@ -122,10 +123,10 @@ async def test_the_addresses_of_one_network_spend_one_budget(
     allowed = limit()
 
     codes = [
-        (await attempt(f"2001:db8:0:1::{n:x}", pending)).status_code
+        (await attempt(f"2001:db8:1:{n:x}::1", pending)).status_code
         for n in range(1, allowed + 2)
     ]
-    another = await attempt("2001:db8:0:2::1", pending)
+    another = await attempt("2001:db8:2::1", pending)
 
     assert 429 not in codes[:-1], codes
     assert codes[-1] == 429, codes
@@ -147,13 +148,23 @@ async def test_an_ipv4_client_is_one_however_its_address_is_written(
 @pytest.mark.parametrize(
     ("address", "client"),
     [
-        ("2001:db8:0:1:aaaa::7", "2001:db8:0:1::/64"),
-        ("fe80::1%eth0", "fe80::/64"),
+        ("2001:db8:1:2:aaaa::7", "2001:db8:1::/48"),
+        ("fe80::1%eth0", "fe80::/48"),
         ("::ffff:192.0.2.1", "192.0.2.1"),
         ("192.0.2.1", "192.0.2.1"),
         ("unknown", "unknown"),
-        ("2001:db8:0:1::/64", "2001:db8:0:1::/64"),
+        ("2001:db8:1::/48", "2001:db8:1::/48"),
     ],
 )
 def test_the_client_an_address_is_counted_under(address: str, client: str) -> None:
     assert rate_limit.rate_limit_client(address) == client
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["2001:db8:1:2:aaaa::7", "2001:db8:1:ffff::1", "::ffff:192.0.2.1", "192.0.2.1"],
+)
+def test_the_sign_in_throttle_counts_the_same_client(address: str) -> None:
+    """The account throttle behind the sign-in limit has a rule of its own, in the
+    fleet's module: the two name one visitor alike."""
+    assert rate_limit.rate_limit_client(address) == _client_bucket(address)
