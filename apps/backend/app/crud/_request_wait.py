@@ -1,6 +1,7 @@
 """How long a request waits for a lock another write holds."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from sqlalchemy import cast, func, select, text
 from sqlalchemy.dialects.postgresql import INTERVAL
@@ -29,7 +30,10 @@ async def within_request_wait[T](
     it). A transaction under a statement timeout (a request) is refused
     before the timeout cuts it off; one with none (a maintenance job) waits.
     None when the wait ran out: what `take` locked is released, and the
-    transaction is usable."""
+    transaction is usable. Where every wait is bounded (`every_wait_bounded`), `take`
+    is run as any other statement there: a wait that runs out raises."""
+    if db.info.get(_BOUNDED):
+        return await take()
     timeout_ms = int(await db.scalar(_STATEMENT_TIMEOUT_MS) or 0)
     connection = await db.connection()
     try:
@@ -43,10 +47,45 @@ async def within_request_wait[T](
             if timeout_ms:
                 await db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
     except DBAPIError as exc:
-        if _LOCK_NOT_AVAILABLE not in (
-            getattr(exc.orig, "sqlstate", None),
-            getattr(exc.orig, "pgcode", None),
-        ):
+        if not waited_out(exc):
             raise
         return None
     return taken
+
+
+# In a session's `info` while every wait of it is bounded.
+_BOUNDED = "every_wait_bounded"
+# PostgreSQL deadlock_detected: this transaction was ended for another's sake.
+_DEADLOCK = "40P01"
+
+
+@asynccontextmanager
+async def every_wait_bounded(db: AsyncSession) -> AsyncIterator[None]:
+    """Have every statement inside wait for a lock as long as `within_request_wait`
+    does, one with no timeout for ever. One that runs out raises (`waited_out`),
+    wherever in the run it is. Used in a savepoint its caller rolls back, which is what
+    puts `lock_timeout` back."""
+    timeout_ms = int(await db.scalar(_STATEMENT_TIMEOUT_MS) or 0)
+    if timeout_ms:
+        wait = f"{int(timeout_ms * _REQUEST_WAIT_SHARE)}ms"
+        await db.execute(select(func.set_config("lock_timeout", wait, True)))
+    db.info[_BOUNDED] = True
+    try:
+        yield
+    finally:
+        del db.info[_BOUNDED]
+
+
+def waited_out(exc: BaseException) -> bool:
+    """Whether a statement ended because its wait for a lock ran out."""
+    return _LOCK_NOT_AVAILABLE in _states(exc)
+
+
+def lost_a_lock(exc: BaseException) -> bool:
+    """`waited_out`, or whether it ended to break a deadlock."""
+    return waited_out(exc) or _DEADLOCK in _states(exc)
+
+
+def _states(exc: BaseException) -> tuple[object, object]:
+    orig = exc.orig if isinstance(exc, DBAPIError) else None
+    return getattr(orig, "sqlstate", None), getattr(orig, "pgcode", None)

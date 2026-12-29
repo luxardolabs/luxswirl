@@ -421,6 +421,10 @@ class ValidationException(LuxSwirlException):
     error_code = "VALIDATION_ERROR"
 
 
+class NothingCreatedException(ValidationException):
+    """Raised when a bulk create is refused before it made any check."""
+
+
 class UnsupportedMediaTypeException(LuxSwirlException):
     """Raised when a request body is in a format or charset the app does not take."""
 

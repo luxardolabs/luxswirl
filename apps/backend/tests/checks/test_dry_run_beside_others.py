@@ -1,0 +1,227 @@
+"""A dry run beside other writers: it answers busy when one holds what it needs, never
+that a check would fail, and what it holds itself keeps nobody waiting for long."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+from uuid import UUID
+
+import pytest
+from app.core.config import settings
+from app.core.datetime_utils import utc_now
+from app.core.exceptions import AuthorizationException
+from app.core.rate_limit import limiter
+from app.crud import dry_run_crud
+from app.main import app
+from app.models.agent_model import Agent
+from app.models.check_model import Check
+from app.models.enum_model import JobStatus, JobType
+from app.models.job_model import Job
+from app.services.core.agent_core_service import AgentCoreService
+from fixtures.agent_reports import agent_report, check_result, send_report
+from fixtures.factories import make_agent, make_check
+from fixtures.mcp_client import make_mcp_token
+from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import event, select
+
+pytestmark = pytest.mark.integration
+
+PING = {"check_type": "ping", "target": "127.0.0.1"}
+
+
+async def _site(maker: Any, checks: int) -> tuple[UUID, list[UUID], str, str]:
+    """An agent with so many checks and a scan of as many hosts, and a token."""
+    async with maker() as s:
+        agent = make_agent()
+        s.add(agent)
+        await s.flush()
+        made = [
+            make_check(agent_id=agent.id, display_name=f"c{n:04}", **PING)
+            for n in range(checks)
+        ]
+        s.add_all(made)
+        job = Job(
+            job_type=JobType.NETWORK_SCAN,
+            agent_id=agent.id,
+            status=JobStatus.COMPLETED,
+            params={},
+            result={
+                "discovered_hosts": [
+                    {"ip": f"127.1.{n // 250}.{n % 250 + 1}", "open_ports": []}
+                    for n in range(checks)
+                ]
+            },
+        )
+        s.add(job)
+        _, token = await make_mcp_token(s, "admin", ["*"])
+        await s.commit()
+        return agent.id, sorted(c.id for c in made), str(job.id), token
+
+
+def _dry_call(
+    action: str, agent_id: UUID, ids: list[UUID], job_id: str
+) -> tuple[str, dict[str, Any]]:
+    """The path and body of each call that takes `dry_run`."""
+    chosen = {"check_ids": [str(i) for i in ids]}
+    entries = {"checks": [{"name": f"c{n:04}", **PING} for n in range(len(ids))]}
+    calls: dict[str, tuple[str, dict[str, Any]]] = {
+        "enable": ("checks/bulk/enable", chosen),
+        "disable": ("checks/bulk/disable", chosen),
+        "delete": ("checks/bulk/delete", chosen),
+        "modify": ("checks/bulk/modify", {**chosen, "interval_seconds": 90}),
+        "replace": (
+            f"agents/{agent_id}/checks/import",
+            {**entries, "mode": "replace"},
+        ),
+        "create": (
+            "checks/bulk/create",
+            {
+                "agent_id": str(agent_id),
+                "items": [{"url": f"tcp://127.0.0.1:{n + 1}"} for n in range(len(ids))],
+            },
+        ),
+        "template": (
+            f"jobs/{job_id}/checks",
+            {
+                "agent_id": str(agent_id),
+                "template": {"rules": [{"category": "host"}]},
+            },
+        ),
+    }
+    path, body = calls[action]
+    return path, {**body, "dry_run": True}
+
+
+async def _post(token: str, path: str, body: dict[str, Any]) -> Response:
+    limiter.reset()
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url=f"https://{settings.allowed_hosts[0]}",
+        timeout=300,
+    ) as client:
+        return await client.post(
+            f"/api/v1/admin/{path}",
+            json=body,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+
+@pytest.mark.parametrize("action", ["enable", "disable", "delete", "modify", "replace"])
+async def test_a_held_check_makes_a_dry_run_busy(worker_db: Any, action: str) -> None:
+    agent_id, ids, job, token = await _site(worker_db, 2)
+    path, body = _dry_call(action, agent_id, ids, job)
+    async with worker_db() as other:
+        await other.execute(
+            select(Check.id).where(Check.id == ids[1]).with_for_update()
+        )
+        busy = await _post(token, path, body)
+    assert (busy.status_code, busy.json()["error"]) == (409, "CHECK_BUSY"), busy.text
+
+    free = await _post(token, path, body)
+    assert free.status_code == 200, free.text
+    told = free.json()["data"]
+    assert (told["success_count"], told["failure_count"]) == (2, 0)
+
+
+@pytest.mark.parametrize("action", ["create", "replace", "template"])
+async def test_a_held_agent_makes_a_dry_run_busy(worker_db: Any, action: str) -> None:
+    agent_id, ids, job, token = await _site(worker_db, 1)
+    path, body = _dry_call(action, agent_id, ids, job)
+    async with worker_db() as other:
+        await other.execute(
+            select(Agent.id).where(Agent.id == agent_id).with_for_update()
+        )
+        busy = await _post(token, path, body)
+    assert (busy.status_code, busy.json()["error"]) == (409, "CHECK_BUSY"), busy.text
+
+
+@pytest.mark.parametrize("asked", ["pause", "revoke"])
+@pytest.mark.parametrize(
+    "action", ["modify", "delete", "replace", "create", "template"]
+)
+async def test_a_dry_run_of_a_thousand_keeps_nobody_out(
+    worker_db: Any, action: str, asked: str
+) -> None:
+    """The agent reports, and an operator pauses it or revokes its key, while a dry run
+    of a thousand of its checks goes on: each is answered, none with an error."""
+    agent_id, ids, job, token = await _site(worker_db, 1000)
+    path, body = _dry_call(action, agent_id, ids, job)
+    running = asyncio.create_task(_post(token, path, body))
+
+    async def reporting() -> None:
+        while not running.done():
+            async with worker_db() as s:
+                at = utc_now()
+                report = agent_report(
+                    agent_id, *(check_result(i, at) for i in ids[:50]), ahead=None
+                )
+                try:
+                    await send_report(s, report)
+                except AuthorizationException:
+                    return  # The operator paused it.
+                await s.commit()
+            await asyncio.sleep(0.05)
+
+    async def operator() -> float:
+        await asyncio.sleep(0.5)
+        began = time.perf_counter()
+        async with worker_db() as s:
+            if asked == "pause":
+                await AgentCoreService.pause_agent(s, agent_id)
+            else:
+                await AgentCoreService.revoke_agent_key(s, agent_id)
+            await s.commit()
+        return time.perf_counter() - began
+
+    reported, answered = await asyncio.gather(
+        reporting(), operator(), return_exceptions=True
+    )
+    answer = await running
+    # Told whole, ended for the operator, or ended for its time on a slow machine.
+    assert answer.status_code in (200, 409, 422), answer.text
+    assert not isinstance(answered, BaseException), answered
+    assert reported is None
+    # Past a request's own wait for a lock, 5 s, it would have been an error.
+    assert answered < 5
+
+
+async def test_a_dry_run_ends_within_a_requests_time(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_id, ids, job, token = await _site(worker_db, 2)
+    path, body = _dry_call("replace", agent_id, ids, job)
+    monkeypatch.setattr(dry_run_crud, "UNDONE_SECONDS", -1)
+    monkeypatch.setattr(dry_run_crud, "_LOOK_EVERY", 0)
+    ended = await _post(token, path, body)
+    assert ended.status_code == 422, ended.text
+    assert "in parts" in ended.json()["message"]
+
+
+async def test_making_many_checks_never_reads_the_agents_others(
+    worker_db: Any,
+) -> None:
+    """Each check made reads as much whether the agent has few checks or many."""
+
+    async def read_by(checks: int) -> int:
+        agent_id, _, job, token = await _site(worker_db, checks)
+        path, body = _dry_call("template", agent_id, [], job)
+        body["template"]["hosts"] = [f"127.1.0.{n + 1}" for n in range(5)]
+        loaded = 0
+
+        def count(*_: Any) -> None:
+            nonlocal loaded
+            loaded += 1
+
+        event.listen(Check, "load", count)
+        try:
+            made = await _post(token, path, body)
+        finally:
+            event.remove(Check, "load", count)
+        assert made.json()["data"]["created"] == 5, made.text
+        return loaded
+
+    few, many = await read_by(5), await read_by(105)
+    # The hundred more are read a few times to plan and to list, never once a check.
+    assert many - few <= 400

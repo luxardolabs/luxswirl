@@ -18,6 +18,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.crud.check_crud import CheckCRUD
+from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import CheckType, JobStatus, JobType, ScanCheckKind, UserRole
 from app.schemas.admin_job_schema import (
     AdminJobChecks,
@@ -250,7 +251,7 @@ class AdminJobCoreService:
                 may (none is made)
         """
         if data.dry_run:
-            async with CheckCRUD.undone(db):
+            async with DryRunCRUD.undone(db):
                 made = await AdminJobCoreService._made_and_named(db, job_id, data)
             return made.model_copy(update={"dry_run": True})
         if data.template is not None:

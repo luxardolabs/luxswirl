@@ -30,6 +30,7 @@ from app.core.latency_limits import require_limits
 from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
+from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import AssignmentMode, ImportMode, MaintenanceJobKind
 from app.schemas.check_assertion_schema import require_assertions_bounded
 from app.schemas.check_schema import (
@@ -549,6 +550,7 @@ class CheckTransferCoreService:
         for raw in checks:
             name = str(raw.get("name") or "unknown")
             # swallowed-exceptions: one entry's failure is that entry's error, kept for the caller; its savepoint keeps the rest of the import committable
+            await DryRunCRUD.give_way(db)
             try:
                 check_data = CheckExport.model_validate(raw)
                 async with db.begin_nested():
@@ -564,6 +566,7 @@ class CheckTransferCoreService:
                 errors.append({"check": name, "error": error_summary(e)})
                 logger.exception("Error importing check", extra={"check_name": name})
                 continue
+                DryRunCRUD.end_if_busy(e)
             counts[outcome] += 1
             outcomes.append((check_data.name, outcome))
             if outcome != "skipped" and check_data.names_parent():

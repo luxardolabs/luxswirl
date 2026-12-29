@@ -425,6 +425,17 @@ class AgentCRUD:
         return None if agent is None or agent.is_server else agent
 
     @staticmethod
+    async def get_by_id_unloaded(db: AsyncSession, agent_id: UUID) -> Agent | None:
+        """The agent's own columns, none of its relations: for a write that reads it
+        once a check, which would read all its checks each time. Never the built-in
+        row."""
+        result = await db.execute(
+            select(Agent).where(Agent.id == agent_id).options(lazyload("*"))
+        )
+        agent = result.scalar_one_or_none()
+        return None if agent is None or agent.is_server else agent
+
+    @staticmethod
     async def get_by_name_with_checks(
         db: AsyncSession, agent_name: str
     ) -> Agent | None:

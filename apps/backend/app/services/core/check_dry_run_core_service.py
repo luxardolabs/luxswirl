@@ -8,7 +8,8 @@ every lock it took is given back. Only a delete's cascade through the results is
 out, which says nothing and is long.
 
 It runs in the request, so it waits for a lock another write holds as long as any
-request does, and answers busy (409) past that.
+request does, and answers busy (409) past that. It answers so too when a write waits
+for a row it holds itself (`DryRunCRUD.give_way`), and ends within a request's time.
 """
 
 from collections.abc import AsyncGenerator, Iterable, Sequence
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import ValidationException
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
+from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import BulkCheckOutcome, ImportMode
 from app.schemas.admin_check_schema import (
     BULK_MAX,
@@ -107,7 +109,7 @@ class CheckDryRunCoreService:
             "Dry run: what is logged until it ends is undone", extra={"action": action}
         )
         try:
-            async with CheckCRUD.undone(db):
+            async with DryRunCRUD.undone(db):
                 yield
         finally:
             logger.info("Dry run ended, nothing changed", extra={"action": action})

@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names), who may change which checks in bulk (_check_bulk_permitted) and the rules of its own settings (its latency limits in core/latency_limits) — 1564
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names), who may change which checks in bulk (_check_bulk_permitted) and the rules of its own settings (its latency limits in core/latency_limits) — 1578
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
@@ -40,6 +40,7 @@ from app.core.synthetic_guard import (
 from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
+from app.crud.dry_run_crud import DryRunCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -107,13 +108,16 @@ class CheckCoreService:
 
     @staticmethod
     async def get_admitted_agent(db: AsyncSession, agent_id: UUID) -> Agent:
-        """The agent, if it takes checks: the agents the web UI's picker offers.
+        """The agent, if it takes checks: the agents the web UI's picker offers. Its
+        checks are not read: many are made in one run, each asking this.
 
         Raises:
             AgentNotFoundException: no such agent.
             ValidationException: it is awaiting approval, refused or archived.
         """
-        agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+        agent = await AgentCRUD.get_by_id_unloaded(db, agent_id)
+        if agent is None:
+            raise AgentNotFoundException(str(agent_id))
         if agent.approval_status in UNADMITTED_AGENT_STATUSES:
             raise ValidationException(
                 f"Agent {agent.agent_name} is {agent.approval_status}: it takes no checks"
@@ -154,7 +158,9 @@ class CheckCoreService:
         heartbeat. A writer of many checks stamps once, after the last: the
         stamp is an update of the agent's row, which its heartbeat waits for
         until the transaction ends."""
-        agent = await AgentCoreService.get_agent_by_id(db, agent_id)
+        agent = await AgentCRUD.get_by_id_unloaded(db, agent_id)
+        if agent is None:
+            raise AgentNotFoundException(str(agent_id))
         agent.checks_updated_at = utc_now()
         attributes.flag_modified(agent, "checks_updated_at")
 
@@ -1013,6 +1019,7 @@ class CheckCoreService:
         except SQLAlchemyError as e:
             logger.exception("Failed to bulk-toggle checks", extra={"enabled": enabled})
             return bulk_failed(asked, e)
+            DryRunCRUD.end_if_busy(e)
         logger.info(
             "Bulk toggle complete",
             extra={"enabled": enabled, "success_count": success_count},
@@ -1115,6 +1122,7 @@ class CheckCoreService:
         except SQLAlchemyError as e:
             logger.exception("Failed to bulk-delete checks")
             return bulk_failed(asked, e)
+            DryRunCRUD.end_if_busy(e)
         logger.info(
             "Bulk deleted checks",
             extra={"success_count": success_count, "affected_agent_count": affected},
@@ -1219,6 +1227,7 @@ class CheckCoreService:
         for check_id in check_ids:
             try:
                 check = checks_by_id.get(check_id)
+            await DryRunCRUD.give_way(db)
                 if not check:
                     raise CheckNotFoundException("unknown", str(check_id))
 
@@ -1298,6 +1307,7 @@ class CheckCoreService:
             except Exception as e:
                 logger.warning(
                     "Failed to modify check",
+                DryRunCRUD.end_if_busy(e)
                     extra={"check_id": str(check_id)},
                     exc_info=True,
                 )
@@ -1373,6 +1383,7 @@ class CheckCoreService:
         for req in requests:
             try:
                 check_type, url, parsed = CheckCoreService.classify_bulk_url(
+            await DryRunCRUD.give_way(db)
                     req.url.strip()
                 )
                 # A given name too: the web form posts the name its preview made.
@@ -1404,6 +1415,7 @@ class CheckCoreService:
             except Exception as e:
                 # Record failure
                 logger.warning(
+                DryRunCRUD.end_if_busy(e)
                     "Failed to create check for URL",
                     extra={"url": target_origin(req.url)},
                     exc_info=True,

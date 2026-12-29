@@ -205,7 +205,7 @@ The whole selection is judged before anything runs: an id no check has refuses i
 
 - `outcome` is `create`, `update`, `enable`, `disable`, `delete`, `skip` (an import in `merge` whose name the agent has) or `refuse`; the refused ones come first. A `reason` beside `create` or `update` says that the check would be made or changed without the parent it names. `moved_up_count` is how many checks a delete would move up to another parent.
 - It is the real call, done and undone: the same judgement, the same locks while it runs, the same errors. What refuses the whole call (an unknown id, another number than `expected_count`, a synthetic check the token may not touch) refuses its dry run with the same status.
-- It is judged in the request, so a modify, a create or an import takes at most 1,000 checks with `dry_run`; more is a `422`. It answers `409` when another write holds what it needs: send it again.
+- It is judged in the request, so a modify, a create or an import takes at most 1,000 checks with `dry_run`; more is a `422`. It answers `409` when another write holds what it needs, or waits for what it holds itself (a pause of the agent, say): send it again. One that takes over 45 seconds is ended with a `422`: send it in parts.
 - It tells what would happen now. A check changed before the real call is judged as it is then.
 
 ### Bulk create

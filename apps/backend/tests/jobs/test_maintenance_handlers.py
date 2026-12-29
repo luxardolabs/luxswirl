@@ -18,12 +18,14 @@ from app.background.maintenance_handlers import (
     bulk_check_modify,
     status_page_delete,
 )
+from app.core.exceptions import ValidationException
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.check_model import Check
 from app.models.enum_model import MaintenanceJobKind
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.status_page_model import StatusPage
+from app.services.core.alert_core_service import AlertCoreService
 from fixtures.factories import make_agent, make_alert, make_check, make_user
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -158,6 +160,31 @@ async def test_bulk_create_makes_the_checks_and_wires_the_alert(
     assert len(checks) == 2
     assert "second" in {c.display_name for c in checks}
     assert await _count(db, AlertCheckMapping, alert_id=alert.id) == 2
+
+
+async def test_a_refused_alert_is_never_told_as_nothing_created(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the agent's refusal, which comes before any check, means that."""
+    agent, alert = make_agent(), make_alert()
+    db.add_all([agent, alert])
+    await db.flush()
+    job = await _job(
+        db,
+        MaintenanceJobKind.BULK_CHECK_CREATE,
+        params={
+            "agent_id": str(agent.id),
+            "requests": [{"url": "https://one.example.test"}],
+            "alert_ids": [str(alert.id)],
+        },
+    )
+
+    async def refused(*_: object) -> None:
+        raise ValidationException("this alert takes no check")
+
+    monkeypatch.setattr(AlertCoreService, "bulk_assign_to_checks", refused)
+    with pytest.raises(ValidationException, match="takes no check"):
+        await bulk_check_create.handle(db, job)
 
 
 async def test_bulk_create_with_no_requests_creates_nothing(db: AsyncSession) -> None:

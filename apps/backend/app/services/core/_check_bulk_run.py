@@ -8,7 +8,12 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import (
+    AgentNotFoundException,
+    NotFoundException,
+    NothingCreatedException,
+    ValidationException,
+)
 from app.models.enum_model import BulkCheckOutcome
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
@@ -69,18 +74,21 @@ async def run_create(db: AsyncSession, params: dict[str, Any]) -> dict[str, Any]
     with `results`, every entry's own outcome by that number.
 
     Raises:
-        AgentNotFoundException, ValidationException: The agent is gone or takes no
-            checks; nothing was made.
+        NothingCreatedException: The agent is gone or takes no checks; it says which.
     """
     requests, entries, results = _validated(params["requests"])
     refused = [result.error or "" for result in results.values()]
-    made = (
-        await CheckCoreService.bulk_create_checks(
-            db, UUID(str(params["agent_id"])), requests
-        )
-        if requests
-        else BulkCheckCreateResponse(total=0, succeeded=0, failed=0, results=[])
-    )
+    made = BulkCheckCreateResponse(total=0, succeeded=0, failed=0, results=[])
+    if requests:
+        # Judged before any check is made: an alert's refusal, below, is another thing.
+        try:
+            made = await CheckCoreService.bulk_create_checks(
+                db, UUID(str(params["agent_id"])), requests
+            )
+        except AgentNotFoundException as e:
+            raise NothingCreatedException("The agent no longer exists") from e
+        except ValidationException as e:
+            raise NothingCreatedException(e.message) from e
     results |= dict(zip(entries, made.results, strict=True))
     alert_errors: list[str] = []
     check_ids = [r.check_id for r in made.results if r.check_id]

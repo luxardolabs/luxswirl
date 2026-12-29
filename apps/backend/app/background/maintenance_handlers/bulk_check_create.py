@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.background.maintenance_handlers._bulk_outcome import finish
 from app.background.maintenance_handlers._job_owner import require_owner_may_edit
-from app.core.exceptions import AgentNotFoundException, ValidationException
+from app.core.exceptions import NothingCreatedException
 from app.models.maintenance_job_model import MaintenanceJob
 from app.services.core._check_bulk_run import run_create
 from app.shared.logger import get_logger
@@ -44,17 +44,12 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
     )
     try:
         result = await run_create(db, job.params)
-    except (AgentNotFoundException, ValidationException) as e:
+    except NothingCreatedException as e:
         # The agent is gone or takes no checks: every entry failed.
-        reason = (
-            "The agent no longer exists"
-            if isinstance(e, AgentNotFoundException)
-            else e.message
-        )
         result = {
             "success_count": 0,
             "failure_count": len(raw_requests),
-            "errors": [f"{reason}; nothing was created"],
+            "errors": [f"{e.message}; nothing was created"],
         }
     logger.info(
         "Bulk create complete",

@@ -35,6 +35,7 @@ from app.core.scan_check_names import (
     port_check_names,
     web_url,
 )
+from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import CheckType, DnsRecordType, JobStatus, JobType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.check_schema import BulkCheckCreateSummary, CheckCreate
@@ -270,6 +271,7 @@ class JobToCheckCoreService:
         refused_count = 0
         errors: list[str] = []
         for name, target, _ in planned:
+            await DryRunCRUD.give_way(db)
             try:
                 await CheckCoreService.create_check(
                     db, params.agent_id, build(name, target), skip_config_update=True
