@@ -218,18 +218,14 @@ class CheckTransferCoreService:
         )
 
     @staticmethod
-    async def enqueue_import(
+    async def _judged_import(
         db: AsyncSession,
-        owner_id: UUID,
         agent_id: UUID,
         mode: ImportMode,
         checks: list[dict[str, Any]],
-    ) -> MaintenanceJobResponse:
-        """Queue an import of `checks` onto the agent.
-
-        Each entry is validated when the job runs, and one that is not a check
-        is that entry's error. `replace` overwrites a check of the same name;
-        `merge` skips it.
+    ) -> dict[str, Any]:
+        """What the job of an import of `checks` onto the agent is given, once the
+        request may be queued.
 
         Raises:
             AgentNotFoundException: If there is no such agent
@@ -247,7 +243,28 @@ class CheckTransferCoreService:
         except ValueError as e:
             raise ValidationException(str(e)) from e
         await CheckCoreService.get_admitted_agent(db, agent_id)
-        params = {"agent_id": str(agent_id), "mode": mode.value, "checks": checks}
+        return {"agent_id": str(agent_id), "mode": mode.value, "checks": checks}
+
+    @staticmethod
+    async def enqueue_import(
+        db: AsyncSession,
+        owner_id: UUID,
+        agent_id: UUID,
+        mode: ImportMode,
+        checks: list[dict[str, Any]],
+    ) -> MaintenanceJobResponse:
+        """Queue an import of `checks` onto the agent.
+
+        Each entry is validated when the job runs, and one that is not a check
+        is that entry's error. `replace` overwrites a check of the same name;
+        `merge` skips it.
+
+        Raises:
+            AgentNotFoundException, ValidationException: as `_judged_import` says
+        """
+        params = await CheckTransferCoreService._judged_import(
+            db, agent_id, mode, checks
+        )
         job = await MaintenanceJobCoreService.enqueue(
             db,
             kind=MaintenanceJobKind.BULK_CHECK_IMPORT,
@@ -269,6 +286,19 @@ class CheckTransferCoreService:
         return job
 
     @staticmethod
+    def _entries_of(checks: list[CheckExport]) -> list[dict[str, Any]]:
+        """Entries already held to the export's form, as the job is given them: only
+        what each named, since an optional setting it left out is left as the check
+        has it, as for the web upload.
+
+        Raises:
+            ValidationException: If a setting of an entry is outside what a check
+                takes; it names each such entry
+        """
+        _require_makeable(checks)
+        return [check.model_dump(mode="json", exclude_unset=True) for check in checks]
+
+    @staticmethod
     async def enqueue_import_checks(
         db: AsyncSession,
         owner_id: UUID,
@@ -280,33 +310,34 @@ class CheckTransferCoreService:
 
         Raises:
             AgentNotFoundException: If there is no such agent
-            ValidationException: If a setting of an entry is outside what a check
-                takes; it names each such entry, and nothing is queued
+            ValidationException: As `_entries_of` and `_judged_import` say; nothing
+                is queued
         """
-        _require_makeable(checks)
+        entries = CheckTransferCoreService._entries_of(checks)
         return await CheckTransferCoreService.enqueue_import(
-            db,
-            owner_id,
-            agent_id,
-            mode,
-            # Only what each entry named: an optional setting it left out is
-            # left as the check has it, as for the web upload.
-            [check.model_dump(mode="json", exclude_unset=True) for check in checks],
+            db, owner_id, agent_id, mode, entries
         )
 
     @staticmethod
-    async def enqueue_bulk_create(
+    async def judge_import_checks(
+        db: AsyncSession, agent_id: UUID, mode: ImportMode, checks: list[CheckExport]
+    ) -> dict[str, Any]:
+        """What `enqueue_import_checks` would give its job, refused as it refuses."""
+        entries = CheckTransferCoreService._entries_of(checks)
+        return await CheckTransferCoreService._judged_import(
+            db, agent_id, mode, entries
+        )
+
+    @staticmethod
+    async def judge_bulk_create(
         db: AsyncSession,
-        owner_id: UUID,
         agent_id: UUID,
         requests: Sequence[BulkCheckCreateRequest],
         alert_ids: list[UUID],
         *,
         offered_global_ids: Collection[UUID] = (),
-    ) -> MaintenanceJobResponse:
-        """Queue one check per URL on the agent, each given the alerts. A global
-        alert covers them unless it was offered and left out of `alert_ids`:
-        that one is switched off for each.
+    ) -> dict[str, Any]:
+        """What the job of a bulk create is given, once the request may be queued.
 
         Raises:
             AgentNotFoundException: If there is no such agent
@@ -328,7 +359,7 @@ class CheckTransferCoreService:
                 await AlertCoreService.get_alert_by_id(db, alert_id)
             except NotFoundException:
                 raise ValidationException(f"No alert has the id {alert_id}") from None
-        params = {
+        return {
             "agent_id": str(agent_id),
             "requests": [r.model_dump(mode="json") for r in requests],
             "alert_ids": [str(a) for a in alerts],
@@ -336,6 +367,31 @@ class CheckTransferCoreService:
                 str(a) for a in set(offered_global_ids) - set(alerts)
             ),
         }
+
+    @staticmethod
+    async def enqueue_bulk_create(
+        db: AsyncSession,
+        owner_id: UUID,
+        agent_id: UUID,
+        requests: Sequence[BulkCheckCreateRequest],
+        alert_ids: list[UUID],
+        *,
+        offered_global_ids: Collection[UUID] = (),
+    ) -> MaintenanceJobResponse:
+        """Queue one check per URL on the agent, each given the alerts. A global
+        alert covers them unless it was offered and left out of `alert_ids`:
+        that one is switched off for each.
+
+        Raises:
+            AgentNotFoundException, ValidationException: as `judge_bulk_create` says
+        """
+        params = await CheckTransferCoreService.judge_bulk_create(
+            db,
+            agent_id,
+            requests,
+            alert_ids,
+            offered_global_ids=offered_global_ids,
+        )
         job = await MaintenanceJobCoreService.enqueue(
             db,
             kind=MaintenanceJobKind.BULK_CHECK_CREATE,
@@ -396,11 +452,13 @@ class CheckTransferCoreService:
         after every entry is made; its check stays when it cannot be. Builds the
         CheckCreate / CheckUpdate DTOs here, so routers don't marshal schemas. The
         agent must take checks. Returns {created, updated, skipped, errors,
-        not_linked}: `errors` names the entries whose check was not made or changed,
-        `not_linked` those whose check was, and whose parent could not be linked.
+        not_linked, outcomes}: `errors` names the entries whose check was not made or
+        changed, `not_linked` those whose check was, and whose parent could not be
+        linked, and `outcomes` each other entry's name and what became of it.
         """
         counts = {"created": 0, "updated": 0, "skipped": 0}
         errors: list[dict[str, str]] = []
+        outcomes: list[tuple[str, str]] = []
 
         # An import that makes a synthetic check placed by selector holds the
         # placement lock from its start, before anything else: one naming the
@@ -507,6 +565,7 @@ class CheckTransferCoreService:
                 logger.exception("Error importing check", extra={"check_name": name})
                 continue
             counts[outcome] += 1
+            outcomes.append((check_data.name, outcome))
             if outcome != "skipped" and check_data.names_parent():
                 to_link.append(check_data)
 
@@ -527,6 +586,7 @@ class CheckTransferCoreService:
             "skipped": skipped,
             "errors": errors,
             "not_linked": not_linked,
+            "outcomes": outcomes,
         }
 
     @staticmethod

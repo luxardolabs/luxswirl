@@ -2,7 +2,8 @@
 Check CRUD - database queries for check operations.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple
@@ -1030,6 +1031,25 @@ class CheckCRUD:
         """A savepoint for one entry of a run: a write it refuses rolls back only
         what was written inside it, and the session stays usable."""
         return db.begin_nested()
+
+    @staticmethod
+    async def ids_by_name(db: AsyncSession, agent_id: UUID) -> dict[str, UUID]:
+        """The agent's checks' ids, by name."""
+        rows = await db.execute(
+            select(Check.display_name, Check.id).where(Check.agent_id == agent_id)
+        )
+        return {row.display_name: row.id for row in rows}
+
+    @staticmethod
+    @asynccontextmanager
+    async def undone(db: AsyncSession) -> AsyncGenerator[None]:
+        """A savepoint that is always rolled back: what is written inside it is gone at
+        its end, and every row and advisory lock taken inside it is given back."""
+        savepoint = await db.begin_nested()
+        try:
+            yield
+        finally:
+            await savepoint.rollback()
 
     @staticmethod
     async def namesakes(

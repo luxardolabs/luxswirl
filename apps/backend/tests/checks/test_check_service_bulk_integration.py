@@ -87,7 +87,12 @@ class TestBulkAction:
             assert c.enabled is True
 
     async def test_empty_input_returns_zero(self, db: AsyncSession):
-        empty = {"success_count": 0, "failure_count": 0, "errors": []}
+        empty = {
+            "success_count": 0,
+            "failure_count": 0,
+            "errors": [],
+            "changed_ids": [],
+        }
         assert await CheckCoreService.bulk_delete(
             db, [], actor_is_admin=True
         ) == empty | {"moved_up": 0}

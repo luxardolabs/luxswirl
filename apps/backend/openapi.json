@@ -990,6 +990,12 @@
             "title": "Check Ids",
             "type": "array"
           },
+          "dry_run": {
+            "default": false,
+            "description": "Judge the call and say what it would do to each check, with nothing changed or queued",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "expected_count": {
             "anyOf": [
               {
@@ -1037,6 +1043,12 @@
             "maxItems": 100,
             "title": "Alert Ids",
             "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Judge the call and say what it would do to each check, with nothing changed or queued",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "items": {
             "items": {
@@ -1453,6 +1465,12 @@
             "maxItems": 10000,
             "title": "Check Ids",
             "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Judge the call and say what it would do to each check, with nothing changed or queued",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "expected_count": {
             "anyOf": [
@@ -2926,6 +2944,12 @@
             "minItems": 1,
             "title": "Checks",
             "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Judge the call and say what it would do to each check, with nothing changed or queued",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "mode": {
             "$ref": "#/components/schemas/ImportMode",
@@ -8297,8 +8321,22 @@
         "type": "string"
       },
       "BulkCheckResult": {
-        "description": "What a bulk action did: every check named is a success or a failure.",
+        "description": "What a bulk action did: every check named is a success or a failure. A dry run\ncounts what it would do, and has the fields after `errors` too.",
         "properties": {
+          "checks": {
+            "description": "Each check, the refused ones first",
+            "items": {
+              "$ref": "#/components/schemas/DryRunCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "True when nothing was changed or queued",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "errors": {
             "items": {
               "type": "string"
@@ -8308,6 +8346,24 @@
           },
           "failure_count": {
             "title": "Failure Count",
+            "type": "integer"
+          },
+          "moved_up_count": {
+            "default": 0,
+            "description": "Checks a delete would move up to another parent",
+            "title": "Moved Up Count",
+            "type": "integer"
+          },
+          "not_listed_count": {
+            "default": 0,
+            "description": "Checks left out of `checks`",
+            "title": "Not Listed Count",
+            "type": "integer"
+          },
+          "skipped_count": {
+            "default": 0,
+            "description": "Entries of an import in `merge` whose name the agent has",
+            "title": "Skipped Count",
             "type": "integer"
           },
           "success_count": {
@@ -11891,6 +11947,26 @@
         "title": "DataResponse[StoredSecretView]",
         "type": "object"
       },
+      "DataResponse_Union_MaintenanceJobResponse__BulkCheckResult__": {
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaintenanceJobResponse"
+              },
+              {
+                "$ref": "#/components/schemas/BulkCheckResult"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[Union[MaintenanceJobResponse, BulkCheckResult]]",
+        "type": "object"
+      },
       "DataResponse_UserPage_": {
         "properties": {
           "data": {
@@ -12122,6 +12198,60 @@
           "check_name"
         ],
         "title": "DownCheck",
+        "type": "object"
+      },
+      "DryRunCheck": {
+        "description": "One check a dry run judged.",
+        "properties": {
+          "check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for one that would be made",
+            "title": "Check Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "create",
+              "update",
+              "enable",
+              "disable",
+              "delete",
+              "skip",
+              "refuse"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is refused, or would be made without the parent it names",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "outcome"
+        ],
+        "title": "DryRunCheck",
         "type": "object"
       },
       "ErrorResponse": {
@@ -18063,7 +18193,7 @@
     },
     "/api/v1/admin/agents/{agent_id}/checks/import": {
       "post": {
-        "description": "Import checks onto the agent in the background. Poll\n`/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
+        "description": "Import checks onto the agent in the background; with `dry_run`, say what it\nwould do. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
         "operationId": "admin_import_agent_checks_api_v1_admin_agents__agent_id__checks_import_post",
         "parameters": [
           {
@@ -18104,6 +18234,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_BulkCheckResult_"
+                }
+              }
+            },
+            "description": "With `dry_run`: what the call would do. Nothing was changed or queued"
+          },
           "202": {
             "content": {
               "application/json": {
@@ -20673,7 +20813,7 @@
     },
     "/api/v1/admin/checks/bulk/create": {
       "post": {
-        "description": "Create one check per URL on an agent, in the background. Poll\n`/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
+        "description": "Create one check per URL on an agent, in the background; with `dry_run`, say\nwhat it would do. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
         "operationId": "admin_bulk_create_checks_api_v1_admin_checks_bulk_create_post",
         "parameters": [
           {
@@ -20704,6 +20844,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_BulkCheckResult_"
+                }
+              }
+            },
+            "description": "With `dry_run`: what the call would do. Nothing was changed or queued"
+          },
           "202": {
             "content": {
               "application/json": {
@@ -20743,7 +20893,7 @@
     },
     "/api/v1/admin/checks/bulk/delete": {
       "post": {
-        "description": "Delete every check named, and its results, in the background.\n\nPoll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
+        "description": "Delete every check named, and its results, in the background; with `dry_run`,\nsay what it would do.\n\nPoll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
         "operationId": "admin_bulk_delete_checks_api_v1_admin_checks_bulk_delete_post",
         "parameters": [
           {
@@ -20774,6 +20924,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_BulkCheckResult_"
+                }
+              }
+            },
+            "description": "With `dry_run`: what the call would do. Nothing was changed or queued"
+          },
           "202": {
             "content": {
               "application/json": {
@@ -20813,7 +20973,7 @@
     },
     "/api/v1/admin/checks/bulk/disable": {
       "post": {
-        "description": "Disable every check named, now.",
+        "description": "Disable every check named, now; with `dry_run`, say what it would do.",
         "operationId": "admin_bulk_disable_checks_api_v1_admin_checks_bulk_disable_post",
         "parameters": [
           {
@@ -20883,7 +21043,7 @@
     },
     "/api/v1/admin/checks/bulk/enable": {
       "post": {
-        "description": "Enable every check named, now.",
+        "description": "Enable every check named, now; with `dry_run`, say what it would do.",
         "operationId": "admin_bulk_enable_checks_api_v1_admin_checks_bulk_enable_post",
         "parameters": [
           {
@@ -20953,7 +21113,7 @@
     },
     "/api/v1/admin/checks/bulk/modify": {
       "post": {
-        "description": "Change, move to another agent, or assign an alert to every check named,\nin the background. Assigning an alert needs `alerts:write` too. Poll\n`/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
+        "description": "Change, move to another agent, or assign an alert to every check named,\nin the background; with `dry_run`, say what it would do. Assigning an alert needs\n`alerts:write` too. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.",
         "operationId": "admin_bulk_modify_checks_api_v1_admin_checks_bulk_modify_post",
         "parameters": [
           {
@@ -20984,6 +21144,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_BulkCheckResult_"
+                }
+              }
+            },
+            "description": "With `dry_run`: what the call would do. Nothing was changed or queued"
+          },
           "202": {
             "content": {
               "application/json": {

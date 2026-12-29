@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api._dry_run import DRY_RUN_RESPONSES
 from app.api.deps import (
     ApiEditor,
     ApiUser,
@@ -48,6 +49,7 @@ from app.schemas.check_schema import CheckResponse
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.admin_check_core_service import AdminCheckCoreService
+from app.services.core.check_dry_run_core_service import CheckDryRunCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 
 router = APIRouter(
@@ -129,6 +131,8 @@ async def admin_count_checks(
 @router.post(
     "/bulk/enable",
     response_model=DataResponse[BulkCheckResult],
+    # What only a dry run says is left out of the answer of one that is none.
+    response_model_exclude_unset=True,
     name="api.admin.checks.bulk_enable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -138,7 +142,13 @@ async def admin_bulk_enable_checks(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[BulkCheckResult]:
-    """Enable every check named, now."""
+    """Enable every check named, now; with `dry_run`, say what it would do."""
+    if data.dry_run:
+        return DataResponse(
+            data=await CheckDryRunCoreService.set_enabled(
+                db, data, enabled=True, actor_is_admin=principal.actor_is_admin
+            )
+        )
     return DataResponse(
         data=await AdminCheckCoreService.bulk_set_enabled(
             db, data, enabled=True, actor_is_admin=principal.actor_is_admin
@@ -149,6 +159,8 @@ async def admin_bulk_enable_checks(
 @router.post(
     "/bulk/disable",
     response_model=DataResponse[BulkCheckResult],
+    # What only a dry run says is left out of the answer of one that is none.
+    response_model_exclude_unset=True,
     name="api.admin.checks.bulk_disable",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
@@ -158,7 +170,13 @@ async def admin_bulk_disable_checks(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[BulkCheckResult]:
-    """Disable every check named, now."""
+    """Disable every check named, now; with `dry_run`, say what it would do."""
+    if data.dry_run:
+        return DataResponse(
+            data=await CheckDryRunCoreService.set_enabled(
+                db, data, enabled=False, actor_is_admin=principal.actor_is_admin
+            )
+        )
     return DataResponse(
         data=await AdminCheckCoreService.bulk_set_enabled(
             db, data, enabled=False, actor_is_admin=principal.actor_is_admin
@@ -168,21 +186,31 @@ async def admin_bulk_disable_checks(
 
 @router.post(
     "/bulk/delete",
-    response_model=DataResponse[MaintenanceJobResponse],
+    response_model=DataResponse[MaintenanceJobResponse | BulkCheckResult],
     status_code=status.HTTP_202_ACCEPTED,
+    responses=DRY_RUN_RESPONSES,
     name="api.admin.checks.bulk_delete",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_bulk_delete_checks(
     request: Request,
+    response: Response,
     data: AdminBulkChecks,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> DataResponse[MaintenanceJobResponse]:
-    """Delete every check named, and its results, in the background.
+) -> DataResponse[MaintenanceJobResponse | BulkCheckResult]:
+    """Delete every check named, and its results, in the background; with `dry_run`,
+    say what it would do.
 
     Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    if data.dry_run:
+        response.status_code = status.HTTP_200_OK
+        return DataResponse(
+            data=await CheckDryRunCoreService.delete(
+                db, data, actor_is_admin=principal.actor_is_admin
+            )
+        )
     return DataResponse(
         data=await AdminCheckCoreService.enqueue_bulk_delete(
             db, principal.user.id, data, actor_is_admin=principal.actor_is_admin
@@ -192,21 +220,30 @@ async def admin_bulk_delete_checks(
 
 @router.post(
     "/bulk/modify",
-    response_model=DataResponse[MaintenanceJobResponse],
+    response_model=DataResponse[MaintenanceJobResponse | BulkCheckResult],
     status_code=status.HTTP_202_ACCEPTED,
+    responses=DRY_RUN_RESPONSES,
     name="api.admin.checks.bulk_modify",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_bulk_modify_checks(
     request: Request,
+    response: Response,
     data: ScopedBulkModify,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> DataResponse[MaintenanceJobResponse]:
+) -> DataResponse[MaintenanceJobResponse | BulkCheckResult]:
     """Change, move to another agent, or assign an alert to every check named,
-    in the background. Assigning an alert needs `alerts:write` too. Poll
-    `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
+    in the background; with `dry_run`, say what it would do. Assigning an alert needs
+    `alerts:write` too. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    if data.dry_run:
+        response.status_code = status.HTTP_200_OK
+        return DataResponse(
+            data=await CheckDryRunCoreService.modify(
+                db, data, actor_is_admin=principal.actor_is_admin
+            )
+        )
     return DataResponse(
         data=await AdminCheckCoreService.enqueue_bulk_modify(
             db, principal.user.id, data, actor_is_admin=principal.actor_is_admin
@@ -216,20 +253,25 @@ async def admin_bulk_modify_checks(
 
 @router.post(
     "/bulk/create",
-    response_model=DataResponse[MaintenanceJobResponse],
+    response_model=DataResponse[MaintenanceJobResponse | BulkCheckResult],
     status_code=status.HTTP_202_ACCEPTED,
+    responses=DRY_RUN_RESPONSES,
     name="api.admin.checks.bulk_create",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_bulk_create_checks(
     request: Request,
+    response: Response,
     data: ScopedBulkCreate,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> DataResponse[MaintenanceJobResponse]:
-    """Create one check per URL on an agent, in the background. Poll
-    `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
+) -> DataResponse[MaintenanceJobResponse | BulkCheckResult]:
+    """Create one check per URL on an agent, in the background; with `dry_run`, say
+    what it would do. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    if data.dry_run:
+        response.status_code = status.HTTP_200_OK
+        return DataResponse(data=await CheckDryRunCoreService.create(db, data))
     return DataResponse(
         data=await CheckTransferCoreService.enqueue_bulk_create(
             db, principal.user.id, data.agent_id, data.items, data.alert_ids

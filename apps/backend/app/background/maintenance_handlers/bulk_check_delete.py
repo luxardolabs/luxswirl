@@ -43,7 +43,11 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
     )
     logger.info(
         "Bulk deleted checks",
-        extra={"result": result, "job_id": str(job.id)},
+        extra={
+            "success_count": result["success_count"],
+            "failure_count": result["failure_count"],
+            "job_id": str(job.id),
+        },
     )
     # The core reports a failed statement as failures rather than raising (its
     # savepoint keeps the session usable), so a job that changed nothing fails

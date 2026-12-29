@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names) and the rules of its own settings (its latency limits in core/latency_limits) — 1597
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names), who may change which checks in bulk (_check_bulk_permitted) and the rules of its own settings (its latency limits in core/latency_limits) — 1564
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
@@ -66,6 +66,7 @@ from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
 from app.schemas.secret_use_schema import CheckUse
 from app.services.core._agent_features import judging, require_judged
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
+from app.services.core._check_bulk_permitted import bulk_permitted
 from app.services.core._check_bulk_request import bulk_check_create, classify_bulk_url
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
 from app.services.core._check_clone_data import clone_data
@@ -987,48 +988,6 @@ class CheckCoreService:
         return len(affected_agents)
 
     @staticmethod
-    async def _bulk_permitted(
-        db: AsyncSession,
-        check_ids: list[UUID],
-        *,
-        actor_is_admin: bool,
-        for_delete: bool = False,
-    ) -> tuple[list[UUID], list[str]]:
-        """The ids an actor may change in bulk, and one error per id refused.
-
-        A synthetic check is an admin's to change in any way (`update_check`),
-        so a non-admin's bulk action leaves each one alone and reports it. A
-        bulk job runs long, so it holds no synthetic guard: the checks it may
-        change are held in id order (FOR UPDATE for a delete, else FOR NO KEY
-        UPDATE) and judged again as stored, so one made synthetic in flight is
-        refused too, and a check refused at first is never held.
-        """
-        if actor_is_admin or not check_ids:
-            return check_ids, []
-        synthetic = {
-            check.id
-            for check in await CheckCRUD.get_with_agent_by_ids(db, check_ids)
-            if check.check_type == SYNTHETIC
-        }
-        synthetic |= {
-            check.id
-            for check in await CheckCRUD.get_locked_by_ids(
-                db,
-                [check_id for check_id in check_ids if check_id not in synthetic],
-                for_delete=for_delete,
-            )
-            if check.check_type == SYNTHETIC
-        }
-        return (
-            [check_id for check_id in check_ids if check_id not in synthetic],
-            [
-                f"Check {check_id}: synthetic checks require admin privileges"
-                for check_id in check_ids
-                if check_id in synthetic
-            ],
-        )
-
-    @staticmethod
     async def bulk_set_enabled(
         db: AsyncSession, check_ids: list[UUID], *, enabled: bool, actor_is_admin: bool
     ) -> dict[str, Any]:
@@ -1037,13 +996,13 @@ class CheckCoreService:
         A non-admin's synthetic checks are left alone and counted as failures.
 
         Returns:
-            {"success_count", "failure_count", "errors"}
+            {"success_count", "failure_count", "errors", "changed_ids"}
         """
         asked = check_ids
         # swallowed-exceptions: a DB failure (a lock waited on past the timeout included) is reported as failures; the savepoint keeps the caller's session committable, which is what delivers that report
         try:
             async with db.begin_nested():
-                check_ids, refused = await CheckCoreService._bulk_permitted(
+                check_ids, refused = await bulk_permitted(
                     db, check_ids, actor_is_admin=actor_is_admin
                 )
                 if enabled:
@@ -1062,7 +1021,11 @@ class CheckCoreService:
 
     @staticmethod
     async def bulk_delete(
-        db: AsyncSession, check_ids: list[UUID], *, actor_is_admin: bool
+        db: AsyncSession,
+        check_ids: list[UUID],
+        *,
+        actor_is_admin: bool,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Delete `check_ids`, cascading through their results.
 
@@ -1071,10 +1034,11 @@ class CheckCoreService:
         synthetic checks are left alone and counted as failures.
 
         The checks that depend on one of them move up to the nearest check above it
-        that stays (`moved_up` of them).
+        that stays (`moved_up` of them). A `dry_run`, which its caller rolls back,
+        stops short of the cascade alone.
 
         Returns:
-            {"success_count", "failure_count", "errors", "moved_up"}
+            {"success_count", "failure_count", "errors", "moved_up", "changed_ids"}
         """
         asked = check_ids
         # swallowed-exceptions: a DB failure (a lock waited on past the timeout included) is reported as failures; the savepoint keeps the worker's session committable, which is what delivers that report
@@ -1117,7 +1081,7 @@ class CheckCoreService:
                 # dependency lock.
                 kept = set(removable)
                 set_aside = [check_id for check_id in check_ids if check_id not in kept]
-                check_ids, refused = await CheckCoreService._bulk_permitted(
+                check_ids, refused = await bulk_permitted(
                     db, removable, actor_is_admin=actor_is_admin, for_delete=True
                 )
                 refused = [
@@ -1143,7 +1107,11 @@ class CheckCoreService:
                     db, check_ids, moves_to | kept
                 )
                 affected = await CheckCoreService._touch_agents_of(db, check_ids)
-                success_count = await CheckCRUD.bulk_delete_by_ids(db, check_ids)
+                success_count = (
+                    len(await CheckCRUD.get_checks_by_ids(db, check_ids))
+                    if dry_run
+                    else await CheckCRUD.bulk_delete_by_ids(db, check_ids)
+                )
         except SQLAlchemyError as e:
             logger.exception("Failed to bulk-delete checks")
             return bulk_failed(asked, e)
@@ -1183,7 +1151,7 @@ class CheckCoreService:
         check_ids = list(dict.fromkeys(check_ids))
         success_count = 0
         failure_count = 0
-        errors = []
+        refused: list[tuple[UUID, str]] = []
         changed: list[UUID] = []
         affected_agents = set()  # Track agents that need config_version update
 
@@ -1333,7 +1301,7 @@ class CheckCoreService:
                     extra={"check_id": str(check_id)},
                     exc_info=True,
                 )
-                errors.append(str(e))
+                refused.append((check_id, str(e)))
                 failure_count += 1
 
         # Update checks_updated_at for all affected agents to trigger config reload
@@ -1351,8 +1319,9 @@ class CheckCoreService:
         return {
             "success_count": success_count,
             "failure_count": failure_count,
-            "errors": errors,
+            "errors": [error for _, error in refused],
             "changed_ids": changed,
+            "refused": refused,
         }
 
     @staticmethod

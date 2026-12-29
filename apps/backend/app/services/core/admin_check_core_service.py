@@ -403,7 +403,7 @@ class AdminCheckCoreService:
         return found
 
     @staticmethod
-    async def _judged_selection(
+    async def judged_selection(
         db: AsyncSession, data: AdminBulkChecks, *, actor_is_admin: bool
     ) -> list[UUID]:
         """The checks `data` selects, the whole selection refused when any of it may
@@ -434,7 +434,7 @@ class AdminCheckCoreService:
         actor_is_admin: bool,
     ) -> BulkCheckResult:
         """Enable or disable the checks now: an in-place change, safe in a request."""
-        ids = await AdminCheckCoreService._judged_selection(
+        ids = await AdminCheckCoreService.judged_selection(
             db, data, actor_is_admin=actor_is_admin
         )
         result = await CheckCoreService.bulk_set_enabled(
@@ -447,14 +447,10 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
-    async def enqueue_bulk_delete(
-        db: AsyncSession,
-        owner_id: UUID,
-        data: AdminBulkChecks,
-        *,
-        actor_is_admin: bool,
-    ) -> MaintenanceJobResponse:
-        """Delete the checks and their results in the maintenance worker.
+    async def judge_bulk_delete(
+        db: AsyncSession, data: AdminBulkChecks, *, actor_is_admin: bool
+    ) -> list[UUID]:
+        """The checks a bulk delete is for, once all of them may be deleted.
 
         Raises:
             ValidationException: They are chosen by their health, which changes by
@@ -465,7 +461,20 @@ class AdminCheckCoreService:
                 "A delete takes no status filter, since a check's health changes by "
                 "itself. List them with it, then delete them by check_ids"
             )
-        ids = await AdminCheckCoreService._judged_selection(
+        return await AdminCheckCoreService.judged_selection(
+            db, data, actor_is_admin=actor_is_admin
+        )
+
+    @staticmethod
+    async def enqueue_bulk_delete(
+        db: AsyncSession,
+        owner_id: UUID,
+        data: AdminBulkChecks,
+        *,
+        actor_is_admin: bool,
+    ) -> MaintenanceJobResponse:
+        """Delete the checks and their results in the maintenance worker."""
+        ids = await AdminCheckCoreService.judge_bulk_delete(
             db, data, actor_is_admin=actor_is_admin
         )
         return await MaintenanceJobCoreService.enqueue(
@@ -478,15 +487,11 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
-    async def enqueue_bulk_modify(
-        db: AsyncSession,
-        owner_id: UUID,
-        data: AdminBulkModify,
-        *,
-        actor_is_admin: bool,
-    ) -> MaintenanceJobResponse:
-        """Change, move or alert the checks in the maintenance worker."""
-        ids = await AdminCheckCoreService._judged_selection(
+    async def judge_bulk_modify(
+        db: AsyncSession, data: AdminBulkModify, *, actor_is_admin: bool
+    ) -> dict[str, Any]:
+        """What the job of a bulk modify is given, once the request may be queued."""
+        ids = await AdminCheckCoreService.judged_selection(
             db, data, actor_is_admin=actor_is_admin
         )
         if data.sets_script:
@@ -495,18 +500,31 @@ class AdminCheckCoreService:
             await CheckCoreService.get_admitted_agent(db, data.agent_id)
         if data.alert_id is not None:
             await AlertCoreService.get_alert_by_id(db, data.alert_id)
+        return {
+            "check_ids": [str(check_id) for check_id in ids],
+            "update_fields": data.update_fields().model_dump(exclude_unset=True),
+            "new_agent_id": str(data.agent_id) if data.agent_id else None,
+            "alert_id": str(data.alert_id) if data.alert_id else None,
+            "add_tags": data.add_tags or [],
+            "remove_tags": data.remove_tags or [],
+        }
+
+    @staticmethod
+    async def enqueue_bulk_modify(
+        db: AsyncSession,
+        owner_id: UUID,
+        data: AdminBulkModify,
+        *,
+        actor_is_admin: bool,
+    ) -> MaintenanceJobResponse:
+        """Change, move or alert the checks in the maintenance worker."""
         return await MaintenanceJobCoreService.enqueue(
             db,
             kind=MaintenanceJobKind.BULK_CHECK_MODIFY,
             target_id=None,
-            params={
-                "check_ids": [str(check_id) for check_id in ids],
-                "update_fields": data.update_fields().model_dump(exclude_unset=True),
-                "new_agent_id": str(data.agent_id) if data.agent_id else None,
-                "alert_id": str(data.alert_id) if data.alert_id else None,
-                "add_tags": data.add_tags or [],
-                "remove_tags": data.remove_tags or [],
-            },
+            params=await AdminCheckCoreService.judge_bulk_modify(
+                db, data, actor_is_admin=actor_is_admin
+            ),
             owner_id=owner_id,
             actor_is_admin=actor_is_admin,
         )

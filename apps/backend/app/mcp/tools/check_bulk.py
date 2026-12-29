@@ -34,6 +34,7 @@ from app.schemas.admin_check_schema import (
 from app.schemas.check_schema import CheckResponse
 from app.schemas.import_export_schema import CheckExportDocument
 from app.services.core.admin_check_core_service import AdminCheckCoreService
+from app.services.core.check_dry_run_core_service import CheckDryRunCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 
 _CHECK_ID = {"check_id": {"type": "string", "description": "Check UUID"}}
@@ -44,11 +45,19 @@ _READ_THE_JOB = (
     "get_maintenance_job with its id says how it ended (counts and first errors)."
 )
 _WHOLE_SELECTION = (
-    "Name the checks by check_ids, 1 to 10,000, or by `filters` (list_checks' own) with "
-    "expected_count, the total count_checks gives for them: any other number matching "
-    "refuses the call. An unknown id refuses the whole call too, and so does a "
+    "Name the checks by `filters`, list_checks' own (agent_id, check_type, tag, search, "
+    "enabled_only, status), with expected_count, the total count_checks gives for them: "
+    '{"filters": {"tag": "lab"}, "expected_count": 93}. Any other number matching '
+    "refuses the call, so no ids need listing. check_ids, 1 to 10,000, is for checks no "
+    "filter picks out. An unknown id refuses the whole call too, and so does a "
     "synthetic check unless the caller is an admin whose token grants checks:admin."
 )
+_DRY_RUN = (
+    "With dry_run it answers at once with what it would do to each check and why any "
+    "is refused, and changes and queues nothing."
+)
+# The checks a dry run lists to an assistant, the refused ones first; its counts are whole.
+_LISTED = 200
 # /mcp reads at most 1 MiB of a request (`MCP_MAX_BODY`).
 _BODY_LIMIT = "A larger call is refused whole (HTTP 413), so split it."
 
@@ -110,7 +119,7 @@ TOOLS: list[Tool] = [
             "https:// URL, or one with no scheme, makes an http check; tcp://host:port "
             "and other schemes make the check type they name. To make checks of mixed "
             "types with every setting, use import_checks. Takes up to 10,000 URLs in "
-            f"at most 1 MiB, about 100 bytes a URL. {_BODY_LIMIT} {_READ_THE_JOB}"
+            f"at most 1 MiB, about 100 bytes a URL. {_BODY_LIMIT} {_READ_THE_JOB} {_DRY_RUN}"
         ),
         inputSchema=body_schema(AdminBulkCreate),
     ),
@@ -118,7 +127,7 @@ TOOLS: list[Tool] = [
         name="bulk_enable_checks",
         description=(
             f"Turn many checks on, now. {_WHOLE_SELECTION} Returns how many succeeded "
-            "and failed."
+            f"and failed. {_DRY_RUN}"
         ),
         inputSchema=body_schema(AdminBulkChecks),
     ),
@@ -126,7 +135,7 @@ TOOLS: list[Tool] = [
         name="bulk_disable_checks",
         description=(
             f"Turn many checks off, now. {_WHOLE_SELECTION} Returns how many succeeded "
-            "and failed."
+            f"and failed. {_DRY_RUN}"
         ),
         inputSchema=body_schema(AdminBulkChecks),
     ),
@@ -136,7 +145,8 @@ TOOLS: list[Tool] = [
             "Make the same change to many checks: interval_seconds, timeout_seconds, "
             "retry_attempts, agent_id (moves them to that agent), alert_id (assigns "
             "that alert to them), add_tags and remove_tags (each check keeps its other "
-            f"tags) or tags (replaces every tag). {_WHOLE_SELECTION} {_READ_THE_JOB}"
+            f"tags) or tags (replaces every tag). {_WHOLE_SELECTION} {_READ_THE_JOB} "
+            f"{_DRY_RUN}"
         ),
         inputSchema=body_schema(AdminBulkModify),
     ),
@@ -146,7 +156,7 @@ TOOLS: list[Tool] = [
             f"Delete many checks and all their results, for good. {_WHOLE_SELECTION} "
             "Checks that depend on them move up to the nearest check above that stays. "
             "`filters` takes no status here: name checks chosen by their health by "
-            f"check_ids. {_READ_THE_JOB}"
+            f"check_ids. {_READ_THE_JOB} {_DRY_RUN}"
         ),
         inputSchema=body_schema(AdminBulkChecks),
         annotations=DESTRUCTIVE,
@@ -194,7 +204,7 @@ TOOLS: list[Tool] = [
             "made; parent_not_linked names checks made without the parent they name. "
             "One bad entry refuses the call and names it. Takes up to "
             "10,000 checks in at most 1 MiB: about 1,800 as exported. "
-            f"{_BODY_LIMIT} {_READ_THE_JOB}"
+            f"{_BODY_LIMIT} {_READ_THE_JOB} {_DRY_RUN}"
         ),
         inputSchema=_with_id(_AGENT_ID, body_schema(AdminCheckImport)),
         annotations=DESTRUCTIVE,
@@ -242,6 +252,10 @@ async def handle_bulk_create_checks(arguments: dict[str, Any]) -> list[TextConte
     # As on the route (`ScopedBulkCreate`): assigning alerts reaches their family.
     if data.alert_ids:
         require_tool_scope(principal(), "bulk_create_checks", "alerts:write")
+    if data.dry_run:
+        return json_response(
+            await CheckDryRunCoreService.create(get_db(), data, listed=_LISTED)
+        )
     return json_response(
         await CheckTransferCoreService.enqueue_bulk_create(
             get_db(), principal().user.id, data.agent_id, data.items, data.alert_ids
@@ -252,14 +266,22 @@ async def handle_bulk_create_checks(arguments: dict[str, Any]) -> list[TextConte
 async def _bulk_set_enabled(
     arguments: dict[str, Any], *, enabled: bool
 ) -> list[TextContent]:
-    return json_response(
-        await AdminCheckCoreService.bulk_set_enabled(
-            get_db(),
-            parse_body(AdminBulkChecks, arguments),
-            enabled=enabled,
-            actor_is_admin=principal().actor_is_admin,
+    data = parse_body(AdminBulkChecks, arguments)
+    actor_is_admin = principal().actor_is_admin
+    if data.dry_run:
+        return json_response(
+            await CheckDryRunCoreService.set_enabled(
+                get_db(),
+                data,
+                enabled=enabled,
+                actor_is_admin=actor_is_admin,
+                listed=_LISTED,
+            )
         )
+    done = await AdminCheckCoreService.bulk_set_enabled(
+        get_db(), data, enabled=enabled, actor_is_admin=actor_is_admin
     )
+    return json_response(done.model_dump(exclude_unset=True))
 
 
 async def handle_bulk_enable_checks(arguments: dict[str, Any]) -> list[TextContent]:
@@ -275,6 +297,15 @@ async def handle_bulk_update_checks(arguments: dict[str, Any]) -> list[TextConte
     # As on the route (`ScopedBulkModify`).
     if data.alert_id:
         require_tool_scope(principal(), "bulk_update_checks", "alerts:write")
+    if data.dry_run:
+        return json_response(
+            await CheckDryRunCoreService.modify(
+                get_db(),
+                data,
+                actor_is_admin=principal().actor_is_admin,
+                listed=_LISTED,
+            )
+        )
     return json_response(
         await AdminCheckCoreService.enqueue_bulk_modify(
             get_db(),
@@ -286,11 +317,21 @@ async def handle_bulk_update_checks(arguments: dict[str, Any]) -> list[TextConte
 
 
 async def handle_bulk_delete_checks(arguments: dict[str, Any]) -> list[TextContent]:
+    data = parse_body(AdminBulkChecks, arguments)
+    if data.dry_run:
+        return json_response(
+            await CheckDryRunCoreService.delete(
+                get_db(),
+                data,
+                actor_is_admin=principal().actor_is_admin,
+                listed=_LISTED,
+            )
+        )
     return json_response(
         await AdminCheckCoreService.enqueue_bulk_delete(
             get_db(),
             principal().user.id,
-            parse_body(AdminBulkChecks, arguments),
+            data,
             actor_is_admin=principal().actor_is_admin,
         )
     )
@@ -339,6 +380,12 @@ async def handle_export_checks(arguments: dict[str, Any]) -> list[TextContent]:
 async def handle_import_checks(arguments: dict[str, Any]) -> list[TextContent]:
     agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
     data = parse_body(AdminCheckImport, without(arguments, "agent_id"))
+    if data.dry_run:
+        return json_response(
+            await CheckDryRunCoreService.import_checks(
+                get_db(), agent_id, data, listed=_LISTED
+            )
+        )
     return json_response(
         await CheckTransferCoreService.enqueue_import_checks(
             get_db(), principal().user.id, agent_id, data.mode, data.checks

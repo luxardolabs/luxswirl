@@ -9,18 +9,20 @@ replace any of the agent's checks.
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api._dry_run import DRY_RUN_RESPONSES
 from app.api.deps import ApiAdmin, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
-from app.schemas.admin_check_schema import AdminCheckImport
+from app.schemas.admin_check_schema import AdminCheckImport, BulkCheckResult
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.import_export_schema import CheckExportDocument
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
+from app.services.core.check_dry_run_core_service import CheckDryRunCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 
 router = APIRouter(
@@ -59,21 +61,28 @@ async def admin_export_agent_checks(
 
 @router.post(
     "/import",
-    response_model=DataResponse[MaintenanceJobResponse],
+    response_model=DataResponse[MaintenanceJobResponse | BulkCheckResult],
     status_code=status.HTTP_202_ACCEPTED,
+    responses=DRY_RUN_RESPONSES,
     name="api.admin.agent_checks.import",
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_import_agent_checks(
     request: Request,
+    response: Response,
     agent_id: UUID,
     data: AdminCheckImport,
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-) -> DataResponse[MaintenanceJobResponse]:
-    """Import checks onto the agent in the background. Poll
-    `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
+) -> DataResponse[MaintenanceJobResponse | BulkCheckResult]:
+    """Import checks onto the agent in the background; with `dry_run`, say what it
+    would do. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    if data.dry_run:
+        response.status_code = status.HTTP_200_OK
+        return DataResponse(
+            data=await CheckDryRunCoreService.import_checks(db, agent_id, data)
+        )
     return DataResponse(
         data=await CheckTransferCoreService.enqueue_import_checks(
             db, principal.user.id, agent_id, data.mode, data.checks

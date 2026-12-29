@@ -7,7 +7,7 @@ refused (422), never silently dropped, and a field every check must have
 cannot be set to null.
 """
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -133,6 +133,14 @@ class CheckPage(PaginatedResponse[CheckResponse]):
 # The most checks one bulk request names.
 BULK_MAX = 10_000
 
+DryRunField = Annotated[
+    bool,
+    Field(
+        description="Judge the call and say what it would do to each check, with "
+        "nothing changed or queued",
+    ),
+]
+
 # One line of text a filter matches; a blank one is refused, not read as no filter.
 SearchText = Annotated[
     str, StringConstraints(min_length=1), AfterValidator(refuse_search_controls)
@@ -183,6 +191,7 @@ class AdminBulkChecks(BaseModel):
         description="Required with `filters`: how many checks they match. With any "
         "other number matching, nothing is done",
     )
+    dry_run: DryRunField = False
 
     @model_validator(mode="after")
     def _selected_one_way(self) -> Self:
@@ -260,12 +269,43 @@ class CheckCounts(BaseModel):
     tags: list[TagCount]
 
 
+# What a call would do to one check. `skip` is an import's `merge`, which leaves a check
+# of the name as it is.
+DryRunOutcome = Literal[
+    "create", "update", "enable", "disable", "delete", "skip", "refuse"
+]
+
+
+class DryRunCheck(BaseModel):
+    """One check a dry run judged."""
+
+    check_id: UUID | None = Field(description="Null for one that would be made")
+    name: str
+    outcome: DryRunOutcome
+    reason: str | None = Field(
+        None,
+        description="Why it is refused, or would be made without the parent it names",
+    )
+
+
 class BulkCheckResult(BaseModel):
-    """What a bulk action did: every check named is a success or a failure."""
+    """What a bulk action did: every check named is a success or a failure. A dry run
+    counts what it would do, and has the fields after `errors` too."""
 
     success_count: int
     failure_count: int
     errors: list[str]
+    dry_run: bool = Field(False, description="True when nothing was changed or queued")
+    skipped_count: int = Field(
+        0, description="Entries of an import in `merge` whose name the agent has"
+    )
+    moved_up_count: int = Field(
+        0, description="Checks a delete would move up to another parent"
+    )
+    checks: list[DryRunCheck] = Field(
+        default_factory=list, description="Each check, the refused ones first"
+    )
+    not_listed_count: int = Field(0, description="Checks left out of `checks`")
 
 
 class AdminCheckDependents(BaseModel):
@@ -299,6 +339,7 @@ class AdminBulkCreate(BaseModel):
         Field(..., min_length=1, max_length=BULK_MAX)
     )
     alert_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    dry_run: DryRunField = False
 
 
 class AdminCheckImport(BaseModel):
@@ -318,3 +359,4 @@ class AdminCheckImport(BaseModel):
     checks: Annotated[list[CheckExport], BeforeValidator(assertions_bounded)] = Field(
         ..., min_length=1, max_length=BULK_MAX
     )
+    dry_run: DryRunField = False

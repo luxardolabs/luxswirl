@@ -183,6 +183,31 @@ When another number matches, nothing is done and the `422` says how many do. A d
 
 The whole selection is judged before anything runs: an id no check has refuses it (`422`), and so does a synthetic check in the selection of anyone but an admin whose token grants `checks:admin` (`403`). Nothing is changed or queued. A modify must set at least one field, and none to `null`. An unknown `agent_id` or `alert_id` is a `404`, and moving checks to an agent awaiting approval, rejected or archived is a `422`.
 
+#### Trying one first
+
+`"dry_run": true` in the body of any of the four, of a bulk create or of an [import](#export-and-import) says what the call would do, and changes and queues nothing. It answers `200` at once:
+
+```json
+{
+  "dry_run": true,
+  "success_count": 2,
+  "failure_count": 1,
+  "errors": ["This agent already has a check named db"],
+  "skipped_count": 0,
+  "moved_up_count": 0,
+  "checks": [
+    {"check_id": "…", "name": "db", "outcome": "refuse", "reason": "This agent already has a check named db"},
+    {"check_id": "…", "name": "web", "outcome": "update", "reason": null}
+  ],
+  "not_listed_count": 0
+}
+```
+
+- `outcome` is `create`, `update`, `enable`, `disable`, `delete`, `skip` (an import in `merge` whose name the agent has) or `refuse`; the refused ones come first. A `reason` beside `create` or `update` says that the check would be made or changed without the parent it names. `moved_up_count` is how many checks a delete would move up to another parent.
+- It is the real call, done and undone: the same judgement, the same locks while it runs, the same errors. What refuses the whole call (an unknown id, another number than `expected_count`, a synthetic check the token may not touch) refuses its dry run with the same status.
+- It is judged in the request, so a modify, a create or an import takes at most 1,000 checks with `dry_run`; more is a `422`. It answers `409` when another write holds what it needs: send it again.
+- It tells what would happen now. A check changed before the real call is judged as it is then.
+
 ### Bulk create
 
 | Method | Path                               | Role   | Does                                                                 |
