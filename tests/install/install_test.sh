@@ -14,7 +14,7 @@
 #   install_test.sh proxy        the same install, behind a proxy on its own Docker network
 #   install_test.sh operate      a port in use, a damaged backup, an upgrade
 #   install_test.sh change       another domain, options that cannot work, an interrupted restore
-#   install_test.sh neighbours   a second LuxSwirl beside the first, and a move behind a proxy
+#   install_test.sh neighbours   a second LuxSwirl beside the first, its volume copied and put back, a move behind a proxy
 #   install_test.sh hostagent    the agent moved to the machine's own network, and back
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
@@ -178,6 +178,8 @@ query() { ( cd "$work/luxswirl" && docker compose exec -T timescaledb psql -X -q
 timescale() { query < "$repo/tests/install/timescale.sql"; }
 # How many rows each of them holds up to the moment in $work/moment.
 rows_held() { query -v moment="$(cat "$work/moment")" < "$repo/tests/install/timescale_rows.sql"; }
+# The rows any table holds more than once, of which there is none.
+doubled() { query < "$repo/tests/install/doubled_rows.sql"; }
 # A backup, with what TimescaleDB held as it was made in $work/held: its jobs go on meanwhile, so
 # the list is read on both sides of the backup, which is made again when they differ.
 backs_up() {
@@ -204,14 +206,25 @@ backs_up() {
   # Every one but the recordings of a browser check that failed, of which there is none.
   empty=$(grep ' 0$' "$work/rows" | grep -v '^check_artifacts ' || :)
   [ -s "$work/rows" ] && [ -z "$empty" ] || fail "no rows to compare a restore with: ${empty:-nothing was counted}"
+  twice=$(doubled)
+  [ -z "$twice" ] || fail "rows are doubled before the restore, so none could be found after it: $twice"
+  # What only a restore that puts the backup's own rows back undoes: one changed, one more, one gone.
+  query -c "UPDATE checks SET description = 'changed after the backup'" -c "CREATE TABLE made_after_the_backup (n int)" \
+    -c "DELETE FROM check_results WHERE timestamp = (SELECT min(timestamp) FROM check_results)" </dev/null
+  [ "$(since_the_backup)" = 2 ] || fail "nothing was changed after the backup, so its restore would show nothing"
   grep -q '^chunk .*"is_compressed": true' "$work/held" || fail "the database holds no compressed chunk to compare a restore with"
 }
+# How many of the changes made after the backup are there.
+since_the_backup() { query -c "SELECT (SELECT count(*) FROM checks WHERE description = 'changed after the backup') + (SELECT count(*) FROM pg_class WHERE relname = 'made_after_the_backup')" </dev/null; }
 # After a restore: all of $work/held, and nothing else but chunks made since, for new rows.
 held_still() {
   timescale > "$work/restored"
   changed=$(diff "$work/held" "$work/restored" | grep '^[<>]' | grep -v '^> chunk ' || :)
   [ -z "$changed" ] || fail "the restore changed what TimescaleDB holds (< before the backup, > after the restore):
 $(cut -c1-400 <<< "$changed")"
+  [ "$(since_the_backup)" = 0 ] || fail "the restore left what was changed after the backup"
+  twice=$(doubled)
+  [ -z "$twice" ] || fail "the restore doubled rows: $twice"
   # None has fewer rows of before the backup. One can have more: a result the agent could not send
   # before it stopped comes after the restore, and an aggregate's refresh then counts it.
   rows_held > "$work/rows.restored"
@@ -539,6 +552,42 @@ neighbours)
   docker inspect -f '{{.State.Health.Status}}' "luxswirl_server_$second" | grep -qx healthy || fail "the second server is not running"
   drive survives
 
+  echo "== a copy of the second's volume goes back, and the first runs on as it was"
+  sql() { docker exec "luxswirl_timescaledb$1" psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -tAc "$2"; }
+  first_is() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "luxswirl_timescaledb$STACK_SUFFIX" "luxswirl_server$STACK_SUFFIX" "luxswirl_agent$STACK_SUFFIX"; sql "$STACK_SUFFIX" "SELECT id, display_name FROM checks"; }
+  # The second's own names are in its .env alone, as a user's are.
+  volume() { ( cd "$work/second" && unset COMPOSE_PROJECT_NAME STACK_SUFFIX VOLUME_PREFIX HTTP_PORT && ./volume.sh "$@" ) > "$work/volume.log" 2>&1; }
+  before=$(first_is)
+  sql "_$second" "CREATE TABLE marked AS SELECT 'copied' AS word"
+  volume copy "$work/copy" || { cat "$work/volume.log"; fail "the volume could not be copied"; }
+  [ -z "$(find "$work/copy" -perm /077)" ] || fail "other users can read a copy"
+  volume try "$work/copy" && grep -q check_results "$work/volume.log" || { cat "$work/volume.log"; fail "the copy does not start"; }
+  sql "_$second" "UPDATE marked SET word = 'changed'"
+  volume_refuses() { local why=$1; shift; if volume "$@"; then fail "volume.sh $why"; fi; [ "$(sql "_$second" 'SELECT word FROM marked')" = changed ] || fail "volume.sh $why, and changed the database"; }
+  volume_refuses "wrote over a copy" copy "$work/copy"
+  cp -r "$work/copy" "$work/bad"; echo more >> "$work/bad/db_data.tar"
+  volume_refuses "restored a damaged copy" restore "$work/bad"
+  # The first's settings, as in a copy of the first.
+  cp "$work/copy/db_data.tar" "$work/bad/"; cat "$work/luxswirl/.env" > "$work/bad/env"
+  ( cd "$work/bad" && for f in db_data.tar files.tar env; do cksum "$f"; done > checksums )
+  volume_refuses "restored another install's copy" restore "$work/bad"
+  docker run -d --rm --name "luxswirl-holder-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" -v "luxswirl_${second}_db_data:/held" nginx:1.31-alpine >/dev/null
+  volume_refuses "restored into a volume in use" restore "$work/copy"
+  volume_refuses "copied a volume in use" copy "$work/other"
+  docker rm -f "luxswirl-holder-$run" >/dev/null
+  # Killed, so not shut down.
+  docker kill "luxswirl_timescaledb_$second" >/dev/null
+  if volume restore "$work/copy"; then fail "volume.sh replaced a database that was not shut down"; fi
+  grep -q 'not shut down cleanly' "$work/volume.log" || { cat "$work/volume.log"; fail "volume.sh did not say why it stopped"; }
+  docker start "luxswirl_timescaledb_$second" >/dev/null
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_timescaledb_$second)\" = healthy ]; do sleep 1; done"
+  volume restore "$work/copy" || { tail -20 "$work/volume.log"; fail "the copy could not be put back"; }
+  [ "$(sql "_$second" 'SELECT word FROM marked')" = copied ] || fail "the copy was not put back"
+  docker inspect -f '{{.State.Health.Status}}' "luxswirl_server_$second" | grep -qx healthy || fail "the second server is not running on its copy"
+  [ -z "$(docker ps -aq --filter "name=luxswirl_agent_$second")" ] || fail "an agent was started where there was none"
+  [ "$before" = "$(first_is)" ] || fail "the first install was touched: it was $before and is $(first_is)"
+  drive survives
+
   echo "== the first moves behind a proxy"
   proxy_network
   # shellcheck disable=SC2086  # options and their values
@@ -552,7 +601,7 @@ neighbours)
     if ( cd "$work/luxswirl" && unset HTTP_PORT && ./setup.sh $bad ) > "$work/bad.log" 2>&1; then fail "setup took $bad"; fi
     drive survives
   done
-  echo "PASS  two installs share a machine, and one moves behind a proxy"
+  echo "PASS  two installs share a machine, one's volume is copied and put back, and one moves behind a proxy"
   ;;
 
 hostagent)

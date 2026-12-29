@@ -773,63 +773,55 @@ A copy is good only when it is of one moment ([PostgreSQL's documentation](https
 
 `tar`, `cp` or `rsync` of the volume while the database runs gives a copy that may not start, or that starts with damaged tables.
 
-The volume is `luxswirl_db_data`, and it is not enough. Keep with it:
-
-| What                                     | Why                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `.env`                                   | Holds `SECURITY__FIELD_ENCRYPTION_KEY`: without it, no stored credential can be read again |
-| `data/`                                  | The bundled agent's credentials and their key                                              |
-| `nginx/`                                 | nginx's site, and the certificate made by `setup.sh`                                       |
-| Your own certificate's directory, if any | `--ssl-dir`, when it is outside `nginx/`                                                   |
-
-**Copy**, with LuxSwirl stopped:
+**Stop and copy** with `volume.sh`, in the directory of the install it is for. It works on that install's own volume and leaves any other LuxSwirl on the machine alone:
 
 ```bash
 cd /opt/luxswirl
-to=/var/backups/luxswirl-volume
-sudo mkdir -m 700 "$to"
-sudo docker compose stop
-sudo docker run --rm --network none -v luxswirl_db_data:/db:ro --user postgres timescale/timescaledb:latest-pg16 \
-  pg_controldata /db | grep 'cluster state'           # must say: shut down
-sudo docker run --rm --network none -v luxswirl_db_data:/db:ro -v "$to:/to" timescale/timescaledb:latest-pg16 \
-  tar -C /db -cf /to/db_data.tar .
-sudo tar -cf "$to/files.tar" .env data nginx
-sudo docker compose start
+sudo ./volume.sh copy /var/backups/luxswirl-volume
+sudo ./volume.sh try /var/backups/luxswirl-volume
 ```
 
-Agents keep their results while the server is stopped, and send them when it is back. For a state other than `shut down`, run `sudo docker compose start`, then try again.
+`copy` stops LuxSwirl, copies the volume, `.env`, `data/` (the bundled agent's credentials) and `nginx/` (its site and certificate) into a new directory, and starts LuxSwirl again. Agents keep their results meanwhile, and send them when it is back. Keep the copy private, and take it off this machine. A certificate in a `--ssl-dir` outside `nginx/` is not in it.
 
-**Try it**, beside the running LuxSwirl and without touching it:
-
-```bash
-to=/var/backups/luxswirl-volume
-sudo docker volume create luxswirl_try
-sudo docker run --rm --network none -v luxswirl_try:/db -v "$to:/from:ro" timescale/timescaledb:latest-pg16 \
-  tar -C /db -xpf /from/db_data.tar
-sudo docker run -d --name luxswirl_try --network none -v luxswirl_try:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
-sleep 10
-sudo docker exec luxswirl_try psql -U luxswirl -d luxswirl \
-  -c "SELECT max(timestamp) AS newest_result FROM check_results" \
-  -c "SELECT hypertable_name, num_chunks FROM timescaledb_information.hypertables"
-sudo docker rm -f luxswirl_try
-sudo docker volume rm luxswirl_try
-```
-
-The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed. To try an atomic snapshot, mount a writable clone of it (PostgreSQL writes as it starts), leave out the two `luxswirl_try` volume steps and the `tar`, and start the container with `-v <the clone's data directory>:/var/lib/postgresql/data`.
+`try` starts the copy on its own, beside the running LuxSwirl and without touching it. The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed.
 
 **Put it back.** This replaces the database that is there:
 
 ```bash
 cd /opt/luxswirl
-to=/var/backups/luxswirl-volume
-sudo docker compose stop
-sudo docker run --rm --network none -v luxswirl_db_data:/db -v "$to:/from:ro" timescale/timescaledb:latest-pg16 \
-  sh -c 'tar -tf /from/db_data.tar > /dev/null && find /db -mindepth 1 -delete && tar -C /db -xpf /from/db_data.tar'
-sudo tar -xpf "$to/files.tar"
-sudo docker compose up -d
+sudo ./volume.sh restore /var/backups/luxswirl-volume
 ```
 
-It goes back on the LuxSwirl release (`TAG` in its `.env`) and the PostgreSQL major version (16) it was made with. On a new machine, first clone LuxSwirl and check that release out, as for a backup above. There, unpack `files.tar` (`sudo tar -xpf "$to/files.tar"`) and run `sudo ./setup.sh`, then the commands above.
+It goes back on the release it was made with, and with that install's password and key; anything else is refused before it changes anything, as is a damaged copy. `.env` stays as it is, and nginx's files as they were are kept in `nginx/before-restore-<time>/`. The database that is there has to shut down cleanly first. For one that cannot start any more, `volume.sh` says what to do.
+
+**On a new machine**, with the copy brought to it:
+
+```bash
+sudo git clone https://github.com/luxardolabs/luxswirl.git /opt/luxswirl
+cd /opt/luxswirl
+sudo git checkout v<the copy's version>        # TAG in the copy's env file
+sudo cp /var/backups/luxswirl-volume/env .env
+sudo ./setup.sh
+sudo ./volume.sh restore /var/backups/luxswirl-volume
+```
+
+**An atomic snapshot** is taken with your disk's own tools, of the directory this prints:
+
+```bash
+cd /opt/luxswirl
+sudo docker inspect --format '{{range .Mounts}}{{.Source}}{{end}}' "$(sudo docker compose ps -aq timescaledb)"
+```
+
+Keep `.env`, `data/` and `nginx/` with it: without the `SECURITY__FIELD_ENCRYPTION_KEY` in `.env`, no stored credential can be read again. Try it on a writable clone, never on the directory itself, since PostgreSQL writes as it starts:
+
+```bash
+sudo docker run -d --name luxswirl_try --network none -v <the clone's data directory>:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
+sleep 10
+sudo docker exec luxswirl_try psql -U luxswirl -d luxswirl -c "SELECT max(timestamp) AS newest_result FROM check_results"
+sudo docker rm -f luxswirl_try
+```
+
+To go back to one, stop LuxSwirl (`sudo docker compose stop`), put the snapshot in that directory's place with the disk's tools, and run `sudo ./setup.sh`.
 
 ### Manual installations
 

@@ -25,11 +25,11 @@ In the install's directory (`/opt/luxswirl` in these guides):
 ```bash
 ./backup.sh                                # skip only if you need none of it
 docker compose down
-docker volume rm luxswirl_db_data          # an install made with --name staging: luxswirl_staging_db_data
+docker volume rm "luxswirl_$(sed -n 's/^VOLUME_PREFIX=//p' .env)db_data"
 ./setup.sh
 ```
 
-`setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token.
+The volume's name is made from this install's own `.env`, so another LuxSwirl on the machine (`--name`) keeps its database. `setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token.
 
 Then, as after a first install:
 

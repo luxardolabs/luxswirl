@@ -112,7 +112,7 @@ apps/                                # one self-contained component per dir (lux
 VERSION                              # version source of truth (NOT derived from path)
 Makefile                             # build/dev/prod/lint/test — everything runs in docker
 compose.yml                          # the one compose file; stacks differ by env file and profile
-setup.sh, backup.sh                  # what a user runs: install/upgrade, backup/restore
+setup.sh, backup.sh, volume.sh       # what a user runs: install/upgrade, backup/restore, a copy of the whole volume
 nginx/                               # the published front (site made from luxswirl.conf.example) + proxy front
 tests/install/                       # installs from the README on a clean clone (make install-test)
 tests/browser/                       # a real browser over the deployed dev stack (make smoke-browser)
@@ -334,6 +334,7 @@ A user installs and upgrades with these, and the docs name no other way with Doc
 ./setup.sh luxswirl.example.com   # install; after `git pull`, ./setup.sh upgrades (backup first, then migrations)
 ./setup.sh agent <key>            # start the bundled agent with a registration key
 ./backup.sh [DIR]                 # database, .env, agent credentials, nginx's site; `restore <dir>` puts one back
+./volume.sh copy DIR              # the whole database volume, LuxSwirl stopped; `try DIR`, `restore DIR` (a database too large for a dump)
 make install-test                 # all of it, from the README, on a clean clone (INSTALL_TEST_PARTS narrows it)
 ```
 

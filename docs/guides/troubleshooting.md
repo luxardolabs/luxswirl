@@ -1235,16 +1235,16 @@ ______________________________________________________________________
 **Solution**:
 
 ```bash
-# Force remove
-docker compose down -v
+# In the install's directory
+docker compose kill
+docker compose down --remove-orphans
 
-# If still fails:
-docker stop luxswirl_server
-docker rm -f luxswirl_server
-
-# Nuclear option (removes all volumes):
-docker compose down -v --remove-orphans
+# If it still fails, restart Docker, which restarts every container on the machine:
+sudo systemctl restart docker
+docker compose down --remove-orphans
 ```
+
+Do not add `-v`: it deletes the database. To do that on purpose, see [Database Reset](database-reset.md).
 
 ______________________________________________________________________
 
