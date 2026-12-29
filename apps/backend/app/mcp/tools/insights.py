@@ -17,8 +17,10 @@ from app.mcp.validators import (
     validate_optional_uuid,
     validate_uuid,
 )
+from app.schemas.failed_result_schema import FailedResultsQuery
 from app.schemas.insight_schema import MAX_HOURS, MAX_OUTAGES
 from app.schemas.recurring_outage_schema import RecurringOutagesQuery
+from app.services.core.failed_result_core_service import FailedResultCoreService
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
@@ -90,6 +92,18 @@ TOOLS: list[Tool] = [
         inputSchema=body_schema(RecurringOutagesQuery),
     ),
     Tool(
+        name="search_failed_results",
+        description=(
+            "Failed results across every check, by what they say: error_contains, "
+            "error_kind (tls_error, connection_refused, ...), error_type or http_status "
+            "(503), over the last hours (168 is a week). For each check that has some: "
+            "how many, the first, the last and the newest one's error. Filter the "
+            "checks as list_checks does. Use this for 'what failed with a certificate "
+            "error this week?'."
+        ),
+        inputSchema=body_schema(FailedResultsQuery),
+    ),
+    Tool(
         name="fleet_health",
         description=(
             "What needs a look now, in one call: the checks that are down, flapping (3 "
@@ -157,6 +171,18 @@ async def handle_recurring_outages(arguments: dict[str, Any]) -> list[TextConten
     )
 
 
+async def handle_search_failed_results(
+    arguments: dict[str, Any],
+) -> list[TextContent]:
+    return json_response(
+        await FailedResultCoreService.search(
+            get_db(),
+            principal().user.role,
+            parse_body(FailedResultsQuery, arguments),
+        )
+    )
+
+
 async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
         await InsightCoreService.fleet_health(
@@ -179,6 +205,7 @@ HANDLERS = {
     "suggest_check_parents": handle_suggest_check_parents,
     "what_happened": handle_what_happened,
     "recurring_outages": handle_recurring_outages,
+    "search_failed_results": handle_search_failed_results,
     "fleet_health": handle_fleet_health,
     "explain_alerts": handle_explain_alerts,
 }

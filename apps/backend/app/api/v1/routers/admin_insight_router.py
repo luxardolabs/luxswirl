@@ -18,6 +18,7 @@ from app.core.query_params import AgentIdFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse
+from app.schemas.failed_result_schema import FailedResults, FailedResultsQuery
 from app.schemas.insight_schema import (
     MAX_HOURS,
     MAX_OUTAGES,
@@ -30,6 +31,7 @@ from app.schemas.recurring_outage_schema import (
     RecurringOutagesQuery,
 )
 from app.schemas.scan_coverage_schema import ParentSuggestions
+from app.services.core.failed_result_core_service import FailedResultCoreService
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
@@ -88,6 +90,25 @@ async def admin_recurring_outages(
     """The checks whose outages repeat on a schedule: the period, the times they begin,
     and how long they usually last."""
     return DataResponse(data=await RecurringOutageCoreService.find(db, asked))
+
+
+@router.get(
+    "/failed-results",
+    response_model=DataResponse[FailedResults],
+    name="api.admin.insights.failed_results",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_search_failed_results(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    asked: Annotated[FailedResultsQuery, Query()],
+) -> DataResponse[FailedResults]:
+    """The failed results of every check that match an error's text, its kind or
+    category, or an HTTP status, by check: how many, the first and the last."""
+    return DataResponse(
+        data=await FailedResultCoreService.search(db, principal.user.role, asked)
+    )
 
 
 @router.get(

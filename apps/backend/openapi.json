@@ -11683,6 +11683,18 @@
         "title": "DataResponse[ExplainedAlerts]",
         "type": "object"
       },
+      "DataResponse_FailedResults_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FailedResults"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[FailedResults]",
+        "type": "object"
+      },
       "DataResponse_FleetHealth_": {
         "properties": {
           "data": {
@@ -12537,6 +12549,191 @@
           "not_covering"
         ],
         "title": "ExplainedAlerts",
+        "type": "object"
+      },
+      "FailedCheck": {
+        "description": "A check with failed results that match, and the newest of them.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "count": {
+            "description": "How many of its failed results match",
+            "title": "Count",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its first 300 characters",
+            "title": "Error"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-extensible-enum": [
+                  "timeout_error",
+                  "connection_error",
+                  "connection_refused",
+                  "name_unresolved",
+                  "tls_error",
+                  "blocked",
+                  "invalid_config",
+                  "http_status",
+                  "slow_response",
+                  "latency_limit",
+                  "content_mismatch",
+                  "invalid_response",
+                  "host_unreachable",
+                  "dns_nxdomain",
+                  "dns_no_answer",
+                  "dns_no_nameservers",
+                  "dns_error",
+                  "database_error",
+                  "query_error",
+                  "authentication_error",
+                  "agent_no_process",
+                  "unknown_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckErrorType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first_seen": {
+            "format": "date-time",
+            "title": "First Seen",
+            "type": "string"
+          },
+          "http_status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status Code"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "result_id": {
+            "description": "The newest one's, as is all below; get_check_result reads it whole",
+            "format": "uuid",
+            "title": "Result Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "check_type",
+          "count",
+          "first_seen",
+          "last_seen",
+          "result_id"
+        ],
+        "title": "FailedCheck",
+        "type": "object"
+      },
+      "FailedCheckPage": {
+        "description": "One page of checks, the one that failed last first.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FailedCheck"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "FailedCheckPage",
+        "type": "object"
+      },
+      "FailedResults": {
+        "description": "The failed results that match, by check.",
+        "properties": {
+          "checks": {
+            "$ref": "#/components/schemas/FailedCheckPage"
+          },
+          "result_count": {
+            "description": "How many match, over every check",
+            "title": "Result Count",
+            "type": "integer"
+          },
+          "since": {
+            "description": "Since when results were searched: later than asked when the errors were too many and too different to read them all",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "result_count",
+          "checks"
+        ],
+        "title": "FailedResults",
         "type": "object"
       },
       "FieldError": {
@@ -22314,6 +22511,254 @@
         "summary": "Admin Count Checks",
         "tags": [
           "Admin API: Checks"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/failed-results": {
+      "get": {
+        "description": "The failed results of every check that match an error's text, its kind or\ncategory, or an HTTP status, by check: how many, the first and the last.",
+        "operationId": "admin_search_failed_results_api_v1_admin_checks_failed_results_get",
+        "parameters": [
+          {
+            "description": "How many hours back; 168 is a week",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "description": "How many hours back; 168 is a week",
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Text in the error, whatever its case. A viewer's token searches each error as it is shown it: for most the kind in words, such as TLS handshake failed, never what the target answered",
+            "in": "query",
+            "name": "error_contains",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text in the error, whatever its case. A viewer's token searches each error as it is shown it: for most the kind in words, such as TLS handshake failed, never what the target answered",
+              "title": "Error Contains"
+            }
+          },
+          {
+            "description": "What kind of failure, as the agent named it",
+            "in": "query",
+            "name": "error_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CheckFailureKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What kind of failure, as the agent named it",
+              "title": "Error Kind"
+            }
+          },
+          {
+            "description": "The broad category of the failure",
+            "in": "query",
+            "name": "error_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CheckErrorType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The broad category of the failure",
+              "title": "Error Type"
+            }
+          },
+          {
+            "description": "The status code answered, such as 503",
+            "in": "query",
+            "name": "http_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 599,
+                  "minimum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The status code answered, such as 503",
+              "title": "Http Status"
+            }
+          },
+          {
+            "description": "Only this agent's own checks",
+            "in": "query",
+            "name": "agent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this agent's own checks",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "description": "Only checks of this type",
+            "in": "query",
+            "name": "check_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CheckType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only checks of this type",
+              "title": "Check Type"
+            }
+          },
+          {
+            "description": "Only checks with this tag",
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only checks with this tag",
+              "title": "Tag"
+            }
+          },
+          {
+            "description": "Only checks whose name or target holds this",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only checks whose name or target holds this",
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_FailedResults_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Search Failed Results",
+        "tags": [
+          "Admin API: Insights"
         ]
       }
     },

@@ -906,6 +906,7 @@ class CheckCRUD:
         search: str | None = None,
         search_full_target: bool = False,
         status: CheckHealthStatus | None = None,
+        with_heartbeats: bool = False,
     ) -> list[UUID]:
         """The id of every check `list_page_with_health` would list in all, in its
         order, at most `limit`."""
@@ -919,6 +920,7 @@ class CheckCRUD:
             search=search,
             search_full_target=search_full_target,
             status=status,
+            with_heartbeats=with_heartbeats,
         )
         rows = await db.execute(
             matching.order_by(Check.agent_id, Check.display_name).limit(limit)
@@ -937,6 +939,7 @@ class CheckCRUD:
         search: str | None,
         search_full_target: bool,
         status: CheckHealthStatus | None,
+        with_heartbeats: bool = False,
     ) -> Select[UUID, list[str] | None]:
         """The id and tags of every check `list_page_with_health` would list."""
         clauses = await CheckCRUD._list_filters(
@@ -947,6 +950,7 @@ class CheckCRUD:
             tag=tag,
             search=search,
             search_full_target=search_full_target,
+            with_heartbeats=with_heartbeats,
         )
         matching = select(Check.id, Check.tags).where(*clauses)
         if status is None:

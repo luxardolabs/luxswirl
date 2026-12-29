@@ -35,7 +35,6 @@ from app.core.percent import shown_percent
 from app.core.target_origin import (
     bucket_error,
     is_synthetic_result,
-    masked_error,
     masked_metrics,
 )
 from app.models.check_model import Check
@@ -52,6 +51,7 @@ from app.schemas.admin_check_result_schema import (
 )
 from app.schemas.check_artifact_schema import CheckArtifactContent
 from app.schemas.pagination_schema import build_pagination
+from app.services.core._result_error import error_as_read
 from app.services.core.artifact_core_service import (
     NO_LONGER_KEPT,
     ArtifactCoreService,
@@ -144,26 +144,6 @@ class AdminCheckResultCoreService:
     """Read a check's results, one result, its history and its summary."""
 
     @staticmethod
-    def _error(
-        error: str | None,
-        role: UserRole,
-        check: Check,
-        metrics: object,
-        error_kind: str | None,
-    ) -> str | None:
-        """`error` as `role` reads it; `metrics` and `error_kind` are its
-        result's."""
-        if role != UserRole.VIEWER:
-            return error
-        return masked_error(
-            error,
-            metrics,
-            ran_synthetic=check.ran_synthetic,
-            configured=(check.target, check.nameserver),
-            error_kind=error_kind,
-        )
-
-    @staticmethod
     def _result(row: CheckResult, role: UserRole, check: Check) -> AdminCheckResult:
         """`row`, a result of `check`, as `role` reads it."""
         metrics = _metrics(row.metrics)
@@ -174,8 +154,8 @@ class AdminCheckResultCoreService:
             timestamp=row.timestamp,
             success=row.success,
             latency_ms=row.latency_ms,
-            error=AdminCheckResultCoreService._error(
-                row.error, role, check, metrics, row.error_kind
+            error=error_as_read(
+                row.error, check, role, metrics=metrics, error_kind=row.error_kind
             ),
             error_type=row.error_type,
             error_kind=stored_kind(row.error_kind),

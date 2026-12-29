@@ -28,7 +28,6 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, stopped_at
 from app.core.outage_span import OutageSpan
-from app.core.target_origin import masked_error
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
@@ -76,6 +75,7 @@ from app.schemas.maintenance_cover_schema import (
     maintenance_reason,
 )
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
+from app.services.core._result_error import error_as_read, shortened
 from app.services.core.admin_notification_core_service import shown_log_entry
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -132,20 +132,6 @@ _ENOUGH_RESULTS = 5
 _ENOUGH_HOURS = 6
 # How far back a down check's last success is looked for.
 _LAST_SUCCESS_WITHIN = timedelta(days=LAST_SUCCESS_DAYS)
-
-
-# The longest error or headline an answer quotes: the result, or the log, holds the
-# whole of it.
-_TEXT_LENGTH = 300
-
-
-def _shortened(text: str) -> str:
-    """`text` cut to what an answer quotes."""
-    return text if len(text) <= _TEXT_LENGTH else text[:_TEXT_LENGTH] + "..."
-
-
-def _cut(text: str | None) -> str | None:
-    return None if text is None else _shortened(text)
 
 
 def _subject_line(entry: NotificationLogEntry) -> str:
@@ -430,6 +416,17 @@ class InsightCoreService:
         state = span.state(None if current is None else bool(current.success))
         until = now if state == OutageState.ONGOING else span.ended_at
         length = (until or span.last_failed_at) - span.started_at
+        error = (
+            error_as_read(
+                failure.error,
+                span.check,
+                role,
+                metrics=failure.metrics,
+                error_kind=failure.error_kind,
+            )
+            if failure is not None
+            else None
+        )
         return Outage(
             check_id=span.check.id,
             check_name=span.check.display_name,
@@ -440,11 +437,7 @@ class InsightCoreService:
             state=state,
             duration_seconds=max(0, int(length.total_seconds())),
             failed_results=span.failures,
-            error=(
-                InsightCoreService._error(failure, span.check, role)
-                if failure is not None
-                else None
-            ),
+            error=shortened(error) if error else error,
             told=any(
                 news.reached or news.status == NotificationStatus.SENT
                 for news in outage.news
@@ -457,20 +450,6 @@ class InsightCoreService:
         )
 
     @staticmethod
-    def _error(run: AggregateRow, check: Check, role: UserRole) -> str | None:
-        """The newest failure's error as `role` reads it, cut to a line's length."""
-        error: str | None = run.error
-        if role == UserRole.VIEWER:
-            error = masked_error(
-                error,
-                run.metrics,
-                ran_synthetic=check.ran_synthetic,
-                configured=(check.target, check.nameserver),
-                error_kind=run.error_kind,
-            )
-        return _cut(error)
-
-    @staticmethod
     def _notice(entry: NotificationLogEntry, role: UserRole) -> SentNotice:
         shown = shown_log_entry(entry, role)
         return SentNotice(
@@ -478,7 +457,7 @@ class InsightCoreService:
             alert_name=shown.alert_name,
             provider_name=shown.provider_name,
             status=shown.status,
-            headline=_shortened(
+            headline=shortened(
                 shown.message.headline if shown.message else _subject_line(entry)
             ),
             why_not_sent=(

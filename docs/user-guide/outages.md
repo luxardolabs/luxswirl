@@ -29,6 +29,27 @@ Only enabled checks are named, and an outage that was already going on when the 
 
 ______________________________________________________________________
 
+## What failed with this error?
+
+`search_failed_results` finds failed results across every check, by any of:
+
+| Field            | Finds                                                                          |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `error_kind`     | One kind of failure, such as `tls_error` or `connection_refused`               |
+| `error_type`     | The broad category, such as `connection_error`                                 |
+| `http_status`    | One status code, such as `503`                                                 |
+| `error_contains` | Text in the error, whatever its case                                           |
+| `hours`          | How far back: 24 unless you say, 168 (a week) at most                          |
+| Check filters    | `agent_id`, `check_type`, `tag` and `search`, as the list of checks takes them |
+
+It answers by check, the one that failed last first: how many results match, the first, the last, and the newest one's error. *Every certificate error this week* is `error_kind: tls_error` with `hours: 168`.
+
+**What a viewer finds.** A viewer is shown most errors as their kind in words, such as *TLS handshake failed*, and `error_contains` searches that text for them, never the stored one: a search finds nothing by what it may not show. An editor's searches the errors whole.
+
+A viewer's text search reads at most 20,000 different errors. When there are more it reads the newest, and `since` says from when.
+
+______________________________________________________________________
+
 ## See also
 
 - [Alerts](alerts.md): being told of an outage

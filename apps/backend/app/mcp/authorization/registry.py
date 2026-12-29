@@ -139,6 +139,7 @@ REGISTRY: dict[str, ToolGate] = {
     "explain_alerts": ToolGate(("checks:read", "alerts:read", "notifications:read")),
     "fleet_health": ToolGate(("checks:read", "agents:read")),
     "recurring_outages": ToolGate(("checks:read",)),
+    "search_failed_results": ToolGate(("checks:read",)),
     "suggest_check_parents": ToolGate(("checks:read", "jobs:read")),
     "what_happened": ToolGate(("checks:read", "notifications:read")),
     # --- Jobs ---------------------------------------------------------------

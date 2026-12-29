@@ -426,8 +426,8 @@ class OutageHistoryCRUD:
     async def results_at(
         db: AsyncSession, moments: Sequence[tuple[UUID, datetime]]
     ) -> dict[tuple[UUID, datetime], AggregateRow]:
-        """The result each (check, timestamp) names: its error, error_kind and
-        metrics. A check has one result at a time."""
+        """The result each (check, timestamp) names: its id, http_status_code, metrics
+        and error, error_kind and error_type. A check has one result at a time."""
         if not moments:
             return {}
         stamps = [stamp for _, stamp in moments]
@@ -435,8 +435,11 @@ class OutageHistoryCRUD:
             select(
                 CheckResult.check_id,
                 CheckResult.timestamp,
+                CheckResult.id,
                 CheckResult.error,
                 CheckResult.error_kind,
+                CheckResult.error_type,
+                CheckResult.http_status_code,
                 CheckResult.metrics,
             ).where(
                 # The bounds let TimescaleDB skip every other chunk.
