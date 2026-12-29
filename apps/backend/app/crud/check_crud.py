@@ -12,6 +12,7 @@ from sqlalchemy import (
     Row,
     Select,
     String,
+    Text,
     Uuid,
     and_,
     any_,
@@ -290,18 +291,18 @@ class CheckCRUD:
     ) -> bool:
         """Take `lock_class`'s transaction advisory lock on each of `keys`
         in id order, waiting as `within_request_wait` does; False when the
-        wait ran out (none is then held)."""
-        ordered = sorted(set(keys))
+        wait ran out (none is then held). One statement, however many: `unnest`
+        gives its rows in the array's order, and each lock is taken as its row
+        is read."""
+        ordered = [str(key) for key in sorted(set(keys))]
         if not ordered:
             return True
 
         async def take() -> bool:
-            for key in ordered:
-                await db.execute(
-                    select(
-                        func.pg_advisory_xact_lock(lock_class, func.hashtext(str(key)))
-                    )
-                )
+            each = func.unnest(cast(ordered, ARRAY(Text))).column_valued("key")
+            await db.execute(
+                select(func.pg_advisory_xact_lock(lock_class, func.hashtext(each)))
+            )
             return True
 
         return await within_request_wait(db, take) is not None

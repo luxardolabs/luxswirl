@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import CheckBusyException, ValidationException
@@ -58,7 +58,7 @@ class DryRunCRUD:
         try:
             async with every_wait_bounded(db):
                 yield
-        except DBAPIError as e:
+        except SQLAlchemyError as e:
             if lost_a_lock(e):
                 raise CheckBusyException() from e
             raise

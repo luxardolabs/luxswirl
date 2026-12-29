@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from sqlalchemy import Integer, String, cast, func, select, text
 from sqlalchemy.dialects.postgresql import INTERVAL
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # The share of a transaction's statement timeout it waits for the locks a
@@ -35,8 +35,35 @@ _WAIT_AS_REQUEST = select(
         True,
     )
 )
-# PostgreSQL lock_not_available: a lock not granted within lock_timeout.
+# PostgreSQL lock_not_available (one lock not granted within lock_timeout) and
+# query_canceled (several, each granted within it, past the statement timeout).
 _LOCK_NOT_AVAILABLE = "55P03"
+_RAN_OUT = frozenset({_LOCK_NOT_AVAILABLE, "57014"})
+
+
+class _WaitsRanOut(SQLAlchemyError):
+    """The locks a statement takes were not granted in its time, all together."""
+
+
+def _ran_out(exc: DBAPIError) -> bool:
+    """Whether its waits for locks ended a statement that does nothing else."""
+    return not _RAN_OUT.isdisjoint(_states(exc))
+
+
+@asynccontextmanager
+async def refused_past_statement_timeout(
+    busy: type[Exception],
+) -> AsyncIterator[None]:
+    """Raise `busy` when the statement inside, which does nothing but take locks, waits
+    to the end of its statement timeout: the transaction is then over. No statement
+    more, for what every agent sends most: longer than `refused_past_request_wait`
+    waits, and the same answer."""
+    try:
+        yield
+    except DBAPIError as exc:
+        if not _ran_out(exc):
+            raise
+        raise busy from None
 
 
 @asynccontextmanager
@@ -51,7 +78,7 @@ async def refused_past_request_wait(
     try:
         yield
     except DBAPIError as exc:
-        if not waited_out(exc):
+        if not _ran_out(exc):
             raise
         raise busy from None
     await db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
@@ -69,7 +96,12 @@ async def within_request_wait[T](
     transaction is usable. Where every wait is bounded (`every_wait_bounded`), `take`
     is run as any other statement there: a wait that runs out raises."""
     if db.info.get(_BOUNDED):
-        return await take()
+        try:
+            return await take()
+        except DBAPIError as exc:
+            if not _ran_out(exc):
+                raise
+            raise _WaitsRanOut from exc
     timeout_ms = int(await db.scalar(_STATEMENT_TIMEOUT_MS) or 0)
     connection = await db.connection()
     try:
@@ -83,7 +115,7 @@ async def within_request_wait[T](
             if timeout_ms:
                 await db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
     except DBAPIError as exc:
-        if not waited_out(exc):
+        if not _ran_out(exc):
             raise
         return None
     return taken
@@ -114,7 +146,7 @@ async def every_wait_bounded(db: AsyncSession) -> AsyncIterator[None]:
 
 def waited_out(exc: BaseException) -> bool:
     """Whether a statement ended because its wait for a lock ran out."""
-    return _LOCK_NOT_AVAILABLE in _states(exc)
+    return isinstance(exc, _WaitsRanOut) or _LOCK_NOT_AVAILABLE in _states(exc)
 
 
 def lost_a_lock(exc: BaseException) -> bool:
