@@ -13300,7 +13300,7 @@
             "title": "Ip"
           },
           "near": {
-            "description": "Checks that may reach it, for a host with none",
+            "description": "The first 10 checks that may reach it, for a host with none",
             "items": {
               "$ref": "#/components/schemas/NearCheck"
             },
@@ -18184,6 +18184,7 @@
           "category",
           "near"
         ],
+            "description": "The first 10 checks that may be on it",
         "title": "UnwatchedPort",
         "type": "object"
       },

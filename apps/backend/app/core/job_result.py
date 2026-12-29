@@ -21,6 +21,8 @@ MAX_FIGURE = 10**15
 # a hyphen. Nothing a URL reads as userinfo, port, path or query can pass.
 _LABEL = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?")
 _MAX_HOSTNAME = 253
+# A number as a resolver reads one in an IPv4 address: decimal, octal or hexadecimal.
+_NUMBER = re.compile(r"[0-9]+|0[xX][0-9A-Fa-f]*")
 # An IPv6 zone: an interface's name or number. `ipaddress` takes any text for one.
 _ZONE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _PORT_RANGES = re.compile(
@@ -91,12 +93,20 @@ def _ip(value: object) -> str | None:
 
 
 def _hostname(value: object) -> str | None:
-    """`value` if it is a DNS hostname."""
+    """`value` if it is a DNS hostname that names another machine than its reader.
+
+    Whoever holds an address writes its reverse name. One in any form of an address
+    (`10.0.0.7`, `10.7`, `167772167`, `0x0a.0.0.7`: a resolver takes a name whose last
+    label is a number for one) would send a check to that address, and `localhost` to
+    the agent itself: neither is a name."""
     if not isinstance(value, str) or not 0 < len(value) <= _MAX_HOSTNAME:
         return None
-    if all(_LABEL.fullmatch(label) for label in value.split(".")):
-        return value
-    return None
+    labels = value.split(".")
+    if not all(_LABEL.fullmatch(label) for label in labels):
+        return None
+    if _NUMBER.fullmatch(labels[-1]) or "localhost" in map(str.lower, labels):
+        return None
+    return value
 
 
 def port_numbers(value: object) -> list[int]:
@@ -122,7 +132,8 @@ def scan_hosts(value: object) -> list[dict[str, Any]]:
 
     A check made from a host connects to its hostname, else its ip: an entry that is
     not a mapping is dropped, an `ip` or `hostname` that is not one is None (a hostname
-    such as "10.1.2.3@10.9.9.9" would make a URL that connects to another host), and a
+    such as "10.1.2.3@10.9.9.9" would make a URL that connects to another host, as one
+    that reads as an address would), and a
     port that is not a number is left out.
     """
     if not isinstance(value, list):

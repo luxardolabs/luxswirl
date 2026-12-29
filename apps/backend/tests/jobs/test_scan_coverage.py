@@ -3,14 +3,17 @@ the scan gave, for the checks that run on the scan's own agent."""
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from app.core.check_reach import HostNames, alike, one_host, reach_of
+from app.core.check_reach import HostNames, LikeNames, one_host, reach_of
 from app.models.check_model import Check
-from app.models.enum_model import JobStatus, JobType
+from app.models.enum_model import JobStatus, JobType, UserRole
 from app.models.job_model import Job
+from app.services.core.scan_coverage_core_service import ScanCoverageCoreService
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -307,10 +310,82 @@ def test_where_a_check_connects(
 
 @pytest.mark.unit
 def test_names_that_may_be_one_machine() -> None:
-    assert alike("nas", ["nas.example.com"])
-    assert alike("nas.example.com", ["nas"])
-    assert not alike("nas2", ["nas.example.com"])
-    assert not alike("10.0.0.1", ["10.0.0.10"])
+    like = LikeNames(["nas.example.com", "nas", "nas.lan", "nas2", "10.0.0.1", "10"])
+    assert set(like.of("nas")) == {"nas.example.com", "nas.lan"}
+    assert list(like.of("nas.example.com")) == ["nas"]
+    assert list(like.of("nas.example.com.au")) == ["nas", "nas.example.com"]
+    assert list(like.of("nas3")) == list(like.of("na")) == []
+    assert list(like.of("10.0.0.10")) == []
     names = HostNames([{"ip": "10.0.0.1", "hostname": "Nas."}])
     assert names.machine("nas") == "10.0.0.1"
     assert names.machine("other") == "other"
+
+
+@pytest.mark.integration
+async def test_a_gap_names_the_first_of_many_checks_near_it(db: AsyncSession) -> None:
+    agent, other = await _agent(db), await _agent(db)
+    job = await _scan(db, agent, [{"ip": "10.0.0.9", "open_ports": [80]}])
+    db.add_all(
+        make_check(
+            agent_id=other,
+            display_name=f"c{n:02}",
+            check_type="tcp",
+            target="10.0.0.9:80",
+        )
+        for n in range(15)
+    )
+    await db.flush()
+    (gap,) = (await _coverage(db, job))["hosts"]
+    assert [n["name"] for n in gap["near"]] == [f"c{n:02}" for n in range(10)]
+    assert gap["unwatched_ports"][0]["near"] == gap["near"]
+
+
+# The most addresses a scan takes, and more checks than an install has.
+_SCANNED, _WATCHING = 65_536, 5_000
+
+
+@pytest.mark.integration
+async def test_the_largest_scan_never_holds_the_event_loop(db: AsyncSession) -> None:
+    """Every host named alike to many checks, on many ports: the answer comes, and the
+    loop goes on answering others meanwhile."""
+    agent = await _agent(db)
+    hosts = [
+        {
+            "ip": f"10.{n >> 16}.{n >> 8 & 255}.{n & 255}",
+            "hostname": f"h{n}.a.example" if n % 2 else "h.a.example",
+            "open_ports": [22, 80, 443],
+        }
+        for n in range(_SCANNED)
+    ]
+    job = await _scan(db, agent, hosts)
+    db.add_all(
+        make_check(
+            agent_id=agent,
+            display_name=f"c{n}",
+            check_type="tcp",
+            target=f"h{n}:22" if n % 2 else f"h.a.example.x{n}:22",
+        )
+        for n in range(_WATCHING)
+    )
+    await db.flush()
+    db.expire_all()
+
+    longest = 0.0
+
+    async def others() -> None:
+        nonlocal longest
+        while True:
+            start = time.perf_counter()
+            await asyncio.sleep(0)
+            longest = max(longest, time.perf_counter() - start)
+            await asyncio.sleep(0.01)
+
+    going_on = asyncio.create_task(others())
+    start = time.perf_counter()
+    told = await ScanCoverageCoreService.coverage(db, UserRole.VIEWER, job, limit=100)
+    took = time.perf_counter() - start
+    going_on.cancel()
+    assert (told.hosts_found, len(told.hosts)) == (_SCANNED, 100)
+    # Comparing each host with each check took minutes.
+    assert took < 60
+    assert longest < 5

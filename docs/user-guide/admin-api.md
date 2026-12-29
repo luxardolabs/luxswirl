@@ -412,8 +412,8 @@ In place of `kind`, `template` makes everything in one call, at most 1,000 check
 
 - **What counts:** an enabled check that runs on the agent that made the scan (its own, or one placed there by a selector) and connects to the host and port. A check of another agent does not: `10.0.0.5` at one site is another machine at the next.
 - **What is compared:** the host's address and its reverse DNS name, with the host in the check's settings: `connect_to` in place of the target where a check has one, a DNS check's nameserver, a database check's server. Case, a final dot and the spelling of an IPv6 address make no difference.
-- **What it cannot know:** the server looks no name up, so a check whose target is another name of the host (an alias, a virtual host behind a proxy) is not seen to watch it. A reverse name that several addresses share is not used.
-- **`near`** names the checks that may be on it and do not count, and why: `disabled`, `other_agent`, or `name` (`nas` for a host called `nas.example.com`).
+- **What it cannot know:** the server looks no name up, so a check whose target is another name of the host (an alias, a virtual host behind a proxy) is not seen to watch it. A reverse name is the word of whoever holds the address: one that several addresses share, or a public address's, is not used.
+- **`near`** names the first ten checks that may be on it and do not count, and why: `disabled`, `other_agent`, or `name` (`nas` for a host called `nas.example.com`).
 
 ## Alerts
 

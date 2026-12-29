@@ -11,6 +11,8 @@ from app.models.enum_model import CheckType
 
 # The most hosts, or checks of one list, an answer holds.
 MAX_LISTED = 1_000
+# The most checks named beside one host or port.
+NEAR_LISTED = 10
 
 
 class NearCheck(BaseModel):
@@ -35,7 +37,9 @@ class UnwatchedPort(BaseModel):
 
     port: int
     category: ScanCategory
-    near: list[NearCheck]
+    near: list[NearCheck] = Field(
+        description=f"The first {NEAR_LISTED} checks that may be on it"
+    )
 
 
 class HostGap(BaseModel):
@@ -48,7 +52,8 @@ class HostGap(BaseModel):
     watched_ports: list[int]
     unwatched_ports: list[UnwatchedPort]
     near: list[NearCheck] = Field(
-        description="Checks that may reach it, for a host with none"
+        description=f"The first {NEAR_LISTED} checks that may reach it, for a host "
+        "with none"
     )
 
 

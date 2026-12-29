@@ -7,22 +7,27 @@ not 10.0.0.5 at the next. It is named beside the gap (`near`), as are a disabled
 and one whose target is a name that may be the host's.
 """
 
+import asyncio
 import ipaddress
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import chain, islice
 from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.check_reach import HostNames, alike, one_host, reach_of
+from app.core.check_reach import HostNames, LikeNames, one_host, reach_of
 from app.core.exceptions import JobNotFoundException, ValidationException
 from app.core.job_result import read_result
 from app.core.scan_check_names import port_category
 from app.crud.check_crud import CheckCRUD
+from app.models.check_model import Check
 from app.models.enum_model import CheckType, JobStatus, JobType, UserRole
+from app.schemas.job_schema import JobResponse
 from app.schemas.scan_coverage_schema import (
+    NEAR_LISTED,
     HostGap,
     NearCheck,
     ScanCategory,
@@ -46,8 +51,9 @@ _COMPARED = (
     "on the scan's agent, as written: connect_to in place of the target where a check has "
     "one, the nameserver of a DNS check, the server of a database check. No name is "
     "looked up, so a check whose target is another name of a host (an alias, a virtual "
-    "host behind a proxy) does not count as watching it, and a reverse name the scan "
-    "gave to several addresses is not used."
+    "host behind a proxy) does not count as watching it. A reverse name is the word of "
+    "whoever holds the address: one the scan gave to several addresses, or to a public "
+    "one, is not used."
 )
 
 
@@ -71,105 +77,193 @@ class _Watcher:
         )
 
 
-def _in_order(gap: HostGap) -> tuple[bool, int, int, str]:
-    """Hosts no check reaches first, then by address."""
-    if gap.ip is None:
-        return gap.watched, 9, 0, gap.hostname or ""
-    address = ipaddress.ip_address(gap.ip)
-    return gap.watched, address.version, int(address), ""
+type _Near = dict[int | None, list[NearCheck]]
 
 
-class ScanCoverageCoreService:
-    """Hold a scan's result against the checks there are."""
+class _Watched:
+    """The checks by where they connect, looked up by host and by port: no host of a
+    scan is compared with every check."""
 
-    @staticmethod
-    async def _watchers(
-        db: AsyncSession, agent_id: UUID | None
-    ) -> dict[str, list[_Watcher]]:
-        """Every check that connects somewhere it says, by its host. The checks that
-        count are those `agent_id` runs, or may be handed (a distribute check's pool)."""
-        agent = (
-            await AgentCoreService.get_agent_by_id(db, agent_id) if agent_id else None
+    def __init__(self, watchers: Iterable[tuple[str, _Watcher]]) -> None:
+        self._at: dict[str, list[_Watcher]] = defaultdict(list)
+        # By host and port, and by host alone under None.
+        self._not_counted: dict[tuple[str, int | None], list[NearCheck]] = defaultdict(
+            list
         )
-        here = (
-            {
-                c.id
-                for c in await AgentAssignmentCoreService.get_reportable_checks(
-                    db, agent
-                )
-            }
-            if agent
-            else set[UUID]()
-        )
-        by_host: dict[str, list[_Watcher]] = defaultdict(list)
-        for check in await CheckCRUD.list_run_by_agents(db):
-            reach = reach_of(check)
-            if reach is None:
-                continue
-            why: Literal["disabled", "other_agent"] | None = None
-            if not check.enabled:
-                why = "disabled"
-            elif check.id not in here:
-                why = "other_agent"
-            by_host[reach.host].append(
-                _Watcher(
-                    check.id,
-                    check.display_name,
-                    check.agent_id,
-                    check.check_type == CheckType.PING,
-                    reach.port,
-                    why,
-                )
+        for host, watcher in watchers:
+            self._at[host].append(watcher)
+            if watcher.why:
+                for port in {None, watcher.port}:
+                    self._not_counted[host, port].append(watcher.near())
+        self._counted = {
+            host: (
+                frozenset(w.port for w in at if w.why is None),
+                any(w.is_ping for w in at if w.why is None),
             )
-        return by_host
+            for host, at in self._at.items()
+            if any(w.why is None for w in at)
+        }
+        self._like = LikeNames(self._at)
+        self._maybe: dict[tuple[str, bool], _Near] = {}
+
+    def counted(self, hosts: Iterable[str]) -> tuple[set[int | None], bool] | None:
+        """The ports the checks that count connect to on `hosts`, and whether one is a
+        ping; None when none reaches any."""
+        found = [self._counted[host] for host in hosts if host in self._counted]
+        if not found:
+            return None
+        return set[int | None]().union(*(ports for ports, _ in found)), any(
+            p for _, p in found
+        )
+
+    def near(
+        self, hosts: Sequence[str], name: str | None, own: bool, port: int | None
+    ) -> list[NearCheck]:
+        """The first that may be on `port` of a machine, or on it for None: those on its
+        `hosts` that do not count, then those on a name like `name`, and on that very
+        name when it is not the machine's `own`."""
+        maybe = self._named_like(name, own).get(port, []) if name else []
+        reaching = (self._not_counted.get((host, port), []) for host in hosts)
+        return list(islice(chain(*reaching, maybe), NEAR_LISTED))
+
+    def _named_like(self, name: str, own: bool) -> _Near:
+        """By port, and under None, the first checks on a name like `name`. Kept: many
+        hosts of a scan can share a name."""
+        known = self._maybe.get((name, own))
+        if known is None:
+            known = self._maybe[name, own] = defaultdict(list)
+            for host in [*([] if own else [name]), *self._like.of(name)]:
+                for watcher in self._at.get(host, ()):
+                    for port in {None, watcher.port}:
+                        if len(known[port]) < NEAR_LISTED:
+                            known[port].append(watcher.near("name"))
+        return known
+
+
+@dataclass(frozen=True, slots=True)
+class _Judged:
+    """A host the scan found, against the checks."""
+
+    host: Mapping[str, Any]
+    # What a check may name it by.
+    known_by: tuple[str, ...]
+    name: str | None
+    watched: bool
+    has_ping: bool
+    watched_ports: list[int]
+    unwatched_ports: list[int]
 
     @staticmethod
-    def _gap(
-        host: Mapping[str, Any],
-        by_host: Mapping[str, list[_Watcher]],
-        names: HostNames,
-    ) -> HostGap:
-        """One host the scan found, with the ports nothing watches."""
+    def of(host: Mapping[str, Any], names: HostNames, checks: _Watched) -> _Judged:
         address, name = one_host(host["ip"]), one_host(host["hostname"])
-        shared = name is not None and name in names.shared
-        own = [
-            each for each in (address, name) if each and not (shared and each == name)
-        ]
-        reaching = [watcher for each in own for watcher in by_host.get(each, ())]
-        # Named like the host, and nothing says that they are one.
-        maybe = [
-            watcher
-            for other, watchers in by_host.items()
-            if name and (alike(other, [name]) or (shared and other == name))
-            for watcher in watchers
-        ]
-        counted = [watcher for watcher in reaching if watcher.why is None]
-        ports = {watcher.port for watcher in counted}
-
-        def near(port: int | None) -> list[NearCheck]:
-            """Those that may be on this port, or on the host for None."""
-            return [w.near() for w in reaching if w.why and port in (None, w.port)] + [
-                w.near("name") for w in maybe if port in (None, w.port)
-            ]
-
+        # The name alone is all there is to know a host with no address by.
+        own = name is not None and (address is None or names.trusted(name))
+        known_by = tuple(each for each in (address, name if own else None) if each)
+        counted = checks.counted(known_by)
+        ports, has_ping = counted or (set[int | None](), False)
         found = sorted(set(host["open_ports"]))
+        return _Judged(
+            host,
+            known_by,
+            name,
+            counted is not None,
+            has_ping,
+            [port for port in found if port in ports],
+            [port for port in found if port not in ports],
+        )
+
+    def order(self) -> tuple[bool, int, int, str]:
+        """Hosts no check reaches first, then by address."""
+        if self.host["ip"] is None:
+            return self.watched, 9, 0, self.host["hostname"] or ""
+        address = ipaddress.ip_address(self.host["ip"])
+        return self.watched, address.version, int(address), ""
+
+    def gap(self, checks: _Watched) -> HostGap:
+        own = self.name in self.known_by
         return HostGap(
-            ip=host["ip"],
-            hostname=host["hostname"],
-            watched=bool(counted),
-            has_ping_check=any(watcher.is_ping for watcher in counted),
-            watched_ports=[port for port in found if port in ports],
+            ip=self.host["ip"],
+            hostname=self.host["hostname"],
+            watched=self.watched,
+            has_ping_check=self.has_ping,
+            watched_ports=self.watched_ports,
             unwatched_ports=[
                 UnwatchedPort(
                     port=port,
                     category=_CATEGORIES.get(port_category(port), "other"),
-                    near=near(port),
+                    near=checks.near(self.known_by, self.name, own, port),
                 )
-                for port in found
-                if port not in ports
+                for port in self.unwatched_ports
             ],
-            near=[] if counted else near(None),
+            near=(
+                [] if self.watched else checks.near(self.known_by, self.name, own, None)
+            ),
         )
+
+
+def _watcher(check: Check, here: Collection[UUID]) -> tuple[str, _Watcher] | None:
+    """`check` by the host it connects to; None when its settings name none. It counts
+    when it is one of `here`."""
+    reach = reach_of(check)
+    if reach is None:
+        return None
+    why: Literal["disabled", "other_agent"] | None = None
+    if not check.enabled:
+        why = "disabled"
+    elif check.id not in here:
+        why = "other_agent"
+    return reach.host, _Watcher(
+        check.id,
+        check.display_name,
+        check.agent_id,
+        check.check_type == CheckType.PING,
+        reach.port,
+        why,
+    )
+
+
+def _covered(
+    stored: JobResponse,
+    role: UserRole,
+    checks: Sequence[Check],
+    here: Collection[UUID],
+    limit: int,
+) -> ScanCoverage:
+    """The answer, from what was read: a scan of 65,536 hosts takes seconds, so it is
+    worked out in a thread, and reads nothing more."""
+    job = JobCoreService.read_by(stored, role)
+    result = read_result(JobType.NETWORK_SCAN, job.result or {})
+    hosts = NetworkScanCoreService.scan_hosts(result)
+    watched = _Watched(filter(None, (_watcher(check, here) for check in checks)))
+    names = HostNames(hosts)
+    judged = [
+        _Judged.of(host, names, watched)
+        for host in hosts
+        if host["ip"] or host["hostname"]
+    ]
+    gaps = sorted(
+        (each for each in judged if not each.watched or each.unwatched_ports),
+        key=_Judged.order,
+    )
+    return ScanCoverage(
+        job_id=job.id,
+        agent_id=job.agent_id,
+        completed_at=job.completed_at,
+        hosts_found=len(judged),
+        hosts_unwatched=sum(not each.watched for each in judged),
+        ports_found=sum(
+            len(each.watched_ports) + len(each.unwatched_ports) for each in judged
+        ),
+        ports_unwatched=sum(len(each.unwatched_ports) for each in judged),
+        hosts=[each.gap(watched) for each in gaps[:limit]],
+        hosts_not_listed=max(0, len(gaps) - limit),
+        **NetworkScanCoreService.not_tried_counts(result, hosts),
+        compared=_COMPARED,
+    )
+
+
+class ScanCoverageCoreService:
+    """Hold a scan's result against the checks there are."""
 
     @staticmethod
     async def coverage(
@@ -181,10 +275,9 @@ class ScanCoverageCoreService:
             JobNotFoundException: There is no such job
             ValidationException: It is no completed network scan
         """
-        stored = await JobApiCoreService.get_job(db, job_id)
-        if stored is None:
+        job = await JobApiCoreService.get_job(db, job_id)
+        if job is None:
             raise JobNotFoundException(job_id)
-        job = JobCoreService.read_by(stored, role)
         if (
             job.job_type != JobType.NETWORK_SCAN
             or job.status != JobStatus.COMPLETED
@@ -193,32 +286,16 @@ class ScanCoverageCoreService:
             raise ValidationException(
                 "Only a completed network scan says what is on the network"
             )
-        result = read_result(JobType.NETWORK_SCAN, job.result)
-        hosts = NetworkScanCoreService.scan_hosts(result)
-        by_host = await ScanCoverageCoreService._watchers(db, job.agent_id)
-        names = HostNames(hosts)
-        judged = [
-            ScanCoverageCoreService._gap(host, by_host, names)
-            for host in hosts
-            if host["ip"] or host["hostname"]
-        ]
-        gaps = sorted(_with_gaps(judged), key=_in_order)
-        return ScanCoverage(
-            job_id=job_id,
-            agent_id=job.agent_id,
-            completed_at=job.completed_at,
-            hosts_found=len(judged),
-            hosts_unwatched=sum(not gap.watched for gap in judged),
-            ports_found=sum(
-                len(gap.watched_ports) + len(gap.unwatched_ports) for gap in judged
-            ),
-            ports_unwatched=sum(len(gap.unwatched_ports) for gap in judged),
-            hosts=gaps[:limit],
-            hosts_not_listed=max(0, len(gaps) - limit),
-            **NetworkScanCoreService.not_tried_counts(result, hosts),
-            compared=_COMPARED,
-        )
-
-
-def _with_gaps(judged: Iterable[HostGap]) -> list[HostGap]:
-    return [gap for gap in judged if not gap.watched or gap.unwatched_ports]
+        # The checks that count are those the scan's agent runs, or may be handed (a
+        # distribute check's pool).
+        here: set[UUID] = set()
+        if job.agent_id:
+            agent = await AgentCoreService.get_agent_by_id(db, job.agent_id)
+            here = {
+                check.id
+                for check in await AgentAssignmentCoreService.get_reportable_checks(
+                    db, agent
+                )
+            }
+        checks = await CheckCRUD.list_run_by_agents(db)
+        return await asyncio.to_thread(_covered, job, role, checks, here, limit)

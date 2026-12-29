@@ -8,9 +8,10 @@ applied by the dependents call, which takes the locks and judges synthetic check
 chains as ever.
 """
 
+import asyncio
 from collections import defaultdict
-from collections.abc import Sequence
-from typing import Literal
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +38,8 @@ _COMPARED = (
     "The host of each check, as written, with the host of the ping checks of the same "
     "agent: connect_to in place of the target where a check has one, the nameserver of a "
     "DNS check, the server of a database check. An address and a name are taken for one "
-    "machine only when the agent's last completed network scan found them together. No "
+    "machine only when the agent's last completed network scan found them together, and "
+    "never for a public address, whose holder chooses its reverse name. No "
     "name is looked up, so a name that now leads to another machine is not noticed, and "
     "neither is a check that reaches its service through a proxy. Checks placed by a "
     "selector run on several agents and are left out."
@@ -64,25 +66,35 @@ class ParentSuggestionCoreService:
     """Suggest parents, and tell of dependents that no longer fit theirs."""
 
     @staticmethod
-    async def _scanned(db: AsyncSession) -> dict[UUID, HostNames]:
-        """By agent, the hosts its last completed network scan found."""
-        scans = await JobCRUD.last_completed_results(db, JobType.NETWORK_SCAN)
-        return {
-            agent_id: HostNames(
-                NetworkScanCoreService.scan_hosts(
-                    read_result(JobType.NETWORK_SCAN, result)
-                )
-            )
-            for agent_id, result in scans.items()
-        }
-
-    @staticmethod
     async def suggest(
         db: AsyncSession, *, agent_id: UUID | None = None
     ) -> ParentSuggestions:
         """The suggestions for `agent_id`'s checks, or for every agent's."""
         checks = await CheckCRUD.list_run_by_agents(db)
-        hosts = _Hosts(checks, await ParentSuggestionCoreService._scanned(db))
+        scans = await JobCRUD.last_completed_results(db, JobType.NETWORK_SCAN)
+        # Over every check and every host scanned: off the event loop, reading no more.
+        return await asyncio.to_thread(
+            ParentSuggestionCoreService._suggested, checks, scans, agent_id
+        )
+
+    @staticmethod
+    def _suggested(
+        checks: Sequence[Check],
+        scans: Mapping[UUID, Mapping[str, Any]],
+        agent_id: UUID | None,
+    ) -> ParentSuggestions:
+        """`suggest`'s answer, from the checks and each agent's last completed scan."""
+        hosts = _Hosts(
+            checks,
+            {
+                scanned_by: HostNames(
+                    NetworkScanCoreService.scan_hosts(
+                        read_result(JobType.NETWORK_SCAN, result)
+                    )
+                )
+                for scanned_by, result in scans.items()
+            },
+        )
         links = DependencyLinks(
             {c.id: c.depends_on_check_id for c in checks if c.depends_on_check_id}
         )
@@ -98,22 +110,20 @@ class ParentSuggestionCoreService:
             and check.assignment_mode in (None, AssignmentMode.MANUAL)
             and (agent_id is None or check.agent_id == agent_id)
         ]
-        pings: dict[tuple[UUID, str], list[Check]] = defaultdict(list)
-        for check in asked:
+        # The first ping check by name on each host, and on each machine.
+        by_host: dict[tuple[UUID, str], Check] = {}
+        by_machine: dict[tuple[UUID, str], Check] = {}
+        for check in sorted(asked, key=lambda check: check.display_name):
             if check.check_type == CheckType.PING and check.enabled:
-                pings[check.agent_id, hosts.machine[check.id]].append(check)
+                by_host.setdefault((check.agent_id, hosts.host[check.id]), check)
+                by_machine.setdefault((check.agent_id, hosts.machine[check.id]), check)
 
         def own_ping(check: Check) -> Check | None:
-            """The ping check of the check's machine: one that names its very host
-            first, then the first by name."""
-            return min(
-                pings.get((check.agent_id, hosts.machine[check.id]), ()),
-                key=lambda ping: (
-                    hosts.host[ping.id] != hosts.host[check.id],
-                    ping.display_name,
-                ),
-                default=None,
-            )
+            """The ping check of the check's machine, one that names its very host
+            first."""
+            return by_host.get(
+                (check.agent_id, hosts.host[check.id])
+            ) or by_machine.get((check.agent_id, hosts.machine[check.id]))
 
         add: dict[UUID, list[SuggestedDependent]] = defaultdict(list)
         by_id = {check.id: check for check in checks}
