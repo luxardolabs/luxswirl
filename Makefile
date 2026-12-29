@@ -204,10 +204,26 @@ for part in $(INSTALL_TEST_PARTS); do \
 done; exit $$red
 endef
 
+# Where this host has a runner of rented machines (as `make test` finds it, the test block's
+# "ELSEWHERE"), the whole target runs there, and its exit is this one's. The runner answers 1, 75, 126
+# or 127 when it could not run it: then, and with no runner, it runs here.
+define install_test_elsewhere
+away=; if [ -z "$${LUXARCH_THERE:-}" ] && command -v python3 >/dev/null 2>&1; then \
+  away=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || away=; \
+  away=$${away%/*/*}/.luxarch-remote/remote_run.py; [ -f "$$away" ] || away=; fi; \
+if [ -n "$$away" ]; then \
+  python3 "$$away" install-test INSTALL_TEST_PARTS='$(INSTALL_TEST_PARTS)' & kid=$$!; \
+  trap 'kill -TERM "$$kid"; while kill -0 "$$kid" 2>/dev/null; do wait "$$kid"; done; exit 143' HUP INT TERM; \
+  c=0; wait "$$kid" || c=$$?; trap - HUP INT TERM; \
+  case "$$c" in (1|75|126|127) echo "install-test: running here";; (*) exit "$$c";; esac; \
+fi
+endef
+
 install-test: ## Install LuxSwirl from the README on a clean clone, with images built from this checkout
-	docker build --target production -f $(backend_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) .
-	docker build --target production -f $(agent_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG) .
-	@$(call run_install_test,SERVER_IMAGE=$(notdir $(backend_IMAGE_NAME)) AGENT_IMAGE=$(notdir $(agent_IMAGE_NAME)) TAG=$(INSTALL_TEST_TAG))
+	@$(install_test_elsewhere); \
+	docker build --target production -f $(backend_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) . && \
+	docker build --target production -f $(agent_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG) . || exit 1; \
+	$(call run_install_test,SERVER_IMAGE=$(notdir $(backend_IMAGE_NAME)) AGENT_IMAGE=$(notdir $(agent_IMAGE_NAME)) TAG=$(INSTALL_TEST_TAG))
 
 install-test-release: ## The same, with the PUBLISHED :$(VERSION) images: run it on the tag after `make release`
 	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse -q --verify 'refs/tags/v$(VERSION)^{commit}')" ] || { echo "REFUSING: check out v$(VERSION) first, so the README tested is the one released"; exit 1; }
