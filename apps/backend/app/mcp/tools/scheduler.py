@@ -1,16 +1,16 @@
 """Scheduler tools: list, read, history, turn on or off, run, reset.
 
 An admin's alone. Each wraps the call the matching /api/v1/admin/scheduler/jobs
-route makes. The scheduler commits through sessions of its own, so these handlers
-leave the call's session unused, as the routes take none. The argument is `job`, not
-`job_key`: the audit log hides whatever sits under a name that reads as a secret's,
-and it must say which job was run or turned off.
+route makes. The argument is `job`, not `job_key`: the audit log hides whatever sits
+under a name that reads as a secret's, and it must say which job was run or turned off.
 """
 
 from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from app.db import conditions_of
+from app.mcp.context import get_db
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import required_text
 from app.mcp.validators import validate_int_range
@@ -121,22 +121,28 @@ async def handle_get_scheduler_job_history(
 
 async def handle_enable_scheduler_job(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
-        await AdminSchedulerCoreService.set_enabled(_job(arguments), True)
+        await AdminSchedulerCoreService.set_enabled(get_db(), _job(arguments), True)
     )
 
 
 async def handle_disable_scheduler_job(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
-        await AdminSchedulerCoreService.set_enabled(_job(arguments), False)
+        await AdminSchedulerCoreService.set_enabled(get_db(), _job(arguments), False)
     )
 
 
 async def handle_run_scheduler_job(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(await AdminSchedulerCoreService.run_job(_job(arguments)))
+    return json_response(
+        await AdminSchedulerCoreService.run_job(
+            _job(arguments), let_in_by=conditions_of(get_db())
+        )
+    )
 
 
 async def handle_reset_scheduler_job(arguments: dict[str, Any]) -> list[TextContent]:
-    return json_response(await AdminSchedulerCoreService.reset_job(_job(arguments)))
+    return json_response(
+        await AdminSchedulerCoreService.reset_job(get_db(), _job(arguments))
+    )
 
 
 HANDLERS = {

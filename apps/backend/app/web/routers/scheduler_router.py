@@ -9,11 +9,15 @@ Provides:
 - View job execution history
 """
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import SchedulerJobNotFoundException
 from app.core.query_params import RowKey
+from app.db import Conditions, get_db
 from app.services.views.scheduler_view_service import SchedulerViewService
 from app.shared.logger import get_logger
 from app.web.deps import AdminUserWeb, admin_sign_in_ends
@@ -58,12 +62,13 @@ async def toggle_job(
     job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """
     Toggle job enabled/disabled state. Returns updated job row partial.
     """
     try:
-        row = await SchedulerViewService.toggle_job(request, job_key)
+        row = await SchedulerViewService.toggle_job(request, db, job_key)
 
         response = templates.TemplateResponse(
             request,
@@ -89,18 +94,18 @@ async def toggle_job(
     "/scheduler/jobs/{job_key}/run",
     response_class=HTMLResponse,
     name="scheduler_jobs.run",
-    dependencies=[Depends(admin_sign_in_ends)],
 )
 async def run_job(
     job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
+    let_in_by: Annotated[Conditions, Depends(admin_sign_in_ends)],
 ) -> Response:
     """
     Execute a job immediately. Returns updated job row partial.
     """
     try:
-        data = await SchedulerViewService.run_job(request, job_key)
+        data = await SchedulerViewService.run_job(request, job_key, let_in_by=let_in_by)
         row = data["row"]
 
         response = templates.TemplateResponse(
@@ -130,12 +135,13 @@ async def reset_job(
     job_key: RowKey,
     request: Request,
     current_user: AdminUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """
     Reset job retry state and re-enable. Returns updated job row partial.
     """
     try:
-        row = await SchedulerViewService.reset_job(request, job_key)
+        row = await SchedulerViewService.reset_job(request, db, job_key)
 
         response = templates.TemplateResponse(
             request,

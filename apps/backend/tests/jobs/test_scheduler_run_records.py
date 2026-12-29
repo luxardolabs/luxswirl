@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 import pytest
 from app.core.config import settings
 from app.core.exceptions import SchedulerJobNotFoundException
+from app.db import worker_session
 from app.main import app
 from app.models.enum_model import (
     SchedulerExecutionStatus,
@@ -26,6 +27,7 @@ from app.models.enum_model import (
     SchedulerTriggerType,
 )
 from app.models.scheduler_model import JobConfiguration, JobExecution
+from app.schemas.scheduler_schema import SchedulerJobResponse
 from app.services.core import scheduler_core_service
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.cleanup_core_service import cleanup_old_job_executions
@@ -301,8 +303,10 @@ async def test_turning_a_job_off_and_on_does_not_put_its_next_run_off(
     service = SchedulerCoreService()
 
     for _ in range(3):
-        await service.set_job_enabled(KEY, False)
-        await service.toggle_job(KEY)
+        async with worker_session() as db:
+            await service.set_job_enabled(db, KEY, False)
+        async with worker_session() as db:
+            await service.toggle_job(db, KEY)
 
     assert (await _job(worker_db)).next_run_at == due
 
@@ -363,6 +367,11 @@ async def test_a_run_whose_job_was_deleted_meanwhile_keeps_its_record(
     assert run.output == {"deleted": 1}
 
 
+async def _reset() -> SchedulerJobResponse:
+    async with worker_session() as db:
+        return await SchedulerCoreService().reset_job(db, KEY)
+
+
 async def test_a_reset_during_a_failing_runs_disable_leaves_the_job_on(
     worker_db: Maker,
 ) -> None:
@@ -372,7 +381,7 @@ async def test_a_reset_during_a_failing_runs_disable_leaves_the_job_on(
         await failing.execute(
             update(JobConfiguration).values(enabled=False, retry_count=5)
         )
-        reset = asyncio.create_task(SchedulerCoreService().reset_job(KEY))
+        reset = asyncio.create_task(_reset())
         await asyncio.sleep(0.5)
         assert not reset.done()
         await failing.commit()
@@ -399,7 +408,7 @@ async def test_a_reset_of_a_job_that_is_on_leaves_its_next_run(
         next_run_at=due,
     )
 
-    answered = await SchedulerCoreService().reset_job(KEY)
+    answered = await _reset()
 
     assert (answered.retry_count, answered.next_run_at) == (0, due)
 
@@ -595,10 +604,12 @@ async def test_every_answer_about_a_job_carries_the_mean_of_its_runs(
     assert listed.average_duration == pytest.approx(3.0)
     assert job.average_duration == pytest.approx(3.0)
     assert (await service.get_job(KEY)).average_duration == pytest.approx(3.0)
-    assert (await service.reset_job(KEY)).average_duration == pytest.approx(3.0)
-    assert (await service.toggle_job(KEY)).average_duration == pytest.approx(3.0)
-    turned_on = await service.set_job_enabled(KEY, True)
-    assert turned_on.average_duration == pytest.approx(3.0)
+    async with worker_session() as db:
+        reset = await service.reset_job(db, KEY)
+        toggled = await service.toggle_job(db, KEY)
+        turned_on = await service.set_job_enabled(db, KEY, True)
+    for answered in (reset, toggled, turned_on):
+        assert answered.average_duration == pytest.approx(3.0)
 
 
 async def test_a_run_by_hand_is_in_the_mean_it_answers(worker_db: Maker) -> None:

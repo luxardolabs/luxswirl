@@ -1,4 +1,4 @@
-"""No web route writes anything once the session that let its request in has ended.
+"""No route writes anything once what let its request in has ended.
 
 Held over the route table, so a new route is held to it as it is added.
 """
@@ -22,6 +22,8 @@ from app.main import app
 from app.services.core.auth_core_service import AuthCoreService
 from fastapi.dependencies.models import Dependant
 from fixtures.ended_sign_in import end_after_sign_in, signed_in_client, stored_state
+from fixtures.mcp_wire import token_for
+from fixtures.unjudged_commits import unjudged_commits
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from route_smoke.test_every_route_is_requested import FORM_BODY, _fill, _phase
@@ -110,3 +112,57 @@ async def test_no_web_write_outlives_its_session(
     assert outlived == {}
     # The sweep proves something only of a route whose request it can make.
     assert len(wrote) >= 30, sorted(wrote)
+
+
+# What commits beside a request with nothing to judge: the token's last use, stamped as
+# it lets the request in, and the record of the call, kept whatever became of it.
+_OF_THE_SURFACE = ({"api_tokens"}, {"audit_api_calls"}, {"audit_mcp_tool_calls"})
+
+
+async def test_what_a_request_commits_beside_its_own_transaction_is_judged(
+    smoke_world: dict[str, Any], db: AsyncSession
+) -> None:
+    """Every web and admin API route that writes, sent once: a core service that commits
+    in a session of its own does it for the request, and is held to what let that in."""
+    ids = smoke_world["ids"]
+    token = await token_for(db, UUID(ids["admin_id"]), ["*"])
+    await db.flush()
+    writes = {
+        (method, path)
+        for route, path in iter_routes(app.routes)
+        for method in getattr(route, "methods", None) or ()
+        if method not in ("GET", "HEAD", "OPTIONS")
+        if not path.startswith("/api/") or path.startswith("/api/v1/admin/")
+    }
+    writes -= {route for route in writes if route[1] in SIGNED_OUT}
+    assert len(writes) > 160
+
+    unjudged: dict[str, list[set[str]]] = {}
+    for method, path in sorted(writes, key=lambda route: (_phase(*route), route)):
+        limiter.reset()
+        is_api = path.startswith("/api/")
+        # A sign-in for each: some end every one there is.
+        _, cookie = await AuthCoreService().create_session(db, UUID(ids["admin_id"]))
+        await db.flush()
+        async with signed_in_client("" if is_api else cookie) as client:
+            with unjudged_commits() as commits:
+                await client.request(
+                    method,
+                    _fill(path, ids),
+                    headers={"Authorization": f"Bearer {token}"} if is_api else {},
+                    **{"json" if is_api else "data": FORM_BODY},
+                )
+        found = [tables for tables in commits if tables not in _OF_THE_SURFACE]
+        if found:
+            unjudged[f"{method} {path}"] = found
+
+    # The run a request started, once it was let start: its row, then its outcome. A test
+    # send and an outside call note how they went, when they have gone.
+    run = [{"job_executions"}, {"job_executions", "job_configurations"}]
+    sent = [{"notification_providers"}]
+    assert unjudged == {
+        "POST /scheduler/jobs/{job_key}/run": run,
+        "POST /api/v1/admin/scheduler/jobs/{job_key}/run": run,
+        "POST /notification-providers/{provider_id}/test": sent,
+        "POST /api/v1/admin/notification-providers/{provider_id}/test": sent,
+    }

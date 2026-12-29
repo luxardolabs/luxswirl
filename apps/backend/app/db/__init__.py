@@ -2,7 +2,13 @@
 Database package - session management and initialization.
 """
 
-from app.db.commit_conditions import require_at_commit, settle
+from app.db.commit_conditions import (
+    NO_CONDITIONS,
+    Conditions,
+    conditions_of,
+    require_at_commit,
+    settle,
+)
 from app.db.database import (
     check_db_health,
     close_db,
@@ -11,6 +17,7 @@ from app.db.database import (
     get_engine,
     get_session_maker,
     init_db,
+    session_held_to,
     worker_session,
 )
 
@@ -23,6 +30,10 @@ __all__ = [
     "close_db",
     "check_db_health",
     "worker_session",
+    "session_held_to",
+    "Conditions",
+    "NO_CONDITIONS",
+    "conditions_of",
     "require_at_commit",
     "settle",
 ]

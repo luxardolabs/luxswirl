@@ -2,7 +2,8 @@
 
 Each asks the agent through the core call its /api/v1/admin/checks route makes, then
 waits for the answer. The asking is committed first, in a session of its own, or no
-agent would see it; the waiting holds none.
+agent would see it, and only while the token that asks still holds; the waiting holds
+none.
 """
 
 import time
@@ -11,7 +12,8 @@ from uuid import UUID
 
 from mcp.types import TextContent, Tool
 
-from app.db import worker_session
+from app.db import conditions_of, session_held_to
+from app.mcp.context import get_db
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import (
     WHICH_ERROR_TO_READ,
@@ -147,7 +149,7 @@ async def _once_ended(run_id: UUID, wait: float) -> list[TextContent]:
 async def handle_test_check(arguments: dict[str, Any]) -> list[TextContent]:
     answer_by = time.monotonic() + _wait(arguments)
     data = parse_body(AdminCheckCreate, without(arguments, "wait_seconds"))
-    async with worker_session() as db:
+    async with session_held_to(conditions_of(get_db())) as db:
         run = await CheckRunCoreService.ask_to_test(
             db,
             data.agent_id,
@@ -163,7 +165,7 @@ async def handle_run_check_now(arguments: dict[str, Any]) -> list[TextContent]:
     answer_by = time.monotonic() + _wait(arguments)
     check_id = validate_uuid(arguments.get("check_id"), "check_id")
     agent_id = validate_optional_uuid(arguments.get("agent_id"), "agent_id")
-    async with worker_session() as db:
+    async with session_held_to(conditions_of(get_db())) as db:
         run = await CheckRunCoreService.ask_to_run(
             db,
             check_id,

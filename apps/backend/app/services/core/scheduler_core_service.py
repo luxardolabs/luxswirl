@@ -26,7 +26,7 @@ from app.core.exceptions import (
 from app.core.storable_text import storable_text
 from app.core.telemetry import create_service_span
 from app.crud.scheduler_crud import JobConfigurationCRUD, JobExecutionCRUD
-from app.db import worker_session
+from app.db import NO_CONDITIONS, Conditions, session_held_to, worker_session
 from app.models.enum_model import SchedulerExecutionStatus
 from app.models.scheduler_model import JobConfiguration
 
@@ -678,7 +678,7 @@ class SchedulerCoreService:
             return await self._described(db, job)
 
     async def set_job_enabled(
-        self, job_key: str, enabled: bool
+        self, db: AsyncSession, job_key: str, enabled: bool
     ) -> SchedulerJobResponse:
         """Turn a job on or off; asking twice changes nothing more. A job turned
         back on is scheduled from now, not from a run time that has passed.
@@ -686,25 +686,25 @@ class SchedulerCoreService:
         Raises:
             SchedulerJobNotFoundException: If job not found
         """
-        async with worker_session() as db:
-            job = await JobConfigurationCRUD.lock(db, job_key)
-            if not job:
-                raise SchedulerJobNotFoundException(job_key)
-            if job.enabled != enabled:
-                job.enabled = enabled
-                if enabled:
-                    job.next_run_at = self._calculate_next_run(job)
-                job = await JobConfigurationCRUD.save_job(db, job)
-                logger.info(
-                    "Set job enabled", extra={"job_key": job_key, "enabled": enabled}
-                )
-            return await self._described(db, job)
+        job = await JobConfigurationCRUD.lock(db, job_key)
+        if not job:
+            raise SchedulerJobNotFoundException(job_key)
+        if job.enabled != enabled:
+            job.enabled = enabled
+            if enabled:
+                job.next_run_at = self._calculate_next_run(job)
+            job = await JobConfigurationCRUD.save_job(db, job)
+            logger.info(
+                "Set job enabled", extra={"job_key": job_key, "enabled": enabled}
+            )
+        return await self._described(db, job)
 
-    async def toggle_job(self, job_key: str) -> SchedulerJobResponse:
+    async def toggle_job(self, db: AsyncSession, job_key: str) -> SchedulerJobResponse:
         """
         Toggle a job's enabled status, as `set_job_enabled` sets it.
 
         Args:
+            db: Database session
             job_key: Job ID to toggle
 
         Returns:
@@ -713,23 +713,22 @@ class SchedulerCoreService:
         Raises:
             SchedulerJobNotFoundException: If job not found
         """
-        async with worker_session() as db:
-            job = await JobConfigurationCRUD.lock(db, job_key)
+        job = await JobConfigurationCRUD.lock(db, job_key)
 
-            if not job:
-                raise SchedulerJobNotFoundException(job_key)
+        if not job:
+            raise SchedulerJobNotFoundException(job_key)
 
-            job.enabled = not job.enabled
-            if job.enabled:
-                job.next_run_at = self._calculate_next_run(job)
-            job = await JobConfigurationCRUD.save_job(db, job)
+        job.enabled = not job.enabled
+        if job.enabled:
+            job.next_run_at = self._calculate_next_run(job)
+        job = await JobConfigurationCRUD.save_job(db, job)
 
-            logger.info(
-                "Toggled job", extra={"job_key": job_key, "enabled": job.enabled}
-            )
-            return await self._described(db, job)
+        logger.info("Toggled job", extra={"job_key": job_key, "enabled": job.enabled})
+        return await self._described(db, job)
 
-    async def execute_job_synchronously(self, job_key: str) -> SchedulerRunResult:
+    async def execute_job_synchronously(
+        self, job_key: str, *, let_in_by: Conditions = NO_CONDITIONS
+    ) -> SchedulerRunResult:
         """
         Execute a job synchronously (wait for completion).
 
@@ -737,6 +736,8 @@ class SchedulerCoreService:
 
         Args:
             job_key: Job ID to run
+            let_in_by: What let the request that asks in (`conditions_of`): the job
+                starts only while it holds.
 
         Returns:
             The run's outcome; a failed run carries its error. The run is
@@ -749,7 +750,7 @@ class SchedulerCoreService:
         """
         # A task of its own: a request cut off cancels every await of its own
         # cleanup too, and the run's must finish (its record, its lease).
-        run = asyncio.create_task(self._run_by_hand(job_key))
+        run = asyncio.create_task(self._run_by_hand(job_key, let_in_by))
         self._keep(run)
         try:
             return await asyncio.shield(run)
@@ -759,18 +760,20 @@ class SchedulerCoreService:
                 await asyncio.wait({run})
             raise
 
-    async def _run_by_hand(self, job_key: str) -> SchedulerRunResult:
+    async def _run_by_hand(
+        self, job_key: str, let_in_by: Conditions
+    ) -> SchedulerRunResult:
         """Lease the job and run it."""
-        lease_token = await self._lease_for_manual_run(job_key)
+        lease_token = await self._lease_for_manual_run(job_key, let_in_by)
         result = await self._run_leased((job_key, lease_token), by_hand=True)
         if result is None:
             raise SchedulerJobNotFoundException(job_key)
         return result
 
-    async def _lease_for_manual_run(self, job_key: str) -> UUID:
+    async def _lease_for_manual_run(self, job_key: str, let_in_by: Conditions) -> UUID:
         """Take the job's lease, as the scheduler does for a due job, so no other
         run starts while this one runs; committed before the run begins."""
-        async with worker_session() as db:
+        async with session_held_to(let_in_by) as db:
             job = await JobConfigurationCRUD.get_by_job_key(db, job_key)
             if not job:
                 raise SchedulerJobNotFoundException(job_key)
@@ -785,13 +788,14 @@ class SchedulerCoreService:
             self._leases[job_key, lease_token] = asyncio.current_task()
             return lease_token
 
-    async def reset_job(self, job_key: str) -> SchedulerJobResponse:
+    async def reset_job(self, db: AsyncSession, job_key: str) -> SchedulerJobResponse:
         """
         Reset a job's retry state and re-enable it.
 
         The row is held from the read: a failing run may be turning the job off.
 
         Args:
+            db: Database session
             job_key: Job ID to reset
 
         Returns:
@@ -800,22 +804,21 @@ class SchedulerCoreService:
         Raises:
             SchedulerJobNotFoundException: If job not found
         """
-        async with worker_session() as db:
-            job = await JobConfigurationCRUD.lock(db, job_key)
+        job = await JobConfigurationCRUD.lock(db, job_key)
 
-            if not job:
-                raise SchedulerJobNotFoundException(job_key)
+        if not job:
+            raise SchedulerJobNotFoundException(job_key)
 
-            job.retry_count = 0
-            job.failed_runs = 0
-            # Schedule next run if it was disabled
-            if not job.enabled:
-                job.enabled = True
-                job.next_run_at = self._calculate_next_run(job)
-            job = await JobConfigurationCRUD.save_job(db, job)
+        job.retry_count = 0
+        job.failed_runs = 0
+        # Schedule next run if it was disabled
+        if not job.enabled:
+            job.enabled = True
+            job.next_run_at = self._calculate_next_run(job)
+        job = await JobConfigurationCRUD.save_job(db, job)
 
-            logger.info("Job reset", extra={"job_key": job_key})
-            return await self._described(db, job)
+        logger.info("Job reset", extra={"job_key": job_key})
+        return await self._described(db, job)
 
     async def get_job_history(
         self, job_key: str, limit: int = 50

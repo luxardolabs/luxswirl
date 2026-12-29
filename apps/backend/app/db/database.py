@@ -15,7 +15,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
-from app.db.commit_conditions import judge
+from app.crud.pending_write_crud import PendingWriteCRUD
+from app.db.commit_conditions import Conditions, hold_to, judge
 from app.db.soft_delete import install_soft_delete
 from app.shared.logger import get_logger
 
@@ -83,6 +84,14 @@ def get_session_maker() -> async_sessionmaker[AsyncSession]:
     return AsyncSessionLocal
 
 
+async def _commit(session: AsyncSession) -> None:
+    """Commit `session`, unless what let its request in no longer holds. What it has yet
+    to write is written before that is judged, since it can wait for a row."""
+    await PendingWriteCRUD.write(session)
+    await judge(session)
+    await session.commit()
+
+
 async def get_db() -> AsyncGenerator[AsyncSession]:
     """
     Dependency to get a database session.
@@ -99,8 +108,7 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
     async with session_maker() as session:
         try:
             yield session
-            await judge(session)
-            await session.commit()
+            await _commit(session)
         except Exception:
             await session.rollback()
             raise
@@ -117,8 +125,7 @@ async def end_request_transaction(session: AsyncSession) -> None:
     request with an error. The session begins another transaction at its next use,
     which `get_db()` commits as ever.
     """
-    await judge(session)
-    await session.commit()
+    await _commit(session)
 
 
 @asynccontextmanager
@@ -139,13 +146,27 @@ async def worker_session() -> AsyncGenerator[AsyncSession]:
     async with session_maker() as session:
         try:
             yield session
-            await judge(session)
-            await session.commit()
+            await _commit(session)
         except Exception:
             await session.rollback()
             raise
         finally:
             await session.close()
+
+
+@asynccontextmanager
+async def session_held_to(conditions: Conditions) -> AsyncGenerator[AsyncSession]:
+    """A `worker_session` for part of what a request asked, committed before the request
+    ends: its commit is refused as the request's own is, once what let the request in
+    (`commit_conditions.conditions_of`) no longer holds.
+
+    Example:
+        async with session_held_to(let_in_by) as db:
+            await take_the_lease(db, job_key)
+    """
+    async with worker_session() as db:
+        hold_to(db, conditions)
+        yield db
 
 
 async def init_db() -> None:

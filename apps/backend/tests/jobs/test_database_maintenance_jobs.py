@@ -86,8 +86,8 @@ async def _seed(
         await init_scheduler_defaults(db)
         await SettingsCoreService.set_setting(db, FULL_VACUUM_START_HOUR, start_hour)
         await SettingsCoreService.set_setting(db, FULL_VACUUM_HOURS, hours)
-    if on:
-        await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, True)
+        if on:
+            await SchedulerCoreService().set_job_enabled(db, FULL_VACUUM_JOB, True)
 
 
 async def _by_hand(job_key: str) -> dict[str, Any]:
@@ -206,7 +206,8 @@ async def test_full_vacuum_turned_off_while_a_table_is_counted_leaves_it_alone(
 
     async def meanwhile_off(table: str) -> TableBloat:
         if table == "agents":
-            await SchedulerCoreService().set_job_enabled(FULL_VACUUM_JOB, False)
+            async with worker_session() as db:
+                await SchedulerCoreService().set_job_enabled(db, FULL_VACUUM_JOB, False)
         return await measure(table)
 
     monkeypatch.setattr(

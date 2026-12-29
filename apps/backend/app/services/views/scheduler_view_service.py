@@ -9,7 +9,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import Conditions
 from app.schemas.scheduler_schema import SchedulerJobResponse, SchedulerJobUrls
 from app.services.core.scheduler_core_service import scheduler_service
 from app.shared.logger import get_logger
@@ -126,36 +128,44 @@ class SchedulerViewService:
         }
 
     @staticmethod
-    async def toggle_job(request: Request, job_key: str) -> dict[str, Any]:
+    async def toggle_job(
+        request: Request, db: AsyncSession, job_key: str
+    ) -> dict[str, Any]:
         """
         Toggle job enabled state and return updated row context.
 
         Returns:
             Dict with updated job row data for template rendering.
         """
-        job = await scheduler_service.toggle_job(job_key)
+        job = await scheduler_service.toggle_job(db, job_key)
         return _job_row(request, job)
 
     @staticmethod
-    async def run_job(request: Request, job_key: str) -> dict[str, Any]:
+    async def run_job(
+        request: Request, job_key: str, *, let_in_by: Conditions
+    ) -> dict[str, Any]:
         """
         Execute job synchronously and return updated row context.
 
         Returns:
             Dict with the updated job row and the run's (message, kind) toast.
         """
-        result = await scheduler_service.execute_job_synchronously(job_key)
+        result = await scheduler_service.execute_job_synchronously(
+            job_key, let_in_by=let_in_by
+        )
         return {"row": _job_row(request, result.job), "toast": result.toast}
 
     @staticmethod
-    async def reset_job(request: Request, job_key: str) -> dict[str, Any]:
+    async def reset_job(
+        request: Request, db: AsyncSession, job_key: str
+    ) -> dict[str, Any]:
         """
         Reset job and return updated row context.
 
         Returns:
             Dict with updated job row data.
         """
-        job = await scheduler_service.reset_job(job_key)
+        job = await scheduler_service.reset_job(db, job_key)
         return _job_row(request, job)
 
     @staticmethod

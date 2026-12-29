@@ -3,8 +3,7 @@ agent, the provider or the job meanwhile."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
@@ -98,23 +97,17 @@ def _job(**over: Any) -> JobConfiguration:
 async def test_a_failing_job_reset_and_not_run_is_not_said_to_be_over(
     db: AsyncSession, wire: Wire, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
-    @asynccontextmanager
-    async def same() -> AsyncIterator[AsyncSession]:
-        yield db
-        await db.flush()
-
-    monkeypatch.setattr("app.services.core.scheduler_core_service.worker_session", same)
     platform = await make_platform(db)
     await platform_alert(db, MAIL)
     db.add(_job())
     await platform.watch()
     assert wire.told() == ["down"]
     if how == "reset":
-        await SchedulerCoreService().reset_job("cleanup")
+        await SchedulerCoreService().reset_job(db, "cleanup")
     elif how == "off-and-on":
-        await SchedulerCoreService().set_job_enabled("cleanup", False)
+        await SchedulerCoreService().set_job_enabled(db, "cleanup", False)
         await platform.watch(5)
-        await SchedulerCoreService().set_job_enabled("cleanup", True)
+        await SchedulerCoreService().set_job_enabled(db, "cleanup", True)
     await platform.watch(1)
     await platform.watch(31)
     assert wire.told() == ["down"]

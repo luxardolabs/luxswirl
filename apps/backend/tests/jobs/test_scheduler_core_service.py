@@ -19,6 +19,7 @@ from uuid import uuid4
 
 import pytest
 from app.crud.scheduler_crud import JobConfigurationCRUD
+from app.db import worker_session
 from app.models.enum_model import (
     SchedulerExecutionStatus,
     SchedulerJobCategory,
@@ -342,12 +343,13 @@ class TestManualRunPersists:
 
 
 class TestToggleAndResetPersist:
-    """`toggle_job` / `reset_job` — also session-owning writes that never committed."""
+    """`toggle_job` / `reset_job` write in the session they are given."""
 
     async def test_toggle_persists(self, worker_db):
         key = await _seed_job(worker_db, enabled=True)
 
-        await SchedulerCoreService().toggle_job(key)
+        async with worker_session() as db:
+            await SchedulerCoreService().toggle_job(db, key)
 
         assert (await _get_job(worker_db, key)).enabled is False
 
@@ -357,7 +359,8 @@ class TestToggleAndResetPersist:
         week_ago = datetime.now(UTC) - timedelta(days=7)
         key = await _seed_job(worker_db, enabled=False, next_run_at=week_ago)
 
-        await SchedulerCoreService().toggle_job(key)
+        async with worker_session() as db:
+            await SchedulerCoreService().toggle_job(db, key)
 
         job = await _get_job(worker_db, key)
         assert job.enabled is True
@@ -367,7 +370,8 @@ class TestToggleAndResetPersist:
     async def test_reset_clears_failures_and_reenables(self, worker_db):
         key = await _seed_job(worker_db, enabled=False, retry_count=3, failed_runs=2)
 
-        await SchedulerCoreService().reset_job(key)
+        async with worker_session() as db:
+            await SchedulerCoreService().reset_job(db, key)
 
         job = await _get_job(worker_db, key)
         assert job.enabled is True

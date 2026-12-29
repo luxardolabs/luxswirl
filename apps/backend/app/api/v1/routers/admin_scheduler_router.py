@@ -8,12 +8,14 @@ admin.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import ApiAdmin, require_scope
+from app.api.deps import ApiAdmin, require_scope, what_let_the_admin_in
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import RowKey
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.db import Conditions, get_db
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.scheduler_schema import (
     SchedulerExecutionResponse,
@@ -82,10 +84,15 @@ async def admin_get_job_history(
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_enable_job(
-    request: Request, job_key: RowKey, principal: ApiAdmin
+    request: Request,
+    job_key: RowKey,
+    principal: ApiAdmin,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SchedulerJobResponse]:
     """Turn the job on; it is scheduled from now."""
-    return DataResponse(data=await AdminSchedulerCoreService.set_enabled(job_key, True))
+    return DataResponse(
+        data=await AdminSchedulerCoreService.set_enabled(db, job_key, True)
+    )
 
 
 @router.post(
@@ -95,11 +102,14 @@ async def admin_enable_job(
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_disable_job(
-    request: Request, job_key: RowKey, principal: ApiAdmin
+    request: Request,
+    job_key: RowKey,
+    principal: ApiAdmin,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SchedulerJobResponse]:
     """Turn the job off; it runs again only when turned on or run by hand."""
     return DataResponse(
-        data=await AdminSchedulerCoreService.set_enabled(job_key, False)
+        data=await AdminSchedulerCoreService.set_enabled(db, job_key, False)
     )
 
 
@@ -110,11 +120,16 @@ async def admin_disable_job(
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_run_job(
-    request: Request, job_key: RowKey, principal: ApiAdmin
+    request: Request,
+    job_key: RowKey,
+    principal: ApiAdmin,
+    let_in_by: Annotated[Conditions, Depends(what_let_the_admin_in)],
 ) -> DataResponse[SchedulerRunResult]:
     """Run the job now and answer when it ends; a failed run is a `200` whose
     `status` is `failed`, with its `error`."""
-    return DataResponse(data=await AdminSchedulerCoreService.run_job(job_key))
+    return DataResponse(
+        data=await AdminSchedulerCoreService.run_job(job_key, let_in_by=let_in_by)
+    )
 
 
 @router.post(
@@ -124,7 +139,10 @@ async def admin_run_job(
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_reset_job(
-    request: Request, job_key: RowKey, principal: ApiAdmin
+    request: Request,
+    job_key: RowKey,
+    principal: ApiAdmin,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SchedulerJobResponse]:
     """Clear the job's retry count and failures, and turn it back on."""
-    return DataResponse(data=await AdminSchedulerCoreService.reset_job(job_key))
+    return DataResponse(data=await AdminSchedulerCoreService.reset_job(db, job_key))

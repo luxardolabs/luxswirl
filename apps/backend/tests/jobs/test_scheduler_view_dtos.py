@@ -52,7 +52,9 @@ async def test_list_toggle_and_history_rows(worker_db) -> None:
     assert row["schedule_display"] == "every 2m"
     assert row["is_running"] is False
 
-    toggled = await SchedulerViewService.toggle_job(_Request(), key)
+    async with worker_db() as db:
+        toggled = await SchedulerViewService.toggle_job(_Request(), db, key)
+        await db.commit()
     assert toggled["job"].enabled is False
 
     history = await SchedulerViewService.get_job_history(key)

@@ -48,7 +48,7 @@ from app.core.security import (
     verify_recovery_registration_key,
     verify_registration_token,
 )
-from app.db import get_db, worker_session
+from app.db import Conditions, conditions_of, get_db, worker_session
 from app.models.enum_model import UserRole
 from app.schemas.admin_check_schema import AdminBulkCreate, AdminBulkModify
 from app.schemas.agent_schema import AgentHeartbeat, AgentRegisterRequest
@@ -468,6 +468,15 @@ async def require_api_admin(
             status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required"
         )
     return principal
+
+
+async def what_let_the_admin_in(
+    _admin: Annotated[ApiPrincipal, Depends(require_api_admin)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> Conditions:
+    """What the request's commits are judged by, for a route that takes no session of
+    its own: it waits on a job, which commits in sessions that are the job's."""
+    return conditions_of(db)
 
 
 # Who an admin-API request acts as, by the role its route requires.

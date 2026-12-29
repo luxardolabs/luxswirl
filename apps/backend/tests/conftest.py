@@ -233,7 +233,6 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/settings/metrics_card.html": 1,
     "app/templates/web/partials/settings/metrics_token.html": 1,
     "app/templates/web/partials/settings/scheduler_history_panel.html": 8,
-    "app/templates/web/partials/settings/scheduler_job_row.html": 2,
     "app/templates/web/partials/settings/user_edit_panel.html": 1,
     "app/templates/web/partials/settings/users_table.html": 2,
     "app/templates/web/partials/sidebar.html": 1,
