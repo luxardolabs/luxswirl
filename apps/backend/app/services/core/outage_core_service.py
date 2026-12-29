@@ -49,7 +49,9 @@ class OutageCoreService:
         check_ids: Collection[UUID] | None = None,
     ) -> KnownOutages:
         """The outages since `since` of each check, or each of `check_ids`, made from
-        the newest `limit` runs of failures. The window is read in parts, so that each
+        the `limit` runs of failures that failed last: when there are more, every outage
+        that had not ended by `known_since` is there, one that then paused for a while
+        dated from after it. The window is read in parts, so that each
         statement ends well inside its timeout however often checks fail."""
         runs: list[AggregateRow] = []
         known_since, until, stretch = since, None, _READ_FIRST
@@ -65,7 +67,7 @@ class OutageCoreService:
             )
             runs += read
             if not whole:
-                known_since = min((run.started_at for run in read), default=start)
+                known_since = min((run.last_failed_at for run in read), default=start)
                 break
             until = start
             if len(read) < _FEW_RUNS:
@@ -76,7 +78,8 @@ class OutageCoreService:
                 db, list({run.check_id for run in runs})
             )
         }
-        return KnownOutages(outage_spans(runs, checks, now), known_since)
+        cut = known_since if known_since > since else None
+        return KnownOutages(outage_spans(runs, checks, now, cut), known_since)
 
     @staticmethod
     async def down_since_before(

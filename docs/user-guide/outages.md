@@ -1,6 +1,6 @@
 # Outages
 
-An outage is a check's failing results in a row, from the first failure to the next success. The checks that several agents run count as one: their failures that overlap are one outage. LuxSwirl works outages out from the results each time it is asked, so there is nothing to open or close.
+An outage is a check's failing results in a row, from the first failure to the next success. The checks that several agents run count as one: their failures that overlap are one outage. Any other check runs in one place at a time, so a success at any agent ends its outage, and one that goes on through a move to another agent is one. LuxSwirl works outages out from the results each time it is asked, so there is nothing to open or close.
 
 **Access:** **Outages** in the sidebar, for everyone signed in.
 
@@ -83,7 +83,7 @@ ______________________________________________________________________
 
 A check with two tags counts in both. A status page's checks are those it shows now. A check with no result in the time has no uptime and is not counted as up or down.
 
-**How far back outages are known.** Uptime is kept by the hour for a year (at least 90 days, whatever you set). Outages are read from the results themselves, which are kept for the days set under **Settings** and dropped after. `outages_known_since` says since when outages and downtime are counted: with results kept for 30 days, a 90-day report has 90 days of uptime and the outages of the last 30. It is also later when there were more failures than a report reads (about 20,000 outages); the newest are counted then.
+**How far back outages are known.** Uptime is kept by the hour for a year (at least 90 days, whatever you set). Outages are read from the results themselves, which are kept for the days set under **Settings** and dropped after. `outages_known_since` says since when outages and downtime are counted: with results kept for 30 days, a 90-day report has 90 days of uptime and the outages of the last 30. It is also later when there were more failures than a report reads (about 20,000 outages); then those that had not ended by that time are counted, and their downtime from it.
 
 ______________________________________________________________________
 

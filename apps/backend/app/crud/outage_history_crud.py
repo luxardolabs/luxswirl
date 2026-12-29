@@ -43,16 +43,24 @@ _NEVER = datetime(9999, 1, 1, tzinfo=UTC)
 _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 
 # Each agent's runs of failures of each check since :start. The failures alone are read,
-# by hours, and one with no success between its first and its last failure is taken
+# by hours, and an hour with no success between its first and its last failure is taken
 # whole (the agent's own success for a replicate check, whose agents each speak for
 # themselves; any agent's for another, which may have been up elsewhere meanwhile). In
-# the others each failure asks the index whether such a success came between it and the
-# one before. Ordering every result of the window would outlast the statement
-# timeout. For a check with many such hours, a dead one first of all, asking by the hour
-# would be slower than reading its results at once: `passed` says in which hours it had
-# a success, and two hours in a row without one are joined with no question. A run is also cut where its
-# agent was silent, since the check may have been up elsewhere: runs with no success
-# between them are joined again by the reader (`app/core/outage_span.py`).
+# the others each failure asks the index whether a success came between it and the one
+# before: its agent's own, or, where the check has one place, another's that ran in its
+# place. Ordering every result of the window would outlast the statement timeout.
+#
+# For a check with many such hours, a dead one first of all, asking by the hour would be
+# slower than reading its results at once: `passed` says in which hours it had a success,
+# and two hours next to each other without one are joined with no question.
+#
+# Each question names the window beside its own bounds: from those alone the database
+# cannot tell which days to leave out before it asks, and opens every one there is.
+#
+# A run is also cut where its agent was silent, since the check may have been up
+# elsewhere: runs with no success between them are joined again by the reader
+# (`app/core/outage_span.py`). tests/insights/test_outages_against_results.py holds what
+# this reads to every result.
 _RUNS = """
     WITH failed_hours AS MATERIALIZED (
         SELECT
@@ -111,6 +119,8 @@ _RUNS = """
                     AND (NOT j.replicate OR s.agent_id = j.agent_id)
                     AND s.timestamp > j.first_at
                     AND s.timestamp < j.last_at
+                    AND s.timestamp >= :start
+                    AND s.timestamp < :until
                     AND s.success
             ) AS whole
         FROM judged j
@@ -127,6 +137,8 @@ _RUNS = """
             AND r.agent_id = h.agent_id
             AND r.timestamp >= h.first_at
             AND r.timestamp <= h.last_at
+            AND r.timestamp >= :start
+            AND r.timestamp < :until
         WHERE NOT h.whole AND NOT r.success
     ),
     newest AS MATERIALIZED (
@@ -154,11 +166,21 @@ _RUNS = """
                         SELECT 1 FROM check_results s
                         WHERE s.check_id = l.check_id
                             AND (
-                                c.assignment_mode <> 'replicate'
-                                OR s.agent_id = l.agent_id
+                                s.agent_id = l.agent_id
+                                -- Another agent's ends it when it ran in place of
+                                -- this one, not beside it, as in the past of a
+                                -- check that was replicate then.
+                                OR c.assignment_mode <> 'replicate'
+                                AND l.first_at - l.before > make_interval(
+                                    secs => 1.5 * COALESCE(
+                                        NULLIF(c.interval_seconds, 0), 60
+                                    )
+                                )
                             )
                             AND s.timestamp > l.before
                             AND s.timestamp < l.first_at
+                            AND s.timestamp >= :start
+                            AND s.timestamp < :until
                             AND s.success
                     )
             ) OVER (
@@ -193,9 +215,9 @@ class OutageHistoryCRUD:
         start: datetime | None = None,
         until: datetime | None = None,
     ) -> tuple[list[AggregateRow], bool]:
-        """The newest `limit` runs of failures since `since` (of `check_ids`, when
-        given), newest first, and whether
-        those are all there were: check_id, agent_id, started_at, last_failed_at,
+        """The `limit` runs of failures since `since` (of `check_ids`, when given) that
+        failed last, the one that began last first, and whether those are all there
+        were: check_id, agent_id, started_at, last_failed_at,
         failures, ended_at (None when nothing ended it yet), began_earlier (the result
         before the window failed too, looked for a day back, and a heartbeat's own period
         and grace further) and behind_seconds (its agent's clock's).
@@ -222,6 +244,7 @@ class OutageHistoryCRUD:
                         SELECT n.timestamp FROM check_results n
                         WHERE n.check_id = newest_runs.check_id
                             AND n.timestamp > newest_runs.last_failed_at
+                            AND n.timestamp >= :start
                             AND n.success
                             AND (
                                 c.assignment_mode <> 'replicate'
@@ -256,7 +279,7 @@ class OutageHistoryCRUD:
                             PARTITION BY check_id, agent_id
                         ) AS earliest
                     FROM runs
-                    ORDER BY started_at DESC, check_id LIMIT :limit
+                    ORDER BY last_failed_at DESC, check_id LIMIT :limit
                 ) newest_runs
                 JOIN checks c ON c.id = newest_runs.check_id
                 LEFT JOIN heartbeats b ON b.check_id = c.id

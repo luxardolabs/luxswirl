@@ -225,4 +225,5 @@ async def test_more_outages_than_one_answer_holds(db: AsyncSession) -> None:
     await db.flush()
     known = await OutageCoreService.begun_since(db, now - 30 * DAY, now, limit=12)
     assert len(known.by_check[check.id]) == 12
-    assert known.known_since == starts[11]
+    # Of the twelfth, the last failure is the oldest read.
+    assert known.known_since == starts[11] + 4 * MINUTE

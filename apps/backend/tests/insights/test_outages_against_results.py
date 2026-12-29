@@ -15,12 +15,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from operator import attrgetter
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from app.core.datetime_utils import utc_now
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, outage_spans
+from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -28,7 +30,9 @@ from app.models.enum_model import AssignmentMode
 from app.services.core.outage_core_service import OutageCoreService
 from fixtures.factories import make_agent, make_check
 from fixtures.outages import MINUTE, admin_api
-from sqlalchemy import insert, text
+from sqlalchemy import bindparam, insert, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -207,7 +211,9 @@ def _runs(ran: Iterable[Ran], since: datetime) -> list[Down]:
     return found
 
 
-def _truth(check: Check, ran: Sequence[Ran], since: datetime, now: datetime) -> list[Down]:
+def _truth(
+    check: Check, ran: Sequence[Ran], since: datetime, now: datetime
+) -> list[Down]:
     """The check's outages, newest first, from every one of its results."""
     if check.assignment_mode != REPLICATE:
         return _runs(ran, since)[::-1]
@@ -232,7 +238,9 @@ def _truth(check: Check, ran: Sequence[Ran], since: datetime, now: datetime) -> 
         open_still = last.until is None or run.until is None
         ends = [end for end in (last.ended_at, run.ended_at) if end is not None]
         last.until = (
-            None if last.until is None or run.until is None else max(last.until, run.until)
+            None
+            if last.until is None or run.until is None
+            else max(last.until, run.until)
         )
         last.ended_at = None if open_still or not ends else max(ends)
         if last.ended_at is not None and last.ended_at < last.last_failed_at:
@@ -257,7 +265,9 @@ async def _plain(
     db: AsyncSession, checks: dict[UUID, Check], since: datetime, now: datetime
 ) -> dict[UUID, list[OutageSpan]]:
     given = {"since": since, "limit": 5000, "most": 100_000}
-    return outage_spans(list((await db.execute(text(_PLAIN), given)).all()), checks, now)
+    return outage_spans(
+        list((await db.execute(text(_PLAIN), given)).all()), checks, now
+    )
 
 
 async def _store(db: AsyncSession, check: Check, ran: Sequence[Ran]) -> None:
@@ -413,6 +423,57 @@ async def test_the_outages_read_are_the_ones_the_results_hold(
         ], named
 
 
+@pytest.mark.parametrize("seed", range(12))
+async def test_with_too_many_to_read_those_since_a_moment_are_all_there(
+    db: AsyncSession, seed: int
+) -> None:
+    """Whatever had not ended by then is there too: known to have begun earlier, or
+    dated from its first failure after that."""
+    rng = random.Random(seed)
+    now = utc_now()
+    since = now - rng.choice([24, 72, 168]) * HOUR
+    agents, checks = await _checks(
+        db, [(mode, rng.choice(INTERVALS)) for mode in AssignmentMode for _ in range(6)]
+    )
+    ran = {check.id: _history(rng, check, agents, since, now) for check in checks}
+    # One that was down from before all of them until a few minutes ago.
+    ran[checks[0].id] = [
+        Ran(now - n * MINUTE, n < 5 or n > 9000, agents[0]) for n in range(0, 9010, 10)
+    ]
+    for check in checks:
+        await _store(db, check, ran[check.id])
+
+    known = await OutageCoreService.begun_since(
+        db, since, now, limit=rng.choice([5, 40])
+    )
+
+    from_then = known.known_since
+    assert since < from_then < now
+    for check in checks:
+        truth = [
+            each
+            for each in _truth(check, ran[check.id], since, now)
+            if each.last_failed_at > from_then
+        ]
+        of_check = [
+            span
+            for span in known.by_check.get(check.id, [])
+            if span.last_failed_at > from_then
+        ]
+        assert [(each.last_failed_at, each.ended_at) for each in of_check] == [
+            (each.last_failed_at, each.ended_at) for each in truth
+        ]
+        for span, down in zip(of_check, truth, strict=True):
+            if down.started_at > from_then:
+                assert span.started_at == down.started_at
+            else:
+                assert span.began_earlier or span.started_at == min(
+                    each.at
+                    for each in ran[check.id]
+                    if not each.passed and each.at > from_then
+                )
+
+
 @pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, REPLICATE])
 async def test_an_hour_up_between_two_outages_is_not_part_of_one(
     db: AsyncSession, mode: AssignmentMode
@@ -453,3 +514,33 @@ async def test_a_moved_check_reads_the_same_whenever_it_is_asked(
         _truth(check, ran, now - 48 * HOUR, now)
     )
     assert len(known.by_check[check.id]) == 2
+
+
+async def test_a_few_days_are_read_without_opening_the_old_ones(
+    db: AsyncSession,
+) -> None:
+    """Asked of every failure, and of every day there is, it would take minutes where
+    results are kept for months."""
+    agents, (check,) = await _checks(db, [(AssignmentMode.MANUAL, 60)])
+    now = utc_now()
+    await _store(
+        db, check, [Ran(now - days * DAY, days == 100, agents[0]) for days in (0, 100)]
+    )
+    (old,) = (
+        await db.execute(
+            text(
+                "SELECT CAST(c AS text) FROM show_chunks("
+                "'check_results', older_than => INTERVAL '90 days') c"
+            )
+        )
+    ).scalars()
+    asked = AsyncMock(spec=AsyncSession)
+    asked.execute.return_value = MagicMock(**{"all.return_value": []})
+    await OutageHistoryCRUD.failure_runs(asked, now - DAY, limit=10)
+    statement, given = asked.execute.await_args.args
+    explain = text(f"EXPLAIN {statement.text}").bindparams(
+        bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
+    )
+    plan = "\n".join((await db.execute(explain, given)).scalars())
+    assert "_chunk" in plan
+    assert old.rpartition(".")[2] not in plan

@@ -72,13 +72,20 @@ class OutageSpan:
 
 
 def _span(
-    run: Any, check: Check, next_start: datetime | None, now: datetime
+    run: Any,
+    check: Check,
+    next_start: datetime | None,
+    now: datetime,
+    known_since: datetime | None,
 ) -> OutageSpan:
     """One agent's run as an outage of its own. A replicate agent's that nothing ended
     goes on only while the agent may still report: one retired or cut off while failing
     left it there, unless it came back failing (`next_start`)."""
     replicate = check.assignment_mode == AssignmentMode.REPLICATE
     until = run.ended_at
+    began_earlier = run.began_earlier or (
+        known_since is not None and run.started_at <= known_since
+    )
     if replicate and until is None:
         silent = silent_after(check.interval_seconds)
         silent += timedelta(seconds=run.behind_seconds or 0)
@@ -93,7 +100,7 @@ def _span(
         until=until,
         earlier=(
             [(run.agent_id if replicate else None, run.started_at)]
-            if run.began_earlier
+            if began_earlier
             else []
         ),
     )
@@ -121,9 +128,14 @@ def going_on_before(
 
 
 def outage_spans(
-    runs: Sequence[Any], checks: Mapping[UUID, Check], now: datetime
+    runs: Sequence[Any],
+    checks: Mapping[UUID, Check],
+    now: datetime,
+    known_since: datetime | None = None,
 ) -> dict[UUID, list[OutageSpan]]:
-    """Each check's outages, newest first."""
+    """Each check's outages, newest first. When `runs` are all there were since
+    `known_since` alone, one that was going on then may have begun earlier than they
+    say."""
     ordered = sorted(runs, key=lambda run: run.started_at)
     next_starts: dict[int, datetime] = {}
     following: dict[tuple[UUID, UUID], datetime] = {}
@@ -138,7 +150,7 @@ def outage_spans(
         check = checks.get(run.check_id)
         if check is None:
             continue
-        span = _span(run, check, next_starts.get(place), now)
+        span = _span(run, check, next_starts.get(place), now, known_since)
         of_check = spans[check.id]
         newest = of_check[0] if of_check else None
         if newest and (newest.until is None or span.started_at <= newest.until):
