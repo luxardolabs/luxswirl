@@ -504,6 +504,8 @@ Select checks with the row checkboxes; when every check on the page is selected 
 
 **Select all N checks** acts on those N or on nothing: when other checks match by the time you act, even as many (a status filter, or someone else's change), the action is refused and says so; reload the page, look again and select again. One action takes at most 10,000 checks; a larger selection is refused, so narrow the filters.
 
+While a delete or an import runs, a change of which checks depend on its checks, or a delete of one of them, is refused as busy: send it again. One of more than 1,024 checks can refuse the same for a few others too. A modify holds up only an edit, a move or a delete of the checks it changes.
+
 The job's status shows above the list. When some checks failed (a synthetic check in an editor's selection, a check deleted meanwhile), it shows how many and the first errors, and stays until you reload the page.
 
 ### Bulk modify panel fields

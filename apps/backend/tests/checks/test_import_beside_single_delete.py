@@ -15,7 +15,7 @@ from uuid import UUID
 
 import pytest
 from app.core.exceptions import CheckBusyException, CheckNotFoundException
-from app.crud.check_crud import CheckCRUD
+from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.models.check_model import Check
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
@@ -158,9 +158,9 @@ async def _bulk_delete_with_retype(
     )
     plain = await _check(worker_db, agent_id, display_name="plain")
     locked: list[set[UUID]] = []
-    real = CheckCRUD.hold_dependency
+    real = CheckDependencyCRUD.hold_dependency
 
-    async def hold(db: AsyncSession, check_ids: Any) -> bool:
+    async def hold(db: AsyncSession, check_ids: Any, **kw: Any) -> bool:
         locked.append(set(check_ids))
         if retype and len(locked) == 1:
             # An admin retypes the synthetic check to http and commits,
@@ -172,9 +172,9 @@ async def _bulk_delete_with_retype(
                     .values(check_type="http", script_code=None)
                 )
                 await s.commit()
-        return await real(db, check_ids)
+        return await real(db, check_ids, **kw)
 
-    monkeypatch.setattr(CheckCRUD, "hold_dependency", hold)
+    monkeypatch.setattr(CheckDependencyCRUD, "hold_dependency", hold)
     async with worker_db() as job:
         await job.execute(text("SET LOCAL statement_timeout = 0"))
         await CheckCoreService.bulk_delete(job, [plain, synth], actor_is_admin=False)

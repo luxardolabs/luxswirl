@@ -15,7 +15,6 @@ from app.core.dependency_chain import (
     chain_refusal,
 )
 from app.core.exceptions import CheckBusyException, ValidationException
-from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.main import app
 from app.models.check_model import Check
@@ -449,7 +448,7 @@ async def test_a_write_that_adds_no_link_waits_for_no_chain(worker_db: Any) -> N
     chain = await _committed(worker_db, lambda s: _chain(s, 3))
 
     async def hold(s: AsyncSession) -> None:
-        assert await CheckCRUD.hold_dependency_chains(s)
+        assert await CheckDependencyCRUD.hold_dependency_chains(s)
 
     async def resend(s: AsyncSession) -> None:
         """What the edit form posts: the parent the check has."""
@@ -474,7 +473,7 @@ async def test_a_request_that_waits_too_long_is_told_to_try_again(
     a = await _committed(worker_db, lambda s: _free(s, "a"))
     b = await _committed(worker_db, lambda s: _free(s, "b"))
     async with worker_db() as holder, worker_db() as s:
-        assert await CheckCRUD.hold_dependency_chains(holder)
+        assert await CheckDependencyCRUD.hold_dependency_chains(holder)
         await s.execute(text("SET LOCAL statement_timeout = 1000"))
         with pytest.raises(CheckBusyException):
             await _edit(s, a, b)

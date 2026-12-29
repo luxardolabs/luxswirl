@@ -85,7 +85,7 @@ class CheckDependencyCoreService:
             raise CheckBusyException()
         # An attach takes the dependency lock of the parent and the children it
         # may attach before their rows, as a delete of one of them does.
-        if attaching and not await CheckCRUD.hold_dependency(
+        if attaching and not await CheckDependencyCRUD.hold_dependency(
             db, {parent_check_id} | (desired - listed)
         ):
             raise CheckBusyException()
@@ -170,7 +170,7 @@ class CheckDependencyCoreService:
             CheckBusyException: Another write is changing chains; nothing was changed.
             ValidationException: It names the child that does not fit.
         """
-        if not await CheckCRUD.hold_dependency_chains(db):
+        if not await CheckDependencyCRUD.hold_dependency_chains(db):
             raise CheckBusyException()
         links = await CheckDependencyCRUD.links(db)
         for child_id in [*detached, *(child.id for child in children)]:
@@ -193,7 +193,9 @@ class CheckDependencyCoreService:
         return (await CheckDependencyCRUD.links(db)).moved_up(deleted)
 
     @staticmethod
-    async def hold_chained(db: AsyncSession, check_ids: Collection[UUID]) -> None:
+    async def hold_chained(
+        db: AsyncSession, check_ids: Collection[UUID], *, in_bulk_write: bool = False
+    ) -> None:
         """Take the dependency lock on each of `check_ids` that is in a chain: a write
         of many checks takes it before their rows, which it holds in id order. A
         single delete holds its check and then the checks that depend on it, whatever
@@ -203,7 +205,9 @@ class CheckDependencyCoreService:
             CheckBusyException: Another write holds one past a request's wait.
         """
         links = await CheckDependencyCRUD.links(db)
-        if not await CheckCRUD.hold_dependency(db, links.linked(check_ids)):
+        if not await CheckDependencyCRUD.hold_dependency(
+            db, links.linked(check_ids), in_bulk_write=in_bulk_write
+        ):
             raise CheckBusyException()
 
     @staticmethod
@@ -220,6 +224,22 @@ class CheckDependencyCoreService:
         return await CheckCRUD.get_locked_by_ids(db, check_ids)
 
     @staticmethod
+    async def hold_for_long_change(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> None:
+        """`hold_for_change` for a write that goes on for long: it gives the
+        dependency locks back once it holds every row. It waits for no check from
+        there, so a delete that waits for one of them crosses with nothing, and
+        another check may be pointed at one of them meanwhile.
+
+        Raises:
+            CheckBusyException: See `hold_chained`.
+        """
+        linked = (await CheckDependencyCRUD.links(db)).linked(check_ids)
+        async with CheckDependencyCRUD.dependency_held_for(db, linked):
+            await CheckCRUD.get_locked_by_ids(db, check_ids)
+
+    @staticmethod
     async def hold_where_dependents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> set[UUID]:
@@ -231,12 +251,13 @@ class CheckDependencyCoreService:
         One that removes checks both above and below another's cannot keep that
         direction, as it holds its rows in id order. So the dependency lock is taken
         first on each of `deleted` that is in a chain, and by a single delete on its
-        check's dependents too: the two run one after the other.
+        check's dependents too: the two run one after the other. The caller holds
+        `CheckCRUD.hold_bulk_check_writes`.
 
         Raises:
             CheckBusyException: Another write holds one past a request's wait.
         """
-        await CheckDependencyCoreService.hold_chained(db, deleted)
+        await CheckDependencyCoreService.hold_chained(db, deleted, in_bulk_write=True)
         # Read again: a delete that was waited for moved the dependents of its own.
         up = await CheckDependencyCoreService.where_dependents_go(db, deleted)
         kept = {parent for parent in up.values() if parent is not None}
@@ -442,7 +463,7 @@ class CheckDependencyCoreService:
             ValidationException: It says why the check may not. The caller's
                 transaction is to be rolled back: the rest of the write is in it.
         """
-        if not await CheckCRUD.hold_dependency_chains(db):
+        if not await CheckDependencyCRUD.hold_dependency_chains(db):
             raise CheckBusyException()
         # As committed now: a link committed while this write waited is seen.
         parent = await CheckCRUD.get_as_stored(db, parent_id)

@@ -562,7 +562,7 @@ class CheckTransferCoreService:
         if overwrite:
             names = CheckTransferCoreService._entry_names(checks)
             overwritten = {existing_map[name] for name in names & existing_map.keys()}
-        if not await CheckCRUD.hold_dependency(
+        if not await CheckDependencyCRUD.hold_dependency(
             db,
             CheckTransferCoreService._named_parent_ids(checks, existing_map)
             | (
@@ -571,6 +571,7 @@ class CheckTransferCoreService:
                 if overwritten
                 else set()
             ),
+            in_bulk_write=True,
         ):
             raise CheckBusyException()
         # Every row it overwrites is held at once, in id order as every writer of
@@ -731,7 +732,7 @@ class CheckTransferCoreService:
         # The last lock this takes: every row a link reads or writes is held, or
         # kept from a delete by the dependency locks the import took at its start.
         # The links are written in one flush, so it is not held for long.
-        if not await CheckCRUD.hold_dependency_chains(db):
+        if not await CheckDependencyCRUD.hold_dependency_chains(db):
             raise CheckBusyException()
         links = await CheckDependencyCRUD.links(db)
         # A name met twice is one check, and its last entry says.

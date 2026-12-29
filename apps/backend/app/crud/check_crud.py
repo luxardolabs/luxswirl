@@ -12,7 +12,6 @@ from sqlalchemy import (
     Row,
     Select,
     String,
-    Text,
     Uuid,
     and_,
     any_,
@@ -44,6 +43,7 @@ from app.core.exceptions import (
     CheckBusyException,
     CheckNameTakenException,
 )
+from app.crud._advisory_locks import hold_each
 from app.crud._check_health import current_result, health_condition
 from app.crud._check_search import ids_matching_search
 from app.crud._request_wait import refused_past_request_wait, within_request_wait
@@ -75,8 +75,6 @@ class PlacedCheck:
 _CHECK_NAMES_LOCK_CLASS = 1_826_301_559
 # The first key of the synthetic guard (`hold_synthetic_guard`), likewise.
 _SYNTHETIC_GUARD_LOCK_CLASS = 1_826_301_560
-# The first key of the dependency lock (`hold_dependency`), likewise.
-_CHECK_DEPENDENCY_LOCK_CLASS = 1_826_301_561
 # The placement lock (`hold_placement`): one lock for the whole server, its
 # two keys this class and 0.
 _SYNTHETIC_PLACEMENT_LOCK_CLASS = 1_826_301_562
@@ -85,10 +83,6 @@ _SYNTHETIC_PLACEMENT_KEY = 0
 # server, its two keys this class and 0.
 _BULK_CHECK_WRITES_LOCK_CLASS = 1_826_301_563
 _BULK_CHECK_WRITES_KEY = 0
-# The chain lock (`hold_dependency_chains`): one lock for the whole server, its
-# two keys this class and 0.
-_DEPENDENCY_CHAINS_LOCK_CLASS = 1_826_301_572
-_DEPENDENCY_CHAINS_KEY = 0
 
 
 NAME_CONSTRAINT = "uq_checks_agent_id_display_name"
@@ -286,28 +280,6 @@ class CheckCRUD:
         )
 
     @staticmethod
-    async def _advisory_locks(
-        db: AsyncSession, lock_class: int, keys: Collection[UUID]
-    ) -> bool:
-        """Take `lock_class`'s transaction advisory lock on each of `keys`
-        in id order, waiting as `within_request_wait` does; False when the
-        wait ran out (none is then held). One statement, however many: `unnest`
-        gives its rows in the array's order, and each lock is taken as its row
-        is read."""
-        ordered = [str(key) for key in sorted(set(keys))]
-        if not ordered:
-            return True
-
-        async def take() -> bool:
-            each = func.unnest(cast(ordered, ARRAY(Text))).column_valued("key")
-            await db.execute(
-                select(func.pg_advisory_xact_lock(lock_class, func.hashtext(each)))
-            )
-            return True
-
-        return await within_request_wait(db, take) is not None
-
-    @staticmethod
     async def hold_synthetic_guard(
         db: AsyncSession, agent_ids: Collection[UUID]
     ) -> bool:
@@ -320,9 +292,7 @@ class CheckCRUD:
         A request waits for it at most part of its statement timeout (a long
         job holding it, such as an import with a synthetic entry, refuses the
         request); False when that wait ran out."""
-        return await CheckCRUD._advisory_locks(
-            db, _SYNTHETIC_GUARD_LOCK_CLASS, agent_ids
-        )
+        return await hold_each(db, _SYNTHETIC_GUARD_LOCK_CLASS, agent_ids)
 
     @staticmethod
     async def hold_placement(db: AsyncSession) -> bool:
@@ -492,45 +462,6 @@ class CheckCRUD:
             )
         )
         return [(agent_id, selector) for agent_id, selector in rows]
-
-    @staticmethod
-    async def hold_dependency(db: AsyncSession, check_ids: Collection[UUID]) -> bool:
-        """Take the transaction's dependency lock on each of `check_ids`, in id
-        order: every write that makes a check depend on a parent holds it on
-        both, and every delete of a check on that check, before any row, so
-        neither waits for a row while the other waits for its own. Whether the
-        link makes a valid chain is judged under `hold_dependency_chains`. A
-        request waits for it at most part of its statement timeout; False when
-        that wait ran out."""
-        return await CheckCRUD._advisory_locks(
-            db, _CHECK_DEPENDENCY_LOCK_CLASS, check_ids
-        )
-
-    @staticmethod
-    async def hold_dependency_chains(db: AsyncSession) -> bool:
-        """Take the transaction's chain lock: one lock for the server, held by
-        every write that adds a link between checks from just before it is judged
-        to the transaction's end, so it is judged on every link there is or can
-        be: two writes that share no check can still close a loop between them.
-
-        It is the LAST lock such a write takes, after the dependency locks and
-        the rows (the parents' FOR KEY SHARE included): its holder then waits at
-        most for its own agent's row, whose holders never wait for this one. A
-        write that only takes links away (a detach, a delete) breaks no chain and
-        never takes it. A request waits for it at most part of its statement
-        timeout; False when that wait ran out."""
-
-        async def take() -> bool:
-            await db.execute(
-                select(
-                    func.pg_advisory_xact_lock(
-                        _DEPENDENCY_CHAINS_LOCK_CLASS, _DEPENDENCY_CHAINS_KEY
-                    )
-                )
-            )
-            return True
-
-        return await within_request_wait(db, take) is not None
 
     @staticmethod
     async def hold_rows(
@@ -1045,7 +976,7 @@ class CheckCRUD:
         those writers alone; the agent's row stays free for its own requests.
         A request waits for it at most part of its statement timeout (an
         import holds it for its run); False when that wait ran out."""
-        return await CheckCRUD._advisory_locks(db, _CHECK_NAMES_LOCK_CLASS, {agent_id})
+        return await hold_each(db, _CHECK_NAMES_LOCK_CLASS, {agent_id})
 
     @staticmethod
     async def display_names_for_agent(
