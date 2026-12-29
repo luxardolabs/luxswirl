@@ -75,10 +75,26 @@ if [ "${1:-}" = restore ]; then
   case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac
   # The agent this install runs: the bundled one, or the one on this machine's network.
   agent=luxswirl_agent; [ "$(value BUNDLED_AGENT)" != 0 ] || agent=luxswirl_agent_standalone
-  docker compose stop luxswirl_server "$agent"
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
   # failure starts the server and its agent again on the data they had.
-  trap 'echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2; sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)" >/dev/null 2>&1 || :; for s in luxswirl_server "$agent"; do docker compose start "$s" >/dev/null 2>&1 || :; done; docker compose restart "$front" >/dev/null 2>&1 || :' EXIT
+  undo() {
+    sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)"
+    # Stopped whole first: compose starts none that is still stopping, as a Ctrl-C can leave one.
+    for s in luxswirl_server "$agent"; do docker compose stop "$s"; docker compose start "$s"; done
+    docker compose restart "$front"
+  }
+  # In a process group of its own and with no output, so that neither a second Ctrl-C nor the end
+  # of this terminal stops it.
+  failed() {
+    set +e
+    trap '' HUP INT TERM PIPE
+    echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2
+    set -m
+    undo < /dev/null > /dev/null 2>&1 &
+    wait "$!"
+  }
+  trap failed EXIT
+  docker compose stop luxswirl_server "$agent"
   new=luxswirl_restoring
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"

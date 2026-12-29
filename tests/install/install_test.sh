@@ -178,6 +178,14 @@ query() { ( cd "$work/luxswirl" && docker compose exec -T timescaledb psql -X -q
 timescale() { query < "$repo/tests/install/timescale.sql"; }
 # How many rows each of them holds up to the moment in $work/moment.
 rows_held() { query -v moment="$(cat "$work/moment")" < "$repo/tests/install/timescale_rows.sql"; }
+# Runs a script on a terminal that is lost, or whose user presses Ctrl-C, once it has stopped the
+# first container. It fails, and every container of PROJECT runs again when it has ended.
+cut_off() {
+  local how=$1 project=$2 down; shift 2
+  if python3 "$repo/tests/install/terminal.py" "$how" Stopped "$work/cut.log" "$@"; then cat "$work/cut.log"; fail "$1 was not stopped by the terminal's end ($how)"; fi
+  down=$(docker ps -a --filter "label=com.docker.compose.project=$project" --filter status=exited --filter status=created --format '{{.Names}} {{.Status}}')
+  [ -z "$down" ] || { cat "$work/cut.log"; fail "$1 $2 left containers down ($how): $down"; }
+}
 # The rows any table holds more than once, of which there is none.
 doubled() { query < "$repo/tests/install/doubled_rows.sql"; }
 # A backup, with what TimescaleDB held as it was made in $work/held: its jobs go on meanwhile, so
@@ -524,6 +532,10 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
 
   echo "== a restore keeps the files it replaces, and an operator's own certificate"
   ./backup.sh "$work/backups"
+  for how in drop interrupt; do
+    cut_off "$how" "$COMPOSE_PROJECT_NAME" ./backup.sh restore "$work"/backups/luxswirl-*
+    drive survives
+  done
   rm nginx/ssl/self-signed; own=$(cksum < nginx/ssl/privkey.pem)
   echo '# newer than the backup' >> nginx/conf.d/luxswirl.conf
   # As one stopped between dropping the old database and naming the new one leaves it, a minute on.
@@ -556,32 +568,69 @@ neighbours)
   sql() { docker exec "luxswirl_timescaledb$1" psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -tAc "$2"; }
   first_is() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "luxswirl_timescaledb$STACK_SUFFIX" "luxswirl_server$STACK_SUFFIX" "luxswirl_agent$STACK_SUFFIX"; sql "$STACK_SUFFIX" "SELECT id, display_name FROM checks"; }
   # The second's own names are in its .env alone, as a user's are.
-  volume() { ( cd "$work/second" && unset COMPOSE_PROJECT_NAME STACK_SUFFIX VOLUME_PREFIX HTTP_PORT && ./volume.sh "$@" ) > "$work/volume.log" 2>&1; }
+  as_second() { ( cd "$work/second" && unset COMPOSE_PROJECT_NAME STACK_SUFFIX VOLUME_PREFIX HTTP_PORT && "$@" ); }
+  volume() { as_second ./volume.sh "$@" > "$work/volume.log" 2>&1; }
   before=$(first_is)
+  # A service of the operator's own, which setup.sh knows nothing of, and data/ on another disk.
+  cat > "$work/second/compose.override.yml" <<EOF
+services:
+  beside:
+    image: nginx:1.31-alpine
+    container_name: luxswirl_beside_$second
+    profiles: [beside]
+    networks: [luxswirl-network]
+EOF
+  as_second docker compose --profile beside up -d --no-deps beside 2>/dev/null
+  beside_runs() { [ "$(docker inspect -f '{{.State.Running}}' "luxswirl_beside_$second")" = true ]; }
+  mv "$work/second/data" "$work/second/disk"; ln -s disk "$work/second/data"
   sql "_$second" "CREATE TABLE marked AS SELECT 'copied' AS word"
-  volume copy "$work/copy" || { cat "$work/volume.log"; fail "the volume could not be copied"; }
-  [ -z "$(find "$work/copy" -perm /077)" ] || fail "other users can read a copy"
-  volume try "$work/copy" && grep -q check_results "$work/volume.log" || { cat "$work/volume.log"; fail "the copy does not start"; }
+  copy="$work/copies/at 10:15"
+  for how in drop interrupt; do
+    as_second cut_off "$how" "luxswirl-$second" ./volume.sh copy "$copy"
+    [ -z "$(ls -A "$work/copies")" ] || fail "a copy that was cut off is left ($how)"
+  done
+  volume copy "$copy" || { cat "$work/volume.log"; fail "the volume could not be copied"; }
+  beside_runs || fail "the copy left the operator's own service down"
+  tar -tf "$copy/files.tar" > "$work/files"; grep -qx data/agent/ "$work/files" || fail "the copy holds nothing of data/, which is a link"
+  [ -z "$(find "$copy" -perm /077)" ] || fail "other users can read a copy"
+  volume try "$copy" && grep -q check_results "$work/volume.log" || { cat "$work/volume.log"; fail "the copy does not start"; }
   sql "_$second" "UPDATE marked SET word = 'changed'"
   volume_refuses() { local why=$1; shift; if volume "$@"; then fail "volume.sh $why"; fi; [ "$(sql "_$second" 'SELECT word FROM marked')" = changed ] || fail "volume.sh $why, and changed the database"; }
-  volume_refuses "wrote over a copy" copy "$work/copy"
-  cp -r "$work/copy" "$work/bad"; echo more >> "$work/bad/db_data.tar"
+  volume_refuses "wrote over a copy" copy "$copy"
+  volume_refuses "wrote a copy into what it copies" copy "$work/second/data/copy"
+  # A disk with nothing left, as both this machine and a container see it.
+  mkdir "$work/full"
+  printf '#!/bin/sh\necho "disk 1 1 1 100%% /"\n' > "$work/full/df"
+  printf '#!/bin/sh\ncase "$*" in *"df -Pk"*) exec df;; esac\nexec %s "$@"\n' "$(command -v docker)" > "$work/full/docker"
+  chmod +x "$work/full/df" "$work/full/docker"
+  running=$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_server_$second")
+  for step in copy try restore; do
+    to=$copy; [ "$step" != copy ] || to=$work/copies/none
+    PATH="$work/full:$PATH" volume_refuses "did not look for room ($step)" "$step" "$to"
+    grep -q 'not enough room' "$work/volume.log" || { cat "$work/volume.log"; fail "volume.sh did not say that there is no room ($step)"; }
+  done
+  [ "$running" = "$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_server_$second")" ] || fail "volume.sh stopped LuxSwirl before it looked for room"
+  cp -r "$copy" "$work/bad"; echo more >> "$work/bad/db_data.tar"
   volume_refuses "restored a damaged copy" restore "$work/bad"
   # The first's settings, as in a copy of the first.
-  cp "$work/copy/db_data.tar" "$work/bad/"; cat "$work/luxswirl/.env" > "$work/bad/env"
-  ( cd "$work/bad" && for f in db_data.tar files.tar env; do cksum "$f"; done > checksums )
+  cp "$copy/db_data.tar" "$work/bad/"; cat "$work/luxswirl/.env" > "$work/bad/env"
+  ( cd "$work/bad" && for f in db_data.tar files.tar env volume.sh; do cksum "$f"; done > checksums )
   volume_refuses "restored another install's copy" restore "$work/bad"
   docker run -d --rm --name "luxswirl-holder-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" -v "luxswirl_${second}_db_data:/held" nginx:1.31-alpine >/dev/null
-  volume_refuses "restored into a volume in use" restore "$work/copy"
+  volume_refuses "restored into a volume in use" restore "$copy"
   volume_refuses "copied a volume in use" copy "$work/other"
   docker rm -f "luxswirl-holder-$run" >/dev/null
   # Killed, so not shut down.
   docker kill "luxswirl_timescaledb_$second" >/dev/null
-  if volume restore "$work/copy"; then fail "volume.sh replaced a database that was not shut down"; fi
+  if volume restore "$copy"; then fail "volume.sh replaced a database that was not shut down"; fi
   grep -q 'not shut down cleanly' "$work/volume.log" || { cat "$work/volume.log"; fail "volume.sh did not say why it stopped"; }
   docker start "luxswirl_timescaledb_$second" >/dev/null
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_timescaledb_$second)\" = healthy ]; do sleep 1; done"
-  volume restore "$work/copy" || { tail -20 "$work/volume.log"; fail "the copy could not be put back"; }
+  echo '# newer than the copy' >> "$work/second/nginx/nginx.conf"
+  # By the copy's own script, as on a release that has none.
+  as_second "$copy/volume.sh" restore "$copy" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy could not be put back"; }
+  grep -q 'newer than the copy' "$work"/second/nginx/before-restore-*/nginx.conf || fail "a restore kept no copy of nginx.conf"
+  beside_runs || fail "the restore left the operator's own service down"
   [ "$(sql "_$second" 'SELECT word FROM marked')" = copied ] || fail "the copy was not put back"
   docker inspect -f '{{.State.Health.Status}}' "luxswirl_server_$second" | grep -qx healthy || fail "the second server is not running on its copy"
   [ -z "$(docker ps -aq --filter "name=luxswirl_agent_$second")" ] || fail "an agent was started where there was none"

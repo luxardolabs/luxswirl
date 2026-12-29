@@ -23,11 +23,14 @@ Dropping the volume **permanently deletes every check, result, user and setting.
 In the install's directory (`/opt/luxswirl` in these guides):
 
 ```bash
-./backup.sh                                # skip only if you need none of it
-docker compose down
-docker volume rm "luxswirl_$(sed -n 's/^VOLUME_PREFIX=//p' .env)db_data"
-./setup.sh
+sudo ./backup.sh &&                        # skip only if you need none of it
+  sudo docker compose down &&
+  prefix=$(sudo sed -n 's/^VOLUME_PREFIX=//p' .env) &&
+  sudo docker volume rm "luxswirl_${prefix}db_data" &&
+  sudo ./setup.sh
 ```
+
+Each step runs only if the one before it worked, so nothing is deleted without a backup, or when `.env` cannot be read.
 
 The volume's name is made from this install's own `.env`, so another LuxSwirl on the machine (`--name`) keeps its database. `setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token.
 

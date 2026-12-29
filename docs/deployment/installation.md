@@ -781,9 +781,11 @@ sudo ./volume.sh copy /var/backups/luxswirl-volume
 sudo ./volume.sh try /var/backups/luxswirl-volume
 ```
 
-`copy` stops LuxSwirl, copies the volume, `.env`, `data/` (the bundled agent's credentials) and `nginx/` (its site and certificate) into a new directory, and starts LuxSwirl again. Agents keep their results meanwhile, and send them when it is back. Keep the copy private, and take it off this machine. A certificate in a `--ssl-dir` outside `nginx/` is not in it.
+`copy` stops LuxSwirl, copies the volume, `.env`, `data/` (the bundled agent's credentials) and `nginx/` (its site and certificate) into a new directory, and starts LuxSwirl again. Agents keep their results meanwhile, and send them when it is back. Cut off by Ctrl-C or a lost connection, it removes what it wrote and starts LuxSwirl again. Keep the copy private, and take it off this machine. A certificate in a `--ssl-dir` outside `nginx/` is not in it.
 
 `try` starts the copy on its own, beside the running LuxSwirl and without touching it. The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed.
+
+Both need room: `copy` where it writes, and `try` where Docker keeps its volumes (`/var/lib/docker` on most machines), since it unpacks the whole database a second time and removes it when it ends. Each needs the size of the database and 1 GB more, and is refused before it starts where there is less.
 
 **Put it back.** This replaces the database that is there:
 
@@ -792,7 +794,7 @@ cd /opt/luxswirl
 sudo ./volume.sh restore /var/backups/luxswirl-volume
 ```
 
-It goes back on the release it was made with, and with that install's password and key; anything else is refused before it changes anything, as is a damaged copy. `.env` stays as it is, and nginx's files as they were are kept in `nginx/before-restore-<time>/`. The database that is there has to shut down cleanly first. For one that cannot start any more, `volume.sh` says what to do.
+It goes back on the release it was made with, and with that install's password and key; anything else is refused before it changes anything, as is a damaged copy. `.env` stays as it is, and nginx's files as they were are kept in `nginx/before-restore-<time>/`. What ran before runs again, services of your own `compose.override.yml` too. If the restore is cut off once it has begun to replace the database, by a lost connection for one, LuxSwirl stays down until you run the same restore again: it then finds everything stopped, so it starts LuxSwirl and names the containers it left down. The database that is there has to shut down cleanly first. For one that cannot start any more, `volume.sh` says what to do.
 
 **On a new machine**, with the copy brought to it:
 
@@ -802,8 +804,10 @@ cd /opt/luxswirl
 sudo git checkout v<the copy's version>        # TAG in the copy's env file
 sudo cp /var/backups/luxswirl-volume/env .env
 sudo ./setup.sh
-sudo ./volume.sh restore /var/backups/luxswirl-volume
+sudo /var/backups/luxswirl-volume/volume.sh restore /var/backups/luxswirl-volume
 ```
+
+The last line runs the script the copy holds, on the install in the directory you are in, so it does not matter whether that release has a `volume.sh` of its own.
 
 **An atomic snapshot** is taken with your disk's own tools, of the directory this prints:
 

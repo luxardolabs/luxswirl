@@ -1,0 +1,39 @@
+"""Runs a command on a terminal of its own, and ends it as a user does.
+
+terminal.py drop|interrupt TEXT LOG COMMAND...
+
+Once the command has printed TEXT, `drop` takes the terminal away, as a lost ssh connection does,
+and `interrupt` presses Ctrl-C, and twice more while the command is ending. What it printed goes to
+LOG, and its exit code is this one's.
+"""
+
+import os
+import pty
+import sys
+import time
+
+how, text, log, *command = sys.argv[1:]
+child, terminal = pty.fork()
+if child == 0:
+    os.execvp(command[0], command)
+os.set_blocking(terminal, False)
+printed, presses, press_at = b"", 0, 0.0
+while True:
+    try:
+        printed += os.read(terminal, 65536)
+    except BlockingIOError:
+        time.sleep(0.05)
+    except OSError:
+        # The command has ended, and its side of the terminal is closed.
+        break
+    if text.encode() not in printed:
+        continue
+    if how == "drop":
+        break
+    if presses < 3 and time.monotonic() >= press_at:
+        os.write(terminal, b"\x03")
+        presses, press_at = presses + 1, time.monotonic() + 2
+os.close(terminal)
+with open(log, "wb") as kept:
+    kept.write(printed)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) % 256)
