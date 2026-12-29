@@ -387,7 +387,11 @@ class MCPAuditCoreService:
         if found is None:
             return None
         call, username, token_name = found
-        arguments = await asyncio.to_thread(masked_arguments, call.arguments or {})
+        # Cut first: a row from before rows had a budget can be a MiB, and masking one
+        # takes seconds of a thread name lookups share, with this transaction open.
+        arguments = await asyncio.to_thread(
+            lambda: masked_arguments(within_row(call.arguments or {}))
+        )
         error = call.error_message
         kept = _kept(error) if error else None
         return _row(call, username, token_name, arguments, kept)
