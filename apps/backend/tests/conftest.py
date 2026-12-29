@@ -228,7 +228,7 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/profile/api_activity.html": 1,
     "app/templates/web/partials/profile/api_tokens.html": 2,
     "app/templates/web/partials/public_check_card.html": 5,
-    "app/templates/web/partials/public_group.html": 4,
+    "app/templates/web/partials/public_group.html": 2,
     "app/templates/web/partials/settings/api_activity_call_panel.html": 5,
     "app/templates/web/partials/settings/database_health.html": 1,
     "app/templates/web/partials/settings/metrics_card.html": 1,

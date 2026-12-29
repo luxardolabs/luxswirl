@@ -409,7 +409,14 @@ async def test_a_process_answers_as_the_agent_does(
                 )
             )
         assert isinstance(result, dict)
-        for field in ("latency_ms", "check_id", "target"):
+        # What a result says of the answer's time and size is each answer's own.
+        for field in (
+            "latency_ms",
+            "check_id",
+            "target",
+            "http_response_time_ms",
+            "metrics",
+        ):
             del result[field]
         results.append(result)
 
