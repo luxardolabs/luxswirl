@@ -12,7 +12,7 @@ required = true
 
 [target.enums]
 declared = [
-  "AgentApprovalStatus", "AgentStatus", "AlertTriggerType", "AlertingFinding", "ApiTokenAccess",
+  "AgentApprovalStatus", "AgentRunState", "AgentStatus","AlertTriggerType", "AlertingFinding", "ApiTokenAccess",
   "ArtifactContentType", "AuditOutcome", "AuditSurface", "AssignmentMode", "BulkCheckOutcome",
   "AlertNews", "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckRunStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
