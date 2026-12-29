@@ -8,11 +8,18 @@
 The resource axis LuxPM and LuxWX add (project / station pin within a tenant) has no
 counterpart in LuxSwirl, which serves one organisation. Scopes only narrow: a scope
 never lets a user do what their role does not.
+
+A prompt and a resource pass the same gate, once for every tool they stand on.
 """
 
 from app.core.authorization import scope_grants
 from app.mcp.authorization.errors import AuthorizationError
-from app.mcp.authorization.registry import get_gate, is_meta_tool
+from app.mcp.authorization.registry import (
+    PROMPT_TOOLS,
+    RESOURCE_TOOLS,
+    get_gate,
+    is_meta_tool,
+)
 from app.models.enum_model import MCPDenialCode, UserRole
 from app.schemas.api_token_schema import ApiPrincipal
 
@@ -53,6 +60,36 @@ def authorize_tool_call(*, principal: ApiPrincipal, tool_name: str) -> None:
     # 2. Capability.
     for scope in gate.scopes:
         require_tool_scope(principal, tool_name, scope)
+
+
+def authorize_prompt(*, principal: ApiPrincipal, name: str) -> None:
+    """Authorize a prompt: every tool it tells the assistant to call."""
+    _authorize_tools(principal, "prompt", name, PROMPT_TOOLS.get(name))
+
+
+def authorize_resource(*, principal: ApiPrincipal, name: str) -> None:
+    """Authorize reading a resource: the tool whose answer it is."""
+    _authorize_tools(principal, "resource", name, RESOURCE_TOOLS.get(name))
+
+
+def _authorize_tools(
+    principal: ApiPrincipal, kind: str, name: str, tools: tuple[str, ...] | None
+) -> None:
+    if not tools:
+        # Unregistered == denied, as for a tool.
+        raise AuthorizationError(MCPDenialCode.UNKNOWN_TOOL, f"Unknown {kind}: {name}")
+    for tool_name in tools:
+        authorize_tool_call(principal=principal, tool_name=tool_name)
+
+
+def may_use_prompt(principal: ApiPrincipal, name: str) -> bool:
+    """Whether `principal` is offered the prompt."""
+    return all(may_call(principal, tool) for tool in PROMPT_TOOLS.get(name, ("",)))
+
+
+def may_read_resource(principal: ApiPrincipal, name: str) -> bool:
+    """Whether `principal` is offered the resource."""
+    return all(may_call(principal, tool) for tool in RESOURCE_TOOLS.get(name, ("",)))
 
 
 def require_tool_scope(principal: ApiPrincipal, tool_name: str, scope: str) -> None:

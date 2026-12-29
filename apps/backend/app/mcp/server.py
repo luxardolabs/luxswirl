@@ -25,6 +25,10 @@ Ported from LuxWX's app/mcp/server.py (itself LuxPM's), with these adaptations:
    audit, without limit. A call cancelled before its
    audit row is written (the server stopping) still writes one, shielded, with its
    arguments counted rather than kept.
+7. A prompt and a resource (app/mcp/prompts.py, resources.py) are answered as a tool
+   call is: gated by the tools they stand on, within the same budget, and audited as
+   `prompt:<name>` and `resource:<name>`. The protocol has no failed result for them,
+   so a refusal is a JSON-RPC error.
 
 TRANSACTION OWNERSHIP: no session is held across a request. Authentication, before
 the body is read and again after it, stamps the token's `last_used_at` in its own
@@ -37,18 +41,35 @@ never commit. The streamable-HTTP GET (a server-to-client event stream) and DELE
 import logging
 import time
 from collections import Counter
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 from uuid import UUID
 
 import anyio
+from mcp import McpError
 from mcp.server import Server
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.shared import session as sdk_session
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import (
+    INTERNAL_ERROR,
+    INVALID_PARAMS,
+    INVALID_REQUEST,
+    CallToolResult,
+    ErrorData,
+    GetPromptResult,
+    Prompt,
+    PromptMessage,
+    Resource,
+    ResourceTemplate,
+    TextContent,
+    Tool,
+)
+from pydantic import AnyUrl
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.status import WS_1008_POLICY_VIOLATION
+from starlette.status import HTTP_404_NOT_FOUND, WS_1008_POLICY_VIOLATION
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
@@ -59,7 +80,15 @@ from app.core.described_arguments import shown_name
 from app.core.exceptions import LuxSwirlException, TokenScopeException
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
 from app.db import worker_session
-from app.mcp.authorization import AuthorizationError, authorize_tool_call, may_call
+from app.mcp.authorization import (
+    AuthorizationError,
+    authorize_prompt,
+    authorize_resource,
+    authorize_tool_call,
+    may_call,
+    may_read_resource,
+    may_use_prompt,
+)
 from app.mcp.authorization.registry import is_meta_tool
 from app.mcp.context import (
     get_origin,
@@ -69,6 +98,8 @@ from app.mcp.context import (
     set_origin,
     set_principal,
 )
+from app.mcp.prompts import ALL_PROMPTS, WRITERS
+from app.mcp.resources import RESOURCES, TEMPLATES, reading
 from app.mcp.tools import ALL_TOOLS, HANDLERS, ToolAnswer, ToolError, ToolHandler
 from app.mcp.validators import MCPValidationError
 from app.models.enum_model import MCPDenialCode
@@ -121,7 +152,10 @@ _INSTRUCTIONS = (
     "LuxSwirl monitors hosts and services: its agents run checks and report to this "
     "server. Call whoami first: it says what this token may do. The same operations "
     f"are a REST API on this server's own host, under {ADMIN_API_PREFIX}, with this "
-    "same API token; whoami gives the address of its OpenAPI document."
+    "same API token; whoami gives the address of its OpenAPI document. The prompts are "
+    "ready-made questions for the person, and the resources documents to attach: "
+    "luxswirl://fleet-health, luxswirl://checks/{check_id} and "
+    "luxswirl://status-pages/{status_page_id}."
 )
 
 mcp_server = Server("luxswirl", instructions=_INSTRUCTIONS)
@@ -129,6 +163,17 @@ mcp_server = Server("luxswirl", instructions=_INSTRUCTIONS)
 # What each tool's arguments are: the audit keeps no value a schema does not name. A
 # name no tool has names no argument.
 _INPUT_SCHEMAS = {tool.name: tool.inputSchema for tool in ALL_TOOLS}
+# Each prompt's arguments in the same form: all are text.
+_PROMPT_SCHEMAS: dict[str, dict[str, Any]] = {
+    prompt.name: {
+        "properties": {
+            argument.name: {"type": "string"} for argument in prompt.arguments or ()
+        }
+    }
+    for prompt in ALL_PROMPTS
+}
+# The protocol's own code for a resource that is not there.
+_RESOURCE_NOT_FOUND = -32002
 
 
 @mcp_server.list_tools()
@@ -157,12 +202,16 @@ def _error_result(message: str) -> CallToolResult:
 
 
 class _ToolFailed(Exception):
-    """A tool call's failure, carrying what the agent reads and what the audit keeps."""
+    """A call's failure, carrying what the agent reads, what the audit keeps, and the
+    JSON-RPC code a prompt or resource, which has no failed result, is refused with."""
 
-    def __init__(self, reply: str, error_message: str) -> None:
+    def __init__(
+        self, reply: str, error_message: str, code: int = INVALID_PARAMS
+    ) -> None:
         super().__init__(error_message)
         self.reply = reply
         self.error_message = error_message
+        self.code = code
 
 
 @mcp_server.call_tool(validate_input=False)
@@ -180,53 +229,163 @@ async def call_tool(
     `CallToolResult(isError=True)`, NOT a bare content list, so the audit trail and the
     client agree on what failed.
     """
-    start = time.monotonic()
-    success = True
-    error_message: str | None = None
-    denial_code: MCPDenialCode | None = None
-    # Map at the write: the SDK dictates this handler's `name` param (protocol
-    # contract); mcp tool_name is the column it lands in.
-    tool_name = name
-    principal = get_principal()
+    schema = _INPUT_SCHEMAS.get(name, {})
 
-    try:
-        if principal is None:
-            raise RuntimeError("principal missing from MCP context")
-        authorize_tool_call(principal=principal, tool_name=tool_name)
+    async def run(principal: ApiPrincipal) -> ToolAnswer:
+        authorize_tool_call(principal=principal, tool_name=name)
         # Looked up AFTER authorization so an unregistered/unauthorized name is answered
         # by the gate, not by a "no such tool" that would confirm what does exist.
         handler = HANDLERS.get(name)
         if handler is None:
             raise RuntimeError(f"Tool {name} is registered but has no handler")
-        _refuse_unknown_arguments(name, arguments)
+        _refuse_unknown_arguments(name, arguments, schema)
         return await _run(handler, arguments)
+
+    try:
+        return await _answered(name, arguments, schema, run)
+    except _ToolFailed as exc:
+        return _error_result(exc.reply)
+
+
+async def _answered[T](
+    tool_name: str,
+    arguments: dict[str, Any],
+    schema: Mapping[str, Any],
+    run: Callable[[ApiPrincipal], Awaitable[T]],
+) -> T:
+    """What `run` answers the caller, audited as `tool_name` however it ends.
+
+    `run` authorizes the call before anything else. Every failure leaves as a
+    `_ToolFailed`, so none carries its own text to the agent.
+    """
+    start = time.monotonic()
+    success = True
+    error_message: str | None = None
+    denial_code: MCPDenialCode | None = None
+    principal = get_principal()
+
+    try:
+        if principal is None:
+            raise RuntimeError("principal missing from MCP context")
+        return await run(principal)
     except AuthorizationError as exc:
         success = False
         error_message = f"{exc.code}: {exc.message}"
         denial_code = exc.code
         logger.info(
             "MCP authorization denied",
-            extra={"tool": name, "code": str(exc.code), "required": exc.required_scope},
+            extra={
+                "tool": tool_name,
+                "code": str(exc.code),
+                "required": exc.required_scope,
+            },
         )
-        return _error_result(f"FORBIDDEN: {exc.message}")
+        raise _ToolFailed(
+            f"FORBIDDEN: {exc.message}", error_message, INVALID_REQUEST
+        ) from exc
     except _ToolFailed as exc:
         success = False
         error_message = exc.error_message
-        return _error_result(exc.reply)
+        raise
     except Exception as exc:
         success = False
         error_message = type(exc).__name__
-        logger.exception("MCP tool error", extra={"tool": name})
-        return _error_result(_INTERNAL_ERROR)
+        logger.exception("MCP tool error", extra={"tool": tool_name})
+        raise _ToolFailed(_INTERNAL_ERROR, error_message, INTERNAL_ERROR) from exc
     finally:
-        await _audit(tool_name, arguments, success, error_message, denial_code, start)
+        await _audit(
+            tool_name, arguments, schema, success, error_message, denial_code, start
+        )
 
 
-def _refuse_unknown_arguments(tool_name: str, arguments: dict[str, Any]) -> None:
+@mcp_server.list_prompts()
+async def list_prompts() -> list[Prompt]:
+    """The prompts whose every tool this token may call; none with no auth context."""
+    principal = get_principal()
+    if principal is None:
+        return []
+    return [prompt for prompt in ALL_PROMPTS if may_use_prompt(principal, prompt.name)]
+
+
+@mcp_server.get_prompt()
+async def get_prompt(name: str, arguments: dict[str, str] | None) -> GetPromptResult:
+    """The prompt's text, written for the arguments the person gave."""
+    given = arguments or {}
+    schema = _PROMPT_SCHEMAS.get(name, {})
+
+    async def run(principal: ApiPrincipal) -> GetPromptResult:
+        authorize_prompt(principal=principal, name=name)
+        _refuse_unknown_arguments(name, given, schema)
+        try:
+            text = WRITERS[name](given)
+        except MCPValidationError as exc:
+            raise _ToolFailed(f"Error: {exc}", str(exc)) from exc
+        return GetPromptResult(
+            messages=[
+                PromptMessage(role="user", content=TextContent(type="text", text=text))
+            ]
+        )
+
+    try:
+        return await _answered(f"prompt:{name}", given, schema, run)
+    except _ToolFailed as exc:
+        raise McpError(ErrorData(code=exc.code, message=exc.reply)) from exc
+
+
+@mcp_server.list_resources()
+async def list_resources() -> list[Resource]:
+    """The resources with one address that this token may read."""
+    principal = get_principal()
+    if principal is None:
+        return []
+    return [
+        resource
+        for name, resource in RESOURCES.items()
+        if may_read_resource(principal, name)
+    ]
+
+
+@mcp_server.list_resource_templates()
+async def list_resource_templates() -> list[ResourceTemplate]:
+    """The resources read by an id that this token may read."""
+    principal = get_principal()
+    if principal is None:
+        return []
+    return [
+        template
+        for name, template in TEMPLATES.items()
+        if may_read_resource(principal, name)
+    ]
+
+
+@mcp_server.read_resource()
+async def read_resource(uri: AnyUrl) -> Iterable[ReadResourceContents]:
+    """The document at `uri`: what the tool it stands on answers this token."""
+    asked = reading(str(uri))
+
+    async def run(principal: ApiPrincipal) -> ToolAnswer:
+        authorize_resource(principal=principal, name=asked.name)
+        return await _run(asked.reader, asked.arguments)
+
+    try:
+        answer = await _answered(
+            f"resource:{asked.name}", asked.arguments, asked.schema, run
+        )
+    except _ToolFailed as exc:
+        raise McpError(ErrorData(code=exc.code, message=exc.reply)) from exc
+    return [
+        ReadResourceContents(content=part.text, mime_type="application/json")
+        for part in answer
+        if isinstance(part, TextContent)
+    ]
+
+
+def _refuse_unknown_arguments(
+    tool_name: str, arguments: Mapping[str, Any], schema: Mapping[str, Any]
+) -> None:
     """Refuse a call holding an argument its tool's input schema does not name, before
     the handler runs: a handler reads only the arguments it knows, so one misnamed or
     misplaced would be dropped, and the call answered as if it had been followed."""
-    schema = _INPUT_SCHEMAS[tool_name]
     known = schema.get("properties", {})
     unknown = [name for name in arguments if name not in known]
     if not unknown:
@@ -262,12 +421,18 @@ async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> ToolAnswer:
     except LuxSwirlException as exc:
         # The core's own refusals (not found, invalid, not allowed, a target the SSRF
         # protection blocks, a script the AST validation refuses): written for users.
-        raise _ToolFailed(f"Error: {exc.message}", exc.message) from exc
+        gone = exc.status_code == HTTP_404_NOT_FOUND
+        raise _ToolFailed(
+            f"Error: {exc.message}",
+            exc.message,
+            _RESOURCE_NOT_FOUND if gone else INVALID_PARAMS,
+        ) from exc
 
 
 async def _audit(
     tool_name: str,
     arguments: dict[str, Any],
+    schema: Mapping[str, Any],
     success: bool,
     error_message: str | None,
     denial_code: MCPDenialCode | None,
@@ -289,7 +454,7 @@ async def _audit(
                 principal=principal,
                 tool_name=tool_name,
                 arguments=arguments,
-                input_schema=_INPUT_SCHEMAS.get(tool_name, {}),
+                input_schema=schema,
                 success=success,
                 error_message=error_message,
                 duration_ms=int((time.monotonic() - start) * 1000),

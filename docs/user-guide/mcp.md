@@ -150,6 +150,31 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 ⚠ marks a tool that deletes something, ends access or replaces a secret. It tells the client so (`destructiveHint`), and most clients then ask their person first. That is the client's choice: what stops an agent is its token's access.
 
+### Prompts
+
+A client lists these for its person to pick (in Claude Code, type `/` and the server's name). Each is a ready-made question that has the assistant call the right tools in the right order. It reads nothing by itself, and is offered to a token that may call every tool it names.
+
+| Prompt                | Takes              | Role   | Asks                                                                                                                   |
+| --------------------- | ------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `triage_outage`       | `check` (optional) | any    | What is down, since when and why, and whether anybody was told: `fleet_health`, `what_happened`, then `explain_alerts` |
+| `morning_report`      | `hours` (24)       | any    | What broke overnight, what still needs a look, and whether the next outage would be told                               |
+| `why_was_nobody_told` | `check` (optional) | any    | What kept an outage's notification from going out, and the smallest change that puts it right                          |
+| `set_up_email_alerts` |                    | editor | An email provider, a test message and the alerts that use it, asking before each change                                |
+
+Each needs `checks:read`, `agents:read`, `alerts:read` and `notifications:read`, and the last also needs `alerts:write` and `notifications:write`. A **Read only** token has what the first three need, and a **Read and write** one of an editor all four.
+
+### Resources
+
+Documents a client can attach to a conversation, each the JSON its tool answers, under the same scope and role:
+
+| Address                                    | Tool              | What it is                                                     |
+| ------------------------------------------ | ----------------- | -------------------------------------------------------------- |
+| `luxswirl://fleet-health`                  | `fleet_health`    | What needs a look now                                          |
+| `luxswirl://checks/{check_id}`             | `get_check`       | One check: its settings, its health, its success rate          |
+| `luxswirl://status-pages/{status_page_id}` | `get_status_page` | One status page: its settings, its items, the address it is at |
+
+The last two are templates: a client fills in the id, which `list_checks` and `list_status_pages` give.
+
 ### What it holds to
 
 - **The same rules as the admin API.** A tool takes the same body as its route, under the same role and scope. A viewer reads a check's target, connection string and nameserver as their scheme, host and port alone, and free text with its credentials masked ([Admin API](admin-api.md#checks)).
@@ -198,7 +223,7 @@ A call with no accepted token gets `401` with a `WWW-Authenticate: Bearer` chall
 
 ## Audit log
 
-Every call is recorded, whether it succeeded, failed or was refused: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a call over 64 KiB kept in part with a count of what was left out, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
+Every call is recorded, whether it succeeded, failed or was refused, a prompt taken (`prompt:triage_outage`) and a resource read (`resource:check`) among them: the tool, the user and token, the arguments with every credential masked, keys included (a check's address by its scheme, host and port alone and any other URL by its scheme and host, a string over 4 KiB cut with its length noted, a call over 64 KiB kept in part with a count of what was left out, a synthetic script by its size alone; an argument the tool does not have, or one sent in a form it does not take, such as a list sent as text, by its name and size alone), the outcome, why it was refused, how long it took, and the caller's address and client name. Calls are kept 90 days.
 
 | Where                                                  | Who        | What it shows                                                                                                                                                                         |
 | ------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

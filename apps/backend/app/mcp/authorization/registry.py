@@ -208,6 +208,42 @@ REGISTRY: dict[str, ToolGate] = {
 }
 
 
+# What a client lists for its person: each prompt and resource with every tool it needs.
+# One is offered, and answered, to a token that may call all of them, so neither opens
+# anything a tool call does not. One with no entry here is denied.
+PROMPT_TOOLS: dict[str, tuple[str, ...]] = {
+    "morning_report": ("what_happened", "fleet_health", "alerting_health"),
+    "set_up_email_alerts": (
+        "alerting_health",
+        "list_notification_provider_types",
+        "list_notification_providers",
+        "create_notification_provider",
+        "test_notification_provider",
+        "list_alerts",
+        "add_starter_alerts",
+        "set_alert_providers",
+    ),
+    "triage_outage": (
+        "fleet_health",
+        "what_happened",
+        "explain_alerts",
+        "list_checks",
+    ),
+    "why_was_nobody_told": (
+        "what_happened",
+        "explain_alerts",
+        "list_notification_logs",
+        "alerting_health",
+        "list_checks",
+    ),
+}
+RESOURCE_TOOLS: dict[str, tuple[str, ...]] = {
+    "check": ("get_check",),
+    "fleet_health": ("fleet_health",),
+    "status_page": ("get_status_page",),
+}
+
+
 def get_gate(tool_name: str) -> ToolGate | None:
     """Return the gate for a tool, or None if unregistered (which the gate treats as DENY)."""
     return REGISTRY.get(tool_name)
