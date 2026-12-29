@@ -20,6 +20,7 @@ from app.models.outage_acknowledgement_model import OutageAcknowledgement
 from app.schemas.auth_schema import CurrentUserDTO
 from app.schemas.insight_schema import WhatHappened
 from app.services.core.insight_core_service import InsightCoreService
+from app.services.views import outages_view_service
 from app.services.views.outages_view_service import OutagesViewService, kept_lists
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.outages import MINUTE, outage
@@ -116,6 +117,20 @@ async def test_it_lists_what_was_down(db: AsyncSession, role: str) -> None:
     assert "&lt;b&gt;refused" in rows[0] and "<b>refused" not in rows[0]
     assert "1 going on now, 2 in all" in page.text
     assert f'hx-get="{LIST}?hours=24"' in page.text
+
+
+async def test_it_says_when_it_lists_the_newest_alone(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        assert "are listed" not in (await http.get(LIST)).text
+        kept_lists.clear()
+        monkeypatch.setattr(outages_view_service, "MAX_OUTAGES", 1)
+        cut = (await http.get(LIST)).text
+    assert "1 going on now, 2 in all." in cut
+    assert "The newest 1 are listed." in cut
+    assert "was down" not in cut
 
 
 async def test_nothing_was_down(db: AsyncSession) -> None:
