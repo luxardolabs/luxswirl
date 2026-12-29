@@ -601,7 +601,8 @@ EOF
   # A disk with nothing left, as both this machine and a container see it.
   mkdir "$work/full"
   printf '#!/bin/sh\necho "disk 1 1 1 100%% /"\n' > "$work/full/df"
-  printf '#!/bin/sh\ncase "$*" in *"df -Pk"*) exec df;; esac\nexec %s "$@"\n' "$(command -v docker)" > "$work/full/docker"
+  # Off the PATH before it goes on: the docker here may itself be a script that looks for the next one.
+  printf '#!/bin/sh\ncase "$*" in *"df -Pk"*) exec df;; esac\nPATH=${PATH#%s:}\nexec docker "$@"\n' "$work/full" > "$work/full/docker"
   chmod +x "$work/full/df" "$work/full/docker"
   running=$(docker inspect -f '{{.State.StartedAt}}' "luxswirl_server_$second")
   for step in copy try restore; do
