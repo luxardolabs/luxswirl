@@ -2540,8 +2540,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:427",
-            "apps/backend/app/main.py:461"
+            "apps/backend/app/main.py:430",
+            "apps/backend/app/main.py:464"
           ],
           "fix": "",
           "example": ""
@@ -2814,7 +2814,7 @@
         "XPASS": 0,
         "INERT": 25
       },
-      "unrendered_bodies": 175
+      "unrendered_bodies": 167
     },
     {
       "kind": "collector",
@@ -4384,6 +4384,6 @@
     "XPASS": 0,
     "INERT": 46
   },
-  "commit": "fd4e7b476f86ac161adab967742c46d878562522",
-  "generated_at": "2026-12-29T00:36:33Z"
+  "commit": "19665631453f1d42b2cb027bf09a502d0303f7cb",
+  "generated_at": "2026-12-29T07:27:56Z"
 }
