@@ -561,17 +561,33 @@ start_front() {
   return 1
 }
 
+# ── the role the server signs in to the database as ──────────────────────────
+# DATABASE__URL is the database's superuser, who makes the server a role that is none and hands it
+# LuxSwirl's tables (compose.yml, luxswirl_migrate). An address of the operator's own is left as it is.
+app_url=$(value DATABASE__APP_URL)
+if [ -z "$app_url" ]; then
+  superuser=$(value DATABASE__URL)
+  case "${superuser%%\?*}" in
+    postgresql+asyncpg://luxswirl:*@timescaledb:5432/luxswirl|postgresql+asyncpg://luxswirl:*@timescaledb/luxswirl)
+      app_url="postgresql+asyncpg://luxswirl_app:$(random_hex 24)@${superuser##*@}";;
+  esac
+fi
+# In .env only once the role is there: compose would start the server as one the database has not got.
+[ -z "$app_url" ] || export DATABASE__APP_URL=$app_url
+keep_role() { [ -z "$app_url" ] || put DATABASE__APP_URL "$app_url"; }
+
 # ── migrate, then start ──────────────────────────────────────────────────────
 say "Preparing the database"
-# With no fixed address: the running server has it, on an upgrade.
-if ! message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1); then
+if ! message=$(docker compose run --rm luxswirl_migrate 2>&1); then
   # The version that ran is still there, unless its network was made again.
   if [ -n "$replaced" ] && [ -n "$was" ]; then
+    [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
     TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
   fi
   die "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:
 $(printf '%s\n' "$message" | tail -n 20)"
 fi
+keep_role
 put TAG "$version"
 say "Starting LuxSwirl $version"
 docker compose up -d --wait --wait-timeout 180 luxswirl_server
@@ -588,6 +604,7 @@ $message"
   fi
   cat "$before" > .env
   put TAG "$version"
+  keep_role
   keep_addresses
   docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 || :
   again=$(start_front) || die "nginx could not start on the new settings, nor on the ones before them, which are back in .env:

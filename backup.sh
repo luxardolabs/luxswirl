@@ -102,6 +102,12 @@ if [ "${1:-}" = restore ]; then
   trap failed EXIT
   docker compose stop luxswirl_server "$agent"
   new=luxswirl_restoring
+  # What the backup holds belongs to the server's role, which a new machine may not have yet. Its
+  # password and rights come with the migrations below.
+  for env in "$from/env" .env; do
+    role=$(value DATABASE__APP_URL "$env" | sed -nE 's#^[^:]*://([A-Za-z0-9_-]+):.*#\1#p')
+    [ -z "$role" ] || [ -n "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" ] || sql postgres "CREATE ROLE \"$role\""
+  done
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
   sql "$new" "DROP EXTENSION IF EXISTS timescaledb"
@@ -135,7 +141,7 @@ if [ "${1:-}" = restore ]; then
   done
   # Nothing to do where the backup is of this release's own schema.
   trap 'echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
-  message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
+  message=$(docker compose run --rm --no-deps luxswirl_migrate 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps "$agent"
   # nginx looks the server's address up once, when it starts.

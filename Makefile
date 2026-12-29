@@ -40,12 +40,12 @@ agent_BUILD_CONTEXT   ?= .
 # The deploy waits this long for every HEALTHCHECK.
 DEV_WAIT_TIMEOUT      ?= 180
 # Migrations run once per deploy, in a throwaway container of the new server image,
-# before anything restarts on it (no start migrates). alembic.ini sits in the backend
-# component, not at the repo-root build context, so the command names it.
-DEV_MIGRATE           := alembic -c /app/alembic.ini upgrade head
-DEV_MIGRATE_SERVICE   := luxswirl_server
-PROD_MIGRATE          := alembic -c /app/alembic.ini upgrade head
-PROD_MIGRATE_SERVICE  := luxswirl_server
+# before anything restarts on it (no start migrates): compose.yml's luxswirl_migrate, which
+# also makes the server's database role where the env file names one (DATABASE__APP_URL).
+DEV_MIGRATE           := python -m app.migrate
+DEV_MIGRATE_SERVICE   := luxswirl_migrate
+PROD_MIGRATE          := python -m app.migrate
+PROD_MIGRATE_SERVICE  := luxswirl_migrate
 # The tracked files prod-sync sends beside compose.yml: the ones a prod service bind-mounts, and
 # backup.sh, which the node's cron runs every night.
 PROD_FILES            := nginx/nginx.conf nginx/proxy.conf.template backup.sh
@@ -197,7 +197,7 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # install each other's build.
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent settings
+INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \
@@ -3365,7 +3365,7 @@ sandbox-up: ## Publish THIS commit (:sha-…), pin .env.sandbox to it, start the
 	@$(MAKE) --no-print-directory sandbox-pin TAG=sha-$(COMMIT)
 	@mkdir -p data/sandbox/server data/sandbox/agent
 	$(DC_SBX) up -d --wait timescaledb
-	$(DC_SBX) run --rm --no-deps -T luxswirl_server $(PROD_MIGRATE)
+	$(DC_SBX) run --rm --no-deps -T $(PROD_MIGRATE_SERVICE) $(PROD_MIGRATE)
 	$(DC_SBX) up -d
 	@echo "LuxSwirl $(VERSION) [sandbox] — login at https://localhost:9001 (dev untouched)"
 

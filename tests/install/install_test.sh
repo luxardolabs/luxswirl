@@ -16,6 +16,7 @@
 #   install_test.sh change       another domain, options that cannot work, an interrupted restore
 #   install_test.sh neighbours   a second LuxSwirl beside the first, its volume copied and put back, a move behind a proxy
 #   install_test.sh hostagent    the agent moved to the machine's own network, and back
+#   install_test.sh role         the server's own database role: an upgrade, a deploy, a rollback, an older backup
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
@@ -248,6 +249,30 @@ in_a_chunk() {
   [ "$(query -c "SELECT count(*) FROM timescaledb_information.chunks WHERE format('%I.%I', chunk_schema, chunk_name)::regclass = (SELECT tableoid FROM check_results ORDER BY timestamp DESC LIMIT 1)" </dev/null)" = 1 ] || fail "the newest result is in no chunk"
 }
 
+# Who the server is to its database, as the database sees it.
+signed_in() { query -c "SELECT string_agg(DISTINCT usename, ' ') FROM pg_stat_activity WHERE datname = 'luxswirl' AND client_addr IS NOT NULL AND backend_type = 'client backend'" </dev/null; }
+# The server signs in as a role that is no superuser, which is all its container knows of, and has
+# all of LuxSwirl's tables and TimescaleDB's policies. No password is in what was printed or logged.
+restricted() {
+  local who what word
+  who=$(signed_in)
+  [ "$who" = luxswirl_app ] || fail "$1: the server signs in to its database as '$who'"
+  what=$(query -c "SELECT concat_ws(' ', rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls) FROM pg_roles WHERE rolname = 'luxswirl_app'" </dev/null)
+  [ "$what" = "f f f f f" ] || fail "$1: the server's role may do more than it needs ($what)"
+  what=$(query -c "SELECT string_agg(c.relname, ' ') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('public', '_timescaledb_internal') AND c.relkind IN ('r', 'p', 'S', 'v') AND pg_get_userbyid(c.relowner) <> 'luxswirl_app' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')" </dev/null)
+  [ -z "$what" ] || fail "$1: these are not the server's own: $what"
+  what=$(query -c "SELECT string_agg(DISTINCT owner::text, ' ') FROM timescaledb_information.jobs WHERE job_id >= 1000" </dev/null)
+  [ "$what" = luxswirl_app ] || fail "$1: TimescaleDB runs the server's policies as '$what'"
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "luxswirl_server$STACK_SUFFIX" > "$work/server.env"
+  ! grep -qF "$(sed -n 's/^POSTGRES_PASSWORD=//p' "$work/luxswirl/.env")" "$work/server.env" || fail "$1: the server's container holds the superuser's password"
+  rm "$work/server.env"
+  ( cd "$work/luxswirl" && docker compose logs --no-log-prefix 2>&1 ) > "$work/all.log"
+  ! grep -q 'TimescaleDB setup step failed' "$work/all.log" || fail "$1: the server could not set TimescaleDB up as its role"
+  for word in $(sed -nE -e 's/^POSTGRES_PASSWORD=//p' -e 's#^DATABASE__APP_URL=[^:]*://[^:]*:([^@]*)@.*#\1#p' "$work/luxswirl/.env"); do
+    ! grep -lF "$word" "$work"/*.log || fail "$1: a password of the database's is in what was printed or logged"
+  done
+}
+
 # The address the server takes each client for, read from its access log.
 clients() {
   echo "== the server sees each client's address, and believes its front alone about it"
@@ -278,6 +303,7 @@ r.urlopen(r.Request("http://luxswirl_server:9000/health?by=neighbour", headers={
 case "$mode" in
 readme)
   install
+  restricted "as installed"
   echo "== browsers draw pages in the agent, for synthetic checks, and leave no process behind"
   ( cd "$work/luxswirl" && docker compose exec -T luxswirl_agent python - < tests/install/browser.py ) || fail "the agent's browser cannot draw a page, or left a process behind"
   echo "== a stop reaches the agent, which says its last word and ends in its time"
@@ -291,6 +317,7 @@ readme)
   grep -q "an operator's own line" "$work/luxswirl/nginx/conf.d/luxswirl.conf" || fail "the backup left out nginx's site"
   held_still
   drive survives
+  restricted "after a restore"
   in_a_chunk
   [ "$(query -c 'SELECT count(*) > 0 FROM pg_stat_statements' </dev/null)" = t ] || fail "the database does not count its statements"
   again
@@ -369,6 +396,7 @@ operate)
   grep -qx "TAG=$new" .env || fail "the upgrade did not write its version"
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the upgrade did not migrate"
   drive survives
+  restricted "after an upgrade"
 
   echo "== an upgrade has nginx's site of an earlier release name the port, and leaves an operator's own"
   site=nginx/conf.d/luxswirl.conf
@@ -463,7 +491,7 @@ change)
   # .env holds it now, and compose would take this one over what the steps below change.
   unset HTTP_PORT
   echo "== another domain: the names, the address and the certificate follow, nothing else does"
-  secrets() { grep -E '^(POSTGRES_PASSWORD|DATABASE__URL|SECURITY__)' .env; }
+  secrets() { grep -E '^(POSTGRES_PASSWORD|DATABASE__(APP_)?URL|SECURITY__)' .env; }
   before=$(secrets)
   ./setup.sh moved.example.com > "$work/moved.log" 2>&1
   [ "$before" = "$(secrets)" ] || fail "another domain changed the secrets"
@@ -754,6 +782,142 @@ hostagent)
   runs luxswirl_agent_standalone "deployed"
   cd /
   echo "PASS  the agent moves to the machine's own network and back, one at a time and the same agent"
+  ;;
+
+role)
+  # The last release whose server is its database's superuser, published, as its users have it.
+  earlier=2027.01.0 earlier_head=c5d81f3e7a24
+  as_new=(SERVER_IMAGE="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}" AGENT_IMAGE="${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}" TAG="${TAG:-$(cat "$repo/VERSION")}")
+  unset SERVER_IMAGE AGENT_IMAGE TAG
+  # Runs a script, or compose, of the version that is tested, with its images.
+  new() { env "${as_new[@]}" "$@"; }
+  git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
+  cd "$work/luxswirl"
+  # From where it was published, when this checkout was made without tags.
+  git rev-parse -q --verify "refs/tags/v$earlier" >/dev/null || git fetch -q https://github.com/luxardolabs/luxswirl tag "v$earlier"
+  git checkout -q "v$earlier"
+  ./setup.sh 127.0.0.1.example.com > "$work/first.log" 2>&1 || { tail -20 "$work/first.log"; fail "$earlier did not install"; }
+  domain=127.0.0.1.example.com
+  key=$(drive admin "$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)")
+  ./setup.sh agent "$key" >/dev/null 2>&1
+  drive check
+  [ "$(signed_in)" = luxswirl ] || fail "$earlier's server is no superuser, so this shows nothing"
+  ./backup.sh "$work/earlier" >/dev/null
+  policies() { query -c "SELECT job_id, proc_name, schedule_interval, config FROM timescaledb_information.jobs ORDER BY 1" </dev/null; }
+  # As `make prod-deploy` does: the migrations in their service, then the stack, and no setup.sh.
+  deploy() {
+    sed -i "s/^TAG=.*/${as_new[2]}/" .env
+    new docker compose run --rm --no-deps -T luxswirl_migrate python -m app.migrate > "$work/deploy.log" 2>&1 </dev/null || return 1
+    new docker compose up -d --wait --wait-timeout 180 >> "$work/deploy.log" 2>&1 && docker compose restart nginx 2>/dev/null
+  }
+
+  echo "== a deploy whose .env names no role works as before"
+  git checkout -q install-test
+  before=$(policies)
+  deploy || { tail -20 "$work/deploy.log"; fail "a deploy without the role did not start"; }
+  [ "$(signed_in)" = luxswirl ] || fail "a deploy that names no role changed whom the server signs in as"
+  drive survives
+
+  echo "== one that cannot make the role says so, and what ran goes on running"
+  cp .env "$work/env"
+  echo 'DATABASE__APP_URL=postgresql+asyncpg://luxswirl:x@timescaledb:5432/luxswirl' >> .env
+  if deploy; then fail "a deploy took the superuser for the server's own role"; fi
+  grep -q 'DATABASE__APP_URL and DATABASE__URL both name the role luxswirl' "$work/deploy.log" || { cat "$work/deploy.log"; fail "the deploy did not say what is wrong"; }
+  drive survives
+
+  echo "== with the role's address in it, the deploy makes the role"
+  cp "$work/env" .env
+  echo "DATABASE__APP_URL=postgresql+asyncpg://luxswirl_app:$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')@timescaledb:5432/luxswirl" >> .env
+  deploy || { tail -20 "$work/deploy.log"; fail "a deploy with the role did not start"; }
+  drive survives
+  restricted "after a deploy"
+  [ "$before" = "$(policies)" ] || fail "the role changed TimescaleDB's policies: $(diff <(echo "$before") <(policies))"
+
+  echo "== the server does its upkeep, and changes how long results are kept, as that role"
+  new docker compose exec -T luxswirl_server python - > "$work/upkeep.log" 2>&1 <<'PY' || { tail -20 "$work/upkeep.log"; fail "the server cannot do its upkeep"; }
+import asyncio
+
+from app.db.database import worker_session
+from app.services.core.database_maintenance_core_service import (
+    DatabaseMaintenanceCoreService as Maintenance,
+)
+from app.services.core.settings_core_service import SettingsCoreService
+from sqlalchemy import text
+
+
+async def main() -> None:
+    async with worker_session() as db:
+        await SettingsCoreService.set_setting(db, "database.retention_days", 45)
+    report = await Maintenance.run_cycle()
+    assert not report.failures, report.failures
+    done = await Maintenance.vacuum("check_results", full=True)
+    assert done.error is None, done.error
+    try:
+        async with worker_session() as db:
+            await db.execute(text("COPY (SELECT 1) TO PROGRAM 'true'"))
+    except Exception as refused:
+        assert "permission denied" in str(refused), refused
+    else:
+        raise AssertionError("the server ran a program on the database's machine")
+
+
+asyncio.run(main())
+PY
+  grep -q '"drop_after": "45 days"' <<< "$(policies)" || fail "how long results are kept did not change"
+
+  echo "== a backup of it goes back, onto a server that has no such role too"
+  ./backup.sh "$work/mine" >/dev/null
+  new ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go back"; }
+  drive survives
+  restricted "after a restore"
+  # As on a new machine, whose database never had the role.
+  docker compose down 2>/dev/null
+  docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
+  cp .env "$work/env"; sed -i '/^DATABASE__APP_URL=/d' .env
+  docker compose up -d --wait timescaledb 2>/dev/null
+  cp "$work/env" .env
+  new ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go onto a new server"; }
+  drive survives
+  restricted "after a restore onto a new server"
+
+  echo "== back to $earlier with all that was recorded, and to the newer release again"
+  new docker compose run --rm --no-deps -T luxswirl_server alembic -c /app/alembic.ini downgrade "$earlier_head" > "$work/down.log" 2>&1 </dev/null || { tail -5 "$work/down.log"; fail "the server's role cannot undo the migrations"; }
+  git checkout -q "v$earlier"
+  TAG=$earlier ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "$earlier did not start on a database that has the role"; }
+  [ "$(signed_in)" = luxswirl ] || fail "$earlier signs in as another role"
+  drive survives
+  # As a migration of that release would leave a table.
+  query -c "CREATE TABLE made_by_the_superuser (n serial)" </dev/null
+  git checkout -q install-test
+  new ./setup.sh > "$work/upgrade.log" 2>&1 || { tail -20 "$work/upgrade.log"; fail "the second upgrade failed"; }
+  drive survives
+  restricted "after going back and forth"
+
+  echo "== back to $earlier by its own backup, and an upgrade by setup.sh alone makes the role"
+  git checkout -q "v$earlier"
+  sed -i "s/^TAG=.*/TAG=$earlier/" .env
+  ./backup.sh restore "$work"/earlier/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "$earlier did not take its backup back"; }
+  drive survives
+  # Whoever upgrades straight from it has no such line.
+  sed -i '/^DATABASE__APP_URL=/d' .env
+  git checkout -q install-test
+  new ./setup.sh > "$work/upgrade.log" 2>&1 || { tail -20 "$work/upgrade.log"; fail "the upgrade failed"; }
+  grep -q '^DATABASE__APP_URL=postgresql+asyncpg://luxswirl_app:[0-9a-f]\{48\}@timescaledb:5432/luxswirl$' .env || fail "setup wrote no address for the server's role"
+  drive survives
+  restricted "after an upgrade"
+  before=$(cksum < .env)
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not run again"; }
+  [ "$before" = "$(cksum < .env)" ] || fail "a second run changed .env"
+
+  echo "== an address of the operator's own is left as it is"
+  query -c "CREATE ROLE mine SUPERUSER LOGIN PASSWORD 'my-own'" </dev/null
+  sed -i -e '/^DATABASE__APP_URL=/d' -e 's#^DATABASE__URL=.*#DATABASE__URL=postgresql+asyncpg://mine:my-own@timescaledb:5432/luxswirl#' .env
+  new ./setup.sh > "$work/own.log" 2>&1 || { tail -20 "$work/own.log"; fail "setup did not run with an address of the operator's own"; }
+  ! grep -q '^DATABASE__APP_URL=' .env || fail "setup gave the server another address than the operator's"
+  [ "$(signed_in)" = mine ] || fail "the server does not sign in where the operator said"
+  drive survives
+  cd /
+  echo "PASS  the server has a role of its own after an install, an upgrade, a deploy and a restore, and goes back to $earlier"
   ;;
 
 settings)
