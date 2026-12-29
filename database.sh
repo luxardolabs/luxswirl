@@ -164,7 +164,9 @@ judge() {
     besides=$(grep -Fvx -e "$old_at" <<< "$others" || :)
     case "$old_at" in *[!A-Za-z0-9._/-]*) die "the database is in a directory of the volume ($source) whose name this cannot take: $old_at. Give it one of letters, digits, '.', '_' and '-', then run this again. Nothing was changed";; esac
     old_major=$(in_volume "cat $old_at/PG_VERSION")
-    [ "$old_major" -lt "$major" ] || die "the volume ($source) holds a database of PostgreSQL $old_major in $old_at, and PostgreSQL $major here keeps its own in $place, so LuxSwirl would start without it. Give the service PGDATA=$home/$old_at in compose.override.yml, then run this again. Nothing was changed"
+    # Beside the one the move made, it is no older one, and nobody's business here.
+    if [ "$old_major" -ge "$major" ] && [ "$new_major" != - ] && was_moved; then old_major=- old_at=.; fi
+    [ "$old_major" = - ] || [ "$old_major" -lt "$major" ] || die "the volume ($source) holds a database of PostgreSQL $old_major in $old_at, and PostgreSQL $major here keeps its own in $place, so LuxSwirl would start without it. Give the service PGDATA=$home/$old_at in compose.override.yml, then run this again. Nothing was changed"
   elif [ "$new_major" = - ] && [ "${ran:-$major}" != "$major" ]; then
     die "the database that ran last is PostgreSQL $ran's, and there is none in $source now. LuxSwirl would start on an empty one. Put it back, then run this again. Nothing was changed"
   fi
@@ -473,15 +475,22 @@ SELECT format(E'compression of %s\t%s', hypertable, to_jsonb(s)) FROM timescaled
 SELECT format(E'job %s\t%s', job_id, to_jsonb(j) - 'next_start' - CASE WHEN job_id < 1000 THEN 'owner' ELSE '' END) FROM timescaledb_information.jobs j;
 -- A hypertable's rows, all its chunks' together, whatever form they are in.
 SELECT format('SELECT %L || count(*) FROM %s', format(E'rows in the chunks of %I.%I\t', hypertable_schema, hypertable_name), format('%I.%I', hypertable_schema, hypertable_name)) FROM timescaledb_information.hypertables \gexec
--- Below, a compressed chunk is read as it is stored: its own rows, and those of what holds the rest.
+\endif
+SQL
+# Run four times at once, each for its own part of the tables, which are the same in each run.
+cat > "$work/tables.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'timescaledb') AS timescale \gset
+\if :timescale
+-- A compressed chunk is read as it is stored: its own rows, and those of what holds the rest.
 SET timescaledb.enable_transparent_decompression = off;
 \endif
 -- Every table's rows, and a sum over what each holds, in whatever order they lie. What TimescaleDB
 -- keeps in tables of its own (each chunk, a compressed one's too, and each aggregate) one by one.
 SELECT format('SELECT %L || count(*) || '' '' || coalesce(sum(hashtextextended(t::text, 0)), 0) FROM ONLY %s t',
     CASE WHEN nspname = '_timescaledb_internal' THEN 'stored in ' ELSE 'rows of ' END || format(E'%I.%I\t', nspname, relname), c.oid::regclass)
-  FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
-  WHERE relkind = 'r' AND nspname NOT IN ('pg_catalog', 'information_schema')
+  FROM (SELECT oid, relname, relnamespace, row_number() OVER (ORDER BY relname LIKE '%compressed', oid) % 4 AS part FROM pg_class WHERE relkind = 'r') c JOIN pg_namespace n ON n.oid = relnamespace
+  WHERE part = :part AND nspname NOT IN ('pg_catalog', 'information_schema')
     AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e') \gexec
 SQL
 # A definition, on a line: "defined: TABLE public.checks", a tab, and its text. A right is a line for each.
@@ -501,11 +510,18 @@ defined() {
     { sub(/^[ \t]+/, ""); text = text " " $0 }
     END { flush() }' | sed '/^defined: ACL [^ ]*FUNCTION pg_stat_statements_reset(/d' || { tail -n 5 "$work/messages" >&2; return 1; }
 }
+tables() {
+  local part said pids=()
+  said=$(mktemp -d "$work/tables.XXXXXX")
+  for part in 0 1 2 3; do psql -XqAt -v "part=$part" -d "$1" -f "$work/tables.sql" > "$said/$part" & pids+=("$!"); done
+  for part in "${pids[@]}"; do wait "$part"; done
+  cat "$said"/*
+}
 holds() {
   psql -XqAt -v ON_ERROR_STOP=1 -d template1 -f "$work/server.sql"
   while IFS= read -r d <&3; do
     named="dbname='$(printf '%s' "$d" | sed "s/[\\\\']/\\\\&/g")'"
-    { defined -d "$named"; psql -XqAt -d "$named" -f "$work/database.sql"; } | D=$d awk '{ print ENVIRON["D"] ": " $0 }'
+    { defined -d "$named"; psql -XqAt -d "$named" -f "$work/database.sql"; tables "$named"; } | D=$d awk '{ print ENVIRON["D"] ": " $0 }'
   done 3< "$work/databases"
 }
 [ -n "${2:-}" ] || sed -i "s/WHERE datname <> 'template0'/WHERE datname NOT IN ('template0', 'template1')/" "$work/server.sql"

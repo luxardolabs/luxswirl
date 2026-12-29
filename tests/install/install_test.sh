@@ -1839,7 +1839,8 @@ pgdata)
   ./database.sh remove-old
   ./database.sh remove-old set-aside
   left=$(docker compose exec -T timescaledb sh -c 'cd /var/lib/postgresql && ls -A . 18 | tr "\n" " "' </dev/null)
-  [ "$left" = ".: 18  18: docker " ] || fail "something of the old database is left: $left"
+  # The one that stays was made with PGDATA set, and is no part of a move.
+  [ "$left" = ".: 18 data  18: docker " ] || fail "something of the old database is left: $left"
   new ./setup.sh > "$work/again.log" 2>&1 || { tail -30 "$work/again.log"; fail "setup did not run after the old database was removed"; }
   drive survives
   cd /
