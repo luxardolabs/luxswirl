@@ -220,6 +220,7 @@ class CheckDryRunCoreService:
                 await CheckTransferCoreService.judge_bulk_create(
                     db, data.agent_id, data.items, data.alert_ids
                 ),
+                in_request=True,
             )
         checks = [
             DryRunCheck(
@@ -260,6 +261,7 @@ class CheckDryRunCoreService:
                 params["checks"],
                 overwrite=data.mode == ImportMode.REPLACE,
                 actor_is_admin=True,
+                in_request=True,
             )
         unlinked = {each["check"]: each["error"] for each in result["not_linked"]}
         checks = [

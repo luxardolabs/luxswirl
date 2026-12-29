@@ -205,7 +205,7 @@ The whole selection is judged before anything runs: an id no check has refuses i
 
 - `outcome` is `create`, `update`, `enable`, `disable`, `delete`, `skip` (an import in `merge` whose name the agent has) or `refuse`; the refused ones come first. A `reason` beside `create` or `update` says that the check would be made or changed without the parent it names. `moved_up_count` is how many checks a delete would move up to another parent.
 - It is the real call, done and undone: the same judgement, the same locks while it runs, the same errors. What refuses the whole call (an unknown id, another number than `expected_count`, a synthetic check the token may not touch) refuses its dry run with the same status.
-- It is judged in the request, so a modify, a create or an import takes at most 1,000 checks with `dry_run`; more is a `422`. It answers `409` when another write holds what it needs, or waits for what it holds itself (a pause of the agent, say): send it again. One that takes over 45 seconds is ended with a `422`: send it in parts.
+- It is judged in the request, so a modify, a create or an import takes at most 1,000 checks with `dry_run`; more is a `422`. It answers `409` when another write holds what it needs, or waits for what it holds itself (a pause of the agent, say): send it again. One that takes over 45 seconds, or whose hosts' names take over 15 to look up, is ended with a `422`: send it in parts.
 - It tells what would happen now. A check changed before the real call is judged as it is then.
 
 ### Bulk create
@@ -401,8 +401,8 @@ In place of `kind`, `template` makes everything in one call, at most 1,000 check
 ```
 
 - A rule names a `category` (`host` for a ping check a host, else `web`, `ssh`, `database` or `other`) or `ports`, and what its checks are: `check_type` (`http` or `tcp`), `tags` besides the call's own, `interval_seconds`, `timeout_seconds`, `retry_attempts`, and for `http` `expected_status`, `verify_ssl` and `scheme` (`http` or `https`; left out, `https` for a port known to speak it, such as 443, and `http` for the rest). The first rule that names a port takes it. A port no rule names gets no check.
-- `under_ping` (on unless you say) has each check of a port depend on its host's ping check: the one the agent has, whatever it is called, or the one made here. A ping check placed by a selector is no parent: it is down when any of its agents says so, which would quiet this one's checks.
-- `named_by: "hostname"` names and targets a host by its reverse DNS name; one without a name, whose name several hosts share, or whose address is a public one (its holder chooses the name) goes by its address. The names are looked up first, for at most 15 seconds together; past that the call is a `422` and makes nothing.
+- `under_ping` (on unless you say) has each check of a port depend on its host's ping check: the one the agent has, whatever it is called, or the one made here. One that is switched off is no parent, and neither is one placed by a selector: it is down when any of its agents says so, which would quiet this one's checks.
+- `named_by: "hostname"` names and targets a host by its reverse DNS name; one without a name, whose name several hosts share, or whose address is a public one (its holder chooses the name) goes by its address. The names are looked up first, for a `kind` too, for at most 15 seconds together; past that the call is a `422` and makes nothing.
 - A check the agent has already, by its name or because one of the same type that is placed on it (its own, or a replicate or distribute check's) connects to the same host and port, is `skipped`.
 - `checks` lists what was made. With `dry_run`, for a `kind` too, the answer is `200`, `checks` lists what would be made, and nothing is.
 

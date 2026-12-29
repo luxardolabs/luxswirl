@@ -12,7 +12,6 @@ answered busy before its statement timeout.
 from __future__ import annotations
 
 import asyncio
-import socket
 import time
 from uuid import UUID
 
@@ -27,6 +26,7 @@ from app.services.core.job_to_check_core_service import (
     QuickCheckParams,
 )
 from fixtures.factories import make_agent, make_check
+from fixtures.slow_import import slow_entries
 from sqlalchemy import select, text
 
 pytestmark = pytest.mark.integration
@@ -188,18 +188,6 @@ async def test_job_session_waits_past_the_request_bound(worker_db):
 SLOW_HOST = "slow.example.test"
 
 
-def _slow_lookups(monkeypatch, seconds: float) -> None:
-    real = socket.getaddrinfo
-
-    def resolve(host, *args, **kwargs):
-        if host != SLOW_HOST:
-            return real(host, *args, **kwargs)
-        time.sleep(seconds)
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", resolve)
-
-
 async def _job_import(worker_db, agent_id: UUID, synthetic: bool):
     entries = [
         {"name": f"site-{i}", "check_type": "http", "target": f"https://{SLOW_HOST}/"}
@@ -240,7 +228,7 @@ async def _request(worker_db, coro_fn) -> tuple[str, float]:
 
 
 async def test_edit_during_synthetic_import_is_busy_in_time(worker_db, monkeypatch):
-    _slow_lookups(monkeypatch, 2.5)
+    slow_entries(monkeypatch, 2.5, SLOW_HOST)
     agent = await _agent(worker_db)
     plain = await _check(worker_db, agent, "plain")
     importing = asyncio.create_task(_job_import(worker_db, agent, synthetic=True))
@@ -260,7 +248,7 @@ async def test_quick_create_during_import_is_busy_not_a_timeout(worker_db, monke
     """A request's quick-create from a scan host waits on the agent's names
     hold, which an import holds for its whole run, at most part of its 5 s
     statement timeout, and is answered busy (409)."""
-    _slow_lookups(monkeypatch, 2.5)
+    slow_entries(monkeypatch, 2.5, SLOW_HOST)
     agent = await _agent(worker_db)
     importing = asyncio.create_task(_job_import(worker_db, agent, synthetic=False))
     await asyncio.sleep(0.5)

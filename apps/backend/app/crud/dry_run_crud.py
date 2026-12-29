@@ -90,12 +90,14 @@ class DryRunCRUD:
             raise CheckBusyException()
 
     @staticmethod
-    def end_if_busy(error: Exception) -> None:
+    def end_if_busy(db: AsyncSession, error: Exception) -> None:
         """End a run over many checks that keeps each one's failure, when `error` is a
-        wait for a lock that ran out: of the checks, it says nothing.
+        wait for a lock that ran out or, in one that will be undone, a deadlock it was
+        ended to break: of the checks, it says nothing.
 
         Raises:
             CheckBusyException: It is.
         """
-        if waited_out(error):
+        lost = lost_a_lock if _UNDONE in db.info else waited_out
+        if lost(error):
             raise CheckBusyException() from error

@@ -14,7 +14,8 @@ checks. Encodes the domain rules:
 
 """
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -35,10 +36,13 @@ from app.core.scan_check_names import (
     port_check_names,
     web_url,
 )
+from app.crud.check_crud import CheckCRUD
 from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import CheckType, DnsRecordType, JobStatus, JobType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.check_schema import BulkCheckCreateSummary, CheckCreate
+from app.services.core._check_endpoints import create_endpoints
+from app.services.core._check_lookups import create_endpoints_of, look_up
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
@@ -108,6 +112,22 @@ def _host_refusal(error: ValidationError | CheckTargetBlockedError) -> str | Non
         return str(error)
     fields = {e["loc"][0] if e["loc"] else "" for e in error.errors()}
     return validation_summary(error) if fields <= _HOST_FIELDS else None
+
+
+def _new_among(
+    candidates: list[Candidate], names: Collection[str]
+) -> tuple[list[HostCheck], int]:
+    """Those of `candidates` that would be made on an agent whose checks have `names`,
+    each once whichever of its names it stands under, and how many are skipped."""
+    taken = set(names)
+    planned: list[HostCheck] = []
+    for candidate in candidates:
+        if candidate is not None and taken.isdisjoint(
+            (candidate.name, *candidate.also)
+        ):
+            taken.add(candidate.name)
+            planned.append(candidate)
+    return planned, len(candidates) - len(planned)
 
 
 class JobToCheckCoreService:
@@ -239,27 +259,28 @@ class JobToCheckCoreService:
         that no check placed by selector already runs on the agent under its
         name, type and target (`_check_series_names`).
 
-        The agent's check names are held (`CheckCoreService.hold_check_names`)
+        Their hosts are looked up before anything is held, for a request's time at
+        most. The agent's check names are held (`CheckCoreService.hold_check_names`)
         before they are read, to the transaction's end, so a second request for the same
         agent waits for this one's checks and then skips them. A request that
         would make more than BULK_MAX checks is refused before any is made. A
         check refused for its host's own name or address, before any write, is
         counted and named, and the others are made.
         """
+        planned, _ = _new_among(
+            candidates, await CheckCRUD.display_names_for_agent(db, params.agent_id)
+        )
+        # More than a request makes are refused below, and never looked up.
+        endpoints = await asyncio.to_thread(
+            create_endpoints_of,
+            planned if len(planned) <= BULK_MAX else (),
+            lambda each: build(each.name, each.target),
+        )
+        vetted = await look_up(db, endpoints, in_request=True)
         await CheckCoreService.hold_check_names(db, params.agent_id)
-        existing = await CheckCoreService.list_checks_for_agent(db, params.agent_id)
-        taken = {check.display_name for check in existing}
-
-        planned: list[HostCheck] = []
-        skipped_count = 0
-        for candidate in candidates:
-            if candidate is None or not taken.isdisjoint(
-                (candidate.name, *candidate.also)
-            ):
-                skipped_count += 1
-                continue
-            taken.add(candidate.name)
-            planned.append(candidate)
+        planned, skipped_count = _new_among(
+            candidates, await CheckCRUD.display_names_for_agent(db, params.agent_id)
+        )
 
         if len(planned) > BULK_MAX:
             return None, (
@@ -274,7 +295,11 @@ class JobToCheckCoreService:
             await DryRunCRUD.give_way(db)
             try:
                 await CheckCoreService.create_check(
-                    db, params.agent_id, build(name, target), skip_config_update=True
+                    db,
+                    params.agent_id,
+                    build(name, target),
+                    skip_config_update=True,
+                    vetted=vetted,
                 )
             except CheckSharesSeriesException:
                 # A check placed by selector already runs on the agent under
@@ -498,14 +523,6 @@ class JobToCheckCoreService:
         The agent's check names are held before they are read, as in the
         bulk creators, so two clicks at once make the check once.
         """
-        await CheckCoreService.hold_check_names(db, params.agent_id)
-        existing_checks = await CheckCoreService.list_checks_for_agent(
-            db, params.agent_id
-        )
-        names = {params.display_name, *params.also}
-        if any(check.display_name in names for check in existing_checks):
-            return False, "Check already exists"
-
         check_data = CheckCreate(
             display_name=params.display_name,
             check_type=CheckType(params.check_type),
@@ -522,7 +539,15 @@ class JobToCheckCoreService:
             record_type=DnsRecordType.A if params.check_type == "dns" else None,
             tags=params.tags,
         )
-        await CheckCoreService.create_check(db, params.agent_id, check_data)
+        vetted = await look_up(db, create_endpoints(check_data), in_request=True)
+        await CheckCoreService.hold_check_names(db, params.agent_id)
+        if not {params.display_name, *params.also}.isdisjoint(
+            await CheckCRUD.display_names_for_agent(db, params.agent_id)
+        ):
+            return False, "Check already exists"
+        await CheckCoreService.create_check(
+            db, params.agent_id, check_data, vetted=vetted
+        )
         logger.info(
             "Quick-created single check",
             extra={

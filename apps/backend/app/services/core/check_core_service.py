@@ -6,7 +6,6 @@ Check service - business logic for check operations.
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
-from urllib.parse import ParseResult
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -72,6 +71,7 @@ from app.services.core._check_bulk_request import bulk_check_create, classify_bu
 from app.services.core._check_bulk_result import bulk_failed, bulk_outcome, with_refused
 from app.services.core._check_clone_data import clone_data
 from app.services.core._check_endpoints import (
+    Vetted,
     endpoint_state,
     settle_changed_endpoints,
     vetted_create,
@@ -314,7 +314,7 @@ class CheckCoreService:
         skip_config_update: bool = False,
         *,
         actor_is_admin: bool = False,
-        looked_up: bool = False,
+        vetted: Vetted | None = None,
     ) -> Check:
         """Create a new check.
 
@@ -323,11 +323,11 @@ class CheckCoreService:
             agent_id: Agent UUID or ID
             data: Check creation data
             skip_config_update: If True, don't update agent.checks_updated_at (for internal/system checks)
-            looked_up: The caller vetted every host the check connects to
+            vetted: What the caller looked up before it held anything (`_check_lookups`)
         """
         # A TCP check's port put in its target, and SSRF protection: every address
         # the check connects to, looked up before anything is held.
-        data = await vetted_create(db, data, looked_up=looked_up)
+        data = await vetted_create(db, data, vetted)
         if data.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
             # Placed by selector, it reaches agents other than its owner:
@@ -613,6 +613,7 @@ class CheckCoreService:
         guarded: bool = True,
         agent_id: UUID | None = None,
         tag_edit: TagEdit = NO_TAG_EDIT,
+        vetted: Vetted | None = None,
     ) -> Check:
         """Update a check. `tag_edit` applies to its tags as its held row has
         them. `skip_config_update` leaves the agent's checks_updated_at to the caller (`mark_checks_changed`); `guarded=False`
@@ -620,7 +621,8 @@ class CheckCoreService:
         row, locked, or holds the guard already (bulk modify, an import).
         `agent_id` (with `guarded=False`) is the agent whose guard or names the
         caller holds: the check's row is locked and judged as stored, and the
-        check must still be that agent's.
+        check must still be that agent's. `vetted` is what the caller looked up before
+        it held anything (`_check_lookups`).
 
         Raises:
             CheckBusyException: The check moved to another agent, or its
@@ -636,8 +638,8 @@ class CheckCoreService:
         CheckCoreService._require_admin_for_synthetic(
             check, update_data, actor_is_admin=actor_is_admin
         )
-        await settle_changed_endpoints(db, check, update_data)
-        vetted = endpoint_state(check)
+        await settle_changed_endpoints(db, check, update_data, vetted)
+        judged_on = endpoint_state(check)
         # A parent the write newly points the check at is held with it, in id
         # order, FOR KEY SHARE: the write's foreign key reads it. One it already
         # points at is not read, so it is not held (a delete of it then waits
@@ -676,7 +678,7 @@ class CheckCoreService:
             CheckCoreService._require_admin_for_synthetic(
                 check, update_data, actor_is_admin=actor_is_admin
             )
-        if endpoint_state(check) != vetted or (
+        if endpoint_state(check) != judged_on or (
             new_parent is not None
             and new_parent != check.depends_on_check_id
             and new_parent not in parent_ids
@@ -1019,7 +1021,7 @@ class CheckCoreService:
                 success_count = await CheckCRUD.bulk_set_enabled(db, check_ids, enabled)
                 await CheckCoreService._touch_agents_of(db, check_ids)
         except SQLAlchemyError as e:
-            DryRunCRUD.end_if_busy(e)
+            DryRunCRUD.end_if_busy(db, e)
             logger.exception("Failed to bulk-toggle checks", extra={"enabled": enabled})
             return bulk_failed(asked, e)
         logger.info(
@@ -1122,7 +1124,7 @@ class CheckCoreService:
                     else await CheckCRUD.bulk_delete_by_ids(db, check_ids)
                 )
         except SQLAlchemyError as e:
-            DryRunCRUD.end_if_busy(e)
+            DryRunCRUD.end_if_busy(db, e)
             logger.exception("Failed to bulk-delete checks")
             return bulk_failed(asked, e)
         logger.info(
@@ -1307,7 +1309,7 @@ class CheckCoreService:
                 changed.append(check_id)
 
             except Exception as e:
-                DryRunCRUD.end_if_busy(e)
+                DryRunCRUD.end_if_busy(db, e)
                 logger.warning(
                     "Failed to modify check",
                     extra={"check_id": str(check_id)},
@@ -1367,9 +1369,11 @@ class CheckCoreService:
         db: AsyncSession,
         agent_id: UUID,
         requests: list[BulkCheckCreateRequest],
+        vetted: Vetted | None = None,
     ) -> BulkCheckCreateResponse:
         """Create a check on the agent for each URL in `requests`, each in its
-        own savepoint, named so no two of the agent's checks share a name.
+        own savepoint, named so no two of the agent's checks share a name. `vetted` is
+        what the caller looked up of them (`_check_lookups`).
 
         Returns: the counts, and each URL's outcome (its check, or its error).
         """
@@ -1398,7 +1402,7 @@ class CheckCoreService:
                 # Each in its own savepoint: one that fails leaves the rest to commit.
                 async with db.begin_nested():
                     check = await CheckCoreService.create_check(
-                        db, agent_id, check_data, skip_config_update=True
+                        db, agent_id, check_data, skip_config_update=True, vetted=vetted
                     )
                 taken.add(display_name)
 
@@ -1415,7 +1419,7 @@ class CheckCoreService:
                 succeeded += 1
 
             except Exception as e:
-                DryRunCRUD.end_if_busy(e)
+                DryRunCRUD.end_if_busy(db, e)
                 # Record failure
                 logger.warning(
                     "Failed to create check for URL",
@@ -1450,11 +1454,7 @@ class CheckCoreService:
         )
 
     classify_bulk_url = staticmethod(classify_bulk_url)
-
-    @staticmethod
-    def bulk_display_name(parsed: ParseResult) -> str:
-        """The name a bulk-imported check gets when none is given."""
-        return bulk_display_name(parsed)
+    bulk_display_name = staticmethod(bulk_display_name)
 
     @staticmethod
     async def create_check_with_alerts(

@@ -4,9 +4,7 @@ MySQL check's URL holding no option it does not read (`shared.mysql_url`), and e
 address vetted against the network protection settings (SSRF)."""
 
 import asyncio
-from collections.abc import Iterable, Mapping, MutableMapping
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,10 +26,11 @@ from app.shared.request_settings import ConnectTo
 # What a dns check asks for when it names no record type: without one the agent
 # cannot run it.
 DEFAULT_RECORD_TYPE = DnsRecordType.A
-# How long a request looks up the names of many checks, all told: a proxy gives it about
-# a minute, and the checks are yet to be made.
-LOOKUPS_SECONDS = 15.0
-_LOOKUPS = ThreadPoolExecutor(max_workers=32, thread_name_prefix="many-checks-lookup")
+# An address a check connects to, and whether a database driver reads it.
+Endpoint = tuple[str, bool]
+# Addresses looked up before a lock was taken (`_check_lookups`), each with why no check
+# may connect to it, or None.
+Vetted = Mapping[Endpoint, str | None]
 
 
 def _require_askable(nameserver: str | None) -> None:
@@ -141,8 +140,7 @@ def _dialled(connect_to: str | None) -> str | None:
         raise ValidationException(str(e)) from None
 
 
-async def vet_check_endpoints(
-    db: AsyncSession,
+def _endpoints(
     check_type: str,
     target: str | None,
     nameserver: str | None,
@@ -150,16 +148,33 @@ async def vet_check_endpoints(
     *,
     kept_connection_string: str | None = None,
     connect_to: str | None = None,
-) -> None:
-    """Validate every address a check connects to against the SSRF settings.
+) -> list[Endpoint]:
+    """Every address a check connects to that is given: its target, a DNS check's
+    nameserver, a database check's connection string and an http or json check's
+    `connect_to`. A database check's driver reads its connection string, or its target
+    when it has none. An update judging only the target names the connection string the
+    check keeps in `kept_connection_string`.
 
-    A check reaches its target, a DNS check also its nameserver, a database check its
-    connection string and an http or json check its `connect_to`; each is validated. An empty one
-    is skipped. A database check's driver reads its connection string, or
-    its target when it has none. An update judging only the target names the
-    connection string the check keeps in `kept_connection_string`. The
-    lookups run in a thread, and an address naming more than
-    `shared.ssrf.MAX_TARGET_HOSTS` hosts is refused before any. The options of
+    Raises:
+        ValidationException: `connect_to` names no address and port.
+    """
+    driver_check = check_type in DATABASE_CHECK_TYPES
+    given = (
+        (target, driver_check and not (connection_string or kept_connection_string)),
+        (nameserver, False),
+        (connection_string, driver_check),
+        # Dialled in place of the target's name, so judged as a target is.
+        (_dialled(connect_to), False),
+    )
+    return [(address, driver_reads) for address, driver_reads in given if address]
+
+
+async def _vet(
+    db: AsyncSession, check_type: str, endpoints: Sequence[Endpoint], vetted: Vetted
+) -> None:
+    """Validate each of `endpoints` against the SSRF settings: as `vetted` has it, or
+    looked up now, in a thread. An address naming more than
+    `shared.ssrf.MAX_TARGET_HOSTS` hosts is refused before any lookup. The options of
     the URL a MySQL check's driver reads are judged with it.
 
     Raises:
@@ -168,87 +183,58 @@ async def vet_check_endpoints(
         CheckTargetBlockedError: If any of them is blocked by SSRF protection
     """
     protection = await SettingsCoreService.get_network_protection(db)
-    driver_check = check_type in DATABASE_CHECK_TYPES
-    for endpoint, driver_reads in (
-        (
-            target,
-            driver_check and not (connection_string or kept_connection_string),
-        ),
-        (nameserver, False),
-        (connection_string, driver_check),
-        # Dialled in place of the target's name, so judged as a target is.
-        (_dialled(connect_to), False),
-    ):
-        if endpoint:
-            if driver_reads and check_type == CheckType.MYSQL:
-                refusal = mysql_options_refusal(endpoint)
-                if refusal:
-                    raise ValidationException(refusal)
-            # Its lookups block, one host after another: off the event loop.
-            await asyncio.to_thread(
-                validate_check_target,
-                endpoint,
-                block_cloud_metadata=protection.block_cloud_metadata,
-                block_private_networks=protection.block_private_networks,
-                database=driver_reads,
-            )
-
-
-async def blocked_hosts(db: AsyncSession, hosts: Iterable[str]) -> dict[str, str]:
-    """Those of `hosts` (names and addresses) that the SSRF settings let no check
-    connect to, each with why. Many names are looked up at once, on threads of their
-    own: a slow nameserver holds up nothing else.
-
-    Raises:
-        TimeoutError: The lookups took longer than LOOKUPS_SECONDS together.
-    """
-    protection = await SettingsCoreService.get_network_protection(db)
-    loop = asyncio.get_running_loop()
-    judged = {
-        host: loop.run_in_executor(
-            _LOOKUPS,
-            partial(
-                validate_check_target,
-                host,
-                block_cloud_metadata=protection.block_cloud_metadata,
-                block_private_networks=protection.block_private_networks,
-            ),
+    for endpoint in endpoints:
+        address, driver_reads = endpoint
+        if driver_reads and check_type == CheckType.MYSQL:
+            refusal = mysql_options_refusal(address)
+            if refusal:
+                raise ValidationException(refusal)
+        if endpoint in vetted:
+            blocked = vetted[endpoint]
+            if blocked is not None:
+                raise CheckTargetBlockedError(blocked)
+            continue
+        # Its lookups block, one host after another: off the event loop.
+        await asyncio.to_thread(
+            validate_check_target,
+            address,
+            block_cloud_metadata=protection.block_cloud_metadata,
+            block_private_networks=protection.block_private_networks,
+            database=driver_reads,
         )
-        for host in dict.fromkeys(hosts)
-    }
-    # Those still waiting for a thread are cancelled with it.
-    async with asyncio.timeout(LOOKUPS_SECONDS):
-        refusals = await asyncio.gather(*judged.values(), return_exceptions=True)
-    blocked: dict[str, str] = {}
-    for host, refusal in zip(judged, refusals, strict=True):
-        if isinstance(refusal, CheckTargetBlockedError):
-            blocked[host] = refusal.message
-        elif refusal is not None:
-            raise refusal
-    return blocked
 
 
-async def vetted_create(
-    db: AsyncSession, data: CheckCreate, *, looked_up: bool = False
-) -> CheckCreate:
-    """`data` as the check is stored: a TCP check's port in its target, and every
-    address it connects to vetted, unless the caller did (`blocked_hosts`).
-
-    Raises:
-        ValidationException: As `_settled_create`.
-        CheckTargetBlockedError: If any address is blocked by SSRF protection
-    """
-    data = _settled_create(data)
-    if looked_up:
-        return data
-    await vet_check_endpoints(
-        db,
+def _of_create(data: CheckCreate) -> list[Endpoint]:
+    return _endpoints(
         data.check_type,
         data.target,
         data.nameserver,
         data.connection_string,
         connect_to=data.connect_to,
     )
+
+
+def create_endpoints(data: CheckCreate) -> list[Endpoint]:
+    """The addresses `vetted_create` judges.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+    """
+    return _of_create(_settled_create(data))
+
+
+async def vetted_create(
+    db: AsyncSession, data: CheckCreate, vetted: Vetted | None = None
+) -> CheckCreate:
+    """`data` as the check is stored: a TCP check's port in its target, and every
+    address it connects to vetted.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+        CheckTargetBlockedError: If any address is blocked by SSRF protection
+    """
+    data = _settled_create(data)
+    await _vet(db, data.check_type, _of_create(data), vetted or {})
     return data
 
 
@@ -264,27 +250,16 @@ def endpoint_state(check: Check) -> tuple[str | None, ...]:
     )
 
 
-async def settle_changed_endpoints(
-    db: AsyncSession, check: Check, update_data: MutableMapping[str, Any]
-) -> None:
-    """Put a TCP check's port in the target `update_data` writes on `check`, then
-    vet every address it changes, and any whose reading a change of type or a
-    connection string coming or going decides. One left as it is stays out of
-    it, so a stored address is no reason to refuse another edit.
-
-    Raises:
-        ValidationException: As `_settled_create`.
-        CheckTargetBlockedError: If any of them is blocked by SSRF protection
-    """
-    _settle_update(check, update_data)
+def _changed_endpoints(check: Check, update_data: Mapping[str, Any]) -> list[Endpoint]:
+    """Every address a settled `update_data` changes on `check`, and any whose reading
+    a change of type or a connection string coming or going decides."""
     check_type = update_data.get("check_type", check.check_type)
     target = update_data.get("target", check.target)
     connection_string = update_data.get("connection_string", check.connection_string)
     nameserver = update_data.get("nameserver")
     connect_to = update_data.get("connect_to")
     type_changes = check_type != check.check_type
-    await vet_check_endpoints(
-        db,
+    return _endpoints(
         check_type,
         (
             target
@@ -309,4 +284,38 @@ async def settle_changed_endpoints(
             if type_changes or _changes(connect_to, check.connect_to)
             else None
         ),
+    )
+
+
+def update_endpoints(check: Check, update_data: Mapping[str, Any]) -> list[Endpoint]:
+    """The addresses `settle_changed_endpoints` judges.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+    """
+    settled = dict(update_data)
+    _settle_update(check, settled)
+    return _changed_endpoints(check, settled)
+
+
+async def settle_changed_endpoints(
+    db: AsyncSession,
+    check: Check,
+    update_data: MutableMapping[str, Any],
+    vetted: Vetted | None = None,
+) -> None:
+    """Put a TCP check's port in the target `update_data` writes on `check`, then
+    vet every address it changes (`_changed_endpoints`). One left as it is stays out of
+    it, so a stored address is no reason to refuse another edit.
+
+    Raises:
+        ValidationException: As `_settled_create`.
+        CheckTargetBlockedError: If any of them is blocked by SSRF protection
+    """
+    _settle_update(check, update_data)
+    await _vet(
+        db,
+        update_data.get("check_type", check.check_type),
+        _changed_endpoints(check, update_data),
+        vetted or {},
     )

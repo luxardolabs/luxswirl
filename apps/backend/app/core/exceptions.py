@@ -421,6 +421,10 @@ class ValidationException(LuxSwirlException):
     error_code = "VALIDATION_ERROR"
 
 
+class SlowNamesException(ValidationException):
+    """Raised when a request's checks name hosts whose names take too long to look up."""
+
+
 class NothingCreatedException(ValidationException):
     """Raised when a bulk create is refused before it made any check."""
 

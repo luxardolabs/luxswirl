@@ -11,7 +11,6 @@ request's statement timeout, and the job still finishes.
 from __future__ import annotations
 
 import asyncio
-import socket
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -35,6 +34,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
+from fixtures.slow_import import slow_entries
 from httpx import ASGITransport
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -57,18 +57,6 @@ MCP_HEADERS = {
     "Accept": "application/json, text/event-stream",
 }
 FINISH = 60
-
-
-def _slow_lookups(monkeypatch, seconds: float) -> None:
-    real = socket.getaddrinfo
-
-    def resolve(host: Any, *args: Any, **kwargs: Any) -> Any:
-        if host != SLOW_HOST:
-            return real(host, *args, **kwargs)
-        time.sleep(seconds)
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", resolve)
 
 
 async def _token(maker, role: str) -> str:
@@ -169,8 +157,8 @@ async def _mcp() -> AsyncIterator[httpx.AsyncClient]:
 async def _scenario(worker_db, monkeypatch, *, synthetic_entry: bool):
     """Agent A has parent P; agent B has child C. An admin's import onto A
     (a real queued job, mode replace) overwrites P first, then makes three
-    checks whose targets resolve slowly (2.5 s each)."""
-    _slow_lookups(monkeypatch, 2.5)
+    checks slowly (2.5 s each)."""
+    slow_entries(monkeypatch, 2.5, SLOW_HOST)
     a = await _agent(worker_db)
     b = await _agent(worker_db)
     p = await _check(worker_db, a, "parent")

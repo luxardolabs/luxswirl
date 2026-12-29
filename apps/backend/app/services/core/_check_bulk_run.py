@@ -2,6 +2,7 @@
 into. The maintenance job runs it to keep what it did, and a dry run to be told what the
 job would do, so the two never judge apart."""
 
+import asyncio
 from typing import Any
 from uuid import UUID
 
@@ -22,6 +23,11 @@ from app.schemas.check_schema import (
     CheckUpdate,
 )
 from app.schemas.check_tag_edit_schema import TagEdit
+from app.services.core._check_lookups import (
+    bulk_create,
+    create_endpoints_of,
+    look_up,
+)
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
 
@@ -69,9 +75,12 @@ async def run_modify(
     return {**result, "alert_error": alert_error}
 
 
-async def run_create(db: AsyncSession, params: dict[str, Any]) -> dict[str, Any]:
+async def run_create(
+    db: AsyncSession, params: dict[str, Any], *, in_request: bool = False
+) -> dict[str, Any]:
     """The counts of a bulk create and its `errors`, each naming its entry by number,
-    with `results`, every entry's own outcome by that number.
+    with `results`, every entry's own outcome by that number. `in_request`, its hosts'
+    names are looked up for so long alone.
 
     Raises:
         NothingCreatedException: The agent is gone or takes no checks; it says which.
@@ -80,10 +89,16 @@ async def run_create(db: AsyncSession, params: dict[str, Any]) -> dict[str, Any]
     refused = [result.error or "" for result in results.values()]
     made = BulkCheckCreateResponse(total=0, succeeded=0, failed=0, results=[])
     if requests:
+        # Before anything is held: whoever waits for the agent waits for no name.
+        vetted = await look_up(
+            db,
+            await asyncio.to_thread(create_endpoints_of, requests, bulk_create),
+            in_request=in_request,
+        )
         # Judged before any check is made: an alert's refusal, below, is another thing.
         try:
             made = await CheckCoreService.bulk_create_checks(
-                db, UUID(str(params["agent_id"])), requests
+                db, UUID(str(params["agent_id"])), requests, vetted
             )
         except AgentNotFoundException as e:
             raise NothingCreatedException("The agent no longer exists") from e

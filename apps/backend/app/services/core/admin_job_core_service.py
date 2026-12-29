@@ -304,7 +304,9 @@ class AdminJobCoreService:
                 raise ValidationException(
                     "Checks are made only from a completed network scan"
                 )
-            return await ScanTemplateCoreService.create(db, job, data, data.template)
+            return await ScanTemplateCoreService.create(
+                db, job.result, data, data.template
+            )
         if data.kind is None:  # the request names one of the two
             raise ValidationException("Name a kind or a template")
         defaults = await SettingsCoreService.get_check_defaults(db)

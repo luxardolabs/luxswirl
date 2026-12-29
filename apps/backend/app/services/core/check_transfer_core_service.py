@@ -9,6 +9,7 @@ different imports for one agent are two jobs, and the same one sent twice
 while the first is queued is one.
 """
 
+import asyncio
 import json
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
@@ -44,6 +45,8 @@ from app.schemas.import_export_schema import (
     CheckExportEntry,
 )
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
+from app.services.core._check_endpoints import Vetted
+from app.services.core._check_lookups import import_endpoints, look_up
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -428,6 +431,26 @@ class CheckTransferCoreService:
         return names
 
     @staticmethod
+    async def _looked_up(
+        db: AsyncSession,
+        agent_id: UUID,
+        checks: Sequence[Mapping[str, Any]],
+        *,
+        overwrite: bool,
+        in_request: bool,
+    ) -> Vetted:
+        """What the import will ask of its hosts' names, looked up. The agent's checks
+        are read as they are now, and again once the import holds them."""
+        stored = await CheckCRUD.list_for_agent(db, agent_id)
+        endpoints = await asyncio.to_thread(
+            import_endpoints,
+            checks,
+            {check.display_name: check for check in stored},
+            overwrite=overwrite,
+        )
+        return await look_up(db, endpoints, in_request=in_request)
+
+    @staticmethod
     async def bulk_import_checks(
         db: AsyncSession,
         agent_id: UUID,
@@ -435,7 +458,8 @@ class CheckTransferCoreService:
         overwrite: bool,
         *,
         actor_is_admin: bool,
-        looked_up: bool = False,
+        vetted: Vetted | None = None,
+        in_request: bool = False,
     ) -> dict[str, Any]:
         """Import checks for an agent: the ONE import, run by the web upload's
         worker job.
@@ -447,8 +471,8 @@ class CheckTransferCoreService:
         named as null is cleared, so an export restores the check it was made
         from); otherwise it is skipped. `actor_is_admin` is the caller's
         authority, as for a single create: a synthetic check is refused unless
-        it is True. `looked_up` says that the caller judged every host the entries
-        connect to (`blocked_hosts`), so no name is looked up under the locks.
+        it is True. Every host the entries connect to is looked up before anything is
+        held, `in_request` for so long alone, unless the caller did (`vetted`).
 
         Each entry runs in its own savepoint, so one that fails (even in the
         database) leaves the rest to commit. A parent an entry names is linked
@@ -462,6 +486,10 @@ class CheckTransferCoreService:
         counts = {"created": 0, "updated": 0, "skipped": 0}
         errors: list[dict[str, str]] = []
         outcomes: list[tuple[str, str]] = []
+        if vetted is None:
+            vetted = await CheckTransferCoreService._looked_up(
+                db, agent_id, checks, overwrite=overwrite, in_request=in_request
+            )
 
         # An import that makes a synthetic check placed by selector holds the
         # placement lock from its start, before anything else: one naming the
@@ -563,10 +591,10 @@ class CheckTransferCoreService:
                         existing_map,
                         overwrite=overwrite,
                         actor_is_admin=actor_is_admin,
-                        looked_up=looked_up,
+                        vetted=vetted,
                     )
             except Exception as e:
-                DryRunCRUD.end_if_busy(e)
+                DryRunCRUD.end_if_busy(db, e)
                 errors.append({"check": name, "error": error_summary(e)})
                 logger.exception("Error importing check", extra={"check_name": name})
                 continue
@@ -604,7 +632,7 @@ class CheckTransferCoreService:
         *,
         overwrite: bool,
         actor_is_admin: bool,
-        looked_up: bool,
+        vetted: Vetted,
     ) -> str:
         """Import one entry; "created", "updated" or "skipped".
 
@@ -628,6 +656,7 @@ class CheckTransferCoreService:
                 skip_config_update=True,
                 guarded=False,
                 agent_id=agent_id,
+                vetted=vetted,
             )
             return "updated"
         made = await CheckCoreService.create_check(
@@ -636,7 +665,7 @@ class CheckTransferCoreService:
             check_data.as_create(),
             skip_config_update=True,
             actor_is_admin=actor_is_admin,
-            looked_up=looked_up,
+            vetted=vetted,
         )
         existing_map[check_data.name] = made.id
         return "created"

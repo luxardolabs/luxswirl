@@ -14,13 +14,15 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from app.core.exceptions import AgentNotFoundException, ValidationException
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.admin_job_schema import AdminJobChecks
-from app.services.core import _check_endpoints
+from app.services.core import _check_lookups
 from app.services.core.admin_job_core_service import AdminJobCoreService
+from app.services.core.agent_core_service import AgentCoreService
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from sqlalchemy import select, text
@@ -153,6 +155,33 @@ async def test_a_check_the_agent_has_under_another_name_is_kept_and_used(
     assert made["skipped"] == 2
     checks = await _checks(db, agent)
     assert checks["http_nas_example_com_443"].depends_on_check_id == mine_id
+
+
+@pytest.mark.parametrize("other", [True, False])
+async def test_a_ping_check_that_is_off_is_no_parent(
+    db: AsyncSession, other: bool
+) -> None:
+    """Nothing it depends on could ever quiet a check, or be seen to be down."""
+    job, agent = await _scan(
+        db, [{"ip": "10.0.0.9", "hostname": None, "open_ports": [22]}]
+    )
+    for name, enabled in (("a off", False), ("b on", True))[: 1 + other]:
+        db.add(
+            make_check(
+                agent_id=agent,
+                display_name=name,
+                check_type="ping",
+                target="10.0.0.9",
+                enabled=enabled,
+            )
+        )
+        await db.flush()
+    rules = {"rules": [{"category": "host"}, {"category": "ssh"}]}
+    made = await _make(db, job, agent, template=rules)
+    assert made["skipped"] == 1
+    assert [(c["name"], c["depends_on"]) for c in made["checks"]] == [
+        ("ssh_10_0_0_9_22", "b on" if other else None)
+    ]
 
 
 async def test_a_name_hosts_share_is_not_used_and_neither_is_any_by_address(
@@ -360,6 +389,62 @@ async def test_a_slow_name_holds_up_no_other_write(
     assert (made.created, made.refused) == (2, 0)
 
 
+@pytest.mark.parametrize("meanwhile", ["archive", "delete agent", "delete scan"])
+async def test_what_goes_while_a_name_is_looked_up(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch, meanwhile: str
+) -> None:
+    """An agent archived or deleted by then gets no check; a scan deleted by then was
+    read, and its checks are made."""
+    async with worker_db() as s:
+        job, agent = await _scan(
+            s, [{"ip": "10.0.0.8", "hostname": "slow.example", "open_ports": []}]
+        )
+        await s.commit()
+    asked, answer = threading.Event(), threading.Event()
+    lookup = socket.getaddrinfo
+
+    def slow(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host == "slow.example":
+            asked.set()
+            answer.wait(30)
+            raise socket.gaierror("no such name")
+        return lookup(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    body = AdminJobChecks.model_validate(
+        {"agent_id": agent, "template": {"rules": [{"category": "host"}]}}
+    )
+
+    async def create() -> Any:
+        async with worker_db() as s:
+            made = await AdminJobCoreService.create_checks(s, job, body)
+            await s.commit()
+            return made
+
+    creating = asyncio.create_task(create())
+    try:
+        assert await asyncio.to_thread(asked.wait, 20)
+        async with worker_db() as other:
+            if meanwhile == "archive":
+                await AgentCoreService.archive_agent(other, agent)
+            elif meanwhile == "delete agent":
+                await AgentCoreService.delete_agent(other, agent, actor_is_admin=True)
+            else:
+                await AdminJobCoreService.delete_job(other, job)
+            await other.commit()
+    finally:
+        answer.set()
+        (told,) = await asyncio.gather(creating, return_exceptions=True)
+    async with worker_db() as s:
+        made = set(await _checks(s, agent))
+    if meanwhile == "delete scan":
+        assert told.created == 1
+        assert made == {"ping_slow_example"}
+    else:
+        assert isinstance(told, ValidationException | AgentNotFoundException), told
+        assert made == set()
+
+
 async def test_names_that_take_too_long_make_no_check(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -375,7 +460,7 @@ async def test_names_that_take_too_long_make_no_check(
         return lookup(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", never)
-    monkeypatch.setattr(_check_endpoints, "LOOKUPS_SECONDS", 0.3)
+    monkeypatch.setattr(_check_lookups, "LOOKUPS_SECONDS", 0.3)
     hosts = {"rules": [{"category": "host"}]}
     try:
         said = await _make(db, job, agent, refused=True, template=hosts)

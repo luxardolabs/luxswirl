@@ -2,7 +2,7 @@
 statement timeout, then is answered busy.
 
 A long admin write holds the guard of the agent it makes a check synthetic on
-for its whole run, every target lookup included: an import carrying a
+for its whole run: an import carrying a
 synthetic entry, an admin's bulk retype to synthetic. A single edit of another
 check on that agent, in a request (5 s statement timeout), is refused as busy
 (409, sent again later) before that timeout would cut it off as a database
@@ -23,6 +23,7 @@ from app.schemas.check_schema import CheckUpdate
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from fixtures.factories import make_agent, make_check
+from fixtures.slow_import import slow_entries
 
 pytestmark = pytest.mark.integration
 
@@ -104,7 +105,7 @@ async def _import(worker_db, agent_id: UUID, entries: list[dict[str, Any]]) -> A
 async def _edit_during_import(
     worker_db, monkeypatch, *, with_synthetic: bool
 ) -> dict[str, Any]:
-    _slow_lookups(monkeypatch, 2.5)
+    slow_entries(monkeypatch, 2.5, SLOW_HOST)
     agent_id = await _agent(worker_db)
     unrelated = await _check(worker_db, agent_id, "unrelated")
     entries: list[dict[str, Any]] = [
@@ -120,7 +121,7 @@ async def _edit_during_import(
         }
     )
     importing = asyncio.create_task(_import(worker_db, agent_id, entries))
-    await asyncio.sleep(0.5)  # the import is resolving its entries' targets
+    await asyncio.sleep(0.5)  # the import is making its entries
     edit, waited = await asyncio.wait_for(_editor_edit(worker_db, unrelated), FINISH)
     return {
         "edit": edit,

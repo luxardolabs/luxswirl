@@ -22,17 +22,24 @@ from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from fixtures.agent_reports import agent_report, check_result, send_report
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import event, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 pytestmark = pytest.mark.integration
 
 PING = {"check_type": "ping", "target": "127.0.0.1"}
+
+
+class _Deadlock(Exception):
+    sqlstate = "40P01"
 
 
 async def _site(maker: Any, checks: int) -> tuple[UUID, list[UUID], str, str]:
@@ -255,3 +262,63 @@ async def test_a_write_that_connects_later_is_given_way_to(
                         await asyncio.sleep(0.05)
                         await DryRunCRUD.give_way(s)
         await waiting
+
+
+async def test_a_dry_run_beside_a_real_import_on_another_agent(worker_db: Any) -> None:
+    """What takes the lock of every import and bulk delete is told that it is busy, what
+    takes none goes on, and the import is held up by neither."""
+    theirs, _, _, _ = await _site(worker_db, 0)
+    agent_id, ids, job, token = await _site(worker_db, 2)
+    entries = [{"name": f"n{n}", **PING} for n in range(3)]
+    async with worker_db() as real:
+        made = await CheckTransferCoreService.bulk_import_checks(
+            real, theirs, entries, overwrite=False, actor_is_admin=True
+        )
+        assert made["created"] == 3
+        for action in ("replace", "delete"):
+            busy = await _post(token, *_dry_call(action, agent_id, ids, job))
+            assert busy.status_code == 409, busy.text
+        for action in ("create", "modify", "disable"):
+            free = await _post(token, *_dry_call(action, agent_id, ids, job))
+            assert free.status_code == 200, free.text
+            assert free.json()["data"]["success_count"] == 2
+        await real.commit()
+
+    async def importing() -> int:
+        async with worker_db() as s:
+            told = await CheckTransferCoreService.bulk_import_checks(
+                s,
+                theirs,
+                [{**entry, "interval": 90} for entry in entries],
+                overwrite=True,
+                actor_is_admin=True,
+            )
+            await s.commit()
+            return int(told["updated"])
+
+    dry, updated = await asyncio.gather(
+        _post(token, *_dry_call("replace", agent_id, ids, job)), importing()
+    )
+    assert updated == 3
+    assert dry.status_code in (200, 409), dry.text
+    async with worker_db() as s:
+        rows = await s.scalars(select(Check).where(Check.agent_id == agent_id))
+        assert {(c.id, c.interval_seconds == 90) for c in rows} == {
+            (i, False) for i in ids
+        }
+
+
+@pytest.mark.parametrize("action", ["create", "replace", "modify"])
+async def test_a_deadlock_in_one_entry_makes_a_dry_run_busy(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """It is the other write's doing, and no refusal of the check."""
+    agent_id, ids, job, token = await _site(worker_db, 2)
+
+    async def deadlock(*_: Any, **__: Any) -> None:
+        raise DBAPIError("UPDATE", None, _Deadlock())
+
+    monkeypatch.setattr(CheckCoreService, "create_check", deadlock)
+    monkeypatch.setattr(CheckCoreService, "update_check", deadlock)
+    busy = await _post(token, *_dry_call(action, agent_id, ids, job))
+    assert (busy.status_code, busy.json()["error"]) == (409, "CHECK_BUSY"), busy.text

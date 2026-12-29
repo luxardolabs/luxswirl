@@ -8,12 +8,16 @@ from uuid import UUID
 
 import pytest
 from app.core.check_reach import one_host, reach_of
+from app.core.config import settings
+from app.core.rate_limit import limiter
 from app.core.target_origin import target_origin
+from app.main import app
 from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token, mcp_client
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 SECRET = "sEcReT123"
@@ -129,3 +133,38 @@ async def test_no_answer_of_a_scan_shows_a_viewer_a_credential(
     coverage = await _viewer(db, "get_scan_coverage", {"job_id": str(job.id)})
     assert SECRET.lower() not in str(coverage).lower()
     assert coverage["hosts"]
+
+    # The admin API's answers are the same, and what makes checks is not a viewer's.
+    _, token = await make_mcp_token(db, "viewer", ["*"])
+    limiter.reset()
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url=f"https://{settings.allowed_hosts[0]}",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        admin = "/api/v1/admin"
+        for path in (
+            "checks/suggested-parents",
+            f"checks/suggested-parents?agent_id={agent.id}",
+            f"jobs/{job.id}/coverage",
+            f"jobs/{job.id}",
+            "jobs",
+            "agents/install",
+        ):
+            answer = await client.get(f"{admin}/{path}")
+            assert answer.status_code == 200, answer.text
+            assert SECRET.lower() not in answer.text.lower(), path
+        ids = {"check_ids": [str(ping)], "dry_run": True}
+        into = {"agent_id": str(agent.id), "dry_run": True}
+        for path, body in (
+            *((f"checks/bulk/{do}", ids) for do in ("enable", "disable", "delete")),
+            ("checks/bulk/modify", {**ids, "interval_seconds": 90}),
+            ("checks/bulk/create", {**into, "items": [{"url": "tcp://127.0.0.1:1"}]}),
+            (f"jobs/{job.id}/checks", {**into, "kind": "ssh"}),
+            (
+                f"agents/{agent.id}/checks/import",
+                {"checks": [{"name": "c", "check_type": "ping", "target": "a.lan"}]},
+            ),
+        ):
+            refused = await client.post(f"{admin}/{path}", json=body)
+            assert refused.status_code == 403, f"{path}: {refused.text}"

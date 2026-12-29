@@ -8,14 +8,14 @@ check, which an editor makes.
 """
 
 import asyncio
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_reach import HostNames, one_host, reach_of
-from app.core.exceptions import ValidationException
+from app.core.exceptions import SlowNamesException, ValidationException
 from app.core.job_result import read_result
 from app.core.scan_check_names import (
     CATEGORY_PREFIX,
@@ -27,10 +27,9 @@ from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, CheckType, JobType
 from app.schemas.admin_job_schema import AdminJobChecks, JobChecksCreated
-from app.schemas.job_schema import JobResponse
 from app.schemas.scan_template_schema import ScanRule, ScanTemplate
 from app.schemas.setting_schema import CheckDefaults
-from app.services.core._check_endpoints import blocked_hosts
+from app.services.core._check_lookups import look_up
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
@@ -63,8 +62,9 @@ class _Plan:
         self._names = names
         self._taken = set(taken)
         # Where each check the agent runs connects, whatever it is called, and the ping
-        # check of each machine that this agent alone runs: a check placed by a selector
-        # is down when any of its agents says so.
+        # check of each machine that this agent alone runs, and does: one switched off
+        # quiets nothing, and one placed by a selector is down when any of its agents
+        # says so.
         self._watched: set[tuple[str, str, int | None]] = set()
         self._ping: dict[str, str] = {}
         for check in running:
@@ -73,6 +73,7 @@ class _Plan:
                 self._watched.add((check.check_type, machine, reach.port))
                 if (
                     check.check_type == CheckType.PING
+                    and check.enabled
                     and check.agent_id == data.agent_id
                     and check.assignment_mode == AssignmentMode.MANUAL
                 ):
@@ -190,10 +191,13 @@ class ScanTemplateCoreService:
 
     @staticmethod
     async def create(
-        db: AsyncSession, job: JobResponse, data: AdminJobChecks, template: ScanTemplate
+        db: AsyncSession,
+        result: Mapping[str, Any] | None,
+        data: AdminJobChecks,
+        template: ScanTemplate,
     ) -> tuple[JobChecksCreated, list[str]]:
-        """Make the checks `template` asks of `job`, a completed scan; with the names
-        of those made.
+        """Make the checks `template` asks of `result`, a completed scan's; with the
+        names of those made.
 
         Raises:
             ValidationException: The plan is of more than TEMPLATE_MAX checks, an
@@ -205,7 +209,7 @@ class ScanTemplateCoreService:
         # A scan can hold 65,536 hosts: planned off the event loop, reading no more.
         plan = await asyncio.to_thread(
             _planned,
-            job,
+            result,
             data,
             template,
             await SettingsCoreService.get_check_defaults(db),
@@ -219,20 +223,25 @@ class ScanTemplateCoreService:
             )
         # Looked up before the import takes the lock that every other waits for.
         try:
-            blocked = await blocked_hosts(db, plan.hosts)
-        except TimeoutError:
+            hosts = await look_up(
+                db, [(host, False) for host in plan.hosts], in_request=True
+            )
+        except SlowNamesException:
             raise ValidationException(
                 "The hosts' names took too long to look up, and no check was made. Name "
                 'fewer of the hosts, or have the checks go by address (named_by "address")'
             ) from None
-        planned = list(zip(plan.entries, plan.hosts, strict=True))
+        planned = [
+            (entry, hosts[host, False])
+            for entry, host in zip(plan.entries, plan.hosts, strict=True)
+        ]
         made = await _import(
-            db, data.agent_id, [entry for entry, host in planned if host not in blocked]
+            db, data.agent_id, [entry for entry, blocked in planned if blocked is None]
         )
         refused = [
-            {"check": entry["name"], "error": blocked[host]}
-            for entry, host in planned
-            if host in blocked
+            {"check": entry["name"], "error": blocked}
+            for entry, blocked in planned
+            if blocked is not None
         ] + made["errors"]
         return (
             JobChecksCreated(
@@ -251,7 +260,7 @@ class ScanTemplateCoreService:
 
 
 def _planned(
-    job: JobResponse,
+    result: Mapping[str, Any] | None,
     data: AdminJobChecks,
     template: ScanTemplate,
     defaults: CheckDefaults,
@@ -261,7 +270,7 @@ def _planned(
     """The plan for the hosts the template is for: `running` are the checks placed on
     the agent, and `taken` the names of its own."""
     hosts = NetworkScanCoreService.scan_hosts(
-        read_result(JobType.NETWORK_SCAN, job.result or {})
+        read_result(JobType.NETWORK_SCAN, result or {})
     )
     plan = _Plan(data, template, defaults, HostNames(hosts), running, taken)
     for host in _asked(hosts, template):
@@ -286,7 +295,8 @@ async def _import(
         entries,
         overwrite=False,
         actor_is_admin=False,
-        looked_up=True,
+        # Each host is, on its own; its entries' targets add a port or a scheme.
+        vetted={(entry["target"], False): None for entry in entries},
     )
 
 
