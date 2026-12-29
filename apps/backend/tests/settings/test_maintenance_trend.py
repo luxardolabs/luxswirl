@@ -183,6 +183,21 @@ async def test_the_page_before_a_run_and_with_the_job_off(db: AsyncSession) -> N
     assert "No table had space to show" in off
 
 
+async def test_a_run_dated_after_today_is_left_out(db: AsyncSession) -> None:
+    """The server's clock ran ahead, and was set back since."""
+    await init_scheduler_defaults(db)
+    await _run(db, CYCLE, -2, given=9.0, check_results=(100, 50))
+    alone = await MaintenanceTrendCoreService.trend(db)
+    await _run(db, CYCLE, 1, given=1.5, check_results=(100, 20))
+    beside = await MaintenanceTrendCoreService.trend(db)
+
+    page = await _page(db)
+
+    assert (alone.days, alone.tables) == ([], [])
+    assert (len(beside.days), beside.given_back_mb) == (2, [1.5, 0.0])
+    assert "maintenance-trend" in page
+
+
 async def _job(db: AsyncSession) -> JobConfiguration:
     return (
         await db.scalars(

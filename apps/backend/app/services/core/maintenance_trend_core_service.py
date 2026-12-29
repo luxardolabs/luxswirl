@@ -58,13 +58,15 @@ class MaintenanceTrendCoreService:
     @staticmethod
     async def trend(db: AsyncSession) -> MaintenanceTrend:
         """Every day from the first run kept to today, by the display timezone. A table
-        that never had a dead row worth showing is left out."""
+        that never had a dead row worth showing is left out, and so is a run dated after
+        today, stored before the server's clock was set back."""
         zone = ZoneInfo(current_display_settings().timezone)
         now = utc_now()
 
         def day_of(at: datetime) -> date:
             return at.astimezone(zone).date()
 
+        today = day_of(now)
         runs = [
             (job_key, day_of(started_at), output)
             for job_key, started_at, output in await JobExecutionCRUD.outputs_since(
@@ -72,9 +74,10 @@ class MaintenanceTrendCoreService:
                 (MAINTENANCE_JOB, FULL_VACUUM_JOB),
                 now - timedelta(days=TREND_DAYS),
             )
+            if day_of(started_at) <= today
         ]
         cycles = [(day, output) for key, day, output in runs if key == MAINTENANCE_JOB]
-        days = _days(runs[0][1], day_of(now)) if runs else []
+        days = _days(runs[0][1], today) if runs else []
         at = {day: place for place, day in enumerate(days)}
         given = {MAINTENANCE_JOB: [0.0] * len(days), FULL_VACUUM_JOB: [0.0] * len(days)}
         for job_key, day, output in runs:
