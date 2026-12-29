@@ -60,7 +60,7 @@ ______________________________________________________________________
 **Dependencies**:
 
 - Git, Docker 20.10+ and Docker Compose 2.24+
-- OR Python 3.14+ and PostgreSQL 14+ with TimescaleDB 2.11+
+- OR Python 3.14+ and PostgreSQL 18 with TimescaleDB 2.23+
 
 **Network**:
 
@@ -281,14 +281,16 @@ sudo apt update && sudo apt upgrade -y
 # Install Python 3.14+
 sudo apt install -y python3.14 python3.14-venv python3-pip
 
-# Install PostgreSQL 14
-sudo apt install -y postgresql-14 postgresql-client-14
+# Install PostgreSQL 18, from PostgreSQL's own repository
+sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+sudo apt install -y postgresql-18 postgresql-client-18
 
 # Install TimescaleDB
 sudo sh -c "echo 'deb [signed-by=/usr/share/keyrings/timescale.keyring] https://packagecloud.io/timescale/timescaledb/ubuntu/ $(lsb_release -c -s) main' > /etc/apt/sources.list.d/timescaledb.list"
 wget --quiet -O - https://packagecloud.io/timescale/timescaledb/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/timescale.keyring
 sudo apt update
-sudo apt install -y timescaledb-2-postgresql-14
+sudo apt install -y timescaledb-2-postgresql-18
 
 # Tune TimescaleDB (recommended)
 sudo timescaledb-tune --quiet --yes
@@ -493,7 +495,7 @@ ______________________________________________________________________
 
 ### PostgreSQL Tuning
 
-**Edit PostgreSQL config** (`/etc/postgresql/14/main/postgresql.conf`):
+**Edit PostgreSQL config** (`/etc/postgresql/18/main/postgresql.conf`):
 
 ```conf
 # Memory settings (adjust based on server RAM)
@@ -636,7 +638,7 @@ sudo fail2ban-client status luxswirl
 
 ### 3. Database Security
 
-**Restrict PostgreSQL to localhost** (`/etc/postgresql/14/main/pg_hba.conf`):
+**Restrict PostgreSQL to localhost** (`/etc/postgresql/18/main/pg_hba.conf`):
 
 ```conf
 # Only allow local connections
@@ -735,9 +737,9 @@ sudo ./backup.sh                                # writes backups/luxswirl-<time>
 sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
-A backup holds the database, `.env`, the bundled agent's credentials and nginx's site and self-signed certificate: all that a new machine needs. Keep it private, and copy it off this one. Your own certificate, in `--ssl-dir`, is not in it.
+A backup holds the database, `.env`, the bundled agent's credentials and nginx's site and self-signed certificate: all that a new machine needs. Keep it private, and copy it off this one. Your own certificate, in `--ssl-dir`, is not in it. Nor are other databases and roles you made in PostgreSQL: where one of yours has rights on LuxSwirl's tables, make it on the new machine before the restore, which stops at `role "..." does not exist` otherwise.
 
-A restore puts back all of that but `.env`, and drops the live database only once the backup is in whole. It refuses a backup that is damaged or incomplete before it changes anything. It needs free disk for a second copy of the database. nginx's files as they were are kept in `nginx/before-restore-<time>/`, and a certificate of your own is left in place.
+A restore puts back all of that but `.env`, and drops the live database only once the backup is in whole. A backup of an older release goes back too, one made on PostgreSQL 16 included: its database is brought up to the release that runs, as an upgrade does it. One of a newer release, or of a newer PostgreSQL, is refused, and so is one that is damaged or incomplete, before anything is changed. It needs free disk for a second copy of the database. nginx's files as they were are kept in `nginx/before-restore-<time>/`, and a certificate of your own is left in place.
 
 **Every night**, keeping two weeks (`sudo crontab -e`):
 
@@ -768,7 +770,7 @@ Then point the name's DNS record at it. Agents keep their results while the serv
 
 A copy of the database's whole volume is an alternative to `backup.sh` when the database is so large that a dump and its restore take too long, or when the machine's disks are snapshotted anyway. Otherwise use `backup.sh`: it runs while LuxSwirl does, checks what it wrote, and its dump is smaller than the volume.
 
-A copy is good only when it is of one moment ([PostgreSQL's documentation](https://www.postgresql.org/docs/16/backup-file.html)). There are two ways:
+A copy is good only when it is of one moment ([PostgreSQL's documentation](https://www.postgresql.org/docs/18/backup-file.html)). There are two ways:
 
 - **Stop the database, then copy.** Any tool will do.
 - **An atomic snapshot of the running database** (ZFS, Btrfs, LVM, a cloud disk). It must take the whole data directory at once, its write-ahead log (`pg_wal`) included. PostgreSQL then starts on it as after a power cut, and replays the log. A data directory spread over several disks needs one snapshot of them all at the same moment.
@@ -783,7 +785,7 @@ sudo ./volume.sh copy /var/backups/luxswirl-volume
 sudo ./volume.sh try /var/backups/luxswirl-volume
 ```
 
-`copy` stops LuxSwirl, copies the volume, `.env`, `data/` (the bundled agent's credentials) and `nginx/` (its site and certificate) into a new directory, and starts LuxSwirl again. Agents keep their results meanwhile, and send them when it is back. Cut off by Ctrl-C or a lost connection, it removes what it wrote and starts LuxSwirl again. Keep the copy private, and take it off this machine. A certificate in a `--ssl-dir` outside `nginx/` is not in it.
+`copy` stops LuxSwirl, copies the database's volume, `.env`, `data/` (the bundled agent's credentials) and `nginx/` (its site and certificate) into a new directory, and starts LuxSwirl again. Agents keep their results meanwhile, and send them when it is back. Cut off by Ctrl-C or a lost connection, it removes what it wrote and starts LuxSwirl again. Keep the copy private, and take it off this machine. A certificate in a `--ssl-dir` outside `nginx/` is not in it.
 
 `try` starts the copy on its own, beside the running LuxSwirl and without touching it. The newest result is from just before the copy, and `check_results`, `agent_metrics` and `check_artifacts` are listed.
 
@@ -821,7 +823,7 @@ sudo docker inspect --format '{{range .Mounts}}{{.Source}}{{end}}' "$(sudo docke
 Keep `.env`, `data/` and `nginx/` with it: without the `SECURITY__FIELD_ENCRYPTION_KEY` in `.env`, no stored credential can be read again. Try it on a writable clone, never on the directory itself, since PostgreSQL writes as it starts:
 
 ```bash
-sudo docker run -d --name luxswirl_try --network none -v <the clone's data directory>:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
+sudo docker run -d --name luxswirl_try --network none -v <the clone of that directory>:/var/lib/postgresql timescale/timescaledb:latest-pg18
 sleep 10
 sudo docker exec luxswirl_try psql -U luxswirl -d luxswirl -c "SELECT max(timestamp) AS newest_result FROM check_results"
 sudo docker rm -f luxswirl_try
@@ -847,47 +849,11 @@ sudo ./setup.sh
 
 This backs up, applies the release's migrations and restarts on the new version, the bundled agent included. **Upgrade every other agent in the same sitting**: an agent and its server run the same release.
 
+**From 2027.01.1 or earlier, the same commands also move the database from PostgreSQL 16 to 18**: see [below](#from-postgresql-16-to-18).
+
 An install set up by hand with `.env.prod`, before `setup.sh`: see [Update Server](server.md#update-server).
 
-### Rollback
-
-To the release before this one, with all that was recorded since. On the newer release, make each public status page that has a group with **Without tags** private, since the older one shows the checks it leaves out. Then, in one shell:
-
-```bash
-cd /opt/luxswirl
-sudo ./backup.sh
-before=2027.01.0 revision=c5d81f3e7a24     # the release before this one, and its database's revision
-```
-
-**A. Keep everything** (recommended). The older release runs on the newer database as it is. It shows nothing of what is new, and keeps it for the next upgrade:
-
-```bash
-sudo git checkout "v$before"
-sudo sed -i "s/^TAG=.*/TAG=$before/" .env
-sudo docker compose up -d
-sudo docker compose restart nginx          # nginx_proxy, behind a proxy of your own
-```
-
-Do not run `./setup.sh` while you are on the older release: it stops at `Can't locate revision`, and what runs goes on running. A backup you make there holds everything, but at the end of its `./backup.sh restore`, 2027.01.0 stops at the same words, with the database restored and LuxSwirl stopped. This starts it (`nginx_proxy` for `nginx`, as above):
-
-```bash
-sudo docker compose up -d && sudo docker compose restart nginx
-```
-
-On a new machine, that restore first needs `sudo docker compose exec timescaledb psql -U luxswirl -c 'CREATE ROLE luxswirl_app'`.
-
-**B. Undo the database's changes too**, so that `./setup.sh` and restores work as usual on the older release. This loses who is on which outage, and each agent's **Depends On**, and nothing else:
-
-```bash
-sudo docker compose stop luxswirl_server luxswirl_agent
-sudo docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini downgrade "$revision"
-sudo git checkout "v$before"
-sudo ./setup.sh
-```
-
-**Forward again**, from either: `sudo git checkout main && sudo git pull && sudo ./setup.sh`. Your other agents may stay on the newer release meanwhile.
-
-**To the backup the upgrade made**, without what was recorded since, on 2026.12.1 or later (releases before it have no `setup.sh`):
+**Rollback**, with the backup the upgrade made, to 2026.12.1 or later (releases before it have no `setup.sh`). To 2027.01.1 or earlier, whose database is PostgreSQL 16, go by [Going back to a release on PostgreSQL 16](#going-back-to-a-release-on-postgresql-16) instead:
 
 ```bash
 sudo git checkout v<old version>
@@ -895,7 +861,86 @@ sudo sed -i 's/^TAG=.*/TAG=<old version>/' .env
 sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
-**To 2026.12.1**, only B works: with `before=2026.12.1 revision=4e8b1d7c2a90`, after you gave every check with several expected statuses one (2026.12.1 judges such a check by 200). Without the `downgrade` it does not start: it ends with `column job_configurations.average_duration does not exist`. Take your other agents back to it too.
+The database is then as it was at that backup: what was recorded since is gone.
+
+#### From PostgreSQL 16 to 18
+
+2027.01.2 runs on PostgreSQL 18, which does not start on a database of 16. `./setup.sh` moves it, with all it holds: your own databases and roles in it, and settings you changed, too.
+
+- **Before anything is changed** it looks at what it finds, and stops, with LuxSwirl running on, where the move could not be made. It says what to do. Then it backs up.
+- **Room**: the new database is written beside the old one, which stays. That takes as much again as the database has now, and 1 GB, where Docker keeps the volume (`/var/lib/docker` on most machines), beside what the backup takes.
+- **LuxSwirl is down** while the database is copied. 5 GB, 17 million results, took one to three minutes on a fast disk, and a slow one may take four times that; `setup.sh` says what to expect. Agents keep their results and send them afterwards.
+- **The two are compared** before LuxSwirl starts on the new one: the rows of every table, TimescaleDB's chunks, compression, aggregates and policies, roles and rights.
+- **Cut off**, by Ctrl-C, a lost connection or an error, LuxSwirl starts again on PostgreSQL 16, as it was. After a power cut it is down: run `./setup.sh` again. Never start it with `docker compose up` in between. That starts no empty database, but it does not start yours either.
+
+**Once you are sure of the new one**, a week later perhaps, remove the old:
+
+```bash
+sudo ./database.sh remove-old
+```
+
+Until then, `./setup.sh` reminds you of it at each run. Without the old one there is no going back to a release on PostgreSQL 16 but with a backup.
+
+**What stops the move**, and what to do:
+
+| `setup.sh` says                                                               | Do this                                                                                                                                                          |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| your `compose.override.yml` mounts the database at `/var/lib/postgresql/data` | Change that target to `/var/lib/postgresql`. The same disk or directory then holds the new database, in `18/docker`. A volume with `driver_opts` needs no change |
+| the image is PostgreSQL 16                                                    | Take `image:` out of your `compose.override.yml`, or name a TimescaleDB image of PostgreSQL 18                                                                   |
+| there is not enough room                                                      | Make room, or move Docker's volumes to a larger disk                                                                                                             |
+| TimescaleDB is older than 2.23, the first for PostgreSQL 18                   | Run the three commands it prints, which bring it to a newer version on PostgreSQL 16                                                                             |
+| a tablespace of your own, or a database that takes no connections             | What it says. LuxSwirl makes neither, but a restore that was cut off leaves the second                                                                           |
+
+**An install with `.env.prod`, set up by hand**, moves the database first and is then upgraded as [Update Server](server.md#update-server) says:
+
+```bash
+git pull
+docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
+COMPOSE_ENV_FILES=.env.prod ./database.sh move
+```
+
+#### Going back to a release on PostgreSQL 16
+
+2027.01.1 and earlier run on PostgreSQL 16, and nothing takes a database from 18 back to 16. There are two ways, and the choice is what becomes of the results recorded since the upgrade.
+
+**Without them**, on the old database, which is as it was when it was moved:
+
+```bash
+sudo git checkout v<old version>
+sudo ./setup.sh
+```
+
+If you come back to a newer release later, `./setup.sh` finds two databases that both went on, and asks which one to keep. After `./database.sh remove-old` there is no old database, and the older release does not start on this volume. Give it a new one, and restore the backup the upgrade made:
+
+```bash
+sudo docker compose down
+sudo git checkout v<old version>
+sudo sed -i -e 's/^TAG=.*/TAG=<old version>/' -e '/^VOLUME_PREFIX=/d' .env
+echo 'VOLUME_PREFIX=pg16_' | sudo tee -a .env
+sudo ./setup.sh
+sudo ./backup.sh restore backups/luxswirl-<time>
+```
+
+**With them**, the older release runs on PostgreSQL 18 as well, given its image and mount in a `compose.override.yml`:
+
+```yaml
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg18
+    volumes: !override
+      - luxswirl_db_data:/var/lib/postgresql
+```
+
+First undo the newer release's database changes, while its version is still the one in `.env`. To go back to 2027.01.1 there are none, so leave the first two lines out:
+
+```bash
+sudo docker compose stop luxswirl_server luxswirl_agent
+sudo docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini downgrade <the older release's revision>
+sudo git checkout v<old version>
+sudo ./setup.sh
+```
+
+The revision is `9b27e4d1a6c3` for 2026.12.7, and `4e8b1d7c2a90` for 2026.12.1, which judges a check with several expected statuses by 200: give each such check one first. Do not skip the `downgrade`: the older `setup.sh` stops at `Can't locate revision`, and no release before 2027.01.0 starts on a database 2027.01.0 migrated: it ends with `column job_configurations.average_duration does not exist`. Take your other agents back to the same release. Remove the `compose.override.yml` when you upgrade again.
 
 ### Manual Installation Upgrades
 
@@ -949,6 +994,53 @@ cp -r apps/shared/. apps/agent/app/shared/
 exit
 sudo systemctl start luxswirl_server luxswirl-agent
 ```
+
+**PostgreSQL 18.** A manual installation goes on running on PostgreSQL 16, and moves when you choose. On Debian and Ubuntu, with PostgreSQL's own packages, the new server is made beside the old one, on port 5433. It needs room for a second copy of the database. TimescaleDB has to be 2.23 or later on both, so a database on PostgreSQL 14 goes to 16 first, by the same steps.
+
+```bash
+sudo systemctl stop luxswirl_server luxswirl-agent
+sudo apt install -y postgresql-18 timescaledb-2-postgresql-16 timescaledb-2-postgresql-18
+[ -d /etc/postgresql/18/main ] || sudo pg_createcluster 18 main
+sudo timescaledb-tune --quiet --yes --pg-version 18 --conf-path /etc/postgresql/18/main/postgresql.conf
+echo "shared_preload_libraries = 'timescaledb,pg_stat_statements'" | sudo tee -a /etc/postgresql/18/main/postgresql.conf
+sudo systemctl restart postgresql@16-main postgresql@18-main
+pg_lsclusters                        # 16 on port 5432, 18 on 5433, both online
+
+sudo -u postgres bash -euo pipefail <<'MOVE'
+cd /tmp
+old=5432 new=5433 bin=/usr/lib/postgresql/18/bin
+psql -X -p $old -d luxswirl -c 'ALTER EXTENSION timescaledb UPDATE'
+version=$(psql -XAt -p $old -d luxswirl -c "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
+$bin/pg_dumpall -p $old --globals-only | psql -Xq -p $new -d postgres     # 'role "postgres" already exists' is expected
+createdb -p $new -T template0 luxswirl
+psql -Xq -p $new -d luxswirl -c 'GRANT ALL PRIVILEGES ON DATABASE luxswirl TO luxswirl'
+psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c "CREATE EXTENSION timescaledb VERSION '$version'"
+# In the version of the old one, which the rights on it name. Left out where the old one has none.
+counted=$(psql -XAt -p $old -d luxswirl -c "SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_statements'")
+[ -z "$counted" ] || psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c "CREATE EXTENSION pg_stat_statements VERSION '$counted'"
+psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c 'SELECT timescaledb_pre_restore()'
+$bin/pg_dump -p $old -Fc -Z0 luxswirl | $bin/pg_restore -p $new -d luxswirl --exit-on-error
+psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c 'SELECT timescaledb_post_restore()' -c ANALYZE
+[ -z "$counted" ] || psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c 'ALTER EXTENSION pg_stat_statements UPDATE' \
+  -c 'GRANT EXECUTE ON FUNCTION pg_stat_statements_reset TO luxswirl'
+for port in $old $new; do
+  psql -XAt -p $port -d luxswirl -c 'SELECT (SELECT count(*) FROM check_results), (SELECT count(*) FROM checks), (SELECT count(*) FROM timescaledb_information.chunks)'
+done
+MOVE
+```
+
+`pg_dump` warns of circular foreign keys, which TimescaleDB's documentation says to ignore. **Go on only when the last two lines are the same.** Then 18 takes over the port, and 16 no longer starts by itself:
+
+```bash
+sudo systemctl stop postgresql@16-main
+sudo pg_conftool 16 main set port 5433
+echo manual | sudo tee /etc/postgresql/16/main/start.conf
+sudo pg_conftool 18 main set port 5432
+sudo systemctl restart postgresql@18-main
+sudo systemctl start luxswirl_server luxswirl-agent
+```
+
+What you changed in `/etc/postgresql/16/main` (`postgresql.conf`, `pg_hba.conf`) goes into `/etc/postgresql/18/main` by hand. Once you are sure of the new one: `sudo pg_dropcluster 16 main`. To go back before that, swap the ports again: what was recorded since is then gone.
 
 To go back to the dump instead, restore `pre_upgrade.dump` by [TimescaleDB's procedure](https://docs.timescale.com/self-hosted/latest/backup-and-restore/logical-backup/) in place of the `downgrade`.
 

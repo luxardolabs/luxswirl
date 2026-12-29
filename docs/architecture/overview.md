@@ -65,7 +65,7 @@ ______________________________________________________________________
                          │ asyncpg (async)
                     ┌────▼─────────────────────┐
                     │   TimescaleDB            │
-                    │   (PostgreSQL 14+)       │
+                    │   (PostgreSQL 18)        │
                     │                          │
                     │   - Hypertables          │
                     │   - Compression (80-90%) │
@@ -80,7 +80,7 @@ ______________________________________________________________________
 | ----------------- | ------------------------------ | -------------------------------- |
 | **Agent**         | Execute checks, report results | Python 3.14+, asyncio            |
 | **Server**        | Receive results, serve UI/API  | FastAPI, asyncpg                 |
-| **TimescaleDB**   | Time-series storage            | PostgreSQL 14 + TimescaleDB 2.11 |
+| **TimescaleDB**   | Time-series storage            | PostgreSQL 18 + TimescaleDB 2.23 |
 | **Reverse Proxy** | SSL termination, routing       | nginx or Traefik                 |
 
 ______________________________________________________________________
@@ -804,8 +804,8 @@ ______________________________________________________________________
 | **Containerization**      | Docker          | 20.10+  |
 | **Orchestration**         | Docker Compose  | 2.0+    |
 | **Reverse Proxy**         | nginx / Traefik | -       |
-| **Database**              | PostgreSQL      | 14+     |
-| **Time-Series Extension** | TimescaleDB     | 2.11+   |
+| **Database**              | PostgreSQL      | 18      |
+| **Time-Series Extension** | TimescaleDB     | 2.23+   |
 
 ### Development Tools
 

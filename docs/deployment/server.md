@@ -370,8 +370,9 @@ FRONT_NGINX_ADDRESS=172.28.51.10
 ```bash
 umask 077                       # the dump holds every stored credential
 docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
-docker compose --env-file .env.prod --profile nginx down     # the database volume stays
 git pull
+COMPOSE_ENV_FILES=.env.prod ./database.sh move               # from 2027.01.1 or earlier: PostgreSQL 16 to 18
+docker compose --env-file .env.prod --profile nginx down     # the database volume stays
 sed -i 's/^TAG=.*/TAG='"$(cat VERSION)"'/' .env.prod
 docker compose --env-file .env.prod pull
 docker compose --env-file .env.prod run --rm luxswirl_migrate
@@ -388,6 +389,8 @@ sed -i 's/^TAG=.*/TAG=2026.12.1/' .env.prod
 docker compose --env-file .env.prod --profile nginx up -d
 docker compose --env-file .env.prod restart nginx     # it looks the server's address up once, at its start
 ```
+
+2026.12.1 runs on PostgreSQL 16, so from 2027.01.2 on this needs the `compose.override.yml` of [Going back to a release on PostgreSQL 16](installation.md#going-back-to-a-release-on-postgresql-16) beside it before the `up`. Without it, 2026.12.1 starts on the database as it was before the move.
 
 To go back to `before-upgrade.dump` instead, restore it by [TimescaleDB's procedure](https://docs.timescale.com/self-hosted/latest/backup-and-restore/logical-backup/) in place of the `downgrade`.
 

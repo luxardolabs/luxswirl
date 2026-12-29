@@ -587,6 +587,25 @@ ______________________________________________________________________
 
 ## Database Issues
 
+### The Database Does Not Start: "there appears to be PostgreSQL data in"
+
+**Symptoms**, after a `git pull` or a deploy to 2027.01.2 or later:
+
+- `docker compose logs timescaledb` says `in 18+, these Docker images are configured to store database data in a format ...` and `there appears to be PostgreSQL data in: /var/lib/postgresql`
+- the container restarts again and again, and the server waits for it
+
+**Cause**: the database is still on PostgreSQL 16, and `docker compose up` was run before `./setup.sh` moved it. Nothing is lost: PostgreSQL 18 refuses to start an empty database where another one lies.
+
+**Solution**: in the install's directory:
+
+```bash
+sudo ./setup.sh
+```
+
+See [From PostgreSQL 16 to 18](../deployment/installation.md#from-postgresql-16-to-18). To start LuxSwirl on the release before instead, check that release out first (`git checkout v<old version>`), then run its `./setup.sh`.
+
+______________________________________________________________________
+
 ### Database Growing Too Fast
 
 **Symptoms**:
@@ -737,7 +756,7 @@ ______________________________________________________________________
 ```bash
 # Edit postgresql.conf
 docker exec luxswirl_timescaledb bash -c "
-  echo 'max_connections = 200' >> /var/lib/postgresql/data/postgresql.conf
+  echo 'max_connections = 200' >> /var/lib/postgresql/18/docker/postgresql.conf
 "
 
 # Restart database

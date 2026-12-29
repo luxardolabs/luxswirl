@@ -51,7 +51,7 @@ The stack runs **baked images** (no source mounts), so a code change reaches it 
 # publishes no database port). Its password is the one in DATABASE__URL below.
 docker run -d --name luxswirl_db_local -p 127.0.0.1:5432:5432 --shm-size=1g \
   -e POSTGRES_DB=luxswirl -e POSTGRES_USER=luxswirl -e POSTGRES_PASSWORD=<POSTGRES_PASSWORD> \
-  -v luxswirl_db_local:/var/lib/postgresql/data timescale/timescaledb:latest-pg16
+  -v luxswirl_db_local:/var/lib/postgresql timescale/timescaledb:latest-pg18
 
 # Shared code is imported as app.shared: copy apps/shared over each leg's
 # placeholder package first, as the images do. Restore the placeholders before

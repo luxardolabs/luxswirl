@@ -140,7 +140,7 @@ ______________________________________________________________________
 
 ## Slowest statements
 
-The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_statements](https://www.postgresql.org/docs/16/pgstatstatements.html). Look here when pages are slow.
+The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_statements](https://www.postgresql.org/docs/18/pgstatstatements.html). Look here when pages are slow.
 
 | Column         | What it says                                                                                         |
 | -------------- | ---------------------------------------------------------------------------------------------------- |
@@ -154,7 +154,7 @@ The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_st
 - **Start afresh** (click twice) drops them and counts from now: do it before a change, to see what the change did. Another database on the same PostgreSQL server keeps its own.
 - What is shown of a statement:
   - A query (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`, `WITH`) is shown with its keywords and the names in it: tables, columns, and any alias somebody gave. `$1` stands for a value PostgreSQL took out itself, and `***` for a string or number it left in. Comments are left out.
-  - Any other command is shown by its name alone, such as `ALTER ROLE`, `SET`, `VACUUM` or `CALL`, since PostgreSQL keeps those as they were typed, a password among them. So several lines can read the same: each is a different command, on another table for one. Which tables a maintenance run vacuumed is in its history on the **Scheduler** page.
+  - Any other command is shown by its name alone, such as `ALTER ROLE`, `SET`, `VACUUM` or `CALL`, since PostgreSQL keeps most of those as they were typed, a password among them. So several lines can read the same: each is a different command, on another table for one. Which tables a maintenance run vacuumed is in its history on the **Scheduler** page.
   - A statement of another database on the server is not listed.
   - LuxSwirl reads what its own database role ran: the server's statements, and TimescaleDB's policies. What another role ran, such as you at `psql` as `luxswirl`, is one line without its text, `(another role's statement)`: PostgreSQL keeps some as they were typed, a new password among them.
 

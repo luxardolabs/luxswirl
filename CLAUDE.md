@@ -113,6 +113,7 @@ VERSION                              # version source of truth (NOT derived from
 Makefile                             # build/dev/prod/lint/test — everything runs in docker
 compose.yml                          # the one compose file; stacks differ by env file and profile
 setup.sh, backup.sh, volume.sh       # what a user runs: install/upgrade, backup/restore, a copy of the whole volume
+database.sh                          # moves the database to compose.yml's PostgreSQL (setup.sh calls it; by hand on prod and dev)
 nginx/                               # the published front (site made from luxswirl.conf.example) + proxy front
 tests/install/                       # installs from the README on a clean clone (make install-test)
 tests/browser/                       # a real browser over the deployed dev stack (make smoke-browser)
@@ -348,10 +349,12 @@ A user installs and upgrades with these, and the docs name no other way with Doc
 ./setup.sh luxswirl.example.com   # install; after `git pull`, ./setup.sh upgrades (backup first, then migrations)
 ./setup.sh agent <key>            # start the bundled agent with a registration key
 ./backup.sh [DIR]                 # database, .env, agent credentials, nginx's site; `restore <dir>` puts one back
+./database.sh remove-old          # delete the database as it was on PostgreSQL 16, once sure of the move to 18
 ./volume.sh copy DIR              # the whole database volume, LuxSwirl stopped; `try DIR`, `restore DIR` (a database too large for a dump)
 make install-test                 # all of it, from the README, on a clean clone (INSTALL_TEST_PARTS narrows it)
 ```
 
+- **PostgreSQL 18, and the move from 16 (`database.sh`):** the volume is mounted at `/var/lib/postgresql`, the database is in `18/docker` of it, and one from 16 lies at its top. The image refuses to start an empty database where it sees an older one, so no route does; that is why it is the same volume. The move dumps and restores between two servers in containers of its own into `moving/`, holds the two against each other (rows, chunks, policies, rights: `inventory`), and renames it into place, which is the whole switch. Whatever ends it before LuxSwirl starts on 18 goes back to 16 (`failed`, and `setup.sh`'s `go_back` until `held` is gone). `judge` says what a volume holds; `moved-from` tells whether 16 was used again after the move. One run at a time (a `flock` in the install's directory): two servers on one data directory destroy it. `DATABASE__POSTGRES_MAJOR` in `compose.yml` has a deploy's migration refuse a database that has not moved, before anything is recreated. A next major takes a new `<n>/docker` and a look at `judge`, which takes the older database to be at the volume's top.
 - **A lost connection or a second Ctrl-C leaves nothing stopped:** `volume.sh` and a `backup.sh restore` put things right in a process group of their own, with no output (`unstoppable`, `failed`), since a trap's first `echo` fails on a terminal that is gone. `tests/install/terminal.py` ends a command either way.
 - **Settings:** one `.env`, written by `setup.sh` with generated secrets, no `ENV` in it. `compose.yml` loads `.env${ENV:+.${ENV}}`, so only a checkout that holds several stacks names them (`.env.dev` with `ENV=dev`). `.env.example` lists every setting.
 - **Fronts are profiles**, chosen by `COMPOSE_PROFILES` in `.env`: `nginx` publishes `HTTP_PORT` with the site `nginx/conf.d/luxswirl.conf` (untracked, made once from `nginx/luxswirl.conf.example`), and `proxy` runs behind the operator's own proxy with no host port (`nginx/proxy.conf.template`, `--proxy-network`, `--proxy-from`, `--proxy-address`). The proxy front answers `PROXY_FROM` alone and proxies to the server by address (`FRONT_SERVER_ADDRESS`), never by name.
