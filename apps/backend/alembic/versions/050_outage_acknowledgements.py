@@ -4,7 +4,7 @@ A release before this one knows nothing of the table, and works out every outage
 did. The downgrade drops it.
 
 Revision ID: a7c05e1d94b3
-Revises: 5e0c7a92d4b8
+Revises: a4d7183f6e2c
 Create Date: 2026-12-28
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "a7c05e1d94b3"
-down_revision = "5e0c7a92d4b8"
+down_revision = "a4d7183f6e2c"
 branch_labels = None
 depends_on = None
 
