@@ -12,14 +12,13 @@ hosts is the intended use; the server can opt into blocking them via settings.
 
 A check that opens its own connection resolves the name once
 (:func:`allowed_addresses`), drops every address in a blocked range, and connects
-to one that is left: ping, tcp and the http/json checks, whose TLS still verifies
-the name. A name is refused only when it resolves and none of its addresses is
+to one that is left: ping, tcp, the database and the http/json checks, whose TLS still
+verifies the name. A name is refused only when it resolves and none of its addresses is
 allowed, so a host that also answers with its IPv6 link-local address is reached
 on its other one, and nothing resolves the name again between the check and the
-socket. The database and DNS checks hand the name to a driver that resolves it
-itself: :func:`assert_target_allowed` refuses those when ANY address is blocked, and
-a database URL whose hosts could be read two ways, or that names more than
-`MAX_TARGET_HOSTS` hosts. A unix socket a PostgreSQL URL names is this host's own,
+socket. :func:`assert_target_allowed` refuses a database's hosts when ANY address of
+one is blocked, and a database URL whose hosts could be read two ways, or that names
+more than `MAX_TARGET_HOSTS` hosts. A unix socket a PostgreSQL URL names is this host's own,
 so it is refused with private networks.
 
 An IPv6 address that carries an IPv4 one (:data:`_IPV4_CARRIERS`) is judged as

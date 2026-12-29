@@ -11,12 +11,15 @@ from app.checks._answer_limit import (
     PostgresRows,
     limited_answer,
 )
+from app.checks._process_limit import NoProcessError
 from app.checks._secret_login import secret_login
 from app.checks._ssrf_policy import target_allowed
+from app.checks._vetted_driver import VettedLoop
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared import ssrf
 from app.shared.check_error import CheckFailureKind, error_category
 from app.shared.logger import get_logger
+from app.shared.ssrf import SsrfBlockedError
 
 try:
     import asyncpg
@@ -145,6 +148,7 @@ class PostgreSQLCheck(BaseCheck):
                 conn = await asyncpg.connect(
                     **driver_args,
                     timeout=timeout,
+                    loop=VettedLoop(),
                 )
 
                 connection_latency_ms = self.stop_timer(start_time)
@@ -176,6 +180,9 @@ class PostgreSQLCheck(BaseCheck):
                 success = True
                 break
 
+            except CheckConfigError, SsrfBlockedError, NoProcessError:
+                # The executor's to report, as from the check above.
+                raise
             except AnswerTooLargeError as e:
                 # Not retried: a retry would read as much again.
                 error = str(e)

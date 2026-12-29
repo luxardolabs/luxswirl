@@ -150,7 +150,7 @@ async def test_a_postgres_check_never_connects_after_the_policy_turned_on(
 ) -> None:
     dialed: list[str] = []
 
-    async def connect(*, dsn: str, timeout: float) -> Any:
+    async def connect(*, dsn: str, **_: Any) -> Any:
         dialed.append(dsn)
         raise OSError("probe: driver connect recorded, not made")
 

@@ -11,19 +11,24 @@ percent-decoding.
 
 import asyncio
 import ssl
+import time
 from typing import Any
 from urllib.parse import urlparse
 
 from app.checks._answer_limit import AnswerTooLargeError, limited_answer
+from app.checks._process_limit import NoProcessError
 from app.checks._secret_login import secret_login
 from app.checks._ssrf_policy import target_allowed
+from app.checks._vetted_driver import on_a_vetted_address
 from app.checks.base import BaseCheck, CheckConfigError
 from app.shared.check_error import CheckFailureKind, error_category
 from app.shared.logger import get_logger
 from app.shared.mysql_url import asks_for_tls, mysql_options_refusal
+from app.shared.ssrf import SsrfBlockedError
 
 try:
     import aiomysql
+    from pymysql.constants import CR
 
     AIOMYSQL_AVAILABLE = True
 except ImportError:
@@ -55,23 +60,62 @@ def tls_context(connection_string: str) -> ssl.SSLContext | None:
     return ssl.create_default_context() if asks_for_tls(connection_string) else None
 
 
-async def connect_mysql(*, tls: ssl.SSLContext | None, **params: Any) -> Any:
-    """Open a MySQL connection, over TLS when `tls` is given.
+async def connect_mysql(
+    *, tls: ssl.SSLContext | None, host: str, connect_timeout: float, **params: Any
+) -> Any:
+    """Open a MySQL connection on an address of `host` the SSRF policy allows, over TLS
+    when `tls` is given. The addresses share `connect_timeout`.
+
+    Raises:
+        CheckConfigError, SsrfBlockedError, NoProcessError: As a lookup raises them.
+        MySQLTlsUnavailableError: TLS was asked for and the server offers none.
+        aiomysql.Error: The driver's own, for all else.
+    """
+    ends = time.monotonic() + connect_timeout
+
+    async def dial(address: str, left: int) -> Any:
+        share = max(0.0, ends - time.monotonic()) / left
+        try:
+            return await _connect_to(
+                address, host, tls=tls, connect_timeout=share, **params
+            )
+        except aiomysql.OperationalError as e:
+            # The driver's word for a connection that failed; any other error is the
+            # server's own, which another address would only repeat.
+            failed = e.__cause__
+            if e.args[:1] != (CR.CR_CONN_HOST_ERROR,) or not isinstance(
+                failed, OSError
+            ):
+                raise
+        # Out here, or the two errors would each be the other's cause.
+        raise failed
+
+    try:
+        return await on_a_vetted_address(host, dial)
+    except OSError as e:
+        raise aiomysql.OperationalError(
+            CR.CR_CONN_HOST_ERROR, "Can't connect to MySQL server"
+        ) from e
+
+
+async def _connect_to(
+    address: str, name: str, *, tls: ssl.SSLContext | None, **params: Any
+) -> Any:
+    """A connection to one address, whose certificate is checked against `name`.
 
     With TLS, the server's handshake must offer it before anything is sent back:
     aiomysql itself would go on in plain text, login included.
-
-    Raises:
-        MySQLTlsUnavailableError: TLS was asked for and the server offers none.
     """
     if tls is None:
-        return await aiomysql.connect(**params)
-    conn = aiomysql.Connection(ssl=tls, **params)
+        return await aiomysql.connect(host=address, **params)
+    conn = aiomysql.Connection(host=address, ssl=tls, **params)
     authenticate = conn._request_authentication
 
     async def tls_first() -> None:
         if not conn.server_capabilities & _CLIENT_SSL:
             raise MySQLTlsUnavailableError
+        # The driver has dialled its host, and next checks the certificate against it.
+        conn._host = name
         await authenticate()
 
     conn._request_authentication = tls_first
@@ -231,7 +275,7 @@ class MySQLCheck(BaseCheck):
                 # Establish connection
                 conn = await connect_mysql(
                     tls=tls,
-                    host=conn_params["host"],
+                    host=str(host),
                     port=conn_params["port"],
                     user=conn_params["user"],
                     password=conn_params["password"],
@@ -277,6 +321,10 @@ class MySQLCheck(BaseCheck):
                 # If we get here, the check succeeded
                 success = True
                 break
+
+            except CheckConfigError, SsrfBlockedError, NoProcessError:
+                # The executor's to report, as from the check above.
+                raise
 
             except AnswerTooLargeError as e:
                 # Not retried: a retry would read as much again.

@@ -138,7 +138,7 @@ async def test_a_multi_host_postgres_url_runs_against_its_hosts(
 ) -> None:
     dsns: list[str] = []
 
-    async def _refused(*, dsn: str, timeout: float) -> None:
+    async def _refused(*, dsn: str, **_: Any) -> None:
         dsns.append(dsn)
         raise ConnectionRefusedError(111, "Connection refused")
 
