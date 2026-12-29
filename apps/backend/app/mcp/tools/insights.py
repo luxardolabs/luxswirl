@@ -10,17 +10,20 @@ from mcp.types import TextContent, Tool
 
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response
-from app.mcp.tools._base import principal
+from app.mcp.tools._base import body_schema, principal
 from app.mcp.validators import (
+    parse_body,
     validate_int_range,
     validate_optional_uuid,
     validate_uuid,
 )
 from app.schemas.insight_schema import MAX_HOURS, MAX_OUTAGES
+from app.schemas.recurring_outage_schema import RecurringOutagesQuery
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
+from app.services.core.recurring_outage_core_service import RecurringOutageCoreService
 
 TOOLS: list[Tool] = [
     Tool(
@@ -73,6 +76,18 @@ TOOLS: list[Tool] = [
                 }
             },
         },
+    ),
+    Tool(
+        name="recurring_outages",
+        description=(
+            "The checks that fail on a schedule: the period, the times their outages "
+            "begin ('every 12 h at 06:11 and 18:11') and how long one usually lasts. It "
+            "points at a cron job, a backup or an automatic update. A schedule needs 4 "
+            "repeats, so a flapping check or a few chance outages are not named. Times "
+            "are by the clock of each check's time_zone. Use this for 'why does it keep "
+            "failing?'."
+        ),
+        inputSchema=body_schema(RecurringOutagesQuery),
     ),
     Tool(
         name="fleet_health",
@@ -134,6 +149,14 @@ async def handle_suggest_check_parents(arguments: dict[str, Any]) -> list[TextCo
     )
 
 
+async def handle_recurring_outages(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await RecurringOutageCoreService.find(
+            get_db(), parse_body(RecurringOutagesQuery, arguments)
+        )
+    )
+
+
 async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
         await InsightCoreService.fleet_health(
@@ -155,6 +178,7 @@ async def handle_explain_alerts(arguments: dict[str, Any]) -> list[TextContent]:
 HANDLERS = {
     "suggest_check_parents": handle_suggest_check_parents,
     "what_happened": handle_what_happened,
+    "recurring_outages": handle_recurring_outages,
     "fleet_health": handle_fleet_health,
     "explain_alerts": handle_explain_alerts,
 }

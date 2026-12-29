@@ -36,11 +36,12 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 **Questions** (each answers in one call what would take many)
 
-| Tool                    | Scope                                                 | Role | Answers                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ----------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fleet_health`          | `checks:read` and `agents:read`                       | any  | What needs a look now: the checks down, flapping (3 or more outages in 6 hours), slower than usual (twice the past week's mean, over the last hour) or silent, and the agents offline, unapproved, on another version, off the clock or losing reports, and what is wrong with LuxSwirl itself |
-| `what_happened`         | `checks:read` and `notifications:read`                | any  | Each outage of the last hours (up to a week): when, how long, whether it is over, its error, what was sent about it, and what a maintenance window held                                                                                                                                        |
-| `explain_alerts`        | `checks:read`, `alerts:read` and `notifications:read` | any  | Whether an outage of one check would be told, and to whom; what holds each alert back (off, snoozed, a maintenance window, the check it depends on down, no provider, a rate limit); how its last notification went                                                                            |
+| Tool                | Scope                                                 | Role | Answers                                                                                                                                                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fleet_health`      | `checks:read` and `agents:read`                       | any  | What needs a look now: the checks down, flapping (3 or more outages in 6 hours), slower than usual (twice the past week's mean, over the last hour) or silent, and the agents offline, unapproved, on another version, off the clock or losing reports, and what is wrong with LuxSwirl itself |
+| `what_happened`     | `checks:read` and `notifications:read`                | any  | Each outage of the last hours (up to a week): when, how long, whether it is over, its error, what was sent about it, and what a maintenance window held                                                                                                                                        |
+| `recurring_outages` | `checks:read`                                         | any  | The checks that [fail on a schedule](outages.md#outages-that-repeat-on-a-schedule): the period, the times of day and how long they usually last                                                                                                                                                |
+| `explain_alerts`    | `checks:read`, `alerts:read` and `notifications:read` | any  | Whether an outage of one check would be told, and to whom; what holds each alert back (off, snoozed, a maintenance window, the check it depends on down, no provider, a rate limit); how its last notification went                                                                            |
 | `suggest_check_parents` | `checks:read` and `jobs:read`                         | any  | Which checks to have depend on their machine's ping check, and which dependents' parent pings another machine                                                                                                                                                                                  |
 
 **Checks**
@@ -193,6 +194,8 @@ The admin API's own document, for anything a client would rather call directly, 
 ## Examples
 
 **What happened overnight?** `what_happened` with `hours: 12` lists the outages and who was told; `explain_alerts` says why nobody was, for one that nobody heard of.
+
+**Why does it keep failing?** `recurring_outages` names the checks that fail on a schedule and at what times, which is where to look for a cron job. For a weekly one, ask for 31 days.
 
 **Email alerts for everything, through Gmail.** Make an [app password](notifications.md#email-smtp) first, then ask:
 

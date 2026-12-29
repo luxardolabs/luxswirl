@@ -25,11 +25,16 @@ from app.schemas.insight_schema import (
     FleetHealth,
     WhatHappened,
 )
+from app.schemas.recurring_outage_schema import (
+    RecurringOutages,
+    RecurringOutagesQuery,
+)
 from app.schemas.scan_coverage_schema import ParentSuggestions
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
+from app.services.core.recurring_outage_core_service import RecurringOutageCoreService
 
 router = APIRouter(
     route_class=HandlerNamedRoute,
@@ -66,6 +71,23 @@ async def admin_what_happened(
             reads_agents=principal.may_read_agents,
         )
     )
+
+
+@router.get(
+    "/recurring-outages",
+    response_model=DataResponse[RecurringOutages],
+    name="api.admin.insights.recurring_outages",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_recurring_outages(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    asked: Annotated[RecurringOutagesQuery, Query()],
+) -> DataResponse[RecurringOutages]:
+    """The checks whose outages repeat on a schedule: the period, the times they begin,
+    and how long they usually last."""
+    return DataResponse(data=await RecurringOutageCoreService.find(db, asked))
 
 
 @router.get(

@@ -1,0 +1,257 @@
+"""Whether a check's outages repeat on a schedule, and which.
+
+A schedule is a period and the moments of it at which outages begin. The rule, which
+`docs/user-guide/checks.md` states for users:
+
+- **Close to the period.** Outages of one moment begin within the check's own interval
+  of each other (a check sees a failure only when it next runs) plus a slack of two
+  minutes, which grows with the period to ten for a day or longer (`_width`). A period
+  shorter than eight times that is too short to tell from chance, and is not looked for.
+- **Enough repeats.** A moment counts from `MIN_REPEATS` outages, in different periods,
+  and only when it was missed in at most three periods of ten since the first: one that
+  has stopped soon is no schedule, and a job of the working days still is one.
+- **Not chance.** Of a check that fails as often at any time, so many outages at one
+  moment would come less than once in ten thousand such checks (`_by_chance`): a check
+  that fails now and then beside its schedule still has one, and a flapping check none.
+  The moments are at most six and fill at most a quarter of the period: outages at more
+  than that keep no schedule worth the name.
+
+The periods tried are those a crontab writes, from an hour to a week, on the clock of a
+time zone, so a nightly job is one through a change to daylight saving time; then the
+outages' own usual gap (every 5 hours, every 36), counted in elapsed time.
+"""
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, tzinfo
+from math import comb, exp
+from statistics import median
+
+_MINUTE = 60
+_HOUR = 60 * _MINUTE
+_DAY = 24 * _HOUR
+_WEEK = 7 * _DAY
+
+# The fewest outages at one moment of a period, and at a period of the outages' own.
+MIN_REPEATS = 4
+_MIN_OWN_REPEATS = 5
+# The least share of the periods since the first in which the outage came.
+_KEPT = 0.7
+# How likely a moment may be where outages come at any time.
+_CHANCE = 1e-4
+# The most of a check's periods in which an outage may come to a moment by chance: in
+# more, telling the two apart is not worth looking.
+_CROWDED = 0.35
+# The most of a period those moments fill, how many they are at most, and how many more
+# are looked at for them.
+_FILLED = 0.25
+_MAX_MOMENTS = 6
+_MORE_LOOKED_AT = 2
+_CLOCK_PERIODS = (
+    *(hours * _HOUR for hours in (1, 2, 3, 4, 6, 8, 12)),
+    _DAY,
+    _WEEK,
+)
+# A Monday, from which moments of a week are counted.
+_EPOCH = datetime(1970, 1, 5, tzinfo=UTC)
+_WEEKDAYS = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """What a check's outages repeat on."""
+
+    period: timedelta
+    # The moments of the period at which they begin, in seconds from its start (the
+    # week's on a Monday); none for a period no clock keeps.
+    moments: tuple[int, ...]
+    # Which outages begin at them, by their place in what was asked.
+    members: frozenset[int]
+    # In how many periods since the first an outage was due and did not come.
+    missed: int
+    zone: tzinfo | None
+
+    def times(self) -> list[str]:
+        """When of the day (of the week, for a weekly one) they begin."""
+        period = int(self.period.total_seconds())
+        if period == _WEEK:
+            return [
+                f"{_WEEKDAYS[moment // _DAY]} {_clock(moment % _DAY)}"
+                for moment in self.moments
+            ]
+        return [
+            _clock(moment)
+            for moment in sorted(
+                start + moment
+                for start in range(0, _DAY, period)
+                for moment in self.moments
+            )
+        ]
+
+
+def _clock(seconds: int) -> str:
+    return f"{seconds // _HOUR:02d}:{seconds % _HOUR // _MINUTE:02d}"
+
+
+def _width(period: int, interval: int) -> int:
+    """How far apart the outages of one moment may begin."""
+    return interval + min(10 * _MINUTE, max(2 * _MINUTE, period // 144))
+
+
+def _on_clock(moment: datetime, zone: tzinfo) -> int:
+    """`moment` as a wall clock of `zone` shows it, in seconds."""
+    return int((moment.astimezone(zone).replace(tzinfo=UTC) - _EPOCH).total_seconds())
+
+
+def _by_chance(rate: float, hits: int, due: int, places: float) -> float:
+    """How likely `hits` of `due` periods or more have an outage at one of `places`
+    moments, when each has one with the chance `rate`."""
+    tail = sum(
+        comb(due, k) * rate**k * (1 - rate) ** (due - k) for k in range(hits, due + 1)
+    )
+    return tail * places
+
+
+def _best(
+    points: Sequence[tuple[int, int, int]], width: int
+) -> tuple[int, dict[int, int]]:
+    """The moment at which outages of the most periods begin, within `width` of each
+    other: the earliest of them, and which they are, each with its period. `points` are
+    (phase, period, outage), by phase, and go once round again past the period's end."""
+    best = (0, 0, 0)
+    held: Counter[int] = Counter()
+    start = 0
+    for end, (phase, cycle, _) in enumerate(points):
+        held[cycle] += 1
+        while phase - points[start][0] > width:
+            gone = points[start][1]
+            held[gone] -= 1
+            if not held[gone]:
+                del held[gone]
+            start += 1
+        if len(held) > best[0]:
+            best = (len(held), start, end + 1)
+    _, first, last = best
+    middle = points[(first + last) // 2][0]
+    # One outage a period: another beside it came by chance.
+    nearest: dict[int, tuple[int, int, int]] = {}
+    for point in points[first:last]:
+        phase, cycle, _ = point
+        if cycle not in nearest or abs(phase - middle) < abs(
+            nearest[cycle][0] - middle
+        ):
+            nearest[cycle] = point
+    return (
+        min(phase for phase, _, _ in nearest.values()),
+        {outage: cycle for _, cycle, outage in nearest.values()},
+    )
+
+
+def _fit(
+    starts: Sequence[int],
+    now: int,
+    period: int,
+    interval: int,
+    *,
+    repeats: int,
+) -> tuple[list[int], frozenset[int], int] | None:
+    """The moments of `period` at which the outages begin, those that do, and how many
+    were missed; None when they keep no such schedule."""
+    width = _width(period, interval)
+    if width * 8 > period:
+        return None
+    most = min(_MAX_MOMENTS, int(period * _FILLED // width))
+    # How often one of so many outages comes to a given moment wherever they fall.
+    seen_for = max(now, *starts) - min(starts) + width
+    rate = 1 - exp(-len(starts) * width / seen_for)
+    if rate > _CROWDED:
+        return None
+    points = sorted(
+        (start % period + turn * period, start // period - turn, outage)
+        for outage, start in enumerate(starts)
+        for turn in (0, 1)
+    )
+    moments: list[int] = []
+    members: set[int] = set()
+    missed = 0
+    for _ in range(most + _MORE_LOOKED_AT):
+        if not points:
+            break
+        phase, found = _best(points, width)
+        cycles = set(found.values())
+        if len(cycles) < repeats:
+            break
+        points = [point for point in points if point[2] not in found]
+        # The last period whose moment is past, or the last outage's when it is later.
+        last = max((now - phase - width) // period, *cycles)
+        due = last - min(cycles) + 1
+        chance = _by_chance(rate, len(cycles), due, period / width)
+        if len(cycles) < due * _KEPT or chance > _CHANCE:
+            continue
+        if len(moments) == most:
+            # They begin at more moments than a schedule has.
+            return None
+        moments.append(phase % period)
+        members |= found.keys()
+        missed += due - len(cycles)
+    if not moments:
+        return None
+    return sorted(moments), frozenset(members), missed
+
+
+def find_schedule(
+    starts: Sequence[datetime],
+    now: datetime,
+    *,
+    interval: timedelta,
+    zones: Sequence[tzinfo],
+) -> Schedule | None:
+    """The schedule on which outages that began at `starts` repeat, or None: the
+    shortest period of the first of `zones` whose clock keeps one, else a gap of
+    their own. `interval` is how often the check runs."""
+    if len(starts) < MIN_REPEATS:
+        return None
+    every = int(interval.total_seconds())
+    for zone in zones:
+        on_clock = [_on_clock(start, zone) for start in starts]
+        for period in _CLOCK_PERIODS:
+            fit = _fit(
+                on_clock, _on_clock(now, zone), period, every, repeats=MIN_REPEATS
+            )
+            if fit is not None:
+                moments, members, missed = fit
+                return Schedule(
+                    timedelta(seconds=period), tuple(moments), members, missed, zone
+                )
+    return _own_gap(starts, now, every)
+
+
+def _own_gap(starts: Sequence[datetime], now: datetime, every: int) -> Schedule | None:
+    """A schedule by the outages' own usual gap, whatever the time of day."""
+    elapsed = sorted(int(start.timestamp()) for start in starts)
+    gap = median(b - a for a, b in zip(elapsed, elapsed[1:], strict=False))
+    if gap < _HOUR:
+        return None
+    # The gap once each start is taken for the nearest whole number of them.
+    span = elapsed[-1] - elapsed[0]
+    period = round(span / round(span / gap))
+    fit = _fit(
+        [int(start.timestamp()) for start in starts],
+        int(now.timestamp()),
+        period,
+        every,
+        repeats=_MIN_OWN_REPEATS,
+    )
+    if fit is None or len(fit[0]) != 1:
+        return None
+    _, members, missed = fit
+    return Schedule(timedelta(seconds=period), (), members, missed, None)

@@ -26,8 +26,8 @@ from app.core.alert_state import (
 from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_minutes
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
-from app.core.liveness import agent_live, silent_after, stopped_at
-from app.core.outage_span import OutageSpan, going_on_before, outage_spans
+from app.core.liveness import agent_live, stopped_at
+from app.core.outage_span import OutageSpan
 from app.core.target_origin import masked_error
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
@@ -92,16 +92,11 @@ from app.services.core.maintenance_cover_core_service import (
 from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_log_core_service import NotificationLogCoreService
+from app.services.core.outage_core_service import OutageCoreService
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
 
-# The most runs of failures, and notifications, one answer is made from.
-_MAX_RUNS = 5_000
+# The most notifications one answer is made from.
 _MAX_NEWS = 5_000
-# How long before the window the start of an outage already going on is looked for.
-_START_WITHIN = timedelta(days=7)
-# The same for a check that stores a result less than once a day: it has few.
-_SLOW_START_WITHIN = timedelta(days=365)
-_DAY_SECONDS = 86_400
 # How far back the notifications of one that began before that are read.
 _OLDEST_NEWS = timedelta(days=365)
 # The most reads that look for the last time their checks were up.
@@ -137,6 +132,7 @@ _ENOUGH_RESULTS = 5
 _ENOUGH_HOURS = 6
 # How far back a down check's last success is looked for.
 _LAST_SUCCESS_WITHIN = timedelta(days=LAST_SUCCESS_DAYS)
+
 
 # The longest error or headline an answer quotes: the result, or the log, holds the
 # whole of it.
@@ -198,19 +194,6 @@ class InsightCoreService:
     # ── What happened ───────────────────────────────────────────────────────
 
     @staticmethod
-    async def _spans(
-        db: AsyncSession, since: datetime, now: datetime
-    ) -> tuple[dict[UUID, list[OutageSpan]], bool]:
-        """Each check's outages since `since`, newest first, and whether they are all."""
-        runs, whole = await OutageHistoryCRUD.failure_runs(db, since, limit=_MAX_RUNS)
-        ids = list({run.check_id for run in runs})
-        checks = {
-            check.id: check
-            for check in await CheckCoreService.get_checks_by_ids(db, ids)
-        }
-        return outage_spans(runs, checks, now), whole
-
-    @staticmethod
     async def what_happened(
         db: AsyncSession,
         role: UserRole,
@@ -223,12 +206,13 @@ class InsightCoreService:
         `limit` of them listed, and what alerts sent about each and besides."""
         now = utc_now()
         since = now - timedelta(hours=hours)
-        spans, whole = await InsightCoreService._spans(db, since, now)
-        spans |= await InsightCoreService._down_since_before(db, spans, since, now)
+        known = await OutageCoreService.begun_since(db, since, now)
+        spans = known.by_check
+        spans |= await OutageCoreService.down_since_before(db, spans, since, now)
         every = [span for of_check in spans.values() for span in of_check]
         every.sort(key=lambda span: (span.until is None, span.started_at), reverse=True)
         listed = every[:limit]
-        older = await InsightCoreService._find_starts(db, listed, since)
+        older = await OutageCoreService.find_starts(db, listed, since)
         by_check = {
             check_id: [_Outage(span) for span in of_check]
             for check_id, of_check in spans.items()
@@ -285,7 +269,8 @@ class InsightCoreService:
             since=since,
             outage_count=len(every),
             checks_affected=len(spans),
-            counted_all=whole and max(len(about), len(recent), told_before) < _MAX_NEWS,
+            counted_all=known.known_since == since
+            and max(len(about), len(recent), told_before) < _MAX_NEWS,
             outages=[
                 InsightCoreService._outage(
                     each,
@@ -330,92 +315,6 @@ class InsightCoreService:
                 )
             )
         )
-
-    @staticmethod
-    async def _down_since_before(
-        db: AsyncSession,
-        spans: Mapping[UUID, list[OutageSpan]],
-        since: datetime,
-        now: datetime,
-    ) -> dict[UUID, list[OutageSpan]]:
-        """The outages, `spans` taken in, of the checks down now by a failure from before
-        the window: ones that run less often than it is long. Each is known by its last
-        failure alone. Of a replicate check, any of its agents may be the one."""
-        down, _ = await CheckCoreService.list_checks_with_health(
-            db,
-            enabled_only=True,
-            status=CheckHealthStatus.DOWN,
-            with_heartbeats=True,
-            limit=_MAX_RUNS,
-        )
-        checks = {check.id: check for check, _, _, _ in down}
-        replicated = {
-            check.id
-            for check in checks.values()
-            if check.assignment_mode == AssignmentMode.REPLICATE
-        }
-        current = await CheckResultCoreService.get_current_results_batch(
-            db, [each for each in checks if each not in replicated | spans.keys()]
-        )
-        failing: list[tuple[UUID, UUID | None, datetime]] = [
-            (check_id, None, row.timestamp) for check_id, row in current.items()
-        ]
-        if replicated:
-            placement = await AgentAssignmentCoreService.placement(db, replicated)
-            failing += [
-                (check_id, agent_id, failed_at)
-                for check_id, agent_id, failed_at in await OutageHistoryCRUD.left_failing(
-                    db,
-                    [
-                        (check_id, agent_id, now - silent_after(interval))
-                        for check_id, agents in placement.items()
-                        for interval in [checks[check_id].interval_seconds]
-                        for agent_id in agents
-                    ],
-                )
-                if failed_at < since or check_id not in spans
-            ]
-        found: dict[UUID, list[OutageSpan]] = {}
-        for check_id, agent_id, failed_at in failing:
-            found[check_id] = going_on_before(
-                checks[check_id],
-                agent_id,
-                failed_at,
-                found.get(check_id) or spans.get(check_id, []),
-            )
-        return found
-
-    @staticmethod
-    async def _find_starts(
-        db: AsyncSession, listed: Sequence[OutageSpan], since: datetime
-    ) -> list[OutageSpan]:
-        """Date each listed outage that was already going on from its first failure, the
-        earliest of its agents'. The ones found to begin before that is looked for."""
-        asked = [
-            (span, agent_id, failed_at)
-            for span in listed
-            for agent_id, failed_at in span.earlier
-        ]
-        older: dict[int, OutageSpan] = {}
-        for within, slow in ((_START_WITHIN, False), (_SLOW_START_WITHIN, True)):
-            some = [
-                each
-                for each in asked
-                if ((each[0].check.interval_seconds or 0) > _DAY_SECONDS) is slow
-            ]
-            starts = await OutageHistoryCRUD.first_failures(
-                db,
-                [
-                    (span.check.id, agent_id, failed_at)
-                    for span, agent_id, failed_at in some
-                ],
-                since - within,
-            )
-            for (span, _, _), (began, found) in zip(some, starts, strict=True):
-                span.started_at = min(span.started_at, began)
-                if not found:
-                    older[id(span)] = span
-        return list(older.values())
 
     @staticmethod
     async def _tell_older(
@@ -699,14 +598,14 @@ class InsightCoreService:
     async def _flapping(db: AsyncSession, now: datetime) -> list[FlappingCheck]:
         """The checks with `FLAPPING_OUTAGES` outages in `FLAPPING_WINDOW`, the most
         first."""
-        spans, _ = await InsightCoreService._spans(db, now - FLAPPING_WINDOW, now)
+        known = await OutageCoreService.begun_since(db, now - FLAPPING_WINDOW, now)
         found = [
             FlappingCheck(
                 check_id=check_id,
                 check_name=of_check[0].check.display_name,
                 outages=len(of_check),
             )
-            for check_id, of_check in spans.items()
+            for check_id, of_check in known.by_check.items()
             if len(of_check) >= FLAPPING_OUTAGES and of_check[0].check.enabled
         ]
         return sorted(found, key=lambda each: (-each.outages, each.check_name))
