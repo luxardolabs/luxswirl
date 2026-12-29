@@ -15,7 +15,6 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 from app.core.config import settings
-from app.core.credential_mask import mask_credentials, mask_url_paths
 from app.core.rate_limit import limiter
 from app.crud.check_crud import CheckCRUD
 from app.main import app
@@ -23,6 +22,7 @@ from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.views.status_view_service import StatusViewService
+from app.shared.credential_mask import mask_credentials, mask_url_paths
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
@@ -291,7 +291,7 @@ def test_masking_a_long_value_costs_little_memory(value: str) -> None:
     """One MCP argument can reach 4 MiB: run under a limit it would pass with a stack."""
     script = (
         "import resource\n"
-        "from app.core.credential_mask import mask_credentials\n"
+        "from app.shared.credential_mask import mask_credentials\n"
         f"hostile = {value!r} + 'a' * (4 * 1024 * 1024)\n"
         "limit = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024 + 200 * 1024 * 1024\n"
         "resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))\n"

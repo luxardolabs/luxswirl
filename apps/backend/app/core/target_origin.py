@@ -33,11 +33,6 @@ from collections.abc import Sequence
 from typing import overload
 
 from app.core.check_failure import shown_error_type, stored_kind
-from app.core.credential_mask import (
-    mask_credentials,
-    mask_mapping,
-    mask_url_paths,
-)
 from app.core.synthetic_result import (
     is_synthetic_error,
     shown_failure,
@@ -45,6 +40,11 @@ from app.core.synthetic_result import (
     shown_synthetic_metrics,
 )
 from app.models.enum_model import CheckFailureKind, UserRole
+from app.shared.credential_mask import (
+    mask_credentials,
+    mask_mapping,
+    mask_url_paths,
+)
 
 _HIDDEN = "***"
 _SYNTHETIC = "synthetic"

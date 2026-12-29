@@ -16,13 +16,13 @@ import httpx
 import pytest
 import pytest_asyncio
 from app.core.config import settings
-from app.core.credential_mask import mask_url_paths
 from app.core.rate_limit import limiter
 from app.main import app
 from app.notifications.providers import homeassistant as ha_mod
 from app.notifications.providers import webhook as hook_mod
 from app.notifications.providers.base import NotificationContext
 from app.services.core.auth_core_service import AuthCoreService
+from app.shared.credential_mask import mask_url_paths
 from fixtures.factories import (
     make_alert,
     make_notification_log,

@@ -17,7 +17,7 @@ text cut out of what the agent sent, apart from a name in the fixed vocabulary o
 import re
 from typing import TypeGuard
 
-from app.core.playwright_names import (
+from app.shared.playwright_names import (
     EXCEPTION_NAMES,
     PLAYWRIGHT_CLASSES,
     PLAYWRIGHT_METHODS,

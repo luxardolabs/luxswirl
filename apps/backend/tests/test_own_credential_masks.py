@@ -11,7 +11,6 @@ from uuid import uuid4
 
 import pytest
 from app.core.agent_key import new_agent_key
-from app.core.credential_mask import mask_credentials
 from app.core.heartbeat_token import new_heartbeat_token
 from app.core.logging_config import JsonFormatter
 from app.main import app
@@ -24,6 +23,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.mcp_audit_core_service import masked_arguments
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.shared.credential_mask import mask_credentials
 from app.shared.log_redaction import scrub, scrub_text
 from app.shared.own_credential import (
     AGENT_KEY_PREFIX,

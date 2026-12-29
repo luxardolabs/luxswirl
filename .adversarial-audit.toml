@@ -45,7 +45,7 @@ hot_spots = [
   { path = "apps/backend/app/services/core/auth_core_service.py", why = "sign-in, lockout and password change; two race fixes in the last week (LUXSWIRL-446, LUXSWIRL-541)" },
   { path = "apps/backend/app/web/routers/admin_bootstrap_router.py", why = "anonymous first-run setup creates the first admin" },
   { path = "apps/backend/app/web/routers/status_pages_router.py", why = "the only anonymous pages that render monitoring data" },
-  { path = "apps/backend/app/core/credential_mask.py", why = "what a viewer, /metrics and the logs see of every credential; missed 16 forms before (LUXSWIRL-481)" },
+  { path = "apps/shared/credential_mask.py", why = "what a viewer, /metrics and the logs see of every credential; missed 16 forms before (LUXSWIRL-481)" },
   { path = "apps/backend/app/core/target_origin.py", why = "a viewer's view of a target, and the Prometheus target label" },
   { path = "apps/shared/ssrf.py", why = "every outbound address judgment for checks, providers and the preview" },
   { path = "apps/backend/app/notifications/providers/_vetted_http.py", why = "webhook and Home Assistant posting, with DNS pinning" },

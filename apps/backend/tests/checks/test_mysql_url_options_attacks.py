@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 from app.background.maintenance_handlers import bulk_check_create
 from app.background.maintenance_worker import JobFailed
-from app.core.credential_mask import mask_credentials
 from app.core.exceptions import ValidationException
 from app.models.enum_model import MaintenanceJobKind
 from app.models.maintenance_job_model import MaintenanceJob
@@ -19,6 +18,7 @@ from app.schemas.check_schema import CheckCreate, CheckUpdate
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
+from app.shared.credential_mask import mask_credentials
 from app.shared.log_redaction import scrub_text
 from app.shared.mysql_url import INVALID_SSL, SSL_TWICE, UNREAD_OPTION
 from checks import test_check_forms_save_what_they_show as forms

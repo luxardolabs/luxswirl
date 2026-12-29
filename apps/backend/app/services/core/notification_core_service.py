@@ -22,7 +22,6 @@ from app.core.check_target_validator import (
     CheckTargetBlockedError,
     validate_check_target,
 )
-from app.core.credential_mask import mask_credentials, mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
@@ -54,6 +53,7 @@ from app.schemas.notification_provider_schema import (
 )
 from app.schemas.setting_schema import NetworkProtection
 from app.services.core.settings_core_service import SettingsCoreService
+from app.shared.credential_mask import mask_credentials, mask_url_paths
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.notification")

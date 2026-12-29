@@ -18,12 +18,12 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, String, select, type_coerce
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.credential_mask import mask_credentials
 from app.core.encrypted_types import decrypted_text
 from app.core.target_origin import target_origin
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.schemas.check_schema import SearchText
+from app.shared.credential_mask import mask_credentials
 
 # A check's id, its name and its target as stored, encrypted.
 type _Row = tuple[UUID, str, str]

@@ -34,7 +34,7 @@ from app.agent.dead_letter import (
     insert_dead_letter,
     prune_dead_letters,
 )
-from app.agent.emergency_alert import EmergencyAlerts
+from app.agent.emergency_alert import EmergencyAlerts, server_found
 from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
 from app.core.telemetry import (
@@ -780,7 +780,9 @@ class Reporter:
 
         status_code: int | None = None
         detail = ""
-        answered = refused = False
+        # Whether any attempt found the server, and what the last one says of it.
+        answered = False
+        found: bool | None = None
         for attempt in range(self.max_retries):
             if self._stopped():
                 break
@@ -806,15 +808,17 @@ class Reporter:
                     "Connection error while sending results", exc_info=True
                 )
                 status_code, detail = None, ""
-                refused = isinstance(error, httpx.ConnectError | httpx.ConnectTimeout)
+                found = server_found(error)
             # swallowed-exceptions: the reporter retries and spools to disk; raising would drop results already collected
             except Exception as error:
                 record_exception_in_span(error)
                 self.logger.exception("Unexpected error while sending results")
-                status_code, detail, refused = None, "", False
+                status_code, detail, found = None, "", None
             else:
-                answered = True
-                self._tell_emergency(batch, stored, unreachable=False)
+                found = server_found(resp)
+                if found:
+                    answered = True
+                    self._tell_emergency(batch, stored, unreachable=False)
                 status_code = resp.status_code
                 outcome = classify_response(status_code, resp.text)
                 finish_report(outcome.value, taken=outcome is Delivery.SENT)
@@ -857,7 +861,7 @@ class Reporter:
 
         if stored is None:
             self._note_unreached(given_up=True)
-        if refused and not answered and not self._stopped():
+        if found is False and not answered and not self._stopped():
             self._tell_emergency(batch, stored, unreachable=True)
         finish_report(Delivery.TRANSIENT.value, taken=False)
         return Delivery.TRANSIENT, status_code, detail

@@ -37,7 +37,6 @@ from app.core import pass_beats
 from app.core.agent_processes import FAR_OVER, far_over
 from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.clock_lead import FUTURE_REFUSAL_SHOWN_FOR
-from app.core.credential_mask import mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
@@ -51,6 +50,7 @@ from app.schemas.alert_trigger_config_schema import tells_of_a_failure
 from app.schemas.platform_health_schema import Finding, ProviderSends
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.shared.credential_mask import mask_url_paths
 
 # Where an agent's figure is near its limit, and where it is well below it again.
 NEAR_PERCENT, BELOW_PERCENT = 80, 70

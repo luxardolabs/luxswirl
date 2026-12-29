@@ -10,7 +10,6 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.credential_mask import mask_credentials
 from app.core.exceptions import CheckNotFoundException
 from app.core.route_urls import route_path
 from app.crud.heartbeat_crud import HeartbeatCRUD
@@ -26,6 +25,7 @@ from app.schemas.pagination_schema import build_pagination
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
+from app.shared.credential_mask import mask_credentials
 
 
 class AdminHeartbeatCoreService:

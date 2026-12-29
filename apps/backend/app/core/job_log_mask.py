@@ -11,7 +11,7 @@ as one value, and one line's secret must not hide the reason on the next.
 
 import re
 
-from app.core.credential_mask import mask_credentials, names_a_secret
+from app.shared.credential_mask import mask_credentials, names_a_secret
 from app.shared.log_redaction import scrub_text
 
 _MASK = "***"

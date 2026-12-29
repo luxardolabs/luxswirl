@@ -10,10 +10,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from app.core.credential_mask import mask_url_paths
 from app.core.synthetic_result import FAILED as SYNTHETIC_FAILED
 from app.core.target_origin import without_target
 from app.models.enum_model import AlertNews, CheckType
+from app.shared.credential_mask import mask_url_paths
 
 # The longest reason a subject gives: with a name of ordinary length, what a mail
 # reader shows of a line.

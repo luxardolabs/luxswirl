@@ -13,10 +13,10 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 from app.core.config import settings
-from app.core.credential_mask import mask_credentials
 from app.core.rate_limit import limiter
 from app.main import app
 from app.services.core.auth_core_service import AuthCoreService
+from app.shared.credential_mask import mask_credentials
 from fixtures.factories import make_agent, make_check, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession

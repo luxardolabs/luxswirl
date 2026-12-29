@@ -18,7 +18,6 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.credential_mask import mask_credentials, mask_mapping
 from app.core.datetime_utils import utc_now
 from app.core.error_summary import validation_summary
 from app.core.exceptions import (
@@ -47,6 +46,7 @@ from app.schemas.job_schema import (
 )
 from app.services.core._job_enrichers import enrich_job_result
 from app.services.core.network_scan_core_service import NetworkScanCoreService
+from app.shared.credential_mask import mask_credentials, mask_mapping
 from app.shared.jobs.base import BaseJob
 from app.shared.jobs.network_discover import NetworkDiscoverJob
 from app.shared.jobs.network_scan import NetworkScanJob

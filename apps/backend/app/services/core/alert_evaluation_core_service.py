@@ -39,7 +39,6 @@ from app.core.certificate import (
     certificate_state,
     days_left,
 )
-from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.core.latency_threshold import threshold_for
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
@@ -84,6 +83,7 @@ from app.services.core.notification_core_service import (
     NotificationCoreService,
     check_notification,
 )
+from app.shared.credential_mask import mask_credentials
 from app.shared.logger import get_logger
 
 # notification_logs.notification_hash is String(64).

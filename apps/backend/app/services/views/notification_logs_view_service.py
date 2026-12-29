@@ -10,13 +10,13 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.credential_mask import mask_url_paths
 from app.models.enum_model import CheckType, NotificationStatus
 from app.schemas.auth_schema import CurrentUserDTO
 from app.schemas.notification_log_schema import NotificationLogEntry
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.notification_log_core_service import NotificationLogCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.shared.credential_mask import mask_url_paths
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.notification_logs_view")

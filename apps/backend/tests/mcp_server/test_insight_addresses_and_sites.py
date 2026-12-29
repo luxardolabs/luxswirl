@@ -9,11 +9,11 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from app.core.credential_mask import mask_url_paths
 from app.core.datetime_utils import utc_now
 from app.core.target_origin import masked_error
 from app.notifications.providers.base import NotificationContext
 from app.services.core.notification_core_service import kept_payload
+from app.shared.credential_mask import mask_url_paths
 from fixtures.factories import (
     make_agent,
     make_alert,

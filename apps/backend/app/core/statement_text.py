@@ -12,7 +12,7 @@ for, while it ran. So no string, number or comment of one is shown either, and w
 
 import re
 
-from app.core.credential_mask import mask_credentials
+from app.shared.credential_mask import mask_credentials
 
 # What PostgreSQL reads as a name's first character, and as one after it.
 _FIRST = r"[A-Za-z_\x80-\U0010ffff]"

@@ -4,8 +4,8 @@ viewer masking of metrics keeps its figures.
 """
 
 import pytest
-from app.core.credential_mask import mask_mapping
 from app.services.core.mcp_audit_core_service import masked_arguments
+from app.shared.credential_mask import mask_mapping
 
 
 @pytest.mark.parametrize(

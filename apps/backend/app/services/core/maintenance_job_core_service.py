@@ -12,7 +12,6 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.credential_mask import mask_credentials
 from app.core.exceptions import (
     AuthorizationException,
     DatabaseException,
@@ -27,6 +26,7 @@ from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.user_core_service import UserCoreService
+from app.shared.credential_mask import mask_credentials
 from app.shared.log_redaction import scrub_text
 from app.shared.logger import get_logger
 

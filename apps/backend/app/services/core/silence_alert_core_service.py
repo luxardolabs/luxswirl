@@ -48,7 +48,6 @@ from app.core.alert_state import (
     RECOVERY_NOT_ANNOUNCED,
     told_as,
 )
-from app.core.credential_mask import mask_credentials
 from app.core.datetime_utils import utc_now
 from app.core.liveness import (
     DEFAULT_CHECK_INTERVAL_SECONDS,
@@ -82,6 +81,7 @@ from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
 from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
+from app.shared.credential_mask import mask_credentials
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.silence_alert")

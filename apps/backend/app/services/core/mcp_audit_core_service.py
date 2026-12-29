@@ -27,12 +27,6 @@ from app.core.audit_row_budget import (
     split_cut,
     within_row,
 )
-from app.core.credential_mask import (
-    KeyNames,
-    mask_credentials,
-    mask_url_paths,
-    names_a_secret,
-)
 from app.core.datetime_utils import utc_now
 from app.core.default_settings import DEFAULT_SETTINGS
 from app.core.described_arguments import (
@@ -54,6 +48,12 @@ from app.models.mcp_tool_call_model import MCPToolCall
 from app.schemas.api_activity_schema import ActivityCaller, ActivityFilters, McpCallRow
 from app.schemas.api_token_schema import ApiPrincipal
 from app.services.core.settings_core_service import GENERATED_KEYS
+from app.shared.credential_mask import (
+    KeyNames,
+    mask_credentials,
+    mask_url_paths,
+    names_a_secret,
+)
 from app.shared.request_settings import is_header_name
 
 # How long a tool call stays in the audit log.

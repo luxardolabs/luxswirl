@@ -10,7 +10,6 @@ import httpx
 from fastapi.encoders import jsonable_encoder
 
 from app.core.check_target_validator import blocked_target_error
-from app.core.credential_mask import mask_url_paths
 from app.notifications.config_fields import require_fields
 from app.notifications.providers._vetted_http import noting_steps, vetted_transport
 from app.notifications.providers.base import (
@@ -19,6 +18,7 @@ from app.notifications.providers.base import (
     NotificationContext,
     provider_url,
 )
+from app.shared.credential_mask import mask_url_paths
 from app.shared.logger import get_logger
 from app.shared.ssrf import SsrfBlockedError
 

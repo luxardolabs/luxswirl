@@ -26,7 +26,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_placement import Placement
-from app.core.credential_mask import mask_credentials, mask_mapping
 from app.core.exceptions import CheckNotFoundException, ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.core.target_origin import reads_full_target, target_origin
@@ -67,6 +66,7 @@ from app.services.core.check_dependency_core_service import (
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.shared_script_core_service import SharedScriptCoreService
+from app.shared.credential_mask import mask_credentials, mask_mapping
 from app.shared.secret_mask import MASK
 
 # A check with its current result's success and latency: None, None with none.

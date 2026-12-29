@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -30,8 +31,10 @@ import httpx
 
 from app.checks._lookups import TARGET_LOOKUPS
 from app.shared import ssrf
+from app.shared.credential_mask import mask_url_paths
 from app.shared.log_redaction import hide_in_logs, scrub_text
 from app.shared.logger import get_logger
+from app.shared.playwright_names import EXCEPTION_NAMES
 from app.shared.ssrf_http import VettedTransport
 from app.shared.url_security import is_internal_destination
 
@@ -127,7 +130,10 @@ def _require_usable(url: str) -> None:
 
 @dataclass
 class _Watched:
-    """What is known of one listed check."""
+    """What is known of one check with a listed name."""
+
+    # What a message calls it.
+    name: str
 
     # Its newest result, and whether that is to be told of.
     newest: dict[str, Any] | None = None
@@ -162,7 +168,9 @@ class EmergencyAlerts:
         self._settings = settings
         # Read as a message is made: a registration changes the agent's id.
         self._config = config
-        self._watched = {name: _Watched() for name in settings.checks}
+        # By the check's id: a name is one check's among its own agent's alone, and
+        # this agent may run another's.
+        self._watched: dict[str, _Watched] = {}
         self._cut_since: datetime | None = None
         self._not_run: frozenset[str] = frozenset()
         self._client: httpx.AsyncClient | None = None
@@ -188,7 +196,7 @@ class EmergencyAlerts:
         elif self._cut_since is None:
             self._cut_since = datetime.now(UTC)
         for result in results:
-            watched = self._watched.get(str(result.get("display_name")))
+            watched = self._of(result)
             if watched is None or (
                 watched.newest is not None
                 and result["timestamp"] < watched.newest["timestamp"]
@@ -199,6 +207,18 @@ class EmergencyAlerts:
         if self._next_due() and (self._telling is None or self._telling.done()):
             self._telling = asyncio.create_task(self._tell_all_due())
 
+    def _of(self, result: dict[str, Any]) -> _Watched | None:
+        """What is known of the check `result` is of; None when it is not listed. One
+        renamed since it was told down still owes its end, under the name it had."""
+        name = str(result.get("display_name"))
+        check_id = str(result.get("check_id"))
+        if name in self._settings.checks:
+            listed = self._watched.setdefault(check_id, _Watched(name))
+            listed.name = name
+            return listed
+        known = self._watched.get(check_id)
+        return known if known and known.owes_end and result["success"] else None
+
     async def aclose(self) -> None:
         """Stop, telling nothing more."""
         if self._telling is not None:
@@ -208,21 +228,24 @@ class EmergencyAlerts:
             await self._client.aclose()
             self._client = None
 
-    def _next_due(self) -> tuple[str, _Watched, dict[str, Any]] | None:
-        for name, watched in self._watched.items():
+    def _next_due(self) -> tuple[_Watched, dict[str, Any]] | None:
+        for watched in self._watched.values():
             if watched.due and watched.newest is not None:
-                return name, watched, watched.newest
+                return watched, watched.newest
         return None
 
     async def _tell_all_due(self) -> None:
         """Tell of each check that is due, one at a time."""
         while due := self._next_due():
-            name, watched, result = due
+            watched, result = due
+            name = watched.name
             passed = bool(result["success"])
             watched.due = False
             taken = await self._post(self._message(name, result))
             if not taken:
                 watched.refused_at = time.monotonic()
+                # One that came as this was refused waits like any other.
+                watched.due = False
                 logger.warning(
                     "The emergency webhook took no message",
                     extra={"check_name": name, "is_recovery": passed},
@@ -245,7 +268,7 @@ class EmergencyAlerts:
         agent knows them, and a sentence."""
         passed = bool(result["success"])
         agent = self._config.get("agent_name")
-        error = scrub_text(str(result.get("error") or ""))[:_LONGEST_ERROR]
+        error = _shown_error(result)[:_LONGEST_ERROR]
         said = "is up again" if passed else "is DOWN"
         since = self._cut_since.isoformat() if self._cut_since else None
         told = f"{name} {said}, seen by the agent {agent}"
@@ -256,6 +279,7 @@ class EmergencyAlerts:
         return {
             "source": "luxswirl-agent",
             "text": told,
+            "check_id": str(result.get("check_id") or ""),
             "check_name": name,
             "check_type": result.get("check_type"),
             "target": _hosts(result),
@@ -342,10 +366,41 @@ def signature(secret: str, body: bytes) -> str:
 
 def _hosts(result: dict[str, Any]) -> str | None:
     """The hosts a result's target names, and nothing else of it: the rest can hold a
-    credential."""
+    credential. What names no host with certainty is not shown."""
     target = str(result.get("target") or "")
+    if "://" not in target and re.search(r"[@=\s]", target):
+        return "***"
     database = result.get("check_type") in ("mysql", "postgres")
     try:
         return ", ".join(ssrf.extract_hosts(target, database=database)) or None
     except ssrf.UnallowableTargetError:
         return None
+
+
+def server_found(outcome: httpx.Response | Exception) -> bool | None:
+    """What one attempt to report says of the server: True when it was there, as any
+    answer says whatever it answers; False when no connection could be made; None when
+    one was made and lost, which says neither."""
+    if isinstance(outcome, httpx.Response):
+        return True
+    if isinstance(outcome, httpx.ConnectError | httpx.ConnectTimeout):
+        return False
+    return None
+
+
+def _shown_error(result: dict[str, Any]) -> str:
+    """A result's error for a reader who may not be allowed the check whole, since
+    nobody knows who reads the webhook. A script's is the type of what failed alone: it
+    quotes the pages the script opened. Any other has its target and each URL cut to
+    the host, and every credential masked."""
+    error = str(result.get("error") or "")
+    if error and result.get("check_type") == "synthetic":
+        metrics = result.get("metrics")
+        section = metrics.get("synthetic") if isinstance(metrics, dict) else None
+        kind = section.get("error_type") if isinstance(section, dict) else None
+        said = "Synthetic check failed"
+        return f"{said}: {kind}" if str(kind) in EXCEPTION_NAMES else said
+    target = str(result.get("target") or "")
+    if target and "://" not in target:
+        error = error.replace(target, _hosts(result) or "***")
+    return mask_url_paths(scrub_text(error))

@@ -22,7 +22,7 @@ keeps a frame per character.
 import re
 from typing import overload
 
-from app.shared.own_credential import mask_own_credentials
+from .own_credential import mask_own_credentials
 
 _MASK = "***"
 _MAX_DEPTH = 64

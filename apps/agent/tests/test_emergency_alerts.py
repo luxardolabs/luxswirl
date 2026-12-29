@@ -31,7 +31,7 @@ from app.agent.emergency_alert import (
     take_settings,
 )
 from app.agent.reporter import Reporter
-from app.shared.log_redaction import scrub_text
+from app.shared.log_redaction import hide_in_logs, scrub_text
 
 pytestmark = pytest.mark.unit
 
@@ -48,6 +48,7 @@ class Webhook:
         self.signed: list[tuple[str, bytes]] = []
         self.answers: list[int] = []
         self.silent = False
+        self.slow = 0.0
         self.port = 0
 
     @property
@@ -72,6 +73,7 @@ class Webhook:
         self.signed.append((headers.get(SIGNATURE_HEADER.lower(), ""), body))
         if self.silent:
             await asyncio.sleep(30)
+        await asyncio.sleep(self.slow)
         status = self.answers.pop(0) if self.answers else 204
         writer.write(f"HTTP/1.1 {status} X\r\nContent-Length: 0\r\n\r\n".encode())
         await writer.drain()
@@ -281,6 +283,112 @@ async def test_a_message_the_webhook_refused_is_tried_again_a_minute_later(
     await send(reporter, result("Shop", False))
     await send(reporter, result("Shop", True))
     assert webhook.told() == [("Shop", "down")] * 2 + [("Shop", "up")]
+
+
+async def test_a_failure_that_comes_as_one_is_refused_waits_that_minute_too(
+    make: Make, webhook: Webhook, later: Callable[[float], None]
+) -> None:
+    webhook.answers = [500]
+    webhook.slow = 0.3
+    reporter = await make(Server(DOWN))
+    await reporter.send_batch([result("Shop", False)])
+    await asyncio.sleep(0.1)
+    await send(reporter, result("Shop", False))
+    assert len(webhook.got) == 1
+    later(61)
+    await send(reporter, result("Shop", False))
+    assert webhook.told() == [("Shop", "down")] * 2
+
+
+async def test_two_checks_of_one_name_are_told_of_apart(
+    make: Make, webhook: Webhook
+) -> None:
+    """A name is one check's among its own agent's alone, and an agent also runs the
+    checks others own and replicate to it."""
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False, check_id="own"))
+    await send(reporter, result("Shop", True, check_id="another"))
+    assert webhook.told() == [("Shop", "down")]
+    await send(reporter, result("Shop", False, check_id="another"))
+    await send(reporter, result("Shop", True, check_id="own"))
+    assert [(each["check_id"], each["is_recovery"]) for each in webhook.got] == [
+        ("own", False),
+        ("another", False),
+        ("own", True),
+    ]
+
+
+async def test_one_renamed_since_still_has_its_end_told(
+    make: Make, webhook: Webhook
+) -> None:
+    server = Server(DOWN)
+    reporter = await make(server)
+    await send(reporter, result("Shop", False))
+    server.answers = [200]
+    await send(reporter, result("Store", False, check_id="Shop"))
+    await send(reporter, result("Store", True, check_id="Shop"))
+    await send(reporter, result("Store", True, check_id="Shop"))
+    assert webhook.told() == [("Shop", "down"), ("Shop", "up")]
+
+
+TOKEN = "S3cr3tValue-9f8a7b6c"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        f"mysql://root:{TOKEN}@db.example/x refused",
+        f"GET https://shop.example/login?token={TOKEN} failed",
+        f"redirected to https://shop.example/cb?x=1&ref={TOKEN}",
+        f"https://{TOKEN}@shop.example/ refused",
+        f"net::ERR_FAILED at https://chat.example/a/b/{TOKEN}",
+        f"Authorization: Bearer {TOKEN}",
+        f"asked for odd {TOKEN}@db.lan",
+        f"could not read odd host=db.lan password={TOKEN}",
+        f"the stored secret {TOKEN[::-1]} came back",
+    ],
+)
+@pytest.mark.parametrize("check_type", ["http", "synthetic"])
+async def test_no_credential_of_the_error_goes_out(
+    make: Make, webhook: Webhook, error: str, check_type: str
+) -> None:
+    hide_in_logs([TOKEN[::-1]])
+    reporter = await make(Server(DOWN))
+    target = error.partition("odd ")[2] or "https://shop.example"
+    await send(
+        reporter,
+        result("Shop", False, check_type=check_type, error=error, target=target),
+    )
+    sent = json.dumps(webhook.got)
+    assert webhook.told() == [("Shop", "down")]
+    assert TOKEN not in sent
+    assert TOKEN[::-1] not in sent
+
+
+@pytest.mark.parametrize(
+    ("reported", "shown"),
+    [
+        ("TimeoutError", "Synthetic check failed: TimeoutError"),
+        ("AcmeLoginRefused", "Synthetic check failed"),
+        (None, "Synthetic check failed"),
+    ],
+)
+async def test_a_scripts_error_is_told_as_the_type_of_what_failed(
+    make: Make, webhook: Webhook, reported: str | None, shown: str
+) -> None:
+    """What a script reports quotes the pages it opened, and nobody knows that the
+    webhook's readers may read it."""
+    reporter = await make(Server(DOWN))
+    failed = result(
+        "Shop",
+        False,
+        check_type="synthetic",
+        error="Script execution failed: no order 4711 for jo@example.com",
+        metrics={"synthetic": {"error_type": reported}},
+    )
+    await send(reporter, failed)
+    assert webhook.got[0]["error_message"] == shown
+    assert "4711" not in webhook.got[0]["text"]
 
 
 async def test_one_sent_whole_and_never_answered_is_not_sent_twice(

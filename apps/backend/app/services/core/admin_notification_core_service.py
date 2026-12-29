@@ -16,7 +16,6 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.credential_mask import mask_url_paths
 from app.core.exceptions import ValidationException
 from app.core.http_header import without_framing
 from app.core.provider_config_mask import shown_provider_config, with_stored_secrets
@@ -47,6 +46,7 @@ from app.services.core.notification_core_service import (
     notification_from_payload,
 )
 from app.services.core.notification_log_core_service import NotificationLogCoreService
+from app.shared.credential_mask import mask_url_paths
 
 # Where a provider connects: a secret kept from the stored config goes only there.
 _DESTINATION = ("post_url", "hostname", "port", "security")

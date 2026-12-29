@@ -23,7 +23,7 @@ Choose a webhook that does not need the server's network: if both are behind the
 - **The server cannot be reached.** Every attempt to send a report failed (three, over about ten seconds, or longer where connections time out rather than being refused), and the last could make no connection. A server that answers, whatever it answers (a 401, a 429, a 502), is one that can be reached, and nothing is sent.
 - **And a listed check's newest result is a failure.** Its retries have been used up, as for any result.
 
-A check is told of at most once every 15 minutes while both last. When it passes again, one more message says so, whether or not the server is back by then. A message the webhook refuses, or that cannot be delivered, is tried again with the check's next failure at least a minute later.
+A check is told of at most once every 15 minutes while both last. When it passes again, one more message says so, whether or not the server is back by then. A message the webhook refuses, or that cannot be delivered, is tried again with the check's next result at least a minute later.
 
 > **Behind a proxy, a stopped server still answers.** The front that `setup.sh` installs answers 502 for a server that is down, and so do most proxies. An agent that connects through it sends no emergency alert for that: it sends one when the machine, the proxy or the network between is gone. The bundled agent connects to the server itself, and does notice it stop.
 
@@ -49,6 +49,7 @@ A `POST` with a JSON body. The fields the server's own [webhook notifications](n
 {
   "source": "luxswirl-agent",
   "text": "Shop front is DOWN, seen by the agent site-two: Connection timed out. The LuxSwirl server cannot be reached from there",
+  "check_id": "0197f6a0-7d20-7b11-8f7e-2c9d4b6a1e55",
   "check_name": "Shop front",
   "check_type": "http",
   "target": "shop.example.com",
@@ -64,7 +65,9 @@ A `POST` with a JSON body. The fields the server's own [webhook notifications](n
 }
 ```
 
-`target` is the host alone, and credentials in the error are masked. Any 2xx answer is a yes, and a redirect is not followed.
+`check_id` tells two checks of one name apart: an agent can run one of its own and another agent's that replicates to it, and each is told of by itself.
+
+Nobody knows who reads the webhook, so it is sent no more than a viewer of the server is shown. `target` is the host alone. The error has each URL cut to its host and every credential masked, and a synthetic check's says only the type of what failed (`Synthetic check failed: TimeoutError`). Any 2xx answer is a yes, and a redirect is not followed.
 
 ### Checking the signature
 

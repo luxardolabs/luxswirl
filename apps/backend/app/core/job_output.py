@@ -10,8 +10,8 @@ import re
 from collections.abc import AsyncIterator
 from urllib.parse import unquote_plus
 
-from app.core.credential_mask import mask_url_paths
 from app.core.job_log_mask import mask_log
+from app.shared.credential_mask import mask_url_paths
 
 # How much of the end is kept, in bytes.
 KEPT_BYTES = 4096

@@ -13,7 +13,6 @@ import pytest
 import pytest_asyncio
 from app.core.check_target_validator import validate_check_target
 from app.core.config import settings
-from app.core.credential_mask import mask_credentials, mask_mapping, mask_url_paths
 from app.core.rate_limit import limiter
 from app.main import app
 from app.schemas.api_token_schema import ApiTokenCreate
@@ -21,6 +20,7 @@ from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
 )
+from app.shared.credential_mask import mask_credentials, mask_mapping, mask_url_paths
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check, make_check_result, make_user
 from httpx import ASGITransport, AsyncClient
@@ -452,7 +452,7 @@ def test_masking_a_mib_is_linear_in_time(hostile: str) -> None:
 def test_masking_4_mib_costs_little_memory(hostile: str) -> None:
     script = (
         "import resource\n"
-        "from app.core.credential_mask import mask_url_paths\n"
+        "from app.shared.credential_mask import mask_url_paths\n"
         f"MIB = {MIB}\n"
         f"text = {hostile}\n"
         "limit = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024"
