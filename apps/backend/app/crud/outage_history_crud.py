@@ -43,12 +43,20 @@ _NEVER = datetime(9999, 1, 1, tzinfo=UTC)
 _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 
 # Each agent's runs of failures of each check since :start. The failures alone are read,
-# by hours, and an hour with no success between its first and its last failure is taken
-# whole (the agent's own success for a replicate check, whose agents each speak for
-# themselves; any agent's for another, which may have been up elsewhere meanwhile). In
-# the others each failure asks the index whether a success came between it and the one
-# before: its agent's own, or, where the check has one place, another's that ran in its
-# place. Ordering every result of the window would outlast the statement timeout.
+# by hours, and an hour with nothing between its first and its last failure that ends an
+# outage is taken whole. In the others each failure asks the index whether something came
+# between it and the one before. Ordering every result of the window would outlast the
+# statement timeout.
+#
+# What ends an outage is a success: the agent's own for a replicate check, whose agents
+# each speak for themselves, and any agent's for another, which runs in one place at a
+# time and may have moved. But a check that has one place now may have been replicate
+# then, and a success of an agent that ran beside this one ended nothing of its. The two
+# ran beside each other where they took turns: of the gaps between this agent's results,
+# the one asked about and the two on either side of it, the other ran one to three times
+# in that one and in two more at least (three, since one of them may be held up). One
+# that a check moved to and came back from ran in one gap alone. The rule goes by the
+# results, never by the check's interval, which may have been another then.
 #
 # For a check with many such hours, a dead one first of all, asking by the hour would be
 # slower than reading its results at once: `passed` says in which hours it had a success,
@@ -57,10 +65,10 @@ _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 # Each question names the window beside its own bounds: from those alone the database
 # cannot tell which days to leave out before it asks, and opens every one there is.
 #
-# A run is also cut where its agent was silent, since the check may have been up
-# elsewhere: runs with no success between them are joined again by the reader
-# (`app/core/outage_span.py`). tests/insights/test_outages_against_results.py holds what
-# this reads to every result.
+# A replicate agent's run is also cut where it was silent, which spares looking through
+# its siblings' successes: runs with no success between them are joined again by the
+# reader (`app/core/outage_span.py`). tests/insights/test_outages_against_results.py
+# holds what this reads to every result.
 _RUNS = """
     WITH failed_hours AS MATERIALIZED (
         SELECT
@@ -122,6 +130,44 @@ _RUNS = """
                     AND s.timestamp >= :start
                     AND s.timestamp < :until
                     AND s.success
+            )
+            -- Or only of agents that took turns with it all through the hour: asked at
+            -- once, or a week beside one that is up would be asked about by the minute.
+            OR NOT j.replicate AND NOT EXISTS (
+                SELECT 1 FROM check_results s
+                WHERE s.check_id = j.check_id
+                    AND s.agent_id = j.agent_id
+                    AND s.timestamp > j.first_at
+                    AND s.timestamp < j.last_at
+                    AND s.timestamp >= :start
+                    AND s.timestamp < :until
+                    AND s.success
+            ) AND NOT EXISTS (
+                SELECT 1 FROM (
+                    SELECT
+                        BOOL_OR(success) AS up,
+                        COUNT(*) AS turns,
+                        SUM(CASE WHEN COUNT(*) <= 3 THEN 1 ELSE 0 END) OVER (
+                            PARTITION BY agent_id ORDER BY gap
+                            RANGE BETWEEN 2 PRECEDING AND 2 FOLLOWING
+                        ) AS near
+                    FROM (
+                        SELECT
+                            s.agent_id,
+                            s.success,
+                            COUNT(*) FILTER (WHERE s.agent_id = j.agent_id)
+                                OVER (ORDER BY s.timestamp) AS gap
+                        FROM check_results s
+                        WHERE s.check_id = j.check_id
+                            AND s.timestamp >= j.first_at
+                            AND s.timestamp <= j.last_at
+                            AND s.timestamp >= :start
+                            AND s.timestamp < :until
+                    ) placed
+                    WHERE agent_id <> j.agent_id
+                    GROUP BY agent_id, gap
+                ) others
+                WHERE up AND (turns > 3 OR near < 3)
             ) AS whole
         FROM judged j
     ),
@@ -144,6 +190,30 @@ _RUNS = """
     newest AS MATERIALIZED (
         SELECT * FROM pieces ORDER BY last_at DESC LIMIT :most
     ),
+    -- The failure after the window that an agent's last run may go on to. Runs of two
+    -- windows are joined by the reader where no success came between them, and one of an
+    -- agent that ran beside it would keep them apart.
+    beyond AS (
+        SELECT last.check_id, last.agent_id, following.timestamp AS failed_at
+        FROM (
+            SELECT check_id, agent_id, MAX(last_at) AS last_at
+            FROM newest
+            GROUP BY check_id, agent_id
+        ) last
+        JOIN checks c ON c.id = last.check_id
+        CROSS JOIN LATERAL (
+            SELECT r.timestamp, r.success FROM check_results r
+            WHERE r.check_id = last.check_id
+                AND r.agent_id = last.agent_id
+                AND r.timestamp > last.last_at
+                AND r.timestamp >= :start
+                AND r.timestamp < CAST(:until AS timestamptz) + INTERVAL '7 days'
+            ORDER BY r.timestamp LIMIT 1
+        ) following
+        WHERE c.assignment_mode <> 'replicate'
+            AND NOT following.success
+            AND following.timestamp >= :until
+    ),
     linked AS (
         SELECT
             *,
@@ -151,37 +221,91 @@ _RUNS = """
             -- An hour between the two may hold successes alone: nothing here says so.
             none_passed AND LAG(none_passed) OVER by_agent
                 AND hour - LAG(hour) OVER by_agent <= INTERVAL '1 hour' AS down_between
-        FROM newest
+        FROM (
+            SELECT
+                check_id, agent_id, hour, first_at, last_at, results, none_passed,
+                false AS is_beyond
+            FROM newest
+            UNION ALL
+            SELECT check_id, agent_id, NULL, failed_at, failed_at, 0, false, true
+            FROM beyond
+        ) every_piece
         WINDOW by_agent AS (PARTITION BY check_id, agent_id ORDER BY first_at)
     ),
     numbered AS (
         SELECT
-            l.check_id, l.agent_id, l.first_at, l.last_at, l.results,
+            l.check_id, l.agent_id, l.first_at, l.last_at, l.results, l.is_beyond,
             COUNT(*) FILTER (
                 WHERE l.before IS NULL
-                    OR l.first_at - l.before > make_interval(
+                    OR c.assignment_mode = 'replicate'
+                    AND l.first_at - l.before > make_interval(
                         secs => 60 + 3 * COALESCE(NULLIF(c.interval_seconds, 0), 60)
                     )
-                    OR NOT l.down_between AND EXISTS (
+                    OR l.down_between IS NOT TRUE AND EXISTS (
                         SELECT 1 FROM check_results s
                         WHERE s.check_id = l.check_id
-                            AND (
-                                s.agent_id = l.agent_id
-                                -- Another agent's ends it when it ran in place of
-                                -- this one, not beside it, as in the past of a
-                                -- check that was replicate then.
-                                OR c.assignment_mode <> 'replicate'
-                                AND l.first_at - l.before > make_interval(
-                                    secs => 1.5 * COALESCE(
-                                        NULLIF(c.interval_seconds, 0), 60
-                                    )
-                                )
-                            )
                             AND s.timestamp > l.before
                             AND s.timestamp < l.first_at
                             AND s.timestamp >= :start
-                            AND s.timestamp < :until
+                            AND s.timestamp < CAST(:until AS timestamptz)
+                                + INTERVAL '7 days'
                             AND s.success
+                            AND CASE
+                                WHEN s.agent_id = l.agent_id THEN true
+                                WHEN c.assignment_mode = 'replicate' THEN false
+                                ELSE NOT (
+                                    -- Whether they took turns (see above).
+                                    SELECT COUNT(*) >= 3
+                                        AND BOOL_OR(gaps.since = l.before)
+                                    FROM (
+                                        SELECT
+                                            timestamp AS upto,
+                                            LAG(timestamp) OVER (ORDER BY timestamp)
+                                                AS since
+                                        FROM (
+                                            (
+                                                SELECT p.timestamp FROM check_results p
+                                                WHERE p.check_id = l.check_id
+                                                    AND p.agent_id = l.agent_id
+                                                    AND p.timestamp <= l.before
+                                                    AND p.timestamp
+                                                        >= CAST(:start AS timestamptz)
+                                                        - INTERVAL '7 days'
+                                                ORDER BY p.timestamp DESC LIMIT 3
+                                            )
+                                            UNION ALL
+                                            (
+                                                SELECT n.timestamp FROM check_results n
+                                                WHERE n.check_id = l.check_id
+                                                    AND n.agent_id = l.agent_id
+                                                    AND n.timestamp >= l.first_at
+                                                    AND n.timestamp >= :start
+                                                    AND n.timestamp
+                                                        < CAST(:until AS timestamptz)
+                                                        + INTERVAL '7 days'
+                                                ORDER BY n.timestamp LIMIT 3
+                                            )
+                                        ) own
+                                    ) gaps
+                                    CROSS JOIN LATERAL (
+                                        SELECT COUNT(*) AS turns FROM (
+                                            SELECT 1 FROM check_results o
+                                            WHERE o.check_id = l.check_id
+                                                AND o.agent_id = s.agent_id
+                                                AND o.timestamp > gaps.since
+                                                AND o.timestamp < gaps.upto
+                                                AND o.timestamp
+                                                    >= CAST(:start AS timestamptz)
+                                                    - INTERVAL '7 days'
+                                                AND o.timestamp
+                                                    < CAST(:until AS timestamptz)
+                                                    + INTERVAL '7 days'
+                                            LIMIT 4
+                                        ) few
+                                    ) other
+                                    WHERE other.turns BETWEEN 1 AND 3
+                                )
+                            END
                     )
             ) OVER (
                 PARTITION BY l.check_id, l.agent_id ORDER BY l.first_at
@@ -194,10 +318,12 @@ _RUNS = """
             check_id,
             agent_id,
             MIN(first_at) AS started_at,
-            MAX(last_at) AS last_failed_at,
-            CAST(SUM(results) AS bigint) AS failures
+            MAX(last_at) FILTER (WHERE NOT is_beyond) AS last_failed_at,
+            CAST(SUM(results) AS bigint) AS failures,
+            MAX(first_at) FILTER (WHERE is_beyond) AS goes_on_at
         FROM numbered
         GROUP BY check_id, agent_id, run
+        HAVING NOT BOOL_AND(is_beyond)
     )
 """
 
@@ -224,10 +350,12 @@ class OutageHistoryCRUD:
 
         The next success ends a run: the agent's own for a replicate check, whose
         agents each speak for themselves, and any agent's for another, which runs in
-        one place at a time and may have moved.
+        one place at a time and may have moved. A success of one that ran beside the
+        agent, when the check was replicate, ends nothing of its (`_RUNS`).
 
         A long window is read in parts, each its own call, from `start` up to `until`:
-        a run cut where two parts meet is joined again by the reader."""
+        a run cut where two parts meet is joined again by the reader. One that goes on
+        past `until` is given its next failure for its end."""
         result = await db.execute(
             text(
                 _RUNS
@@ -240,7 +368,7 @@ class OutageHistoryCRUD:
                     newest_runs.failures,
                     a.clock_behind_seconds AS behind_seconds,
                     (SELECT COUNT(*) FROM newest) AS pieces,
-                    (
+                    COALESCE(newest_runs.goes_on_at, (
                         SELECT n.timestamp FROM check_results n
                         WHERE n.check_id = newest_runs.check_id
                             AND n.timestamp > newest_runs.last_failed_at
@@ -251,7 +379,7 @@ class OutageHistoryCRUD:
                                 OR n.agent_id = newest_runs.agent_id
                             )
                         ORDER BY n.timestamp LIMIT 1
-                    ) AS ended_at,
+                    )) AS ended_at,
                     COALESCE((
                         SELECT NOT p.success AND p.timestamp < :since
                         FROM check_results p

@@ -4,12 +4,14 @@
 to two others that cannot be wrong in its way: the outages worked out in Python from
 every result, and those of a plainer statement (`_PLAIN`) that reads them all. The plain
 one ends a run by its own agent's success alone, also for a check that runs in one place;
-the difference is checked to be that and nothing else.
+the two are held to each other where no other agent passed meanwhile.
 """
 
 from __future__ import annotations
 
 import random
+from bisect import bisect
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -211,12 +213,57 @@ def _runs(ran: Iterable[Ran], since: datetime) -> list[Down]:
     return found
 
 
+def _beside(ran: Sequence[Ran], since: datetime) -> set[datetime]:
+    """The successes that ended nothing, of a check that has one place now: between two
+    failures of an agent in a row, all by agents that took turns with it then. An agent
+    did where it ran one to three times between those two and in two more, at least, of
+    the two gaps before and after between the first one's results. What failed before
+    `since` is not read, so nothing is told across that."""
+    found: set[datetime] = set()
+    for agent in {each.agent.id for each in ran}:
+        own = sorted((r for r in ran if r.agent.id == agent), key=attrgetter("at"))
+        starts = [each.at for each in own]
+        gaps: dict[int, list[Ran]] = defaultdict(list)
+        for each in ran:
+            place = bisect(starts, each.at) - 1
+            if each.agent.id != agent and 0 <= place < len(own) - 1:
+                gaps[place].append(each)
+        turns = Counter((place, r.agent.id) for place in gaps for r in gaps[place])
+        for place, between in gaps.items():
+            up = [each for each in between if each.passed]
+            if own[place].at < since or own[place].passed or own[place + 1].passed:
+                continue
+            if all(
+                turns[place, r.agent.id] <= 3
+                and sum(
+                    1 <= turns[near, r.agent.id] <= 3
+                    for near in range(place - 2, place + 3)
+                )
+                >= 3
+                for r in up
+            ):
+                found |= {each.at for each in up}
+    return found
+
+
 def _truth(
     check: Check, ran: Sequence[Ran], since: datetime, now: datetime
 ) -> list[Down]:
     """The check's outages, newest first, from every one of its results."""
     if check.assignment_mode != REPLICATE:
-        return _runs(ran, since)[::-1]
+        beside = _beside(ran, since)
+        found = _runs((each for each in ran if each.at not in beside), since)
+        before = {each.at: each for each in ran}
+        for down in found:
+            # Told by the check's last result before, whichever agent's.
+            last = before[
+                max(
+                    (at for at in before if at < down.started_at),
+                    default=down.started_at,
+                )
+            ]
+            down.began_earlier = not last.passed and since - DAY <= last.at < since
+        return found[::-1]
     runs = []
     for agent in {each.agent.id for each in ran}:
         of_agent = _runs((each for each in ran if each.agent.id == agent), since)
@@ -258,6 +305,17 @@ def _told(outages: Iterable[Down | OutageSpan]) -> list[tuple[Any, ...]]:
             each.began_earlier,
         )
         for each in outages
+    ]
+
+
+def _apart_from(
+    some: Sequence[tuple[Any, ...]], outages: Sequence[tuple[Any, ...]]
+) -> list[tuple[Any, ...]]:
+    """Those of `outages` that touch none of `some`."""
+    return [
+        each
+        for each in outages
+        if not any(each[0] <= one[1] and one[0] <= each[1] for one in some)
     ]
 
 
@@ -342,11 +400,12 @@ def _history(
     since: datetime,
     now: datetime,
 ) -> list[Ran]:
-    """A check's results, failing in one of a few ways."""
-    every = check.interval_seconds
-    assert every is not None
+    """A check's results, failing in one of a few ways. Its interval may have been
+    another then, and one that has one place now may have been replicate."""
+    assert check.interval_seconds is not None
+    every = rng.choice([check.interval_seconds] * 3 + [rng.choice(INTERVALS)])
     turns = rng.choice([0.02, 0.1, 0.3, 0.6])
-    replicate = check.assignment_mode == REPLICATE
+    replicate = check.assignment_mode == REPLICATE or rng.random() < 0.25
     moves = 0 if replicate else rng.choice([0, 0.05, 0.5])
     found: dict[datetime, Ran] = {}
     for first in agents if replicate else agents[:1]:
@@ -358,13 +417,20 @@ def _history(
                 agent = rng.choice(agents)
             # A check has one result at a time.
             found.setdefault(at, Ran(at, passed, agent))
+            if rng.random() < moves:
+                # It moves away and back before its next run, and runs there at once.
+                there = at + rng.random() * timedelta(seconds=every)
+                if there < now:
+                    found.setdefault(
+                        there, Ran(there, rng.random() < 0.7, rng.choice(agents))
+                    )
     return list(found.values())
 
 
 INTERVALS = (20, 60, 300, 900, 1200, 1800, 2400, 3600, 5400, 7200, 21_600)
 
 
-@pytest.mark.parametrize("seed", range(40))
+@pytest.mark.parametrize("seed", range(60))
 async def test_the_outages_read_are_the_ones_the_results_hold(
     db: AsyncSession, seed: int
 ) -> None:
@@ -400,27 +466,18 @@ async def test_the_outages_read_are_the_ones_the_results_hold(
         named = f"{check.assignment_mode}, every {check.interval_seconds} s"
         truth = _told(_truth(check, ran[check.id], since, now))
         assert _told(known.by_check.get(check.id, [])) == truth, named
-        across = [
-            span
-            for span in plain.get(check.id, [])
-            if any(
-                each.passed and span.started_at < each.at < span.last_failed_at
-                for each in ran[check.id]
-            )
-        ]
         if check.assignment_mode == REPLICATE:
-            across = []
-        # But for the ones it tells across another agent's success, the plain statement
-        # tells the same.
-        assert _told(
-            span for span in plain.get(check.id, []) if span not in across
-        ) == [
+            assert _told(plain.get(check.id, [])) == truth, named
+            continue
+        # Where neither tells one across a success, the two tell the same.
+        passed = [each.at for each in ran[check.id] if each.passed]
+        told = _told(plain.get(check.id, []))
+        across = [
             each
-            for each in truth
-            if not any(
-                span.started_at <= each[0] <= span.last_failed_at for span in across
-            )
-        ], named
+            for each in truth + told
+            if any(each[0] < at < each[1] for at in passed)
+        ]
+        assert _apart_from(across, told) == _apart_from(across, truth), named
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -514,6 +571,55 @@ async def test_a_moved_check_reads_the_same_whenever_it_is_asked(
         _truth(check, ran, now - 48 * HOUR, now)
     )
     assert len(known.by_check[check.id]) == 2
+
+
+@pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, AssignmentMode.DISTRIBUTE])
+@pytest.mark.parametrize(
+    ("back", "now_every"),
+    [(120, 60), (60, 60), (60, 1440)],
+    ids=["two_intervals", "within_one", "interval_raised_since"],
+)
+async def test_a_check_that_passed_elsewhere_and_came_back(
+    db: AsyncSession, back: int, now_every: int, mode: AssignmentMode
+) -> None:
+    """Hourly then: it failed at one agent, moved to another that ran it at once and
+    passed, moved back and failed at the first."""
+    (one, other, _), (check,) = await _checks(db, [(mode, now_every * 60)])
+    now = utc_now()
+    last = now - 10 * MINUTE
+    ran = [
+        Ran(last - (back + 120) * MINUTE, True, one),
+        Ran(last - (back + 60) * MINUTE, False, one),
+        Ran(last - back * MINUTE, False, one),
+        Ran(last - (back - 10) * MINUTE, True, other),
+        Ran(last, False, one),
+        Ran(last + 5 * MINUTE, True, one),
+    ]
+    await _store(db, check, ran)
+    known = await OutageCoreService.begun_since(db, now - DAY, now)
+    assert [span.failures for span in known.by_check[check.id]] == [1, 2]
+
+
+@pytest.mark.parametrize("now_every", [60, 600, 7200])
+@pytest.mark.parametrize("apart", [30.0, 0.5], ids=["turn_about", "at_one_time"])
+async def test_an_agent_that_ran_beside_another_ends_nothing_of_its(
+    db: AsyncSession, now_every: int, apart: float
+) -> None:
+    """A check two agents ran every ten minutes, down at one of them for three days, is
+    now run by one: whatever its interval has been set to since, and wherever the parts
+    a week is read in meet, that was one outage."""
+    (one, other, _), (check,) = await _checks(db, [(AssignmentMode.MANUAL, now_every)])
+    rng = random.Random(now_every)
+    now = utc_now()
+    ran = []
+    for n in range(3, 150 * 6):
+        at = now - 10 * n * MINUTE
+        ran.append(Ran(at + rng.random() * timedelta(seconds=1), True, other))
+        down = 6 * 6 <= n < 78 * 6
+        ran.append(Ran(at - rng.random() * timedelta(seconds=2 * apart), not down, one))
+    await _store(db, check, ran)
+    known = await OutageCoreService.begun_since(db, now - 7 * DAY, now)
+    assert [span.failures for span in known.by_check[check.id]] == [72 * 6]
 
 
 async def test_a_few_days_are_read_without_opening_the_old_ones(
