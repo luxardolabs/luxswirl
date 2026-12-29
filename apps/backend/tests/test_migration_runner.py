@@ -1,0 +1,297 @@
+"""How alembic's `env.py` runs the migrations: each revision has its own time to get past
+what holds its tables, an autovacuum gives way to it, two runs take turns, and one that
+is cut off is finished by the next."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from alembic import command
+from alembic.config import Config
+from app.db.database import engine
+from fixtures._db_url import WORKER_DATABASE_URL
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+pytestmark = pytest.mark.integration
+
+ENV = Path("alembic/env.py")
+URL = make_url(WORKER_DATABASE_URL)
+# As the server's own role may be: no superuser, and the owner of its tables.
+PLAIN = f"plain_{URL.database}"
+LIMIT = 60
+
+
+async def _admin(*statements: str) -> None:
+    async with engine.connect() as c:
+        c = await c.execution_options(isolation_level="AUTOCOMMIT")
+        for statement in statements:
+            await c.execute(text(statement))
+
+
+@pytest_asyncio.fixture
+async def small(real_commits: None) -> AsyncIterator[AsyncEngine]:
+    """A schema of its own in this worker's database, as the plain role that owns it."""
+    where = f'ALTER ROLE {PLAIN} IN DATABASE "{URL.database}"'
+    await _admin(
+        "DROP SCHEMA IF EXISTS small CASCADE",
+        f"CREATE ROLE {PLAIN} LOGIN PASSWORD 'plain'",
+        f"CREATE SCHEMA small AUTHORIZATION {PLAIN}",
+        # What the encryption key is judged on before a migration.
+        f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {PLAIN}",
+        f"{where} SET search_path = small, public",
+        # A version table of its own, or alembic reads the one in public.
+        "CREATE TABLE small.alembic_version (version_num varchar(32) PRIMARY KEY)",
+        f"ALTER TABLE small.alembic_version OWNER TO {PLAIN}",
+    )
+    plain = create_async_engine(URL.set(username=PLAIN, password="plain"))
+    try:
+        yield plain
+    finally:
+        await plain.dispose()
+        await _admin(
+            "DROP SCHEMA small CASCADE", f"DROP OWNED BY {PLAIN}", f"DROP ROLE {PLAIN}"
+        )
+
+
+def _chain(small: AsyncEngine, tmp: Path, bodies: list[str], **swaps: str) -> Config:
+    """This repo's own env.py, its settings changed by `swaps`, over revisions r1, r2, ...
+    that each run one of `bodies`."""
+    source = ENV.read_text()
+    for name, value in swaps.items():
+        line = next(x for x in source.splitlines() if x.startswith(f"{name} = "))
+        source = source.replace(line, f"{name} = {value}")
+    (tmp / "versions").mkdir()
+    (tmp / "env.py").write_text(source)
+    for n, body in enumerate(bodies, 1):
+        down = f"'r{n - 1}'" if n > 1 else "None"
+        (tmp / "versions" / f"r{n}.py").write_text(
+            f"from alembic import op\nrevision = 'r{n}'\ndown_revision = {down}\n"
+            f"def upgrade():\n    op.execute({body!r})\n"
+        )
+    url = small.url.render_as_string(hide_password=False)
+    (tmp / "alembic.ini").write_text(
+        f"[alembic]\nscript_location = {tmp}\nprepend_sys_path = .\n"
+        f"path_separator = os\nsqlalchemy.url = {url}\n"
+    )
+    return Config(str(tmp / "alembic.ini"))
+
+
+async def _run(tmp: Path) -> tuple[int, str]:
+    """`alembic upgrade head` as a deploy runs it, in a process of its own."""
+    process = await asyncio.create_subprocess_exec(
+        *(sys.executable, "-m", "alembic", "-c", str(tmp / "alembic.ini")),
+        *("upgrade", "head"),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        env=dict(os.environ),
+    )
+    said, _ = await asyncio.wait_for(process.communicate(), LIMIT)
+    return process.returncode or 0, said.decode()
+
+
+async def _scalar(small: AsyncEngine, statement: str) -> Any:
+    async with small.connect() as c:
+        return await c.scalar(text(statement))
+
+
+async def _at(small: AsyncEngine) -> str | None:
+    version: str | None = await _scalar(
+        small, "SELECT version_num FROM small.alembic_version"
+    )
+    return version
+
+
+async def _until(found: Callable[[], Awaitable[Any]]) -> Any:
+    give_up_at = time.monotonic() + LIMIT
+    while not (value := await found()):
+        assert time.monotonic() < give_up_at, "it never came"
+        await asyncio.sleep(0.05)
+    return value
+
+
+async def test_each_revision_has_its_own_time_to_be_tried(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    """The first waits for a moment; the last, much later, does too."""
+    async with small.begin() as c:
+        await c.execute(text("CREATE TABLE a (i int)"))
+        await c.execute(text("CREATE TABLE b (i int)"))
+    config = _chain(
+        small,
+        tmp_path,
+        [
+            "ALTER TABLE a ADD COLUMN x int",
+            "SELECT pg_sleep(4)",
+            "ALTER TABLE b ADD COLUMN x int",
+        ],
+        _KEEP_TRYING_SECONDS="3.0",
+    )
+
+    async def hold(table: str, seconds_past_r2: float | None) -> None:
+        async with small.begin() as c:
+            await c.execute(text(f"LOCK TABLE {table} IN ROW EXCLUSIVE MODE"))
+            if seconds_past_r2 is None:
+                await asyncio.sleep(1)
+                return
+
+            async def past_r2() -> bool:
+                return await _at(small) == "r2"
+
+            await _until(past_r2)
+            await asyncio.sleep(seconds_past_r2)
+
+    holders = [
+        asyncio.create_task(hold("a", None)),
+        asyncio.create_task(hold("b", 2.3)),
+    ]
+    await asyncio.sleep(0.3)
+    try:
+        await asyncio.to_thread(command.upgrade, config, "head")
+    finally:
+        for holder in holders:
+            holder.cancel()
+        await asyncio.gather(*holders, return_exceptions=True)
+
+    assert await _at(small) == "r3"
+
+
+async def test_a_table_never_free_ends_the_run_with_what_to_do(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    async with small.begin() as c:
+        await c.execute(text("CREATE TABLE a (i int)"))
+    _chain(
+        small,
+        tmp_path,
+        ["CREATE TABLE made (i int)", "ALTER TABLE a ADD COLUMN x int"],
+        _KEEP_TRYING_SECONDS="1.0",
+    )
+
+    async with small.begin() as c:
+        await c.execute(text("LOCK TABLE a IN ROW EXCLUSIVE MODE"))
+        code, said = await _run(tmp_path)
+    kept = await _at(small)
+    again, _ = await _run(tmp_path)
+
+    assert code != 0
+    assert said.count("A table is in use") >= 2
+    # The last a deploy shows of it.
+    assert "run the same command again" in "\n".join(said.splitlines()[-3:])
+    assert kept == "r1"
+    assert again == 0
+    assert await _at(small) == "r2"
+
+
+async def test_an_autovacuum_gives_way_to_a_migration(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    config = _chain(small, tmp_path, ["ALTER TABLE big ADD COLUMN x int"])
+    async with small.begin() as c:
+        await c.execute(
+            text(
+                "CREATE TABLE big (i int, t text) WITH (autovacuum_vacuum_cost_delay=100,"
+                " autovacuum_vacuum_cost_limit=1, autovacuum_vacuum_threshold=1,"
+                " autovacuum_vacuum_scale_factor=0)"
+            )
+        )
+        await c.execute(
+            text(
+                "INSERT INTO big SELECT g, repeat('x', 500)"
+                " FROM generate_series(1, 100000) g"
+            )
+        )
+    async with small.begin() as c:
+        await c.execute(text("DELETE FROM big WHERE i % 2 = 0"))
+    await _admin(
+        "ALTER SYSTEM SET autovacuum_naptime = '1s'", "SELECT pg_reload_conf()"
+    )
+
+    async def worker() -> Any:
+        async with engine.connect() as c:
+            return await c.scalar(
+                text(
+                    "SELECT pid FROM pg_locks JOIN pg_stat_activity USING (pid)"
+                    " WHERE relation = 'small.big'::regclass AND granted"
+                    " AND mode = 'ShareUpdateExclusiveLock'"
+                    " AND backend_type = 'autovacuum worker'"
+                )
+            )
+
+    run = None
+    try:
+        await _until(worker)
+        run = asyncio.create_task(asyncio.to_thread(command.upgrade, config, "head"))
+        done, _ = await asyncio.wait({run}, timeout=25)
+        assert done, "the autovacuum is still at work, and the migration waits"
+        await run
+    finally:
+        await _admin("ALTER SYSTEM RESET autovacuum_naptime", "SELECT pg_reload_conf()")
+        if run is not None and not run.done():
+            if pid := await worker():
+                await _admin(f"SELECT pg_terminate_backend({pid})")
+            await asyncio.wait({run}, timeout=LIMIT)
+    assert await _at(small) == "r1"
+
+
+async def test_two_runs_at_once_take_turns(small: AsyncEngine, tmp_path: Path) -> None:
+    _chain(
+        small,
+        tmp_path,
+        [
+            "CREATE TABLE one (i int)",
+            "SELECT pg_sleep(3)",
+            "CREATE TABLE two (i int)",
+        ],
+    )
+
+    runs = await asyncio.gather(_run(tmp_path), _run(tmp_path))
+
+    assert [code for code, _ in runs] == [0, 0], runs
+    assert sum("waiting for its end" in said for _, said in runs) == 1
+    assert await _at(small) == "r3"
+
+
+async def test_a_run_whose_database_goes_away_is_finished_by_the_next(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    _chain(
+        small,
+        tmp_path,
+        [
+            "CREATE TABLE one (i int)",
+            "CREATE TABLE two AS SELECT pg_sleep(3)::text AS slept",
+            "CREATE TABLE three (i int)",
+        ],
+    )
+
+    async def sleeping() -> Any:
+        async with engine.connect() as c:
+            return await c.scalar(
+                text(
+                    f"SELECT pid FROM pg_stat_activity WHERE usename = '{PLAIN}'"
+                    " AND query LIKE 'CREATE TABLE two%' AND state = 'active'"
+                )
+            )
+
+    run = asyncio.create_task(_run(tmp_path))
+    pid = await _until(sleeping)
+    # What a restart of the database does to each connection.
+    await _admin(f"SELECT pg_terminate_backend({pid})")
+    code, said = await run
+    kept = await _at(small)
+    again, said_again = await _run(tmp_path)
+
+    assert code != 0
+    assert "run the same command again" in "\n".join(said.splitlines()[-3:])
+    assert kept == "r1"
+    assert again == 0, said_again
+    assert await _at(small) == "r3"

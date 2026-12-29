@@ -569,7 +569,7 @@ if ! message=$(FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server a
   if [ -n "$replaced" ] && [ -n "$was" ]; then
     TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
   fi
-  die "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay: run setup again to go on from there:
+  die "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:
 $(printf '%s\n' "$message" | tail -n 20)"
 fi
 put TAG "$version"
