@@ -46,11 +46,11 @@ _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 # by hours, and one with no success between its first and its last failure is taken
 # whole (the agent's own success for a replicate check, whose agents each speak for
 # themselves; any agent's for another, which may have been up elsewhere meanwhile). In
-# the others each failure asks the index whether a success of its agent came between it
-# and the one before. Ordering every result of the window would outlast the statement
+# the others each failure asks the index whether such a success came between it and the
+# one before. Ordering every result of the window would outlast the statement
 # timeout. For a check with many such hours, a dead one first of all, asking by the hour
 # would be slower than reading its results at once: `passed` says in which hours it had
-# a success, and the others ask nothing. A run is also cut where its
+# a success, and two hours in a row without one are joined with no question. A run is also cut where its
 # agent was silent, since the check may have been up elsewhere: runs with no success
 # between them are joined again by the reader (`app/core/outage_span.py`).
 _RUNS = """
@@ -116,11 +116,11 @@ _RUNS = """
         FROM judged j
     ),
     pieces AS (
-        SELECT check_id, agent_id, first_at, last_at, results, none_passed
+        SELECT check_id, agent_id, hour, first_at, last_at, results, none_passed
         FROM hours
         WHERE whole
         UNION ALL
-        SELECT r.check_id, r.agent_id, r.timestamp, r.timestamp, 1, false
+        SELECT r.check_id, r.agent_id, h.hour, r.timestamp, r.timestamp, 1, false
         FROM hours h
         JOIN check_results r
             ON r.check_id = h.check_id
@@ -136,7 +136,9 @@ _RUNS = """
         SELECT
             *,
             LAG(last_at) OVER by_agent AS before,
-            none_passed AND LAG(none_passed) OVER by_agent AS down_between
+            -- An hour between the two may hold successes alone: nothing here says so.
+            none_passed AND LAG(none_passed) OVER by_agent
+                AND hour - LAG(hour) OVER by_agent <= INTERVAL '1 hour' AS down_between
         FROM newest
         WINDOW by_agent AS (PARTITION BY check_id, agent_id ORDER BY first_at)
     ),
@@ -151,7 +153,10 @@ _RUNS = """
                     OR NOT l.down_between AND EXISTS (
                         SELECT 1 FROM check_results s
                         WHERE s.check_id = l.check_id
-                            AND s.agent_id = l.agent_id
+                            AND (
+                                c.assignment_mode <> 'replicate'
+                                OR s.agent_id = l.agent_id
+                            )
                             AND s.timestamp > l.before
                             AND s.timestamp < l.first_at
                             AND s.success

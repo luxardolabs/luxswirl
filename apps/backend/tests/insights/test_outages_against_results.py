@@ -1,0 +1,455 @@
+"""The outages read from the database are the ones the results hold.
+
+`OutageHistoryCRUD.failure_runs` reads few results on purpose, so what it finds is held
+to two others that cannot be wrong in its way: the outages worked out in Python from
+every result, and those of a plainer statement (`_PLAIN`) that reads them all. The plain
+one ends a run by its own agent's success alone, also for a check that runs in one place;
+the difference is checked to be that and nothing else.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from operator import attrgetter
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from app.core.datetime_utils import utc_now
+from app.core.liveness import silent_after
+from app.core.outage_span import OutageSpan, outage_spans
+from app.models.agent_model import Agent
+from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
+from app.models.enum_model import AssignmentMode
+from app.services.core.outage_core_service import OutageCoreService
+from fixtures.factories import make_agent, make_check
+from fixtures.outages import MINUTE, admin_api
+from sqlalchemy import insert, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+pytestmark = pytest.mark.integration
+
+HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
+REPLICATE = AssignmentMode.REPLICATE
+
+_PLAIN = """
+    WITH counted AS (
+        SELECT
+            check_id,
+            agent_id,
+            time_bucket(INTERVAL '1 hour', timestamp) AS hour,
+            COUNT(*) AS results,
+            COUNT(*) FILTER (WHERE NOT success) AS failed,
+            MIN(timestamp) AS first_at,
+            MAX(timestamp) AS last_at
+        FROM check_results
+        WHERE timestamp >= :since
+        GROUP BY 1, 2, 3
+    ),
+    hours AS (
+        SELECT
+            h.*,
+            failed = results AND (
+                c.assignment_mode = 'replicate'
+                OR COUNT(*) OVER (PARTITION BY h.check_id, h.hour) = 1
+            ) AS whole
+        FROM counted h
+        JOIN checks c ON c.id = h.check_id
+    ),
+    pieces AS (
+        SELECT check_id, agent_id, first_at, last_at, results
+        FROM hours
+        WHERE whole
+        UNION ALL
+        SELECT r.check_id, r.agent_id, r.timestamp, r.timestamp, 1
+        FROM hours h
+        JOIN check_results r
+            ON r.check_id = h.check_id
+            AND r.agent_id = h.agent_id
+            AND time_bucket(INTERVAL '1 hour', r.timestamp) = h.hour
+        WHERE h.failed > 0 AND NOT h.whole
+            AND NOT r.success AND r.timestamp >= :since
+    ),
+    newest AS MATERIALIZED (
+        SELECT * FROM pieces ORDER BY last_at DESC LIMIT :most
+    ),
+    linked AS (
+        SELECT
+            *,
+            LAG(last_at) OVER (
+                PARTITION BY check_id, agent_id ORDER BY first_at
+            ) AS before
+        FROM newest
+    ),
+    numbered AS (
+        SELECT
+            l.check_id, l.agent_id, l.first_at, l.last_at, l.results,
+            COUNT(*) FILTER (
+                WHERE l.before IS NULL
+                    OR l.first_at - l.before > make_interval(
+                        secs => 60 + 3 * COALESCE(NULLIF(c.interval_seconds, 0), 60)
+                    )
+                    OR EXISTS (
+                        SELECT 1 FROM check_results s
+                        WHERE s.check_id = l.check_id
+                            AND s.agent_id = l.agent_id
+                            AND s.timestamp > l.before
+                            AND s.timestamp < l.first_at
+                            AND s.success
+                    )
+            ) OVER (
+                PARTITION BY l.check_id, l.agent_id ORDER BY l.first_at
+            ) AS run
+        FROM linked l
+        JOIN checks c ON c.id = l.check_id
+    ),
+    runs AS (
+        SELECT
+            check_id,
+            agent_id,
+            MIN(first_at) AS started_at,
+            MAX(last_at) AS last_failed_at,
+            CAST(SUM(results) AS bigint) AS failures
+        FROM numbered
+        GROUP BY check_id, agent_id, run
+    )
+    SELECT
+        newest_runs.*,
+        a.clock_behind_seconds AS behind_seconds,
+        (SELECT COUNT(*) FROM newest) AS pieces,
+        (
+            SELECT n.timestamp FROM check_results n
+            WHERE n.check_id = newest_runs.check_id
+                AND n.timestamp > newest_runs.last_failed_at
+                AND n.success
+                AND (
+                    c.assignment_mode <> 'replicate'
+                    OR n.agent_id = newest_runs.agent_id
+                )
+            ORDER BY n.timestamp LIMIT 1
+        ) AS ended_at,
+        COALESCE((
+            SELECT NOT p.success AND p.timestamp < :since
+            FROM check_results p
+            WHERE p.check_id = newest_runs.check_id
+                AND (
+                    c.assignment_mode <> 'replicate'
+                    OR p.agent_id = newest_runs.agent_id
+                )
+                AND p.timestamp < newest_runs.started_at
+                AND p.timestamp >= CAST(:since AS timestamptz)
+                    - INTERVAL '40 days'
+                AND p.timestamp >= CAST(:since AS timestamptz)
+                    - INTERVAL '1 day'
+                    - make_interval(secs => COALESCE(
+                        c.interval_seconds + b.grace_seconds, 0
+                    ))
+            ORDER BY p.timestamp DESC LIMIT 1
+        ), false) AS began_earlier
+    FROM (
+        SELECT * FROM runs
+        ORDER BY started_at DESC, check_id LIMIT :limit
+    ) newest_runs
+    JOIN checks c ON c.id = newest_runs.check_id
+    LEFT JOIN heartbeats b ON b.check_id = c.id
+    JOIN agents a ON a.id = newest_runs.agent_id
+    ORDER BY newest_runs.started_at DESC, newest_runs.check_id
+"""
+
+
+@dataclass(frozen=True)
+class Ran:
+    """One result: when, whether it passed, and at which agent."""
+
+    at: datetime
+    passed: bool
+    agent: Agent
+
+
+@dataclass
+class Down:
+    """An outage as the results hold it."""
+
+    started_at: datetime
+    last_failed_at: datetime
+    failures: int
+    ended_at: datetime | None
+    began_earlier: bool
+    # How far it reaches: nothing has ended it when none.
+    until: datetime | None
+
+
+def _runs(ran: Iterable[Ran], since: datetime) -> list[Down]:
+    """The failures since `since` with no success between them, one after another."""
+    found: list[Down] = []
+    before: Ran | None = None
+    for each in sorted(ran, key=attrgetter("at")):
+        if each.passed:
+            if found and found[-1].until is None:
+                found[-1].ended_at = found[-1].until = each.at
+        elif each.at >= since:
+            if found and found[-1].until is None:
+                found[-1].last_failed_at = each.at
+                found[-1].failures += 1
+            else:
+                earlier = (
+                    before is not None
+                    and not before.passed
+                    and since - DAY <= before.at < since
+                )
+                found.append(Down(each.at, each.at, 1, None, earlier, None))
+        before = each
+    return found
+
+
+def _truth(check: Check, ran: Sequence[Ran], since: datetime, now: datetime) -> list[Down]:
+    """The check's outages, newest first, from every one of its results."""
+    if check.assignment_mode != REPLICATE:
+        return _runs(ran, since)[::-1]
+    runs = []
+    for agent in {each.agent.id for each in ran}:
+        of_agent = _runs((each for each in ran if each.agent.id == agent), since)
+        # One that went silent while it failed holds nothing open.
+        for run in of_agent:
+            silent = now - run.last_failed_at > silent_after(check.interval_seconds)
+            if run.until is None and silent:
+                run.until = run.last_failed_at
+        runs += of_agent
+    found: list[Down] = []
+    for run in sorted(runs, key=attrgetter("started_at")):
+        last = found[-1] if found else None
+        if last is None or (last.until is not None and run.started_at > last.until):
+            found.append(run)
+            continue
+        last.failures += run.failures
+        last.last_failed_at = max(last.last_failed_at, run.last_failed_at)
+        last.began_earlier |= run.began_earlier
+        open_still = last.until is None or run.until is None
+        ends = [end for end in (last.ended_at, run.ended_at) if end is not None]
+        last.until = (
+            None if last.until is None or run.until is None else max(last.until, run.until)
+        )
+        last.ended_at = None if open_still or not ends else max(ends)
+        if last.ended_at is not None and last.ended_at < last.last_failed_at:
+            last.ended_at = None
+    return found[::-1]
+
+
+def _told(outages: Iterable[Down | OutageSpan]) -> list[tuple[Any, ...]]:
+    return [
+        (
+            each.started_at,
+            each.last_failed_at,
+            each.failures,
+            each.ended_at,
+            each.began_earlier,
+        )
+        for each in outages
+    ]
+
+
+async def _plain(
+    db: AsyncSession, checks: dict[UUID, Check], since: datetime, now: datetime
+) -> dict[UUID, list[OutageSpan]]:
+    given = {"since": since, "limit": 5000, "most": 100_000}
+    return outage_spans(list((await db.execute(text(_PLAIN), given)).all()), checks, now)
+
+
+async def _store(db: AsyncSession, check: Check, ran: Sequence[Ran]) -> None:
+    rows = [
+        {
+            "id": uuid4(),
+            "check_id": check.id,
+            "agent_id": each.agent.id,
+            "timestamp": each.at,
+            "success": each.passed,
+            "latency_ms": 1.0,
+        }
+        for each in ran
+    ]
+    if rows:
+        await db.execute(insert(CheckResult), rows)
+
+
+async def _checks(
+    db: AsyncSession, made: Sequence[tuple[str, int]]
+) -> tuple[list[Agent], list[Check]]:
+    """A check of each (mode, interval in seconds), and three agents."""
+    agents = [make_agent() for _ in range(3)]
+    db.add_all(agents)
+    await db.flush()
+    names = {"agent_ids": [agent.agent_name for agent in agents]}
+    checks = [
+        make_check(
+            agent_id=agents[0].id,
+            interval_seconds=every,
+            assignment_mode=mode,
+            agent_selector=None if mode == AssignmentMode.MANUAL else names,
+        )
+        for mode, every in made
+    ]
+    db.add_all(checks)
+    await db.flush()
+    return agents, checks
+
+
+def _moments(
+    rng: random.Random, every: int, since: datetime, now: datetime
+) -> list[datetime]:
+    """When one agent ran a check: its interval, held up and skipped now and then, for
+    as long as a few hundred runs last, about one of the window's edges. A run falls on
+    the edge itself now and then."""
+    edges = [since, now, now - DAY, now - 3 * DAY, now - 7 * DAY]
+    edge = rng.choice(edges)
+    at = edge - every * rng.choice([5, 50, 250]) * timedelta(seconds=1)
+    if rng.random() < 0.5:
+        at += rng.random() * timedelta(seconds=every)
+    if every >= 1800:
+        # Few enough to fill the window.
+        at = since - rng.random() * 30 * HOUR
+    moments = []
+    for _ in range(400):
+        if at > now:
+            break
+        moments.append(at)
+        at += timedelta(seconds=every)
+        if rng.random() < 0.1:
+            at += timedelta(seconds=every * rng.choice([0.05, 1, 2]))
+        if rng.random() < 0.01:
+            at += rng.random() * 5 * HOUR
+    return moments
+
+
+def _history(
+    rng: random.Random,
+    check: Check,
+    agents: Sequence[Agent],
+    since: datetime,
+    now: datetime,
+) -> list[Ran]:
+    """A check's results, failing in one of a few ways."""
+    every = check.interval_seconds
+    assert every is not None
+    turns = rng.choice([0.02, 0.1, 0.3, 0.6])
+    replicate = check.assignment_mode == REPLICATE
+    moves = 0 if replicate else rng.choice([0, 0.05, 0.5])
+    found: dict[datetime, Ran] = {}
+    for first in agents if replicate else agents[:1]:
+        passed, agent = rng.random() < 0.7, first
+        for at in _moments(rng, every, since, now):
+            if rng.random() < turns:
+                passed = not passed
+            if rng.random() < moves:
+                agent = rng.choice(agents)
+            # A check has one result at a time.
+            found.setdefault(at, Ran(at, passed, agent))
+    return list(found.values())
+
+
+INTERVALS = (20, 60, 300, 900, 1200, 1800, 2400, 3600, 5400, 7200, 21_600)
+
+
+@pytest.mark.parametrize("seed", range(40))
+async def test_the_outages_read_are_the_ones_the_results_hold(
+    db: AsyncSession, seed: int
+) -> None:
+    rng = random.Random(seed)
+    now = utc_now()
+    since = now - rng.choice([6, 24, 48, 72, 168, 400]) * HOUR
+    agents, checks = await _checks(
+        db, [(mode, rng.choice(INTERVALS)) for mode in AssignmentMode for _ in range(6)]
+    )
+    ran = {check.id: _history(rng, check, agents, since, now) for check in checks}
+    late = {}
+    for check in checks:
+        # Some arrive late, into days that are compressed by then.
+        shuffled = rng.sample(ran[check.id], len(ran[check.id]))
+        late[check.id] = shuffled[: len(shuffled) // 20]
+        await _store(db, check, shuffled[len(shuffled) // 20 :])
+    if seed % 2:
+        await db.execute(
+            text(
+                "SELECT compress_chunk(c, true) FROM show_chunks("
+                "'check_results', older_than => INTERVAL '2 days') c"
+            )
+        )
+    for check in checks:
+        await _store(db, check, late[check.id])
+
+    by_id = {check.id: check for check in checks}
+    known = await OutageCoreService.begun_since(db, since, now)
+    plain = await _plain(db, by_id, since, now)
+
+    assert known.known_since == since
+    for check in checks:
+        named = f"{check.assignment_mode}, every {check.interval_seconds} s"
+        truth = _told(_truth(check, ran[check.id], since, now))
+        assert _told(known.by_check.get(check.id, [])) == truth, named
+        across = [
+            span
+            for span in plain.get(check.id, [])
+            if any(
+                each.passed and span.started_at < each.at < span.last_failed_at
+                for each in ran[check.id]
+            )
+        ]
+        if check.assignment_mode == REPLICATE:
+            across = []
+        # But for the ones it tells across another agent's success, the plain statement
+        # tells the same.
+        assert _told(
+            span for span in plain.get(check.id, []) if span not in across
+        ) == [
+            each
+            for each in truth
+            if not any(
+                span.started_at <= each[0] <= span.last_failed_at for span in across
+            )
+        ], named
+
+
+@pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, REPLICATE])
+async def test_an_hour_up_between_two_outages_is_not_part_of_one(
+    db: AsyncSession, mode: AssignmentMode
+) -> None:
+    """Every half an hour: down for five hours, up for one, down for five."""
+    agents, (check,) = await _checks(db, [(mode, 1800)])
+    first = utc_now().replace(minute=1, second=0, microsecond=0) - 12 * HOUR
+    await _store(
+        db,
+        check,
+        [
+            Ran(first + 30 * n * MINUTE, n in (10, 11) or not 0 <= n < 22, agents[0])
+            for n in range(-2, 24)
+        ],
+    )
+    async with admin_api(db) as api:
+        said = await api.get("checks/outages")
+    assert [each["duration_seconds"] for each in said["outages"]] == [5 * 3600] * 2
+
+
+@pytest.mark.parametrize("asked", [25.5, 30])
+async def test_a_moved_check_reads_the_same_whenever_it_is_asked(
+    db: AsyncSession, asked: float
+) -> None:
+    """It failed at one agent, passed at another and failed at the first again: two
+    outages, wherever the parts a window is read in meet."""
+    (one, other, _), (check,) = await _checks(db, [(AssignmentMode.MANUAL, 3600)])
+    first = utc_now() - 40 * HOUR
+    runs = [(True, one), (False, one), (True, other), (False, one), (True, one)]
+    ran = [
+        Ran(first + hour * HOUR, passed, agent)
+        for hour, (passed, agent) in enumerate(runs, start=-1)
+    ]
+    await _store(db, check, ran)
+    now = first + asked * HOUR
+    known = await OutageCoreService.begun_since(db, now - 48 * HOUR, now)
+    assert _told(known.by_check[check.id]) == _told(
+        _truth(check, ran, now - 48 * HOUR, now)
+    )
+    assert len(known.by_check[check.id]) == 2
