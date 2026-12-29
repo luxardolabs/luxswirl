@@ -17,7 +17,8 @@ from app.core.exceptions import (
     JobNotFoundException,
     ValidationException,
 )
-from app.models.enum_model import JobStatus, JobType, ScanCheckKind, UserRole
+from app.crud.check_crud import CheckCRUD
+from app.models.enum_model import CheckType, JobStatus, JobType, ScanCheckKind, UserRole
 from app.schemas.admin_job_schema import (
     AdminJobChecks,
     AdminJobCreate,
@@ -29,6 +30,7 @@ from app.schemas.admin_job_schema import (
 )
 from app.schemas.job_schema import JobCreate, JobResponse
 from app.schemas.pagination_schema import build_pagination
+from app.schemas.scan_template_schema import ScanMadeCheck
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.job_api_core_service import JobApiCoreService
 from app.services.core.job_core_service import JOB_CLASSES, JobCoreService
@@ -38,6 +40,7 @@ from app.services.core.job_to_check_core_service import (
 )
 from app.services.core.network_discover_core_service import NetworkDiscoverCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
+from app.services.core.scan_template_core_service import ScanTemplateCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 
 _CREATE_CHECKS = {
@@ -237,15 +240,68 @@ class AdminJobCoreService:
     async def create_checks(
         db: AsyncSession, job_id: UUID, data: AdminJobChecks
     ) -> JobChecksCreated:
-        """Create one kind of check from a scan's hosts.
+        """Create checks from a scan's hosts, of one kind or by a template. A dry run
+        makes them the same way, in a savepoint that is rolled back.
 
         Raises:
             JobNotFoundException: If there is no such job
             ValidationException: If the job is not a completed network scan
-                with a result, or the request would make more than BULK_MAX
-                checks (none is made)
+                with a result, or the request would make more checks than one
+                may (none is made)
         """
-        await AdminJobCoreService._get_job(db, job_id)
+        if data.dry_run:
+            async with CheckCRUD.undone(db):
+                made = await AdminJobCoreService._made_and_named(db, job_id, data)
+            return made.model_copy(update={"dry_run": True})
+        if data.template is not None:
+            return await AdminJobCoreService._made_and_named(db, job_id, data)
+        return await AdminJobCoreService._make_checks(db, job_id, data)
+
+    @staticmethod
+    async def _made_and_named(
+        db: AsyncSession, job_id: UUID, data: AdminJobChecks
+    ) -> JobChecksCreated:
+        """`_make_checks`' answer, with the checks it made as they are stored."""
+        had = set((await CheckCRUD.ids_by_name(db, data.agent_id)).values())
+        made = await AdminJobCoreService._make_checks(db, job_id, data)
+        checks = await CheckCRUD.list_for_agent(db, data.agent_id)
+        names = {check.id: check.display_name for check in checks}
+        return made.model_copy(
+            update={
+                "checks": [
+                    ScanMadeCheck(
+                        name=check.display_name,
+                        check_type=CheckType(check.check_type),
+                        target=check.target,
+                        tags=check.tags or [],
+                        depends_on=(
+                            names.get(check.depends_on_check_id)
+                            if check.depends_on_check_id
+                            else None
+                        ),
+                    )
+                    for check in checks
+                    if check.id not in had
+                ]
+            }
+        )
+
+    @staticmethod
+    async def _make_checks(
+        db: AsyncSession, job_id: UUID, data: AdminJobChecks
+    ) -> JobChecksCreated:
+        job = await AdminJobCoreService._get_job(db, job_id)
+        if data.template is not None:
+            if (
+                job.job_type != JobType.NETWORK_SCAN
+                or job.status != JobStatus.COMPLETED
+            ):
+                raise ValidationException(
+                    "Checks are made only from a completed network scan"
+                )
+            return await ScanTemplateCoreService.create(db, job, data, data.template)
+        if data.kind is None:  # the request names one of the two
+            raise ValidationException("Name a kind or a template")
         defaults = await SettingsCoreService.get_check_defaults(db)
         params = BulkCheckParams(
             interval=(

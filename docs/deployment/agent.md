@@ -14,9 +14,11 @@ The LuxSwirl agent is a lightweight monitoring agent that executes health checks
 
 ## Quick Start
 
+For a whole new site, from its agent to its checks and alerts, see [Add a second site](../guides/second-site.md).
+
 ### 1. Create compose.yml
 
-The published agent image is `ghcr.io/luxardolabs/luxswirl-agent` (tagged `:<version>`). To build it from source, run `make build` at the repo root. Compose v2 does not use a `version:` key.
+The published agent image is `ghcr.io/luxardolabs/luxswirl-agent` (tagged `:<version>`). To build it from source, run `make build` at the repo root. Compose v2 does not use a `version:` key. A running server gives this file with its own address filled in: `GET /api/v1/admin/agents/install`, or `get_agent_install` for an AI assistant.
 
 ```yaml
 services:

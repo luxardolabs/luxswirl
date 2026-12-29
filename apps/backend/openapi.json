@@ -3906,13 +3906,19 @@
       },
       "AdminJobChecks": {
         "additionalProperties": false,
-        "description": "Checks to create from a network scan's hosts, on one agent.\n\nA setting left out takes the check defaults from Settings.",
+        "description": "Checks to create from a network scan's hosts, on one agent: one kind of them, or\nby a template that says which host and port gets which check.\n\nA setting left out takes the check defaults from Settings.",
         "properties": {
           "agent_id": {
             "description": "The agent the new checks run on",
             "format": "uuid",
             "title": "Agent Id",
             "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Say which checks it would make, and make none",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "expected_status": {
             "anyOf": [
@@ -3943,7 +3949,8 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ScanCheckKind",
-            "description": "`ping`: a ping check per host. `web`: an HTTP check per web port. `ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check per open port those three do not cover, or per port in `ports`. `dns`: a DNS check per host with port 53 open, which asks that host for example.com; `tcp` then passes that port over"
+            "description": "`ping`: a ping check per host. `web`: an HTTP check per web port. `ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check per open port those three do not cover, or per port in `ports`. `dns`: a DNS check per host with port 53 open, which asks that host for example.com; `tcp` then passes that port over",
+            "title": "Kind"
           },
           "ports": {
             "anyOf": [
@@ -3986,6 +3993,17 @@
             "title": "Tags",
             "type": "array"
           },
+          "template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScanTemplate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In place of kind: a check for each host and port by rule"
+          },
           "timeout_seconds": {
             "anyOf": [
               {
@@ -4013,7 +4031,6 @@
           }
         },
         "required": [
-          "kind",
           "agent_id"
         ],
         "title": "AdminJobChecks",
@@ -6655,6 +6672,73 @@
           "problems"
         ],
         "title": "AgentInTrouble",
+        "type": "object"
+      },
+      "AgentInstall": {
+        "description": "What starts an agent on a machine of its own. It holds no registration key: an\nadmin makes one, and it is written into the file on that machine.",
+        "properties": {
+          "compose": {
+            "description": "A whole compose.yml",
+            "title": "Compose",
+            "type": "string"
+          },
+          "data_volume": {
+            "description": "Where the agent keeps its credentials: they last as long as it does",
+            "title": "Data Volume",
+            "type": "string"
+          },
+          "image": {
+            "description": "The agent's image, of the server's own release",
+            "title": "Image",
+            "type": "string"
+          },
+          "key_variable": {
+            "description": "The variable that takes a registration key",
+            "title": "Key Variable",
+            "type": "string"
+          },
+          "network_mode": {
+            "const": "host",
+            "description": "`host`, so that the agent sees the machine's network as it is",
+            "title": "Network Mode",
+            "type": "string"
+          },
+          "server_url": {
+            "description": "Where the agent reports: `server_url` as asked for, else the address this call reached the server at",
+            "title": "Server Url",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image",
+          "version",
+          "server_url",
+          "key_variable",
+          "network_mode",
+          "data_volume",
+          "compose",
+          "steps",
+          "warnings"
+        ],
+        "title": "AgentInstall",
         "type": "object"
       },
       "AgentKey": {
@@ -11275,6 +11359,18 @@
         "title": "DataResponse[AgentHeartbeatResponse]",
         "type": "object"
       },
+      "DataResponse_AgentInstall_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AgentInstall"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[AgentInstall]",
+        "type": "object"
+      },
       "DataResponse_AgentKeyRecoveryResponse_": {
         "properties": {
           "data": {
@@ -13261,9 +13357,23 @@
       "JobChecksCreated": {
         "description": "What a create-checks request made: a host whose check exists is skipped, and\none no check can be made for (its address is blocked, its name too long) is\nrefused, the others' checks still made.",
         "properties": {
+          "checks": {
+            "description": "The checks made by a template, or that a dry run would make",
+            "items": {
+              "$ref": "#/components/schemas/ScanMadeCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
           "created": {
             "title": "Created",
             "type": "integer"
+          },
+          "dry_run": {
+            "default": false,
+            "description": "True when no check was made",
+            "title": "Dry Run",
+            "type": "boolean"
           },
           "errors": {
             "description": "The first refused checks, each named with the reason",
@@ -16456,6 +16566,241 @@
         "title": "ScanCoverage",
         "type": "object"
       },
+      "ScanMadeCheck": {
+        "description": "A check made from a scan, or one a dry run would make.",
+        "properties": {
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "depends_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depends On"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "check_type",
+          "target",
+          "tags",
+          "depends_on"
+        ],
+        "title": "ScanMadeCheck",
+        "type": "object"
+      },
+      "ScanRule": {
+        "additionalProperties": false,
+        "description": "The check that some of what a scan found gets. The first rule of a template that\nnames a port takes it, so put a rule for one port before its category's.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "host",
+                  "web",
+                  "ssh",
+                  "database",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`host`: one ping check a host. Else each open port of the category, as the scan's own `categories` name it",
+            "title": "Category"
+          },
+          "check_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ping",
+                  "http",
+                  "tcp"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out: `ping` for hosts, `http` for the web category, `tcp` for the rest",
+            "title": "Check Type"
+          },
+          "expected_status": {
+            "anyOf": [
+              {
+                "maximum": 599.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "http only",
+            "title": "Expected Status"
+          },
+          "interval_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 86400.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Seconds"
+          },
+          "ports": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 65535.0,
+                  "minimum": 1.0,
+                  "type": "integer"
+                },
+                "maxItems": 1024,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In place of a category: these ports, wherever they are open",
+            "title": "Ports"
+          },
+          "retry_attempts": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Attempts"
+          },
+          "tags": {
+            "description": "Tags besides the call's own",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Tags",
+            "type": "array"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 300.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "verify_ssl": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "http only",
+            "title": "Verify Ssl"
+          }
+        },
+        "title": "ScanRule",
+        "type": "object"
+      },
+      "ScanTemplate": {
+        "additionalProperties": false,
+        "description": "What to make of a scan, in one call.",
+        "properties": {
+          "hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "ipvanyaddress",
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only these addresses of the scan",
+            "title": "Hosts"
+          },
+          "named_by": {
+            "default": "hostname",
+            "description": "`hostname`: the reverse DNS name the scan found is the check's name and its target; a host without one, or whose name several hosts share, goes by its address. `address`: every host does",
+            "enum": [
+              "hostname",
+              "address"
+            ],
+            "title": "Named By",
+            "type": "string"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ScanRule"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Rules",
+            "type": "array"
+          },
+          "under_ping": {
+            "default": true,
+            "description": "Have each check of a port depend on its host's ping check, the one the agent has or the one made here, so that a dead host makes one notification",
+            "title": "Under Ping",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "ScanTemplate",
+        "type": "object"
+      },
       "SchedulerExecutionResponse": {
         "description": "One run of a scheduled job.",
         "example": {},
@@ -18241,6 +18586,105 @@
           }
         },
         "summary": "Admin List Agents",
+        "tags": [
+          "Admin API: Agents"
+        ]
+      }
+    },
+    "/api/v1/admin/agents/install": {
+      "get": {
+        "description": "The compose.yml that starts an agent of this release on another machine, and the\nsteps around it. It holds no registration key.",
+        "operationId": "admin_get_agent_install_api_v1_admin_agents_install_get",
+        "parameters": [
+          {
+            "description": "The server's address as the new machine reaches it; the one this call was made to when left out",
+            "in": "query",
+            "name": "server_url",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The server's address as the new machine reaches it; the one this call was made to when left out",
+              "title": "Server Url"
+            }
+          },
+          {
+            "description": "The agent's id",
+            "in": "query",
+            "name": "agent_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The agent's id",
+              "title": "Agent Name"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_AgentInstall_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Agent Install",
         "tags": [
           "Admin API: Agents"
         ]
@@ -24504,7 +24948,7 @@
     },
     "/api/v1/admin/jobs/{job_id}/checks": {
       "post": {
-        "description": "Create one kind of check from a scan's hosts; one that exists is skipped.",
+        "description": "Create checks from a scan's hosts, one kind of them or by a template that says\nwhich host and port gets which; one that exists is skipped.",
         "operationId": "admin_create_checks_from_job_api_v1_admin_jobs__job_id__checks_post",
         "parameters": [
           {
@@ -24545,6 +24989,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_JobChecksCreated_"
+                }
+              }
+            },
+            "description": "With `dry_run`: the checks it would make. None was made"
+          },
           "201": {
             "content": {
               "application/json": {

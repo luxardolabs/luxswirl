@@ -31,6 +31,7 @@ The user guide covers every UI feature, one document per area:
 ## I'm operating it in production
 
 - **[Agent Docker deployment](deployment/agent.md)** — running agents in different networks
+- **[Add a second site](guides/second-site.md)** — an agent, its checks, status pages and alerts for another place
 - **[Server Docker deployment](deployment/server.md)** — server container patterns
 - **[Compose layering (dev/prod/agent)](guides/deployment.md)** — overlay strategy
 - **[Nginx + SSL](guides/nginx-ssl.md)** — TLS termination

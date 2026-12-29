@@ -9,7 +9,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
-from app.mcp.context import get_db
+from app.mcp.context import get_base_url, get_db
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import (
     DESTRUCTIVE,
@@ -30,6 +30,7 @@ from app.services.core.admin_agent_core_service import (
     AdminAgentCoreService,
     AgentAction,
 )
+from app.services.core.agent_install_core_service import AgentInstallCoreService
 
 _AGENT_ID = {"agent_id": {"type": "string", "description": "Agent UUID"}}
 _ONE_AGENT: dict[str, Any] = {
@@ -51,6 +52,35 @@ _ONE_AGENT_AND_REASON: dict[str, Any] = {
 }
 
 TOOLS: list[Tool] = [
+    Tool(
+        name="get_agent_install",
+        description=(
+            "How to put an agent on another machine or site: a whole compose.yml "
+            "(`compose`) with this release's image, the server's address, host "
+            "networking and the data volume, and the steps around it. It never holds a "
+            "registration key: an admin makes one (create_registration_key), and it is "
+            "written into the file on that machine in place of the one shown."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "server_url": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": (
+                        "The server's address as the new machine reaches it, such as "
+                        "https://swirl.example.com. Defaults to the address this call "
+                        "was made to."
+                    ),
+                },
+                "agent_name": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The agent's id. Defaults to its machine's name.",
+                },
+            },
+        },
+    ),
     Tool(
         name="list_agents",
         description=(
@@ -373,7 +403,22 @@ async def handle_revoke_agent_key(arguments: dict[str, Any]) -> list[TextContent
     return json_response({"agent_id": agent_id, "revoked": True})
 
 
+async def handle_get_agent_install(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        AgentInstallCoreService.install(
+            get_base_url(),
+            server_url=text_arg(
+                arguments.get("server_url"), "server_url", max_length=300
+            ),
+            agent_name=text_arg(
+                arguments.get("agent_name"), "agent_name", max_length=255
+            ),
+        )
+    )
+
+
 HANDLERS = {
+    "get_agent_install": handle_get_agent_install,
     "list_agents": handle_list_agents,
     "get_agent": handle_get_agent,
     "get_agent_runs": handle_get_agent_runs,

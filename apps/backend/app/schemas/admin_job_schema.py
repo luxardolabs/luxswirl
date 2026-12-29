@@ -11,11 +11,13 @@ from typing import Annotated, Any, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.models.enum_model import JobStatus, JobType, ScanCheckKind
 from app.schemas.base_schema import CheckTagList, StorableJson, TagList
 from app.schemas.job_schema import JobResponse
 from app.schemas.paginated_response_schema import PaginatedResponse
+from app.schemas.scan_template_schema import ScanMadeCheck, ScanTemplate
 from app.shared.jobs.network_scan import MAX_SCAN_PORTS
 
 
@@ -81,19 +83,22 @@ class JobTypeInfo(BaseModel):
 
 
 class AdminJobChecks(BaseModel):
-    """Checks to create from a network scan's hosts, on one agent.
+    """Checks to create from a network scan's hosts, on one agent: one kind of them, or
+    by a template that says which host and port gets which check.
 
     A setting left out takes the check defaults from Settings.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: ScanCheckKind = Field(
+    # Its schema names the kinds alone, as v1 has it: left out, never sent as null.
+    kind: ScanCheckKind | SkipJsonSchema[None] = Field(
+        None,
         description="`ping`: a ping check per host. `web`: an HTTP check per web port. "
         "`ssh`, `database`: a TCP check per SSH or database port. `tcp`: a TCP check "
         "per open port those three do not cover, or per port in `ports`. `dns`: a DNS "
         "check per host with port 53 open, which asks that host for example.com; `tcp` "
-        "then passes that port over"
+        "then passes that port over",
     )
     agent_id: UUID = Field(description="The agent the new checks run on")
     interval_seconds: int | None = Field(None, gt=0, le=86400)
@@ -111,6 +116,20 @@ class AdminJobChecks(BaseModel):
         "scan found them open on",
     )
     tags: CheckTagList = Field(default_factory=list[str])
+    template: ScanTemplate | None = Field(
+        None, description="In place of kind: a check for each host and port by rule"
+    )
+    dry_run: bool = Field(
+        False, description="Say which checks it would make, and make none"
+    )
+
+    @model_validator(mode="after")
+    def _one_way(self) -> Self:
+        if (self.kind is None) == (self.template is None):
+            raise ValueError("Name a kind or a template, one of the two")
+        if self.template is not None and self.ports is not None:
+            raise ValueError("With a template, ports go in its rules")
+        return self
 
     @model_validator(mode="after")
     def _ports_are_tcp(self) -> Self:
@@ -130,4 +149,9 @@ class JobChecksCreated(BaseModel):
     errors: list[str] = Field(
         default_factory=list[str],
         description="The first refused checks, each named with the reason",
+    )
+    dry_run: bool = Field(False, description="True when no check was made")
+    checks: list[ScanMadeCheck] = Field(
+        default_factory=list,
+        description="The checks made by a template, or that a dry run would make",
     )

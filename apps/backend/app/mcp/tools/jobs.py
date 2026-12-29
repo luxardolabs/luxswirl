@@ -140,8 +140,16 @@ TOOLS: list[Tool] = [
     Tool(
         name="create_checks_from_job",
         description=(
-            "Make one kind of check (ping, web, ssh, database, dns, tcp) from a completed "
-            "network_scan's hosts, on an agent. Kind tcp makes a TCP check for every "
+            "Make checks from a completed network_scan's hosts, on an agent: by "
+            "`template`, everything in one call, or one `kind` (ping, web, ssh, "
+            "database, dns, tcp). A template's rules say which category or ports get "
+            "which check_type, tags and settings, the first rule that names a port "
+            'taking it: {"rules": [{"category": "host"}, {"ports": [8006], '
+            '"check_type": "http", "tags": ["proxmox"]}, {"category": "web"}, '
+            '{"category": "ssh"}]}. Each '
+            "check is named for its host's reverse DNS name and depends on the host's "
+            "ping check. dry_run answers with the checks it would make, and makes none. "
+            "Kind tcp makes a TCP check for every "
             "open port web, ssh and database do not cover, or for exactly the ports "
             "in `ports`; make dns first, and tcp passes a DNS server over. web asks "
             "Proxmox (8006, 8007) over https: set verify_ssl false for a certificate it "
@@ -248,9 +256,8 @@ async def handle_delete_job(arguments: dict[str, Any]) -> list[TextContent]:
 async def handle_create_checks_from_job(arguments: dict[str, Any]) -> list[TextContent]:
     job_id = validate_uuid(arguments.get("job_id"), "job_id")
     data = parse_body(AdminJobChecks, arguments.get("checks") or {})
-    return json_response(
-        await AdminJobCoreService.create_checks(get_db(), job_id, data)
-    )
+    made = await AdminJobCoreService.create_checks(get_db(), job_id, data)
+    return json_response(made.model_dump(mode="json", exclude_unset=True))
 
 
 async def handle_get_maintenance_job(arguments: dict[str, Any]) -> list[TextContent]:

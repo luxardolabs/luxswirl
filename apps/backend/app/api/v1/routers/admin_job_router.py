@@ -187,17 +187,29 @@ async def admin_delete_agent_job(
 @router.post(
     "/{job_id}/checks",
     response_model=DataResponse[JobChecksCreated],
+    # `checks` and `dry_run` are said only when a template or a dry run asked for them.
+    response_model_exclude_unset=True,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        200: {
+            "model": DataResponse[JobChecksCreated],
+            "description": "With `dry_run`: the checks it would make. None was made",
+        }
+    },
     name="api.admin.job_checks.create",
     dependencies=[Depends(require_scopes("checks:write"))],
 )
 @limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
 async def admin_create_checks_from_job(
     request: Request,
+    response: Response,
     job_id: UUID,
     data: AdminJobChecks,
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[JobChecksCreated]:
-    """Create one kind of check from a scan's hosts; one that exists is skipped."""
+    """Create checks from a scan's hosts, one kind of them or by a template that says
+    which host and port gets which; one that exists is skipped."""
+    if data.dry_run:
+        response.status_code = status.HTTP_200_OK
     return DataResponse(data=await AdminJobCoreService.create_checks(db, job_id, data))

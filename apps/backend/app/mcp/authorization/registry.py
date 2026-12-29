@@ -48,6 +48,7 @@ REGISTRY: dict[str, ToolGate] = {
     "force_reload_agent": ToolGate(("agents:write",), _EDITOR),
     "get_agent": ToolGate(("agents:read",)),
     "get_agent_runs": ToolGate(("agents:read",)),
+    "get_agent_install": ToolGate(("agents:read",)),
     "list_agents": ToolGate(("agents:read",)),
     "pause_agent": ToolGate(("agents:write",), _EDITOR),
     "regenerate_agent_key": ToolGate(

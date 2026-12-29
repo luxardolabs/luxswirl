@@ -331,6 +331,7 @@ An agent is addressed by its own id. Reads take any token; every change takes an
 | `GET`    | `/api/v1/admin/agents`                     | any    | One page of agents; `search` (name, hostname, address), `archived`, `exclude_pending`                                                                                                                                                                                                |
 | `GET`    | `/api/v1/admin/agents/{id}`                | any    | One agent; `has_api_key` says whether it has a key, never the key or its hash                                                                                                                                                                                                        |
 | `GET`    | `/api/v1/admin/agents/{id}/runs`           | any    | Its newest `limit` runs (1-200, default 50), each `running`, `stopped`, `silent` or `unknown`, with its average uptime and the share of clean stops over the 200 kept ([Runs](agents.md#runs))                                                                                       |
+| `GET`    | `/api/v1/admin/agents/install`             | any    | The `compose.yml` that starts an agent of this release on another machine, with the steps; `server_url` and `agent_name` fill it in. It never holds a registration key                                                                                                               |
 | `PATCH`  | `/api/v1/admin/agents/{id}`                | editor | Change its name, tags and configuration: the web edit form's fields                                                                                                                                                                                                                  |
 | `DELETE` | `/api/v1/admin/agents/{id}`                | editor | Delete it, its checks and their results in the background; `202` with the job. A replicate or distribute check it owns stops on the other agents that run it too                                                                                                                     |
 | `POST`   | `/api/v1/admin/agents/{id}/{action}`       | editor | `approve`, `reject`, `pause`, `resume`, `disable`, `enable`, `archive`, `restore`, `force-reload`                                                                                                                                                                                    |
@@ -375,6 +376,35 @@ Both job types run on an agent, which picks a job up on its next heartbeat: a jo
 The agent writes a job's `error` and `result`, and a scanned host's name, a banner or a discover warning can carry a credential. A viewer's token reads every job with the credentials in `error` masked, as a check's are, and every text in `params` and `result` masked the same way, with any value under a key that names a secret read as `***`; the shape and the figures (addresses, ports, counts) stay. An editor's or an admin's token reads them as the agent sent them. The web UI's job panel and the MCP job tools show a viewer the same.
 
 `checks` takes `{"kind", "agent_id", ...}` and makes one kind of check per request on that agent: `ping` (a ping check per host), `web` (an HTTP check per web port), `ssh` (a TCP check per SSH port), `database` (a TCP check per database port), `dns` (a DNS check per host with port 53 open, asking that host for `example.com`) or `tcp` (a TCP check, targeting `host:port`, per open port the web, SSH and database kinds do not cover, but for the port 53 of a host that has its DNS check; or, with `ports`, for exactly those ports wherever the scan found them open). `ports` with another kind is a `422`. `interval_seconds`, `timeout_seconds`, `retry_attempts`, `expected_status` and `verify_ssl` (web only) default to the check defaults in Settings; `tags` are set on every check made. A host whose check already exists on the agent, by name, is skipped, as is a second host that would make a check of the same name, and a host whose check a replicate or distribute check already runs on the agent under the same name, type and target. A host or port the agent reported in a shape it should not have is passed over: a `hostname` that is not a DNS hostname is dropped (the check targets the `ip`), and an `ip` that is not an IP address too. A host no check can be made for (its address is one the network protection settings block, or its check's name would pass 255 characters) is counted in `refused`, the first ten named with the reason in `errors`, and the others' checks are made. In a scan's result each host's `services` names what its ports are [known for](jobs.md). `categorized_hosts`, `hosts_by_category`, `host_categories`, `summary` and `port_aware_summary` all come from one rule: a host is in every category one of its open ports is in, so the counts agree with each other and can add up to more than the hosts found. A discovery's `suggested_scan_guessed` is `true` when the agent could not see the network's netmask and assumed a `/24`; `suggested_scan_note` says why. The hosts are read from the scan's `discovered_hosts` alone: the categories a check is made from are the server's own, and any the agent's result names itself are ignored. The agent's existing checks are read under a lock on its row, so two requests at once make each check once. A job that is not a completed `network_scan` or has no scan result is a `422`, as is an agent that is not approved, and so is a request that would make more than 10,000 checks (nothing is made).
+
+### Checks from a scan, by template
+
+In place of `kind`, `template` makes everything in one call, at most 1,000 checks:
+
+```json
+{
+  "agent_id": "…",
+  "tags": ["store"],
+  "template": {
+    "rules": [
+      {"category": "host"},
+      {"ports": [8006], "check_type": "http", "tags": ["proxmox"], "verify_ssl": false},
+      {"category": "web", "expected_status": 200},
+      {"category": "ssh", "interval_seconds": 300}
+    ],
+    "under_ping": true,
+    "named_by": "hostname",
+    "hosts": ["192.168.1.10"]
+  },
+  "dry_run": true
+}
+```
+
+- A rule names a `category` (`host` for a ping check a host, else `web`, `ssh`, `database` or `other`) or `ports`, and what its checks are: `check_type` (`http` or `tcp`), `tags` besides the call's own, `interval_seconds`, `timeout_seconds`, `retry_attempts`, and for `http` `expected_status` and `verify_ssl`. The first rule that names a port takes it. A port no rule names gets no check.
+- `under_ping` (on unless you say) has each check of a port depend on its host's ping check: the one the agent has, whatever it is called, or the one made here.
+- `named_by: "hostname"` names and targets a host by its reverse DNS name; one without a name, or whose name several hosts share, goes by its address.
+- A check the agent has already, by its name or because one of the same type connects to the same host and port, is `skipped`.
+- `checks` lists what was made. With `dry_run`, for a `kind` too, the answer is `200`, `checks` lists what would be made, and nothing is.
 
 ### What a scan found that no check watches
 

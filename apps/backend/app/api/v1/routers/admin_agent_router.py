@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import SearchFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.request_helpers import site_url_from_request
 from app.db import get_db
 from app.schemas.admin_agent_schema import (
     AdminAgentReason,
@@ -26,10 +27,12 @@ from app.schemas.admin_agent_schema import (
 )
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.agent_run_schema import RUNS_KEPT, AgentRunHistory
+from app.schemas.agent_install_schema import AgentInstall
 from app.schemas.agent_schema import AgentResponse
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core.admin_agent_core_service import AdminAgentCoreService
+from app.services.core.agent_install_core_service import AgentInstallCoreService
 
 router = APIRouter(
     route_class=HandlerNamedRoute,
@@ -63,6 +66,36 @@ async def admin_list_agents(
             search=search,
             archived=archived,
             exclude_pending=exclude_pending,
+        )
+    )
+
+
+@router.get(
+    "/install",
+    response_model=DataResponse[AgentInstall],
+    name="api.admin.agent_install.show",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_get_agent_install(
+    request: Request,
+    principal: ApiUser,
+    server_url: Annotated[
+        str | None,
+        Query(
+            max_length=300,
+            description="The server's address as the new machine reaches it; the one "
+            "this call was made to when left out",
+        ),
+    ] = None,
+    agent_name: Annotated[
+        str | None, Query(min_length=1, max_length=255, description="The agent's id")
+    ] = None,
+) -> DataResponse[AgentInstall]:
+    """The compose.yml that starts an agent of this release on another machine, and the
+    steps around it. It holds no registration key."""
+    return DataResponse(
+        data=AgentInstallCoreService.install(
+            site_url_from_request(request), server_url=server_url, agent_name=agent_name
         )
     )
 
