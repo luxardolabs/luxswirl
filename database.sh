@@ -64,7 +64,10 @@ remove_helpers() { docker rm -fv "$look" "$look-as-defined" "$from" "$to" > /dev
 service() { docker ps -q "${@:2}" --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False; }
 
 # What a tool or a server says as it fails can quote a login.
-masked() { sed -E -e 's#(://[^:/@[:space:]]*:)[^@[:space:]]*@#\1***@#g' -e "s/((password|passwd|passphrase|secret|token)[a-z_]*['\"]?[[:space:]]*[=:]?[[:space:]]*)('[^']*'|\"[^\"]*\"|[^[:space:],;)]+)/\1***/Ig"; }
+masked() {
+  local word='(password|passwd|passphrase|secret|token)[a-z_]*'
+  sed -E -e 's#(://[^:/@[:space:]]*:)[^@[:space:]]*@#\1***@#g' -e "s/($word['\"]?[[:space:]]*[=:][[:space:]]*)('[^']*'|\"[^\"]*\"|[^[:space:],;)]+)/\1***/Ig" -e "s/($word[[:space:]]+)'[^']*'/\1***/Ig"
+}
 
 # The database service exactly as compose.yml, .env and an override define it, but running nothing:
 # what its image is, who it runs as, and what its volume holds.
@@ -110,7 +113,7 @@ other_databases() { in_volume "find . -maxdepth 5 \\( -name base -o -name pg_wal
 # and used on the older PostgreSQL again since). Refuses what it cannot move, and what would start
 # LuxSwirl without the database it had. The older one is $old_major's, in $old_at of the volume.
 judge() {
-  local db ran='' was='' others older moved_from at
+  local db ran='' was='' was_left others older moved_from at
   old_major=- old_at=. besides=
   # A compose that was cut off leaves the container it was making beside the one it was to replace.
   # It never ran, and holds nothing.
@@ -121,11 +124,13 @@ judge() {
   # The database that runs, or last ran, has to be the one this finds.
   db=$(service timescaledb -a)
   if [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ]; then ran=$(major_of "$db") was=$(data_of "$db"); fi
-  # A removal that was cut off is finished: what is left of that one is no database any more.
-  if [ "$new_major" != - ] && in_volume "[ -e $major/removing ]"; then
-    old_at=$(in_volume "cat $major/removing")
-    remove_old_files
-    say "The removal of the older database, cut off before, is finished"
+  # A removal that was cut off is finished, unless that database is whole and was used since.
+  if in_volume "[ -e $major/removing ]"; then
+    read -r old_at was_left <<< "$(in_volume "cat $major/removing")"
+    if [ "$new_major" != - ] && [ -n "$was_left" ] && in_volume "[ ! -e $old_at/global/pg_control ] || [ \"\$(cksum < $old_at/global/pg_control)\" = '$was_left' ]"; then
+      remove_old_files
+      say "The removal of the older database, cut off before, is finished"
+    else in_volume "rm -f $major/removing"; fi
     old_at=.
   fi
   others=$(other_databases)
@@ -608,10 +613,11 @@ start_moved() {
   start_server > /dev/null || say "database: the server did not start again. Run ./setup.sh"
   in_volume "rm -f $place/held && sync"
 }
-# PostgreSQL's own names, so that nothing else that is there goes. PG_VERSION, which says that there
-# is a database, goes last, and the mark that says it is being removed after that.
+# PostgreSQL's own names, so that nothing else that is there goes. pg_control goes first: from then on
+# no server starts on what is left. PG_VERSION, which says that there is a database, goes last, and the
+# mark that says it is being removed after that.
 remove_old_files() {
-  in_volume "cd $old_at && rm -rf base global pg_commit_ts pg_dynshmem pg_logical pg_multixact pg_notify pg_replslot pg_serial pg_snapshots pg_stat pg_stat_tmp pg_subtrans pg_tblspc pg_twophase pg_wal pg_xact \
+  in_volume "cd $old_at && rm -f global/pg_control && sync && rm -rf base global pg_commit_ts pg_dynshmem pg_logical pg_multixact pg_notify pg_replslot pg_serial pg_snapshots pg_stat pg_stat_tmp pg_subtrans pg_tblspc pg_twophase pg_wal pg_xact \
     pg_hba.conf pg_ident.conf postgresql.conf postgresql.auto.conf postmaster.opts postmaster.pid current_logfiles && sync && rm -f PG_VERSION && sync && cd $home && { [ $old_at = . ] || rmdir $old_at 2> /dev/null || :; } && rm -f $major/removing && sync"
 }
 move() {
@@ -748,6 +754,7 @@ case "$what" in
     sets_aside=$(in_volume "ls -d $major/set-aside-* 2> /dev/null || :" | tr '\n' ' ')
     if [ "$word" = set-aside ]; then
       [ -n "$sets_aside" ] || { say "There is nothing set aside"; exit 0; }
+      [ "$state" = current ] || say_both
     elif [ "$old_major" = - ]; then
       say "There is nothing left of an older database"
       [ -z "$sets_aside" ] || say "Set aside in the volume, with what was recorded there: $sets_aside. To delete that for good: ./database.sh remove-old set-aside"
@@ -774,7 +781,7 @@ case "$what" in
       exit 0
     fi
     before=$(in_volume "du -sk $old_at" | cut -f1)
-    in_volume "echo $old_at > $major/removing && sync"
+    in_volume "echo $old_at \$(cksum < $old_at/global/pg_control) > $major/marking && sync && mv $major/marking $major/removing && sync"
     remove_old_files
     after=$(in_volume "du -sk $old_at 2> /dev/null || echo 0" | cut -f1)
     say "$(((before - after) / 1024)) MB are free again" "The older database is gone. A release that needs it can now start only from a backup, in a volume of its own"

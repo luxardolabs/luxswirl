@@ -6,7 +6,7 @@ SELECT job_id AS retention FROM timescaledb_information.jobs WHERE proc_name = '
 -- finds: luxswirl: rows of public.checks
 UPDATE checks SET display_name = 'other' WHERE display_name = 'filled 1';
 -- finds: luxswirl: rows of own.many
-UPDATE own.many SET f = NULL;
+UPDATE own.many SET f = NULL WHERE id > 10;
 -- finds: luxswirl: rows of own.pairs
 DELETE FROM own.pairs;
 -- finds: luxswirl: stored in _timescaledb_internal._hyper_

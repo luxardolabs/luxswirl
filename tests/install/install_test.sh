@@ -375,7 +375,7 @@ still_sixteen() {
   [ "$(runs_on)" = 16 ] || fail "$1: the database is not on PostgreSQL 16 any more"
   is_as_held "$1"
   [ -z "$(docker ps -aq --filter "name=luxswirl-move-$COMPOSE_PROJECT_NAME")" ] || fail "$1: containers of the move are left"
-  left=$(docker exec "luxswirl_timescaledb$STACK_SUFFIX" sh -c 'ls -A /var/lib/postgresql/data "$PGDATA" | grep -x -e 18 -e moving' || :)
+  left=$(docker exec "luxswirl_timescaledb$STACK_SUFFIX" sh -c 'cd /var/lib/postgresql/data && ls -d 18/docker moving 2>/dev/null' || :)
   [ -z "$left" ] || fail "$1: a part of the move is left in the volume ($left)"
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "$1: the server does not run"
   drive asks /health
@@ -1739,7 +1739,7 @@ pgback)
   # Directories of the operator's own beside it, one by a name like PostgreSQL's.
   docker compose exec -T timescaledb sh -c 'cd /var/lib/postgresql && mkdir pg_archive notes && echo mine > pg_archive/w && echo mine > notes/n' </dev/null
   # Cut off part way, as by a power cut.
-  once_at removed 'rm -rf base global' "docker exec luxswirl-move-$COMPOSE_PROJECT_NAME-look sh -c 'cd /var/lib/postgresql && rm -rf base && sync'; docker kill luxswirl-move-$COMPOSE_PROJECT_NAME-look >/dev/null; kill -9 \$PPID; exit 137"
+  once_at removed ' base global pg_' "docker exec luxswirl-move-$COMPOSE_PROJECT_NAME-look sh -c 'cd /var/lib/postgresql && rm -rf global/pg_control base && sync'; docker kill luxswirl-move-$COMPOSE_PROJECT_NAME-look >/dev/null; kill -9 \$PPID; exit 137"
   if PATH="$work/removed:$PATH" ./database.sh remove-old > "$work/removed.log" 2>&1; then fail "remove-old was not cut off, so this shows nothing"; fi
   [ -e "$work/removed.once" ] || { cat "$work/removed.log"; fail "remove-old never came to delete the old database"; }
   new ./setup.sh > "$work/again.log" 2>&1 || { tail "$work/again.log"; fail "setup did not run after a removal that was cut off"; }
@@ -1871,7 +1871,7 @@ volumes:
 dd if=/dev/zero of=/v/ballast bs=1M count=$(($(df -Pm /v | awk 'END { print $4 }') - 130)) && [ -s /v/ballast ]
 FILL
   # shellcheck disable=SC2016  # for the stand-in's shell
-  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh /tmp/fill 2>/dev/null || exit 99;; esac'
+  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from --user "*|"run -d --name luxswirl-move-"*"-from -e "*) docker exec '"$keeper"' sh /tmp/fill 2>/dev/null || exit 99;; esac'
   if PATH="$work/roomy:$PATH" new ./setup.sh > "$work/full.log" 2>&1; then fail "a move went on with no room left"; fi
   grep -q 'No space left on device' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
   still_sixteen "a disk that filled up"
