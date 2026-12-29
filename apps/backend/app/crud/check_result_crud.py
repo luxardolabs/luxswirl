@@ -1145,7 +1145,7 @@ class CheckResultCRUD:
     async def get_check_result_by_id(
         db: AsyncSession, check_result_id: UUID
     ) -> CheckResult | None:
-        """Get a single check result by id (unique across the hypertable)."""
+        """A check result by its id alone, which an agent can have used twice."""
         query = select(CheckResult).where(CheckResult.id == check_result_id).limit(1)
         result = await db.execute(query)
         return result.scalar_one_or_none()
