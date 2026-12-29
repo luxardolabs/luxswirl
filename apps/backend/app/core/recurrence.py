@@ -1,7 +1,7 @@
 """Whether a check's outages repeat on a schedule, and which.
 
 A schedule is a period and the moments of it at which outages begin. The rule, which
-`docs/user-guide/checks.md` states for users:
+`docs/user-guide/outages.md` states for users:
 
 - **Close to the period.** Outages of one moment begin within the check's own interval
   of each other (a check sees a failure only when it next runs) plus a slack of two
@@ -12,11 +12,14 @@ A schedule is a period and the moments of it at which outages begin. The rule, w
   has stopped soon is no schedule. Of a daily one that never came on a Saturday or a
   Sunday only the working days are counted, whichever day it is asked about.
 - **Not chance.** Of a check that fails as often at any of its runs, so many outages at
-  one moment would come less than once in two thousand such checks (`_by_chance`). An
-  outage begins only when the check runs, so runs are counted and not minutes. A check
-  that fails now and then beside its schedule still has one, and a flapping check none.
-  The moments are at most six and fill at most a quarter of the period: outages at more
-  than that keep no schedule worth the name.
+  one moment would come less than once in two thousand such checks (`_by_chance`). How
+  often it fails is taken from the hours around the moment where that is more than over
+  the whole time (`_rate_around`): a check may flap at night alone, or in office hours.
+  An outage begins only when the check runs, so runs are counted and not minutes. A
+  check that fails now and then beside its schedule still has one, and a flapping check
+  none, but for one that flaps within the same three hours or less each day: its outages
+  do begin at about one time. The moments are at most six and fill at most a quarter of
+  the period: outages at more than that keep no schedule worth the name.
 
 The periods tried are those a crontab writes, from an hour to a week, on the clock of a
 time zone, so a nightly job is one through a change to daylight saving time; then the
@@ -45,8 +48,19 @@ _KEPT = 0.7
 # How likely a moment may be where outages come at any time.
 _CHANCE = 5e-4
 # The most of a check's periods in which an outage may come to a moment by chance: in
-# more, telling the two apart is not worth looking.
+# more, the two cannot be told apart.
 _CROWDED = 0.35
+# The same in the hours around it, where few outages say how often it fails.
+_CROWDED_AROUND = 0.3
+# The hours around a moment in which a check's other outages say how often it fails then:
+# so long before it, so long after it, and how many outages are counted beside those
+# there were, since a few hours with none do not say that it never fails in them.
+_AROUND = (
+    (_HOUR, _HOUR, 0.0),
+    (3 * _HOUR, 0, 0.5),
+    (0, 3 * _HOUR, 0.5),
+    (3 * _HOUR, 3 * _HOUR, 0.5),
+)
 # The most of a period those moments fill, how many they are at most, and how many more
 # are looked at for them.
 _FILLED = 0.25
@@ -125,6 +139,34 @@ def _by_chance(rate: float, hits: int, due: int, places: float) -> float:
     return tail * places
 
 
+def _rate_around(
+    others: Sequence[int],
+    moment: int,
+    due: int,
+    span: int,
+    period: int,
+    width: int,
+) -> float:
+    """How many of a check's `others`, its outages at no moment found so far, begin in a
+    second of the hours around a moment of the period, which was due `due` times from
+    `moment` on, `span` seconds apart from the first to the last: the most of
+    `_AROUND`."""
+    if period == _WEEK:
+        # A week holds a moment once, too seldom to tell: at its hour of every day.
+        period, due = _DAY, span // _DAY + 1
+    most = 0.0
+    for before, after, more in _AROUND:
+        begun = sum(
+            -before <= start - moment - turn * period <= width + after
+            for start in others
+            for turn in [min(max(round((start - moment) / period), 0), span // period)]
+        )
+        # Hours that belong to two turns of a short period are counted once.
+        hours = before + after + width
+        most = max(most, (begun + more) / min(due * hours, span + hours))
+    return most
+
+
 def _due(cycles: set[int], last: int, period: int, phase: int) -> list[int]:
     """In how many periods from the first of `cycles` to `last` an outage was due: in
     all of them, or, of a daily one that never came on a Saturday or a Sunday, on the
@@ -178,9 +220,11 @@ def _fit(
     interval: int,
     *,
     repeats: int,
+    periods: float = 1,
 ) -> tuple[list[int], frozenset[int], int] | None:
     """The moments of `period` at which the outages begin, those that do, and how many
-    were missed; None when they keep no such schedule."""
+    were missed; None when they keep no such schedule. `period` was chosen for them
+    among `periods`."""
     width = _width(period, interval)
     if width * 8 > period:
         return None
@@ -189,7 +233,8 @@ def _fit(
     seen_for = max(now, *starts) - min(starts) + width
     # Each began at a run of the check, of which so many fall within the width.
     runs = width // interval + 1
-    rate = len(starts) * runs * interval / seen_for
+    window = runs * interval
+    rate = len(starts) * window / seen_for
     if rate > _CROWDED:
         return None
     points = sorted(
@@ -211,10 +256,28 @@ def _fit(
         # The last period whose moment is past, or the last outage's when it is later.
         last = max((now - phase - width) // period, *cycles)
         due = _due(cycles, last, period, phase)
+        others = [start + turn * period for start, turn, _ in points if start < period]
+        first = min(cycles)
         # As many moments were looked at as the check has runs in a period.
+        places = periods * period / interval
         if not any(
             len(cycles) >= each * _KEPT
-            and _by_chance(rate, len(cycles), each, period / interval) <= _CHANCE
+            and (
+                here := max(
+                    rate,
+                    window
+                    * _rate_around(
+                        others,
+                        phase + first * period,
+                        each,
+                        (last - first) * period,
+                        period,
+                        width,
+                    ),
+                )
+            )
+            <= _CROWDED_AROUND
+            and _by_chance(here, len(cycles), each, places) <= _CHANCE
             for each in due
         ):
             continue
@@ -271,6 +334,8 @@ def _own_gap(starts: Sequence[datetime], now: datetime, every: int) -> Schedule 
         period,
         every,
         repeats=_MIN_OWN_REPEATS,
+        # One that differs by more than the width once they are counted is another.
+        periods=span / _width(period, every),
     )
     if fit is None or len(fit[0]) != 1:
         return None

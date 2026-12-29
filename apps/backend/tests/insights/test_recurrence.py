@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -241,6 +241,44 @@ def test_a_check_that_fails_at_any_of_its_runs_keeps_no_schedule(
         if (schedule := _find(_failing_runs(every, share, 7, seed), interval=every))
     ]
     assert named == []
+
+
+@pytest.mark.parametrize("days", [7, 31])
+@pytest.mark.parametrize(
+    ("hours", "weekend"),
+    [(range(1, 5), True), ((22, 23, *range(6)), True), (range(9, 17), False)],
+    ids=["night", "long_night", "office_hours"],
+)
+def test_a_check_that_flaps_at_certain_hours_keeps_no_schedule(
+    hours: Sequence[int], weekend: bool, days: int
+) -> None:
+    """One to eight outages in those hours of each day, at any of its runs."""
+    named = []
+    for seed in range(400 if days == 7 else 100):
+        chance = _chances((*hours, days, seed))
+        every = (1, 5, 15)[seed % 3] * MIN
+        share = min(0.5, 2 ** (seed % 4) * every / (len(hours) * HOUR))
+        at, up, starts = NOW - days * DAY + next(chance) * every, True, []
+        while at < NOW:
+            on = at.hour in hours and (weekend or at.weekday() < 5)
+            fails = on and next(chance) < (share if up else 0.5)
+            if fails and up:
+                starts.append(at)
+            up = not fails
+            at += every
+        if (schedule := _find(starts, interval=every)) is not None:
+            named.append((seed, schedule.period, schedule.times()))
+    assert named == []
+
+
+@pytest.mark.parametrize("missed", [0, 1])
+def test_a_nightly_job_beside_others_of_the_same_hours(missed: int) -> None:
+    """Two more outages, within two hours of it, in the week."""
+    nightly = _seen([_at("02:30", day) for day in range(1, 8 - missed)], MIN)
+    others = [_at("01:20", 3), _at("03:55", 6)]
+    schedule = _find([*nightly, *others])
+    assert schedule is not None
+    assert (schedule.period, schedule.times()) == (DAY, ["02:30"])
 
 
 @pytest.mark.parametrize("asked", range(14))
