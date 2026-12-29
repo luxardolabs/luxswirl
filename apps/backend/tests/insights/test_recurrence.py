@@ -302,3 +302,73 @@ def test_two_nights_of_a_week_missed() -> None:
     schedule = _find([_at("02:30", day) for day in (0, 1, 3, 4, 6)])
     assert schedule is not None
     assert (schedule.times(), schedule.missed) == (["02:30"], 2)
+
+
+# When clocks were changed in 2026, on both sides of UTC, and by half an hour in one.
+CLOCK_CHANGES = [
+    ("Europe/Berlin", datetime(2026, 3, 29, 1, tzinfo=UTC)),
+    ("Europe/Berlin", datetime(2026, 10, 25, 1, tzinfo=UTC)),
+    ("America/Chicago", datetime(2026, 3, 8, 8, tzinfo=UTC)),
+    ("America/Chicago", datetime(2026, 11, 1, 7, tzinfo=UTC)),
+    ("Australia/Adelaide", datetime(2026, 4, 4, 16, 30, tzinfo=UTC)),
+    ("Australia/Adelaide", datetime(2026, 10, 3, 16, 30, tzinfo=UTC)),
+    ("Australia/Lord_Howe", datetime(2026, 4, 4, 15, tzinfo=UTC)),
+    ("Australia/Lord_Howe", datetime(2026, 10, 3, 15, 30, tzinfo=UTC)),
+]
+SINCE_CHANGE = [-2, 1, 3, 5, 8, 15, 22, 29, 40]
+
+
+def test_the_clocks_are_changed_when_these_tests_say() -> None:
+    for name, change in CLOCK_CHANGES:
+        before, after = (
+            (change + side * MIN).astimezone(ZoneInfo(name)).utcoffset()
+            for side in (-1, 1)
+        )
+        assert before != after, name
+
+
+@pytest.mark.parametrize("since_change", SINCE_CHANGE)
+@pytest.mark.parametrize("hours", [24, 12, 6])
+@pytest.mark.parametrize(("name", "change"), CLOCK_CHANGES)
+def test_a_job_on_utc_is_told_in_utc_for_weeks_after_a_clock_change(
+    name: str, change: datetime, hours: int, since_change: int
+) -> None:
+    """With two outages beside it at other times."""
+    now = change + since_change * DAY + 10 * HOUR
+    first = datetime(2026, 1, 1, 2, 10, tzinfo=UTC)
+    due = [first + turn * hours * HOUR for turn in range(365 * 24 // hours)]
+    starts = [start for start in due if now - 31 * DAY < start < now]
+    others = [now - 4 * DAY - 95 * MIN, now - 19 * DAY - 200 * MIN]
+    for beside in ([], others):
+        found = _find([*starts, *beside], now=now, zones=(ZoneInfo(name), UTC_ZONE))
+        assert found is not None
+        assert found.members == frozenset(range(len(starts))), found
+        assert found.missed == 0
+        if -2 < since_change < 31:
+            assert (found.zone, found.period) == (UTC_ZONE, hours * HOUR)
+
+
+@pytest.mark.parametrize("since_change", SINCE_CHANGE)
+@pytest.mark.parametrize("clock", ["00:30", "05:30", "14:05"])
+@pytest.mark.parametrize(("name", "change"), CLOCK_CHANGES)
+def test_a_job_on_local_time_is_one_schedule_through_a_clock_change(
+    name: str, change: datetime, clock: str, since_change: int
+) -> None:
+    zone = ZoneInfo(name)
+    now = change + since_change * DAY + 10 * HOUR
+    starts = [
+        start for back in range(32) if (start := _at(clock, back, zone, now)) < now
+    ]
+    found = _find(starts, now=now, zones=(zone, UTC_ZONE))
+    assert found is not None
+    assert (found.zone, found.period, found.times()) == (zone, DAY, [clock])
+    assert (len(found.members), found.missed) == (len(starts), 0)
+
+
+def test_the_zone_asked_for_wins_where_both_clocks_keep_it() -> None:
+    """No clock was changed in those days."""
+    starts = [_at("02:30", back, CHICAGO) for back in range(1, 8)]
+    for zones in ((CHICAGO, UTC_ZONE), (UTC_ZONE, CHICAGO)):
+        found = _find(starts, zones=zones)
+        assert found is not None
+        assert found.zone == zones[0]

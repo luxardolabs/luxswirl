@@ -292,6 +292,21 @@ def _fit(
     return sorted(moments), frozenset(members), missed
 
 
+def _on_the_clock(
+    starts: Sequence[datetime], now: datetime, every: int, zone: tzinfo
+) -> Schedule | None:
+    """The schedule of the shortest period that `zone`'s clock keeps, or None."""
+    on_clock = [_on_clock(start, zone) for start in starts]
+    for period in _CLOCK_PERIODS:
+        fit = _fit(on_clock, _on_clock(now, zone), period, every, repeats=MIN_REPEATS)
+        if fit is not None:
+            moments, members, missed = fit
+            return Schedule(
+                timedelta(seconds=period), tuple(moments), members, missed, zone
+            )
+    return None
+
+
 def find_schedule(
     starts: Sequence[datetime],
     now: datetime,
@@ -300,22 +315,23 @@ def find_schedule(
     zones: Sequence[tzinfo],
 ) -> Schedule | None:
     """The schedule on which outages that began at `starts` repeat, or None: the
-    shortest period of the first of `zones` whose clock keeps one, else a gap of
-    their own. `interval` is how often the check runs."""
+    shortest period that a clock of `zones` keeps, else a gap of their own. `interval`
+    is how often the check runs.
+
+    Where a clock was changed among the outages, a job that goes by another clock still
+    looks for weeks like one of its schedules that is missed now and then, with other
+    outages beside it. So of the zones that keep one, it is told by the one whose
+    schedule was missed, and leaves outages out, the fewest times: the first such."""
     if len(starts) < MIN_REPEATS:
         return None
     every = int(interval.total_seconds())
-    for zone in zones:
-        on_clock = [_on_clock(start, zone) for start in starts]
-        for period in _CLOCK_PERIODS:
-            fit = _fit(
-                on_clock, _on_clock(now, zone), period, every, repeats=MIN_REPEATS
-            )
-            if fit is not None:
-                moments, members, missed = fit
-                return Schedule(
-                    timedelta(seconds=period), tuple(moments), members, missed, zone
-                )
+    kept = [
+        schedule
+        for zone in zones
+        if (schedule := _on_the_clock(starts, now, every, zone)) is not None
+    ]
+    if kept:
+        return min(kept, key=lambda each: each.missed - len(each.members))
     return _own_gap(starts, now, every)
 
 
