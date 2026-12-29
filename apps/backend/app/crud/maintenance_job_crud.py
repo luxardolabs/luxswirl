@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -12,6 +12,9 @@ from sqlalchemy.orm import defer
 from app.core.datetime_utils import utc_now
 from app.models.enum_model import MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
+
+# One claim of a queued job at a time, among the servers of one database.
+_CLAIM_LOCK_CLASS = 1_826_301_579
 
 # What a job reads whose outcome was never recorded.
 INTERRUPTED_ERROR = (
@@ -104,12 +107,17 @@ class MaintenanceJobCRUD:
     async def claim_next(db: AsyncSession) -> UUID | None:
         """Atomically claim the oldest queued row via FOR UPDATE SKIP LOCKED: its id.
 
+        One claim at a time, until its transaction ends: the row skipped is one a
+        cancel holds, never one another server's claim holds. That claim may be about
+        to find the job unreadable, which stops the queue at it for every server.
+
         Only the id is read, so the lock is taken whatever the params hold;
         `mark_running` reads them, and a row the configured key cannot read
         fails there, rolling the claim back so the job stays queued. Caller is
         responsible for marking running + committing in the same transaction so
         no other worker can claim the row in parallel.
         """
+        await db.execute(select(func.pg_advisory_xact_lock(_CLAIM_LOCK_CLASS, 0)))
         result = await db.execute(
             select(MaintenanceJob.id)
             .where(MaintenanceJob.status == MaintenanceJobStatus.QUEUED.value)
