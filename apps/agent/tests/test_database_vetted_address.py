@@ -165,6 +165,88 @@ async def test_a_name_that_answers_a_blocked_address_the_second_time_is_not_dial
     assert dialled == []
 
 
+@pytest.mark.parametrize("asks", ["", "?tls"])
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_name_that_changes_after_its_first_connection_is_judged_again(
+    kind: str, asks: str, names: Names, dialled: list[str], start: Start
+) -> None:
+    """A driver that connects once more, without TLS or to the next host, does it by a
+    lookup of its own, held to the policy like the first."""
+    port = await start(REFUSING[kind])
+    names.answers["db.test"] = [["127.0.0.1"], ["127.0.0.1"], [METADATA]]
+    tls = {"postgresql": "?sslmode=prefer", "mysql": "?ssl=true"}[kind] if asks else ""
+    with contextlib.suppress(SsrfBlockedError):
+        result = await _check(f"{kind}://u:p@db.test:{port}/d{tls}").run()
+        assert result["success"] is False
+    assert set(dialled) == {"127.0.0.1"}
+
+
+@pytest.mark.parametrize("found", [["10.0.0.5"], ["::ffff:10.0.0.5"], ["127.0.0.1"]])
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_name_that_turns_private_is_not_dialled_where_that_is_blocked(
+    kind: str,
+    found: list[str],
+    names: Names,
+    dialled: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(_ssrf_policy._policy, "block_private_networks", True)
+    names.answers["db.test"] = [["192.0.2.10"], found]
+    with pytest.raises(SsrfBlockedError):
+        await _check(f"{kind}://u:p@db.test/d").run()
+    assert dialled == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_each_run_goes_by_what_the_name_answers_then(
+    kind: str, names: Names, dialled: list[str], start: Start
+) -> None:
+    port = await start(REFUSING[kind])
+    check = _check(f"{kind}://u:p@db.test:{port}/d")
+    names.answers["db.test"] = [["127.0.0.1"]]
+    assert (await check.run())["error"] == LOGIN_REFUSED
+    dialled.clear()
+    names.answers["db.test"] = [[METADATA]]
+    with pytest.raises(SsrfBlockedError, match=METADATA):
+        await check.run()
+    assert dialled == []
+
+
+async def test_a_name_that_changes_before_a_query_is_cancelled_is_not_dialled(
+    names: Names, dialled: list[str], start: Start
+) -> None:
+    """A query cut off is cancelled over a second connection, by the name again."""
+    asked = asyncio.Event()
+
+    async def hangs(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
+            [length] = struct.unpack("!I", await r.readexactly(4))
+            await r.readexactly(length - 4)
+            w.write(
+                _message(b"R", struct.pack("!I", 0))
+                + _message(b"S", b"server_version\x0017.0\0")
+                + _message(b"K", struct.pack("!II", 1, 1))
+                + _message(b"Z", b"I")
+            )
+            await w.drain()
+            await r.readexactly(1)
+            names.answers["db.test"] = [[METADATA]]
+            asked.set()
+            await r.read()
+        w.close()
+
+    port = await start(hangs)
+    names.answers["db.test"] = [["127.0.0.1"]]
+    check = _check(f"postgresql://u:p@db.test:{port}/d?sslmode=disable", timeout=1)
+    run = asyncio.create_task(check.run())
+    await asyncio.wait_for(asked.wait(), 5)
+    await asyncio.wait([run], timeout=5)
+    run.cancel()
+    await asyncio.gather(run, return_exceptions=True)
+    await asyncio.sleep(0.2)
+    assert set(dialled) == {"127.0.0.1"}
+
+
 @pytest.mark.parametrize("kind", KINDS)
 async def test_every_lookup_is_on_the_checks_own_threads(
     kind: str, names: Names, dialled: list[str], start: Start

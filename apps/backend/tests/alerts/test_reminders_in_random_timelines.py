@@ -1,10 +1,13 @@
 """Who is told of an outage, over random timelines run against the real code and
 database: checks that fail and recover, providers that are down, refuse, answer late, are
-switched off or at their rate limit, snoozes and maintenance windows.
+switched off or at their rate limit, one put on the alert in mid-outage, snoozes,
+maintenance windows, the log purged of what is older than it is kept, and the alert's
+trigger changed for the other of the same meaning.
 
 Each provider is held to the rule by itself (`alert_resend_core_service`): told of every
 outage it could be told of, never more often or sooner than the settings ask, and told of
-the end of each it was told of.
+the end of each it was told of. One put on during an outage is told of it at once while
+nobody was, else with the reminders.
 """
 
 from __future__ import annotations
@@ -23,7 +26,9 @@ import httpx
 import pytest
 from app.background.alert_decision_worker import judge_released_alerts
 from app.core.datetime_utils import utc_now as real_now
+from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_check_mapping_model import AlertCheckMapping
+from app.models.enum_model import AlertTriggerType
 from app.models.notification_provider_model import NotificationProvider
 from app.notifications.providers.base import NotificationContext
 from fixtures.alert_scene import Scene, make_scene
@@ -52,9 +57,13 @@ class Host:
     name: str
     states: list[str]
     limit: tuple[int, int] | None
+    # The minute it is put on the alert.
+    joins: int = 0
     row: NotificationProvider | None = None
     # The minute, whether it was a recovery, the result's time and the row's id.
     got: list[tuple[int, bool, datetime, UUID | None]] = field(default_factory=list)
+    # The minute of each attempt, and the result's time.
+    tried: list[tuple[int, datetime]] = field(default_factory=list)
 
 
 def _spans(rng: random.Random, minutes: int, quiet: Span, loud: Span) -> list[Span]:
@@ -91,6 +100,23 @@ class Timeline:
         blocked = rng.random() < 0.3
         self.windows = _spans(rng, self.MINUTES, (40, 250), (10, 60)) if blocked else []
         self.hosts = [self._host(rng, n) for n in range(rng.choice([1, 2, 2, 3]))]
+        self.tells_ends = rng.random() < 0.8
+        # How many minutes the log is kept, and when it is purged.
+        self.kept = rng.choice([90, 120, 150]) if seed % 3 else None
+        self.purges = set(rng.sample(range(self.MINUTES), 12)) if self.kept else set()
+        self.renamed = (
+            set(rng.sample(range(self.MINUTES), 3)) if seed % 4 == 1 else set()
+        )
+        if self.kept and rng.random() < 0.6:
+            self._refuse_from(rng, self.down[-1][0])
+        if seed % 2 == 0:
+            start, end = rng.choice(self.down)
+            if rng.random() < 0.6:
+                self._refuse_from(rng, start)
+            joining = self._host(rng, len(self.hosts))
+            joining.limit = None
+            joining.joins = rng.randint(start + 1, end - 1)
+            self.hosts.append(joining)
 
     def _host(self, rng: random.Random, n: int) -> Host:
         states = ["ok"] * self.MINUTES
@@ -103,6 +129,11 @@ class Timeline:
             (rng.randint(1, 3), rng.choice([30, 60])) if rng.random() < 0.2 else None
         )
         return Host(f"p{n}.example.test", states, limit)
+
+    def _refuse_from(self, rng: random.Random, start: int) -> None:
+        """Have the first provider refuse all it is sent for some hours."""
+        end = min(start + rng.randint(60, 240), self.MINUTES)
+        self.hosts[0].states[start:end] = ["refuses"] * max(end - start, 0)
 
     def now(self) -> datetime:
         return self.start + timedelta(minutes=self.minute)
@@ -122,6 +153,7 @@ class Timeline:
         name = httpx.URL(provider.config["post_url"]).host
         host = next(each for each in self.hosts if each.name == name)
         state = host.states[self.minute]
+        host.tried.append((self.minute, datetime.fromisoformat(str(context.timestamp))))
         if state == "down":
             raise httpx.ConnectError("refused")
         if state == "refuses":
@@ -154,6 +186,18 @@ class Timeline:
             for host in self.hosts:
                 assert host.row is not None
                 host.row.is_enabled = host.states[minute] != "off"
+                if minute == host.joins:
+                    await self._put_on(db, scene, host.row)
+            if minute in self.renamed:
+                scene.alert.trigger_type = (
+                    AlertTriggerType.STATUS_CHANGE
+                    if scene.alert.trigger_type == AlertTriggerType.REPEATED_FAILURE
+                    else AlertTriggerType.REPEATED_FAILURE
+                )
+            if self.kept and minute in self.purges:
+                await NotificationLogCRUD.delete_older_than(
+                    db, self.now() - timedelta(minutes=self.kept)
+                )
             for start, end in self.snoozed:
                 if minute == start:
                     await self._snooze(db, end)
@@ -173,7 +217,11 @@ class Timeline:
     async def _set(self, db: AsyncSession) -> Scene:
         scene = await make_scene(
             db,
-            alert={"resend_interval_minutes": self.interval, "max_resends": self.most},
+            alert={
+                "resend_interval_minutes": self.interval,
+                "max_resends": self.most,
+                "notify_on_recovery": self.tells_ends,
+            },
             resend_notification_after=self.after,
             interval_seconds=self.every * 60,
         )
@@ -182,18 +230,22 @@ class Timeline:
             if host is not self.hosts[0]:
                 row = make_notification_provider()
                 db.add(row)
-                await db.flush()
-                db.add(
-                    make_alert_notification_mapping(
-                        alert_id=scene.alert.id, notification_provider_id=row.id
-                    )
-                )
             row.config = {**row.config, "post_url": f"https://{host.name}/hook"}
             if host.limit is not None:
                 row.rate_limit_count, row.rate_limit_window_minutes = host.limit
             host.row = row
         await db.flush()
         return scene
+
+    async def _put_on(
+        self, db: AsyncSession, scene: Scene, row: NotificationProvider
+    ) -> None:
+        if row is not scene.provider:
+            db.add(
+                make_alert_notification_mapping(
+                    alert_id=scene.alert.id, notification_provider_id=row.id
+                )
+            )
 
     async def _snooze(self, db: AsyncSession, end: int) -> None:
         await db.execute(
@@ -225,20 +277,14 @@ class Timeline:
         found: list[str] = []
         for host in self.hosts:
             ends = {self.ended_at(at) for _, up, at, _ in host.got if up}
-            wait = LONG_ENOUGH + (host.limit[1] if host.limit else 0)
             for n, (start, end) in enumerate(self.down):
                 told = self.told(host, n)
                 who = f"{host.name}, outage {n} ({start} to {end}), told {told}"
-                able = next(
-                    (
-                        minute
-                        for minute in range(start, min(end, self.MINUTES) - wait)
-                        if self.works(host, minute, minute + wait)
-                    ),
-                    None,
-                )
-                if able is not None and (not told or told[0][0] > able + wait):
-                    found.append(f"not told though it worked from {able}: {who}")
+                by = self._told_by(host, n)
+                if by is not None and (not told or told[0][0] > by):
+                    found.append(f"not told by {by} though it worked: {who}")
+                if told and self._joined_for_nothing(host, n):
+                    found.append(f"put on at {host.joins}, told for no reason: {who}")
                 if self.most is not None and len(told) > 1 + self.most:
                     found.append(f"told more often than {self.most} reminders: {who}")
                 found += [
@@ -248,12 +294,68 @@ class Timeline:
                 ]
                 if (
                     told
+                    and self.tells_ends
                     and host.limit is None
                     and self.works(host, end, end + LONG_ENOUGH)
                     and n not in ends
                 ):
                     found.append(f"not told of the end: {who}")
+            # What a snooze or a window held can end more outages than the one told of.
+            if not self.snoozed and not self.windows:
+                found += [
+                    f"{host.name} told of the end of outage {n}, which nobody was told of"
+                    for n in ends
+                    if n is not None
+                    and not any(self.told(each, n) for each in self.hosts)
+                ]
+            if ends and not self.tells_ends:
+                found.append(f"{host.name} told of an end")
         return found
+
+    def _told_by(self, host: Host, outage: int) -> int | None:
+        """The minute by which the provider had to be told of the outage; None when it
+        was never able to for long enough, or nothing was due to it."""
+        start, end = self.down[outage]
+        end = min(end, self.MINUTES)
+        wait = LONG_ENOUGH + (host.limit[1] if host.limit else 0)
+        for minute in range(max(start, host.joins), end - wait):
+            if not self.works(host, minute, minute + wait):
+                continue
+            if host.joins <= start or not self._told_another(
+                host, outage, minute + self.every + 1
+            ):
+                return minute + wait
+            # Its first notice comes with the reminders, if there are any.
+            waits = [self.interval] if self.interval is not None else []
+            waits += [self.after * self.every] if self.after is not None else []
+            by = minute + wait + min(waits, default=self.MINUTES)
+            if by < end and self.works(host, minute, by):
+                return by
+        return None
+
+    def _told_another(self, host: Host, outage: int, by: int) -> bool:
+        """Whether another provider was told of the outage by that minute."""
+        return any(
+            told[0][0] <= by
+            for each in self.hosts
+            if each is not host and (told := self.told(each, outage))
+        )
+
+    def _joined_for_nothing(self, host: Host, outage: int) -> bool:
+        """Whether nothing was due to a provider put on during the outage: another had
+        been told, no reminder is set, and no other was sent anything of it since."""
+        return (
+            host.joins > self.down[outage][0]
+            and self.interval is None
+            and self.after is None
+            and self._told_another(host, outage, host.joins - 1)
+            and not any(
+                minute >= host.joins and self.outage_at(at) == outage
+                for each in self.hosts
+                if each is not host
+                for minute, at in each.tried
+            )
+        )
 
     def _due(self, before: int, after: int) -> bool:
         """Whether a reminder at minute `after` was due, the last told at `before`."""
@@ -270,7 +372,9 @@ class Timeline:
         return (
             f"interval {self.interval}, after {self.after}, max {self.most}, a result "
             f"every {self.every} min, down {self.down}, snoozed {self.snoozed}, "
-            f"windows {self.windows}, limits {[host.limit for host in self.hosts]}"
+            f"windows {self.windows}, limits {[host.limit for host in self.hosts]}, "
+            f"put on at {[host.joins for host in self.hosts]}, log kept {self.kept}, "
+            f"purged at {sorted(self.purges)}, renamed at {sorted(self.renamed)}"
         )
 
 

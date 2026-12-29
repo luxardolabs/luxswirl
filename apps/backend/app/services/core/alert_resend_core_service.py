@@ -5,8 +5,11 @@ The rule, for each provider of the alert by itself, in one outage:
 
 - First notice. It is owed the outage's first notice from the outage's start until one
   reaches it (`NotificationLog.reached`), whether or not the alert resends: a provider
-  that was down, switched off or over its rate limit is told once it can be. One put on
-  the alert since is told when a reminder would next be due. Each is told the outage has ended with every other, once anybody was told.
+  that was down, switched off or over its rate limit is told once it can be. Each is
+  told the outage has ended with every other, once anybody was told.
+- One put on the alert since. While the outage has reached nobody it is owed the first
+  notice like the others. Else it is told when a reminder would next be due, counted
+  from the newest that reached any provider, or sooner with what another is sent.
 - Reminders. Once told, it is due one when the alert's `resend_interval_minutes` have
   passed, or the check has failed its `resend_notification_after` times in a row, since
   it was last told, whichever is first. Told is when the notice was decided, or when it
@@ -76,51 +79,66 @@ class AlertResendCoreService:
         last_notification: NotificationLog,
         check: Check | None = None,
         check_result: CheckResult | None = None,
+        leave_out: UUID | None = None,
     ) -> SendDecision:
         """Same state as `last_notification`, the alert's newest for the subject: who is
         due its first notice or a reminder (see the module). `check` and its
         `check_result` are the check told of and the result judged, for an alert that
-        goes by results."""
+        goes by results. The provider `leave_out` is told nothing, and is no reason to
+        tell another."""
         standings = await AlertTellingCoreService.standings(
             db, alert, last_notification
         )
         is_outage = AlertTellingCoreService.is_outage(alert, last_notification)
         now = utc_now()
-        # One put on the alert since: it is told with the next reminder there would be.
-        on_joining = Telling(
-            0,
-            last_notification.sent_at,
-            None,
-            last_notification.check_result_timestamp,
+        # What one put on the alert since counts from.
+        newest_told = max(
+            (standing.told for standing in standings.values() if standing.told),
+            key=AlertResendCoreService._told_at,
+            default=None,
         )
         by_count = _Failures(db, alert, check, check_result)
-        told: dict[UUID, int] = {}
-        owed: list[NotificationProvider] = []
-        for provider in await AlertResendCoreService._providers(db, alert):
+        due: dict[UUID, int] = {}
+        # Told along with those due, if there are any.
+        along: set[UUID] = set()
+        providers = [
+            provider
+            for provider in await AlertResendCoreService._providers(db, alert)
+            if provider.id != leave_out
+        ]
+        for provider in providers:
             standing = standings.get(provider.id)
             if standing is not None and standing.on_the_way:
                 continue
             if standing and AlertResendCoreService._failed_lately(alert, standing, now):
                 if standing.told is None and is_outage:
-                    owed.append(provider)
+                    along.add(provider.id)
                 continue
             times = standing.times_told if standing else 0
-            if standing is not None and standing.told is None:
+            since = standing.told if standing else newest_told
+            if since is None:
                 # Only an outage is owed: news of another state is not told late.
-                due = is_outage
+                is_due = is_outage
             else:
-                since = standing.told if standing and standing.told else on_joining
-                due = (alert.max_resends is None or times <= alert.max_resends) and (
+                is_due = (alert.max_resends is None or times <= alert.max_resends) and (
                     AlertResendCoreService._interval_passed(alert, since, now)
                     or await by_count.enough_since(since)
                 )
-            if due and await AlertResendCoreService._has_room(db, provider, now):
-                told[provider.id] = times
+            if is_due:
+                due[provider.id] = times
+            elif standing is None:
+                along.add(provider.id)
+        if not due:
+            return _SILENT
+        room = await AlertResendCoreService._with_room(
+            db, [each for each in providers if each.id in due or each.id in along], now
+        )
+        told = {
+            provider_id: due[provider_id] for provider_id in due if provider_id in room
+        }
         if not told:
             return _SILENT
-        for provider in owed:
-            if await AlertResendCoreService._has_room(db, provider, now):
-                told[provider.id] = 0
+        told |= dict.fromkeys(along & room, 0)
         logger.debug(
             "Telling of an outage that goes on",
             extra={
@@ -140,18 +158,20 @@ class AlertResendCoreService:
         room of. The next pass asks again. A new outage's goes to all."""
         if decision.told is None:
             return decision
-        now = utc_now()
+        mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert_id)
+        room = await AlertResendCoreService._with_room(
+            db,
+            [
+                mapping.notification_provider
+                for mapping in mappings
+                if mapping.notification_provider.id in decision.told
+            ],
+            utc_now(),
+        )
         told = {
-            mapping.notification_provider.id: decision.told[
-                mapping.notification_provider.id
-            ]
-            for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
-                db, alert_id
-            )
-            if mapping.notification_provider.id in decision.told
-            and await AlertResendCoreService._has_room(
-                db, mapping.notification_provider, now
-            )
+            provider_id: times
+            for provider_id, times in decision.told.items()
+            if provider_id in room
         }
         return SendDecision(send=True, told=told) if told else _SILENT
 
@@ -185,23 +205,39 @@ class AlertResendCoreService:
         if alert.resend_interval_minutes is None:
             return False
         interval = timedelta(minutes=alert.resend_interval_minutes)
-        return now - (told.late_at(_LATE) or told.decided_at) >= interval
+        return now - AlertResendCoreService._told_at(told) >= interval
 
     @staticmethod
-    async def _has_room(
-        db: AsyncSession, provider: NotificationProvider, now: datetime
-    ) -> bool:
-        """Whether the provider's rate limit leaves room for one more, what it
-        was sent within the window and all that awaits it counted, so that no
+    def _told_at(told: Telling) -> datetime:
+        """When the provider was told: see the module."""
+        return told.late_at(_LATE) or told.decided_at
+
+    @staticmethod
+    async def _with_room(
+        db: AsyncSession, providers: Collection[NotificationProvider], now: datetime
+    ) -> set[UUID]:
+        """Those of `providers` whose rate limit leaves room for one more, what each
+        was sent within its window and all that awaits it counted, so that no
         more is queued than the window takes."""
-        limit, minutes = provider.rate_limit_count, provider.rate_limit_window_minutes
-        if not limit or not minutes:
-            return True
-        window = timedelta(minutes=min(minutes, _LONGEST_WINDOW_MINUTES))
-        taken = await NotificationLogCRUD.count_reached_or_awaiting(
-            db, provider.id, now - window
-        )
-        return taken < limit
+        limits: dict[UUID, int] = {}
+        since: dict[UUID, datetime] = {}
+        for provider in providers:
+            limit, minutes = (
+                provider.rate_limit_count,
+                provider.rate_limit_window_minutes,
+            )
+            if limit and minutes:
+                limits[provider.id] = limit
+                since[provider.id] = now - timedelta(
+                    minutes=min(minutes, _LONGEST_WINDOW_MINUTES)
+                )
+        taken = await NotificationLogCRUD.count_reached_or_awaiting(db, since)
+        return {
+            provider.id
+            for provider in providers
+            if provider.id not in limits
+            or taken.get(provider.id, 0) < limits[provider.id]
+        }
 
 
 class _Failures:

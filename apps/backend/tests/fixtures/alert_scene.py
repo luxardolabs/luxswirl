@@ -8,12 +8,15 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import patch
+from uuid import UUID
 
 import httpx
+from app.core.datetime_utils import utc_now
 from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.notifications.providers.base import NotificationContext
@@ -29,7 +32,7 @@ from fixtures.factories import (
     make_notification_provider,
 )
 from fixtures.outbox import deliver_in
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # Where the scene's own provider, and the one `second_provider` adds, post to.
@@ -238,3 +241,27 @@ async def second_provider(scene: Scene, **over: Any) -> NotificationProvider:
     )
     await scene.db.flush()
     return provider
+
+
+async def refused(db: AsyncSession, provider_id: UUID | None = None) -> None:
+    """The newest notification of the provider (of every one by default) that still
+    waits to be tried again, as a 404 or a refused login leaves it: failed at once."""
+    newest = (
+        select(func.max(NotificationLog.decision_seq))
+        .group_by(NotificationLog.notification_provider_id)
+        .scalar_subquery()
+    )
+    theirs = [] if provider_id is None else [provider_id]
+    await db.execute(
+        update(NotificationLog)
+        .where(
+            NotificationLog.decision_seq.in_(newest),
+            NotificationLog.status == NotificationStatus.RETRYING,
+            *(NotificationLog.notification_provider_id == each for each in theirs),
+        )
+        .values(
+            status=NotificationStatus.FAILED,
+            delivered_at=utc_now(),
+            next_attempt_at=None,
+        )
+    )

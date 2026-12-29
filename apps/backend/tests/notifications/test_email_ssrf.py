@@ -138,6 +138,41 @@ async def test_the_send_connects_where_its_own_lookup_vetted(
     assert len(server.messages) == 1
 
 
+async def test_each_send_goes_by_what_the_name_answers_then(
+    db: AsyncSession, answers: dict[str, list[list[str]]], dialled: list[str]
+) -> None:
+    """One lookup a send: what it answers is judged, and dialled."""
+    server = MailServer()
+    async with listening(server) as port:
+        answers["mail.lan"] = [["127.0.0.1"]]
+        provider = await _provider(db, "mail.lan", port)
+        answers["mail.lan"] = [
+            ["127.0.0.1"],
+            [METADATA],
+            [METADATA, "127.0.0.1"],
+            ["::ffff:169.254.169.254"],
+        ]
+        sent = [
+            (await NotificationCoreService.test_provider(provider.id))[0]
+            for _ in range(4)
+        ]
+    assert sent == [True, False, True, False]
+    assert dialled == ["127.0.0.1", "127.0.0.1"]
+    assert len(server.messages) == 2
+
+
+async def test_a_name_that_turns_private_is_not_dialled_where_that_is_blocked(
+    db: AsyncSession, answers: dict[str, list[list[str]]], dialled: list[str]
+) -> None:
+    await _block_private_networks(db)
+    answers["mail.lan"] = [["192.0.2.10"], ["127.0.0.1"]]
+    provider = await _provider(db, "mail.lan", 25)
+    sent, error = await NotificationCoreService.test_provider(provider.id)
+    assert (sent, dialled) == (False, [])
+    assert error is not None
+    assert "127.0.0.1" in error
+
+
 async def test_a_dead_address_leaves_the_next(
     db: AsyncSession, answers: dict[str, list[list[str]]], dialled: list[str]
 ) -> None:

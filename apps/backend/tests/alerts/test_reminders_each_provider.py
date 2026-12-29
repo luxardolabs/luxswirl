@@ -11,7 +11,6 @@ from uuid import UUID
 import pytest
 from app.core.datetime_utils import utc_now
 from app.crud.notification_log_crud import NotificationLogCRUD
-from app.models.enum_model import NotificationStatus
 from app.models.notification_log_model import NotificationLog
 from fixtures.alert_scene import (
     FIRST,
@@ -20,6 +19,7 @@ from fixtures.alert_scene import (
     Wire,
     make_scene,
     open_wire,
+    refused,
     second_provider,
 )
 from fixtures.outbox import deliver_in
@@ -36,27 +36,6 @@ def wire() -> Iterator[Wire]:
 
 def _start() -> datetime:
     return utc_now() - timedelta(minutes=30)
-
-
-async def _refuse(db: AsyncSession, provider_id: UUID) -> None:
-    """The provider's newest notification as a 404 or a refused login leaves it: failed
-    at once, never tried again."""
-    newest = (
-        select(NotificationLog.id)
-        .where(NotificationLog.notification_provider_id == provider_id)
-        .order_by(NotificationLog.decision_seq.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-    await db.execute(
-        update(NotificationLog)
-        .where(NotificationLog.id == newest)
-        .values(
-            status=NotificationStatus.FAILED,
-            delivered_at=utc_now(),
-            next_attempt_at=None,
-        )
-    )
 
 
 async def _rows(db: AsyncSession, provider_id: UUID) -> list[tuple[str, int]]:
@@ -78,7 +57,7 @@ async def _one_refused(
     wire.dead.add(SECOND)
     start = _start()
     await scene.fail(start, 0, 0)
-    await _refuse(db, second.id)
+    await refused(db, second.id)
     wire.dead.clear()
     assert (wire.told(FIRST), wire.told(SECOND)) == (["down"], [])
     return scene, second.id, start
@@ -203,12 +182,12 @@ async def test_a_purge_of_the_log_forgets_nobodys_first_notice(
     wire.dead.add(SECOND)
     await scene.age_log(31)
     await scene.fail(start, 1, 1)
-    await _refuse(db, second.id)
+    await refused(db, second.id)
     await scene.age_log(60 * 24 * 100)
     await scene.fail(start, 2, 2)
     await NotificationLogCRUD.delete_older_than(db, utc_now() - timedelta(days=90))
     assert (await _rows(db, second.id))[0] == ("sent", 0)
-    await _refuse(db, second.id)
+    await refused(db, second.id)
     wire.dead.clear()
     for n in range(3, 8):
         await scene.age_log(61)

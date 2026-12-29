@@ -326,15 +326,19 @@ class PlatformWatchCoreService:
     ) -> PlatformNotice | None:
         """What the alert says of a problem that goes on: that it began, or its
         reminder."""
-        if problem.kind == PlatformProblemKind.PROVIDER_FAILING:
-            # Never through the one that fails.
-            providers = tuple(each for each in providers if each != problem.subject_id)
-            if not providers:
-                return None
+        # Never through the one that fails.
+        failing = (
+            problem.subject_id
+            if problem.kind == PlatformProblemKind.PROVIDER_FAILING
+            else None
+        )
+        providers = tuple(each for each in providers if each != failing)
+        if not providers:
+            return None
         decision = (
             _FRESH
             if last is None
-            else await AlertResendCoreService.decide(db, alert, last)
+            else await AlertResendCoreService.decide(db, alert, last, leave_out=failing)
         )
         through = tuple(decision.among(providers))
         if not decision.send or not through:

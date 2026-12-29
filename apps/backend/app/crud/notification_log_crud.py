@@ -2,7 +2,7 @@
 NotificationLog CRUD - database queries for notification log operations.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
@@ -36,6 +36,7 @@ from app.core.alert_state import (
     OUTAGE_TRIGGERS,
     PARENT_DOWN,
     recorded_as,
+    told_before,
 )
 from app.core.certificate import (
     CERTIFICATE_BAND,
@@ -102,6 +103,18 @@ _PUT_OFF = and_(
         [NotificationStatus.PENDING, NotificationStatus.RETRYING]
     ),
 )
+
+
+def _episode(row: Any) -> ColumnElement[str]:
+    """What `row`'s state says of its subject, under one name: a check down or up by
+    either trigger's (`recorded_as`), and an outage from before the alert was switched
+    on again as that outage (`told_as`)."""
+    state = row.notification_hash
+    return case(
+        (state.in_([*CHECK_DOWN, *map(told_before, CHECK_DOWN)]), "check:down"),
+        (state.in_(CHECK_UP), "check:up"),
+        else_=func.coalesce(func.replace(state, told_before(""), ""), ""),
+    )
 
 
 def _same_subject(one: Any, other: Any) -> ColumnElement[bool]:
@@ -662,73 +675,69 @@ class NotificationLogCRUD:
 
     @staticmethod
     async def count_reached_or_awaiting(
-        db: AsyncSession, provider_id: UUID, since: datetime
-    ) -> int:
-        """How many notifications of a provider reached somebody, or may have,
-        at `since` or later, and all that await their delivery to it, but those a
-        maintenance window puts off: they may never be sent."""
-        count = await db.scalar(
-            select(func.count())
-            .select_from(NotificationLog)
+        db: AsyncSession, since: Mapping[UUID, datetime]
+    ) -> dict[UUID, int]:
+        """How many notifications of each provider in `since` reached somebody, or may
+        have, at its time there or later, and all that await their delivery to it, but
+        those a maintenance window puts off: they may never be sent. A provider with
+        none is left out."""
+        if not since:
+            return {}
+        provider = NotificationLog.notification_provider_id
+        ended_at = func.coalesce(NotificationLog.delivered_at, NotificationLog.sent_at)
+        # unbounded-reads: one row a provider
+        rows = await db.execute(
+            select(provider, func.count())
             .where(
-                NotificationLog.notification_provider_id == provider_id,
+                provider.in_(list(since)),
                 or_(
                     and_(NotificationLog.status.in_(_AWAITING), ~_PUT_OFF),
-                    and_(
-                        _REACHED,
-                        func.coalesce(
-                            NotificationLog.delivered_at, NotificationLog.sent_at
-                        )
-                        >= since,
-                    ),
+                    and_(_REACHED, ended_at >= case(dict(since), value=provider)),
                 ),
             )
+            .group_by(provider)
         )
-        return count or 0
+        return dict(rows.tuples().all())
 
     @staticmethod
     async def delete_older_than(db: AsyncSession, cutoff: datetime) -> int:
-        """Delete notification log records older than cutoff, but, for a live
-        alert whose notifications make an episode (`EPISODE_TRIGGERS`), each
-        newest row for a check or an agent that still exists, and its newest
-        row for a check that is not a parent's outage over it (`parent_down`):
-        those are the alert's last word on the subject, which decides its next
-        notification, so an outage longer than the retention still ends with
-        its recovery. Newest is each provider's own, and its newest that reached
-        somebody too: whether and when it was told is its own. The number deleted."""
+        """Delete notification log records older than cutoff, but those that can
+        still decide a live alert's next notification about a check or an agent that
+        still exists, for an alert whose notifications make an episode
+        (`EPISODE_TRIGGERS`): of its last word on the subject, each provider's
+        newest, and its newest that reached somebody, since whether and when it was
+        told is its own. So an outage longer than the retention still ends with its
+        recovery. What the alert has left since goes whole: of an outage that has
+        ended nothing stays, or it would read as part of the next. The number
+        deleted."""
         newer = aliased(NotificationLog)
 
-        def own_state(row: Any) -> Any:
-            """`row` records the subject's own state, not a parent's outage."""
-            return or_(
-                row.notification_hash.is_(None),
-                row.notification_hash != PARENT_DOWN,
-            )
-
-        def newest(
-            row_subject: Any, newer_subject: Any, subject_id: Any, *, own: bool
-        ) -> Any:
-            """The row is the alert's newest for its subject (its newest of its
-            own state when `own`), and the subject still exists."""
-            row_conditions = [
-                row_subject.is_not(None),
-                exists().where(subject_id == row_subject),
-            ]
-            newer_conditions = [
+        def kept(
+            row_subject: Any, newer_subject: Any, subject_id: Any
+        ) -> ColumnElement[bool]:
+            """The subject exists, and the row is its provider's newest in its state,
+            which the alert has not left since."""
+            later = and_(
                 newer.alert_id == NotificationLog.alert_id,
                 newer_subject == row_subject,
-            ]
-            if own:
-                row_conditions.append(own_state(NotificationLog))
-                newer_conditions.append(own_state(newer))
+                newer.decision_seq > NotificationLog.decision_seq,
+            )
             return and_(
-                *row_conditions,
+                row_subject.is_not(None),
+                exists().where(subject_id == row_subject),
                 ~exists().where(
-                    *newer_conditions,
+                    later,
                     newer.notification_provider_id
                     == NotificationLog.notification_provider_id,
-                    newer.decision_seq > NotificationLog.decision_seq,
+                    newer.notification_hash.is_not_distinct_from(
+                        NotificationLog.notification_hash
+                    ),
                     or_(_reached(newer), ~_reached(NotificationLog)),
+                ),
+                ~exists().where(
+                    later,
+                    newer.notification_hash.is_distinct_from(PARENT_DOWN),
+                    _episode(newer) != _episode(NotificationLog),
                 ),
             )
 
@@ -748,21 +757,8 @@ class NotificationLogCRUD:
                             PlatformProblem.id == NotificationLog.platform_problem_id,
                             PlatformProblem.ended_at.is_(None),
                         ),
-                        newest(
-                            NotificationLog.check_id,
-                            newer.check_id,
-                            Check.id,
-                            own=False,
-                        ),
-                        newest(
-                            NotificationLog.check_id, newer.check_id, Check.id, own=True
-                        ),
-                        newest(
-                            NotificationLog.agent_id,
-                            newer.agent_id,
-                            Agent.id,
-                            own=False,
-                        ),
+                        kept(NotificationLog.check_id, newer.check_id, Check.id),
+                        kept(NotificationLog.agent_id, newer.agent_id, Agent.id),
                     ),
                 ),
             )
