@@ -551,6 +551,7 @@ async def test_a_hostile_webhook_is_bounded_and_holds_up_no_stop(
     make: Make, trickle: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(emergency_alert, "POST_SECONDS", 2.0)
+
     async def serve(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         try:
             await r.readuntil(b"\r\n\r\n")
