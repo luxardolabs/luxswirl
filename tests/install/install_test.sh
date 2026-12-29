@@ -176,13 +176,19 @@ again() {
 # TimescaleDB's own account of the database, a line for each hypertable, chunk, aggregate and policy.
 query() { ( cd "$work/luxswirl" && docker compose exec -T timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -tA "$@" ); }
 timescale() { query < "$repo/tests/install/timescale.sql"; }
+# How many rows each of them holds up to the moment in $work/moment.
+rows_held() { query -v moment="$(cat "$work/moment")" < "$repo/tests/install/timescale_rows.sql"; }
 # A backup, with what TimescaleDB held as it was made in $work/held: its jobs go on meanwhile, so
 # the list is read on both sides of the backup, which is made again when they differ.
 backs_up() {
   # A new install has no compressed chunk yet, nor an aggregate with rows in it.
   query -c "SELECT compress_chunk(c) FROM show_chunks('check_results') c" </dev/null >/dev/null
   query -c "SELECT format('CALL refresh_continuous_aggregate(%L, NULL, NULL);', format('%I.%I', view_schema, view_name)) FROM timescaledb_information.continuous_aggregates" </dev/null > "$work/refresh.sql"
+  # The agent says its last word first: after this moment nothing new is of before it.
+  ( cd "$work/luxswirl" && docker compose stop luxswirl_agent 2>/dev/null )
   query < "$work/refresh.sql"
+  query -c "SELECT now()" </dev/null > "$work/moment"
+  rows_held > "$work/rows"
   for _ in 1 2 3; do
     rm -rf "$1"
     timescale > "$work/held"
@@ -190,10 +196,14 @@ backs_up() {
     timescale > "$work/held.after"
     if cmp -s "$work/held" "$work/held.after"; then break; fi
   done
+  ( cd "$work/luxswirl" && docker compose start luxswirl_agent 2>/dev/null )
   cmp "$work/held" "$work/held.after" || fail "TimescaleDB's jobs changed the database under three backups"
   for kind in hypertable dimension chunk aggregate compression policy; do
     grep -q "^$kind " "$work/held" || fail "the database holds no $kind to compare a restore with"
   done
+  # Every one but the recordings of a browser check that failed, of which there is none.
+  empty=$(grep ' 0$' "$work/rows" | grep -v '^check_artifacts ' || :)
+  [ -s "$work/rows" ] && [ -z "$empty" ] || fail "no rows to compare a restore with: ${empty:-nothing was counted}"
   grep -q '^chunk .*"is_compressed": true' "$work/held" || fail "the database holds no compressed chunk to compare a restore with"
 }
 # After a restore: all of $work/held, and nothing else but chunks made since, for new rows.
@@ -202,6 +212,14 @@ held_still() {
   changed=$(diff "$work/held" "$work/restored" | grep '^[<>]' | grep -v '^> chunk ' || :)
   [ -z "$changed" ] || fail "the restore changed what TimescaleDB holds (< before the backup, > after the restore):
 $(cut -c1-400 <<< "$changed")"
+  # None has fewer rows of before the backup. One can have more: a result the agent could not send
+  # before it stopped comes after the restore, and an aggregate's refresh then counts it.
+  rows_held > "$work/rows.restored"
+  [ -s "$work/rows.restored" ] || fail "no rows were counted after the restore"
+  lost=$(awk 'NR == FNR { now[$1] = $2; next } !($1 in now) || now[$1] + 0 < $2 + 0 { print $1 ": " $2 " rows before the backup, " ($1 in now ? now[$1] : "none") " after the restore" }' "$work/rows.restored" "$work/rows")
+  [ -z "$lost" ] || fail "the restore lost rows:
+$lost"
+  echo "rows as they were: $(tr '\n' ',' < "$work/rows" | sed 's/,$//; s/,/, /g')"
   echo "restored as it was: $(cut -d' ' -f1 "$work/held" | sort | uniq -c | awk '{ printf "%s%s %s", sep, $1, $2; sep = ", " }')"
 }
 # The table itself holds no row of a hypertable's: each is in a chunk, the newest result's too.
