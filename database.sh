@@ -66,7 +66,7 @@ service() { docker ps -q "${@:2}" --filter "label=com.docker.compose.project=$pr
 # What a tool or a server says as it fails can quote a login.
 masked() {
   local word='(password|passwd|passphrase|secret|token)[a-z_]*'
-  sed -E -e 's#(://[^:/@[:space:]]*:)[^@[:space:]]*@#\1***@#g' -e "s/($word['\"]?[[:space:]]*[=:][[:space:]]*)('[^']*'|\"[^\"]*\"|[^[:space:],;)]+)/\1***/Ig" -e "s/($word[[:space:]]+)'[^']*'/\1***/Ig"
+  sed -E -e 's#(://[^:/@[:space:]]*:)[^@[:space:]]*@#\1***@#g' -e "s/(${word}['\"]?[[:space:]]*[=:][[:space:]]*)('[^']*'|\"[^\"]*\"|[^[:space:],;)]+)/\1***/Ig" -e "s/(${word}[[:space:]]+)'[^']*'/\1***/Ig"
 }
 
 # The database service exactly as compose.yml, .env and an override define it, but running nothing:
@@ -358,7 +358,7 @@ say_leaves() {
   say "Not taken along:"
   printf '  %s\n' "${leaves[@]}"
 }
-# On a fast disk: 5 GB, 17 million results, took from 77 to 141 seconds.
+# On a fast disk: 5.5 GB, 17 million results, took 140 seconds, and 370 while others wrote to it.
 minutes() { echo "$((size / 1024 / 2000 + 1))"; }
 
 # ── the move ─────────────────────────────────────────────────────────────────
