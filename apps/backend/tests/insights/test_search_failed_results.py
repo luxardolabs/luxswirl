@@ -307,6 +307,30 @@ async def test_more_errors_than_a_search_reads(
     assert 25 * HOUR < since <= 31 * HOUR + MINUTE
 
 
+async def test_longer_errors_than_a_search_reads(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each is masked before it is searched, so long ones are cut off sooner, over the
+    days together. An editor's search reads them all."""
+    monkeypatch.setattr(
+        failed_result_core_service, "MAX_ERROR_TEXT", 500, raising=False
+    )
+    now = utc_now()
+    agent, check = await setup_agent_with_check(db)
+    db.add_all(
+        _failed(check, agent, now - hours * HOUR - MINUTE, error=f"{hours:0100d} took")
+        for hours in range(1, 60, 6)
+    )
+    await db.flush()
+    async with admin_api(db) as api:
+        said = await api.get(PATH, error_contains="took", hours=168)
+    async with admin_api(db, "editor") as api:
+        whole = await api.get(PATH, error_contains="took", hours=168)
+    assert (said["result_count"], whole["result_count"]) == (4, 10)
+    since = now - datetime.fromisoformat(said["since"])
+    assert 19 * HOUR < since <= 25 * HOUR + MINUTE
+
+
 async def test_the_mcp_tool_answers_as_the_route_does(db: AsyncSession) -> None:
     await _hiding(db)
     async with mcp_client(

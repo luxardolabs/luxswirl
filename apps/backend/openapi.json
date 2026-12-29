@@ -12734,7 +12734,7 @@
             "type": "integer"
           },
           "since": {
-            "description": "Since when results were searched: later than asked when the errors were too many and too different to read them all",
+            "description": "Since when results were searched: later than asked when the errors were too many and too different, or too long, to read them all",
             "format": "date-time",
             "title": "Since",
             "type": "string"

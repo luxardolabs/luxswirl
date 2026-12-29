@@ -39,6 +39,8 @@ from app.services.core.check_core_service import CheckCoreService
 _READ_AT_ONCE = timedelta(days=1)
 # The most different errors a viewer's search reads in all.
 MAX_ERRORS = 20_000
+# The most characters those hold together: each is masked before it is searched.
+MAX_ERROR_TEXT = 4_000_000
 # The most checks the filters of a search hold.
 _MAX_CHECKS = 100_000
 
@@ -98,6 +100,15 @@ def _holding(
         if (check := checks.get(row.check_id)) is not None
         and wanted in (_shown(row, check) or "").casefold()
     ]
+
+
+def _within(rows: Sequence[FailedRow], errors: int, text: int) -> int:
+    """How many of the first `rows` are at most `errors`, holding `text` characters."""
+    for place, row in enumerate(rows[:errors]):
+        text -= len(row.error or "")
+        if text < 0:
+            return place
+    return min(len(rows), errors)
 
 
 class FailedResultCoreService:
@@ -195,10 +206,11 @@ class FailedResultCoreService:
         check_ids: list[UUID] | None,
     ) -> tuple[dict[UUID, _Found], datetime]:
         """What matches with `text` searched in each error as a viewer is shown it, and
-        since when they were read: at most `MAX_ERRORS` different ones."""
+        since when they were read: at most `MAX_ERRORS` different ones, of
+        `MAX_ERROR_TEXT` characters."""
         found: dict[UUID, _Found] = {}
         checks: dict[UUID, Check] = {}
-        left = MAX_ERRORS
+        left, text_left = MAX_ERRORS, MAX_ERROR_TEXT
 
         async def read(start: datetime, end: datetime | None) -> list[FailedRow]:
             return await FailedResultCRUD.count_by_error(
@@ -216,11 +228,13 @@ class FailedResultCoreService:
         for start, end in FailedResultCoreService._parts(since):
             # n-plus-one: a statement or two a day of the window, at most eight days
             rows = await read(start, end)
-            if whole := len(rows) <= left:
-                left -= len(rows)
+            fits = _within(rows, left, text_left)
+            if whole := fits == len(rows):
+                left -= fits
+                text_left -= sum(len(row.error or "") for row in rows)
             else:
-                # Every error that came after the last one read is among them.
-                since = rows[-1].last_at + timedelta(microseconds=1)
+                # Every error that came after the first left out is among them.
+                since = rows[fits].last_at + timedelta(microseconds=1)
                 rows = await read(since, end)
             new = {row.check_id for row in rows} - checks.keys()
             checks |= {

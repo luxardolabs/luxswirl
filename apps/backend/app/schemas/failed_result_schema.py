@@ -86,7 +86,7 @@ class FailedResults(BaseModel):
 
     since: datetime = Field(
         description="Since when results were searched: later than asked when the errors "
-        "were too many and too different to read them all"
+        "were too many and too different, or too long, to read them all"
     )
     result_count: int = Field(description="How many match, over every check")
     checks: FailedCheckPage
