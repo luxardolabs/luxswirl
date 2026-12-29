@@ -106,7 +106,9 @@ class Timeline:
         # How many minutes the log is kept, and when it is purged.
         self.kept = rng.choice([90, 120, 150]) if seed % 3 else None
         self.purges = set(rng.sample(range(self.MINUTES), 40)) if self.kept else set()
-        self.renamed = set(rng.sample(range(self.MINUTES), 3)) if seed % 4 == 1 else set()
+        self.renamed = (
+            set(rng.sample(range(self.MINUTES), 3)) if seed % 4 == 1 else set()
+        )
         if self.kept and len(self.down) > 1 and rng.random() < 0.7:
             self._outlive_the_log(rng, self.kept)
         if seed % 2 == 0:
