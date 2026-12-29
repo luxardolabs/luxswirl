@@ -265,7 +265,7 @@ async def test_the_agent_exits_naming_the_key_file_it_cannot_use(
     assert AgentCredentials(str(path)).save(uuid4())
     (tmp_path / KEY_FILE).write_bytes(b"garbage")
 
-    def agent(_config: dict[str, Any]) -> None:
+    def agent(*_settings: Any) -> None:
         AgentCredentials(str(path)).load()
 
     monkeypatch.setattr(agent_main, "LuxSwirlAgent", agent)
