@@ -20,7 +20,7 @@ from app.core.rate_limit import reserve_pending_heartbeat_attempt
 from app.core.recovery_secret import recovery_secret_matches
 from app.core.safe_redirect import safe_redirect_target
 from app.crud import admin_bootstrap_crud
-from app.db import get_db
+from app.db import get_db, worker_session
 from app.models.enum_model import AgentApprovalStatus
 from app.schemas.auth_schema import CurrentUserDTO
 from app.services.core.auth_core_service import AuthCoreService
@@ -297,6 +297,23 @@ async def _unauthenticated_web_redirect(
     return _web_redirect(
         request, f"{login}?{urlencode({'redirect': page})}" if page else login
     )
+
+
+async def signed_out_meanwhile(request: Request) -> HTTPException | None:
+    """The answer to a web request whose session ended while it ran (a password change
+    or reset deletes the user's sessions), or None while it still signs the user in.
+
+    Every signed-in request stamps its session as it commits. With the session's row
+    gone, that write fails and takes the request's others with it, so nothing a form
+    held open past its session asks for is written; the caller has only to say so.
+    """
+    token = request.cookies.get(settings.security.session_cookie_name)
+    if not token:
+        return None
+    async with worker_session() as db:
+        if not await AuthCoreService().has_ended(db, token):
+            return None
+        return await _unauthenticated_web_redirect(request, db)
 
 
 async def get_current_user_web(

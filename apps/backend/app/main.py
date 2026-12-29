@@ -19,6 +19,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.routing import Route
 
 from app.api import api_router
@@ -70,6 +71,7 @@ from app.core.openapi_operations import operation_id
 from app.core.rate_limit import limiter
 from app.core.route_urls import bind_route_urls
 from app.core.same_origin import SameOriginMiddleware
+from app.core.security import signed_out_meanwhile
 from app.core.security_headers import SecurityHeadersMiddleware, apply_security_headers
 from app.core.telemetry import configure_tracing, shutdown_tracing
 from app.core.tracing import (
@@ -457,6 +459,16 @@ async def value_error_handler(request: Request, exc: ValueError) -> Response:
     return await http_exception_handler(
         request, HTTPException(status.HTTP_400_BAD_REQUEST, detail=message)
     )
+
+
+@app.exception_handler(StaleDataError)
+async def stale_row_handler(request: Request, exc: Exception) -> Response:
+    """A row a request meant to write is gone. When it is the request's own session,
+    ended while it ran, the visitor is signed out; any other is unexpected."""
+    signed_out = await signed_out_meanwhile(request)
+    if signed_out is None:
+        return await unexpected_exception_handler(request, exc)
+    return await http_exception_handler(request, signed_out)
 
 
 @app.exception_handler(SQLAlchemyError)

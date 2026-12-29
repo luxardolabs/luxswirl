@@ -417,6 +417,11 @@ class AuthCoreService:
 
         return session
 
+    async def has_ended(self, db: AsyncSession, token: str) -> bool:
+        """Whether `token` signs nobody in now. Writes nothing."""
+        session = await SessionCRUD.get_by_token_hash(db, self.hash_token(token))
+        return session is None or not session.is_valid
+
     async def logout(self, db: AsyncSession, token: str) -> bool:
         """
         Logout user by deleting session.
