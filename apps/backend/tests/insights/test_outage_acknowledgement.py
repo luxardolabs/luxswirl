@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
+HOUR = timedelta(hours=1)
 DAY = timedelta(days=1)
 REVISION = (
     Path(__file__).resolve().parents[2]
@@ -79,6 +80,15 @@ async def _acknowledge(
             "POST",
             f"checks/{check.id}/outages/acknowledgement",
             json={"started_at": started_at},
+        )
+
+
+async def _withdraw(db: AsyncSession, check: Check, started_at: str) -> Any:
+    async with admin_api(db) as api:
+        return await api.send(
+            "DELETE",
+            f"checks/{check.id}/outages/acknowledgement",
+            params={"started_at": started_at},
         )
 
 
@@ -230,14 +240,121 @@ async def test_an_outage_older_than_any_result_kept_can_be_taken_on(
     assert listed["acknowledgement"] is not None
 
 
+@pytest.mark.parametrize("asked", [24, 168])
+async def test_an_outage_that_outlasts_the_results_kept_keeps_it(
+    db: AsyncSession, asked: int
+) -> None:
+    """Down for ten days, taken on nine days ago, with results kept for seven."""
+    check, agent = await _down(db, "x", interval_seconds=3600)
+    db.add_all(_runs(check, agent, utc_now() - HOUR, "x" * 160, HOUR))
+    for days, who in ((40, "of another"), (9, "ada")):
+        then = utc_now() - days * DAY
+        db.add(
+            OutageAcknowledgement(
+                check_id=check.id,
+                failed_at=then,
+                acknowledged_at=then,
+                acknowledged_by=who,
+            )
+        )
+    await db.flush()
+    (listed,) = await _outages(db, asked)
+    assert listed["acknowledgement"]["acknowledged_by"] == "ada"
+    # Nothing says when it began, so it is dated by what is known.
+    oldest = datetime.fromisoformat(listed["started_at"])
+    assert oldest > utc_now() - 7 * DAY
+    assert (await _withdraw(db, check, listed["started_at"])).status_code == 204
+    (listed,) = await _outages(db, asked)
+    assert listed["acknowledgement"] is None
+
+
+async def test_it_does_not_move_to_an_outage_that_was_over(db: AsyncSession) -> None:
+    """One agent's outage was over three hours ago and nobody was on it. Another's goes
+    on, somebody is, and that agent is then deleted."""
+    one, other = make_agent(), make_agent()
+    db.add_all([one, other])
+    await db.flush()
+    check = make_check(
+        agent_id=one.id,
+        assignment_mode="replicate",
+        agent_selector={"agent_ids": [one.agent_name, other.agent_name]},
+    )
+    db.add(check)
+    await db.flush()
+    now = utc_now() - timedelta(seconds=20)
+    db.add_all(_runs(check, one, now, "." * 10 + "x" * 5 + "." * 180))
+    db.add_all(_runs(check, other, now - timedelta(seconds=7), "." * 20 + "xxxx"))
+    await db.flush()
+    newest, older = await _outages(db)
+    assert (await _acknowledge(db, check, newest["started_at"])).status_code == 200
+    newest, _ = await _outages(db)
+    assert newest["acknowledgement"] is not None
+    await db.execute(delete(Agent).where(Agent.id == other.id))
+    db.expire_all()
+    (left,) = await _outages(db)
+    assert left["started_at"] == older["started_at"]
+    assert left["acknowledgement"] is None
+
+
+async def test_it_stays_when_the_failure_it_names_is_deleted(db: AsyncSession) -> None:
+    """Two agents find it down; the one that said so last is deleted."""
+    one, other = make_agent(), make_agent()
+    db.add_all([one, other])
+    await db.flush()
+    check = make_check(
+        agent_id=one.id,
+        assignment_mode="replicate",
+        agent_selector={"agent_ids": [one.agent_name, other.agent_name]},
+    )
+    db.add(check)
+    await db.flush()
+    now = utc_now() - timedelta(seconds=5)
+    db.add_all(_runs(check, one, now - timedelta(seconds=30), "..xxx"))
+    db.add_all(_runs(check, other, now, "..xxx"))
+    await db.flush()
+    (listed,) = await _outages(db)
+    assert (await _acknowledge(db, check, listed["started_at"])).status_code == 200
+    await db.execute(delete(Agent).where(Agent.id == other.id))
+    db.expire_all()
+    (listed,) = await _outages(db)
+    assert listed["acknowledgement"] is not None
+
+
+async def test_a_stale_nobody_is_leaves_the_next_outage_alone(db: AsyncSession) -> None:
+    """Over the admin API and MCP, as on the page."""
+    check, agent = await _down(db, "..xxx" + "." * 10 + "xx")
+    newest, older = await _outages(db)
+    assert (await _acknowledge(db, check, newest["started_at"])).status_code == 200
+    stale = await _withdraw(db, check, older["started_at"])
+    assert (stale.status_code, stale.json()["error"]) == (409, "OUTAGE_NOT_ONGOING")
+    async with mcp_client((await make_mcp_token(db, "viewer", ["*"]))[1]) as mcp:
+        refused = await mcp.refused(
+            "withdraw_outage_acknowledgement",
+            {"check_id": str(check.id), "started_at": older["started_at"]},
+        )
+        unnamed = await mcp.refused(
+            "withdraw_outage_acknowledgement", {"check_id": str(check.id)}
+        )
+    assert "is over" in refused
+    assert "started_at" in unnamed
+    async with admin_api(db) as api:
+        path = f"checks/{check.id}/outages/acknowledgement"
+        assert (await api.send("DELETE", path)).status_code == 422
+    assert await _count(db) == 1
+    db.add_all(_runs(check, agent, utc_now(), "."))
+    await db.flush()
+    over = await _withdraw(db, check, newest["started_at"])
+    assert over.status_code == 409
+    assert await _count(db) == 1
+
+
 async def test_it_can_be_taken_back(db: AsyncSession) -> None:
     check, _ = await _down(db)
     (listed,) = await _outages(db)
     await _acknowledge(db, check, listed["started_at"])
-    path = f"checks/{check.id}/outages/acknowledgement"
-    async with admin_api(db) as api:
-        assert (await api.send("DELETE", path)).status_code == 204
-        assert (await api.send("DELETE", path)).status_code == 204
+    for _ in range(2):
+        response = await _withdraw(db, check, listed["started_at"])
+        assert response.status_code == 204, response.text
     (listed,) = await _outages(db)
     assert listed["acknowledgement"] is None
 
@@ -270,7 +387,7 @@ async def test_the_mcp_tools(db: AsyncSession) -> None:
         given = await mcp.call("acknowledge_outage", asked)
         (after,) = (await mcp.call("what_happened", {}))["outages"]
         assert after["acknowledgement"] == given
-        await mcp.call("withdraw_outage_acknowledgement", {"check_id": str(check.id)})
+        await mcp.call("withdraw_outage_acknowledgement", asked)
         (after,) = (await mcp.call("what_happened", {}))["outages"]
         assert after["acknowledgement"] is None
         refused = await mcp.refused(

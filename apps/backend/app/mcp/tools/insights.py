@@ -94,9 +94,10 @@ TOOLS: list[Tool] = [
             "The checks that fail on a schedule: the period, the times their outages "
             "begin ('every 12 h at 06:11 and 18:11') and how long one usually lasts. It "
             "points at a cron job, a backup or an automatic update. A schedule needs 4 "
-            "repeats, so a flapping check or a few chance outages are not named. Times "
-            "are by the clock of each check's time_zone. Use this for 'why does it keep "
-            "failing?'."
+            "repeats, and a few chance outages or a flapping check are not named, but "
+            "for one that flaps in the same three hours or less of each day. Many other "
+            "outages near its time hide a schedule. Times are by the clock of each "
+            "check's time_zone. Use this for 'why does it keep failing?'."
         ),
         inputSchema=body_schema(RecurringOutagesQuery),
     ),
@@ -147,14 +148,18 @@ TOOLS: list[Tool] = [
         name="withdraw_outage_acknowledgement",
         description=(
             "Say that nobody is on the outage a check is in now, whoever said that they "
-            "were."
+            "were. Refused when that outage is over, or another has begun since."
         ),
         inputSchema={
             "type": "object",
             "properties": {
                 "check_id": {"type": "string", "description": "Check UUID"},
+                "started_at": {
+                    "type": "string",
+                    "description": "The outage's started_at, as what_happened gave it",
+                },
             },
-            "required": ["check_id"],
+            "required": ["check_id", "started_at"],
         },
     ),
     Tool(
@@ -258,8 +263,9 @@ async def handle_withdraw_outage_acknowledgement(
     arguments: dict[str, Any],
 ) -> list[TextContent]:
     check_id = validate_uuid(arguments.get("check_id"), "check_id")
+    data = parse_body(OutageAcknowledge, without(arguments, "check_id"))
     await OutageAcknowledgementCoreService.withdraw(
-        get_db(), principal().user.username, check_id
+        get_db(), principal().user.username, check_id, data.started_at
     )
     return json_response({"check_id": check_id, "acknowledgement": None})
 

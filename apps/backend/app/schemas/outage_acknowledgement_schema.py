@@ -11,13 +11,13 @@ OutageStart = Annotated[AwareDatetime, Field(ge=datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class OutageAcknowledge(BaseModel):
-    """Which outage of the check somebody is on."""
+    """Which outage of the check somebody is on, or nobody is any longer."""
 
     model_config = ConfigDict(extra="forbid")
 
     started_at: OutageStart = Field(
         description="The outage's started_at, as it was read: so that one which began "
-        "since is not acknowledged in its place"
+        "since is not taken for it"
     )
 
 

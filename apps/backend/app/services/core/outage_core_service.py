@@ -162,17 +162,17 @@ class OutageCoreService:
     async def were_going_on(
         db: AsyncSession, asked: Sequence[tuple[OutageSpan, datetime]]
     ) -> list[bool | None]:
-        """Whether each outage was going on at a moment before its known start: it is one
-        that began earlier than was looked, and at one of its agents no success came
-        between the two. None when no result of then is left to say. In the order
-        asked."""
+        """Whether each outage was going on at a moment before its known start: at one of
+        its agents no success came between the two. None when no result of then is left
+        to say. In the order asked."""
         of_agents = [
             (place, (span.check.id, agent_id, span.started_at))
             for place, (span, _) in enumerate(asked)
-            for agent_id, _ in span.earlier
+            # One not known to have begun earlier may only have no result before it.
+            for agent_id in [agent_id for agent_id, _ in span.earlier] or [None]
         ]
         if not of_agents:
-            return [False for _ in asked]
+            return []
         starts = await OutageHistoryCRUD.first_failures(
             db, [begun for _, begun in of_agents], min(moment for _, moment in asked)
         )

@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import re
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
+from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from app.core.datetime_utils import utc_now
+from app.db.database import AsyncSessionLocal
 from app.models.check_model import Check
 from app.models.enum_model import UserRole
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.schemas.auth_schema import CurrentUserDTO
 from app.schemas.insight_schema import WhatHappened
 from app.services.core.insight_core_service import InsightCoreService
-from app.services.views.outages_view_service import kept_lists
+from app.services.views.outages_view_service import OutagesViewService, kept_lists
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.outages import MINUTE, outage
 from fixtures.web_client import web_client_as
@@ -162,6 +167,91 @@ async def test_a_page_drawn_before_the_outage_was_over(db: AsyncSession) -> None
         pressed = await http.post(path, data=values, headers={"HX-Request": "true"})
     assert pressed.status_code == 409
     assert "is over" in pressed.headers["HX-Trigger"]
+
+
+async def test_nobody_is_on_a_page_drawn_before_the_next_outage(
+    db: AsyncSession,
+) -> None:
+    fleet = await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        pressed = await _press(http)
+        (back,) = re.findall(r'hx-delete="([^"]*)"', pressed.text)
+        now = utc_now()
+        db.add_all(
+            make_check_result(
+                check_id=fleet["down"].id,
+                agent_id=fleet["down"].agent_id,
+                timestamp=now - ago * timedelta(seconds=1),
+                success=ago == 10,
+            )
+            for ago in (10, 5)
+        )
+        await db.flush()
+        kept_lists.clear()
+        async with web_client_as(db, "editor") as other:
+            await _press(other)
+        stale = await http.delete(html.unescape(back), headers={"HX-Request": "true"})
+    assert stale.status_code == 409
+    assert "is over" in stale.headers["HX-Trigger"]
+    count = select(func.count()).select_from(OutageAcknowledgement)
+    assert (await db.execute(count)).scalar_one() == 2
+
+
+async def test_only_the_periods_it_offers_are_read(
+    db: AsyncSession, reads: list[UserRole]
+) -> None:
+    """Each period is a list of its own, and reading one is what costs."""
+    async with web_client_as(db, "viewer") as http:
+        said = [
+            (await http.get(path, params={"hours": hours})).status_code
+            for path in (PAGE, LIST)
+            for hours in (1, 23, 24, 72, 167, 168)
+        ]
+    assert said == [422, 422, 200, 200, 422, 200] * 2
+    assert len(reads) == 3
+
+
+async def test_one_that_waits_for_another_holds_no_connection(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawing, go = asyncio.Event(), asyncio.Event()
+
+    async def slow(*_: Any, **__: Any) -> WhatHappened:
+        drawing.set()
+        await go.wait()
+        raise RuntimeError("enough")
+
+    monkeypatch.setattr(InsightCoreService, "what_happened", slow)
+    viewer = CurrentUserDTO(
+        id=uuid4(),
+        username="ada",
+        role=UserRole.VIEWER,
+        is_active=True,
+        must_change_password=False,
+        created_at=utc_now(),
+    )
+    sessions = [AsyncSessionLocal() for _ in range(5)]
+    asked = []
+    try:
+        for session in sessions:
+            # One after another: they share the test's connection, whose savepoints nest.
+            asked.append(
+                asyncio.create_task(
+                    OutagesViewService.draw_list(
+                        session, MagicMock(), viewer, 24, lambda _: ""
+                    )
+                )
+            )
+            await asyncio.sleep(0.1)
+        assert drawing.is_set()
+        assert not any(task.done() for task in asked)
+        holding = [session.in_transaction() for session in sessions]
+    finally:
+        go.set()
+        await asyncio.gather(*asked, return_exceptions=True)
+        for session in reversed(sessions):
+            await session.close()
+    assert not any(holding[1:])
 
 
 async def test_pages_open_at_once_are_answered_by_one_reading(

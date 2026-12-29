@@ -31,11 +31,11 @@
                 <p class="text-xs text-dark-text-muted">since {{ outage.acknowledgement.acknowledged_at | format_datetime(include_date=true) }}</p>
                 {% if outage.is_ongoing %}
                 {{ link_btn(label='Nobody is', color='orange', hx_target='#outage-list', hx_swap='innerHTML',
-                            attrs={'hx-delete': outage.acknowledgement_url, 'aria-label': 'Say that nobody is on ' ~ outage.check_name}) }}
+                            attrs={'hx-delete': outage.withdraw_url, 'aria-label': 'Say that nobody is on ' ~ outage.check_name}) }}
                 {% endif %}
                 {% elif outage.is_ongoing %}
                 {% set hand_svg %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/hand-raised.svg" %}</span>{% endset %}
-                <form hx-post="{{ outage.acknowledgement_url }}" hx-target="#outage-list" hx-swap="innerHTML" class="inline">
+                <form hx-post="{{ outage.acknowledge_url }}" hx-target="#outage-list" hx-swap="innerHTML" class="inline">
                     <input type="hidden" name="started_at" value="{{ outage.started_at.isoformat() }}">
                     {{ text_btn(hand_svg, "I'm on it", style='secondary', size='sm', attrs={'aria-label': "I'm on it: " ~ outage.check_name}) }}
                 </form>

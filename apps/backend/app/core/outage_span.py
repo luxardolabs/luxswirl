@@ -44,6 +44,13 @@ class OutageSpan:
     def began_earlier(self) -> bool:
         return bool(self.earlier)
 
+    def holds(self, failed_at: datetime) -> bool:
+        """Whether a failure of the check was one of this outage's, whose agent may have
+        been deleted since with all that it reported."""
+        return self.started_at <= failed_at and (
+            self.until is None or failed_at <= self.until
+        )
+
     def join(self, run: OutageSpan) -> None:
         """Take in a run that began before this outage was over."""
         self.last_failed_at = max(self.last_failed_at, run.last_failed_at)

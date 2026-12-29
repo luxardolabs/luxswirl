@@ -1,6 +1,6 @@
 # Outages
 
-An outage is a check's failing results in a row, from the first failure to the next success. The checks that several agents run count as one: their failures that overlap are one outage. Any other check runs in one place at a time, so a success at any agent ends its outage, and one that goes on through a move to another agent is one. LuxSwirl works outages out from the results each time it is asked, so there is nothing to open or close.
+An outage is a check's failing results in a row, from the first failure to the next success. The checks that several agents run count as one: their failures that overlap are one outage. Any other check runs in one place at a time, so a success at any agent ends its outage, and one that goes on through a move to another agent is one. If several agents ran it then and one does now, the successes of an agent that ran it in turn with another end nothing for that other. LuxSwirl works outages out from the results each time it is asked, so there is nothing to open or close.
 
 **Access:** **Outages** in the sidebar, for everyone signed in.
 
@@ -16,9 +16,10 @@ ______________________________________________________________________
 
 ## "I'm on it"
 
-Choose **I'm on it** beside an outage that goes on, and everybody who opens the page sees your name and since when. Anyone signed in may, as anyone may snooze an alert. The first one to say so stays; **Nobody is** takes it back, whoever said it.
+Choose **I'm on it** beside an outage that goes on, and everybody who opens the page sees your name and since when. Anyone signed in may, as anyone may snooze an alert. The first one to say so stays; **Nobody is** takes it back, whoever said it. A page drawn before that outage ended changes nothing: it says that the outage is over.
 
 - **It is said of that outage alone.** Once the check has passed, the name stays with the outage in the list, and the check's next outage is nobody's until somebody takes it.
+- **It lasts as long as the outage does.** Results are dropped after the days set under **Settings**, and the name stays on an outage that goes on for longer.
 - **It holds nothing back.** Reminders and the recovery are sent as they would be. To stop them for a while, [snooze the alert](alerts.md#snooze) or open a [maintenance window](maintenance.md).
 
 An assistant does the same with `acknowledge_outage` and `withdraw_outage_acknowledgement`, and `what_happened` says who is on each outage.
@@ -35,14 +36,16 @@ It reads the outages of the last 7 days, or of as many as you ask for, up to 31.
 
 **What counts as a schedule**
 
-| Rule              | What it means                                                                                                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Enough repeats    | At least 4 outages at one time of the period, each in a period of its own. Two outages a day apart, or three, are not named                                                                                                            |
-| Close to the time | They begin within the check's own interval of each other, plus 2 minutes for a period of a few hours and up to 10 minutes for a day or longer. A check that runs every 5 minutes notices a failure that much later                     |
-| Still going on    | Since the first one, at most 3 periods in 10 passed without it. Of a daily one that never came on a Saturday or a Sunday, only the working days are counted (`missed` still counts its weekends). One that stopped soon does not count |
-| Not chance        | So many at one time would come to fewer than one in two thousand checks that fail as often at any of their runs. A flapping check is not named; one that also fails now and then is, with `other_outages` beside it                    |
+| Rule              | What it means                                                                                                                                                                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Enough repeats    | At least 4 outages at one time of the period, each in a period of its own. Two outages a day apart, or three, are not named                                                                                                                                                                                                                                  |
+| Close to the time | They begin within the check's own interval of each other, plus 2 minutes for a period of a few hours and up to 10 minutes for a day or longer. A check that runs every 5 minutes notices a failure that much later                                                                                                                                           |
+| Still going on    | Since the first one, at most 3 periods in 10 passed without it. Of a daily one that never came on a Saturday or a Sunday, only the working days are counted (`missed` still counts its weekends). One that stopped soon does not count                                                                                                                       |
+| Not chance        | So many at one time would come to fewer than one in two thousand checks that fail as often at any of their runs. How often a check fails is taken from the hours around that time where it fails more in those, so one that flaps at night or in office hours alone is not named either. One that also fails now and then is, with `other_outages` beside it |
 
-The periods looked for are 1, 2, 3, 4, 6, 8, 12 and 24 hours and a week, with up to six times in each, and then the outages' own usual gap when it is an hour or more, such as every 5 hours. A weekly schedule needs four weeks: ask for 31 days. So does one of a check that runs once an hour or less often: a week holds too few of its runs to tell a schedule with a miss or two from chance. A monthly one is not found, nor is a period under an hour, or one shorter than about eight times the check's interval.
+The periods looked for are 1, 2, 3, 4, 6, 8, 12 and 24 hours and a week, with up to six times in each, and then the outages' own usual gap when it is an hour or more, such as every 5 hours. A weekly schedule needs four weeks: ask for 31 days. So does one of a check that runs once an hour or less often: a week holds too few of its runs to tell a schedule with a miss or two from chance. Many other outages within about three hours of the time hide a schedule, a weekly one above all, since the two then look alike. The other way round, a check that flaps within the same three hours or less of each day may be named: its outages do begin at about one time.
+
+A monthly schedule is not found, nor is a period under an hour, or one shorter than about eight times the check's interval.
 
 **Whose clock.** Times are told by the time zone asked for (`time_zone`), else by the one set under **Settings**, and each answer names it. That clock is followed through a change to or from daylight saving time, so a job that runs at 02:30 local time stays one schedule. One that only UTC's clock keeps is told in UTC. A gap no clock keeps, such as every 5 hours, has no times of day.
 

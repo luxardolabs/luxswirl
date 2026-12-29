@@ -295,3 +295,8 @@ def public_status_content(context: dict[str, Any]) -> str:
     return templates.get_template("partials/status_page_public_content.html").render(
         context
     )
+
+
+def draw_outage_list(context: dict[str, Any]) -> str:
+    """The Outages page's list, which the page is drawn around and refreshed with."""
+    return templates.get_template("partials/outages/outage_list.html").render(context)

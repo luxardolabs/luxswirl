@@ -12628,7 +12628,7 @@
                 "type": "null"
               }
             ],
-            "description": "What kind of failure it is, as the agent named it; the set of kinds grows. `error_type` is its broad category"
+            "description": "What kind of failure it is, as the agent named it: the one to read. The set of kinds grows. Null when the agent named none (a browser check's script failed, or the agent is an older one): `error` says what there is"
           },
           "error_type": {
             "anyOf": [
@@ -15270,10 +15270,10 @@
       },
       "OutageAcknowledge": {
         "additionalProperties": false,
-        "description": "Which outage of the check somebody is on.",
+        "description": "Which outage of the check somebody is on, or nobody is any longer.",
         "properties": {
           "started_at": {
-            "description": "The outage's started_at, as it was read: so that one which began since is not acknowledged in its place",
+            "description": "The outage's started_at, as it was read: so that one which began since is not taken for it",
             "format": "date-time",
             "title": "Started At",
             "type": "string"
@@ -23971,7 +23971,7 @@
     },
     "/api/v1/admin/checks/{check_id}/outages/acknowledgement": {
       "delete": {
-        "description": "Say that nobody is on the outage of the check that goes on.",
+        "description": "Say that nobody is on the outage of the check that goes on, whoever said that\nthey were.",
         "operationId": "admin_withdraw_outage_acknowledgement_api_v1_admin_checks__check_id__outages_acknowledgement_delete",
         "parameters": [
           {
@@ -23981,6 +23981,18 @@
             "schema": {
               "format": "uuid",
               "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The outage's started_at, as it was read: so that one which began since is not taken for it",
+            "in": "query",
+            "name": "started_at",
+            "required": true,
+            "schema": {
+              "description": "The outage's started_at, as it was read: so that one which began since is not taken for it",
+              "format": "date-time",
+              "title": "Started At",
               "type": "string"
             }
           },

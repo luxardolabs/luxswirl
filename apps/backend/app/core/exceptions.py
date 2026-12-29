@@ -218,16 +218,16 @@ class MaintenanceWindowNotOpenException(LuxSwirlException):
 
 
 class OutageNotOngoingException(LuxSwirlException):
-    """Raised by acknowledging an outage that is over, or of which another has taken
-    the place since it was read."""
+    """Raised by acknowledging an outage, or taking that back, when it is over or
+    another has taken its place since it was read."""
 
     status_code = 409
     error_code = "OUTAGE_NOT_ONGOING"
 
     def __init__(self) -> None:
         super().__init__(
-            message="That outage is over, so nobody was put on it. Look again: the check "
-            "may be down anew"
+            message="That outage is over, so who is on it was not changed. Look again: the "
+            "check may be down anew"
         )
 
 

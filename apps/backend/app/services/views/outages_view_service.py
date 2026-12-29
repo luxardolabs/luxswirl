@@ -5,6 +5,7 @@ Outages view service - the page that lists the last days' outages, and who is on
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import Request
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.display_settings import current_display_settings
 from app.core.render_cache import RenderCache
+from app.db import end_request_transaction
 from app.models.enum_model import OutageState
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.insight_schema import MAX_OUTAGES, Outage
@@ -37,6 +39,19 @@ _BADGES = {
 }
 
 
+def offered_period(hours: int) -> int:
+    """`hours`, when the page offers it. Each period is a kept list of its own, so any
+    other would be read anew at each request.
+
+    Raises:
+        ValueError: It does not
+    """
+    offered = [each for each, _ in PERIODS]
+    if hours not in offered:
+        raise ValueError(f"must be one of {', '.join(map(str, offered))}")
+    return hours
+
+
 def _told(outage: Outage) -> str:
     """Whether anybody heard of it, in words."""
     if outage.told:
@@ -52,6 +67,8 @@ class OutagesViewService:
         def u(name: str) -> str:
             return str(request.url_for(name, check_id=outage.check_id).path)
 
+        taken_on = u("outages.acknowledgement")
+        began = urlencode({"hours": hours, "started_at": outage.started_at.isoformat()})
         label, variant = _BADGES[outage.state]
         return {
             "check_id": outage.check_id,
@@ -65,7 +82,8 @@ class OutagesViewService:
             "told": _told(outage),
             "acknowledgement": outage.acknowledgement,
             "detail_url": u("checks.show"),
-            "acknowledgement_url": f"{u('outages.acknowledgement')}?hours={hours}",
+            "acknowledge_url": f"{taken_on}?hours={hours}",
+            "withdraw_url": f"{taken_on}?{began}",
         }
 
     @staticmethod
@@ -83,6 +101,9 @@ class OutagesViewService:
         again every minute. So one is kept for LIST_SECONDS and given to everyone of the
         same role, who read the same: it holds nothing about who asks. One drawn before
         somebody said that they are on an outage is not given after it.
+
+        What the request has done is committed first: one that waits for another's
+        reading holds no connection meanwhile.
         """
 
         async def render() -> str:
@@ -115,6 +136,7 @@ class OutagesViewService:
             )
 
         taken_on = await OutageAcknowledgementCoreService.version(db)
+        await end_request_transaction(db)
         return await kept_lists.get(
             (current_user.role, hours, current_display_settings(), taken_on), render
         )
@@ -158,10 +180,10 @@ class OutagesViewService:
 
     @staticmethod
     async def withdraw(
-        db: AsyncSession, current_user: AuthedUser, check_id: UUID
+        db: AsyncSession, current_user: AuthedUser, check_id: UUID, started_at: datetime
     ) -> str:
         """Say that nobody is on it."""
         await OutageAcknowledgementCoreService.withdraw(
-            db, current_user.username, check_id
+            db, current_user.username, check_id, started_at
         )
         return "Nobody is on it now"

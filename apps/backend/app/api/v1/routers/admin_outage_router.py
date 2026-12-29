@@ -9,7 +9,7 @@ Any role's token may say so, as any may snooze an alert, and it needs what a sno
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import ApiUser, require_scope, require_scopes
@@ -70,11 +70,13 @@ async def admin_acknowledge_outage(
 async def admin_withdraw_outage_acknowledgement(
     request: Request,
     check_id: UUID,
+    outage: Annotated[OutageAcknowledge, Query()],
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
-    """Say that nobody is on the outage of the check that goes on."""
+    """Say that nobody is on the outage of the check that goes on, whoever said that
+    they were."""
     await OutageAcknowledgementCoreService.withdraw(
-        db, principal.user.username, check_id
+        db, principal.user.username, check_id, outage.started_at
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

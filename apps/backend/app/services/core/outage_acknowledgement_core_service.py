@@ -35,25 +35,52 @@ class OutageAcknowledgementCoreService:
         db: AsyncSession, spans: Mapping[UUID, Sequence[OutageSpan]]
     ) -> dict[int, list[OutageAcknowledgement]]:
         """The acknowledgements of each check's outages, newest outage first, by the
-        outage's `id()`, the first one given first."""
+        outage's `id()`, the one that counts first: the first one given."""
         found: dict[int, list[OutageAcknowledgement]] = defaultdict(list)
         older = []
         for given in await OutageAcknowledgementCRUD.list_of_checks(db, spans.keys()):
             of_check = spans[given.check_id]
-            span = next((s for s in of_check if s.started_at <= given.failed_at), None)
+            span = next((s for s in of_check if s.holds(given.failed_at)), None)
             if span is not None:
                 found[id(span)].append(given)
-            elif of_check:
+            elif of_check and given.failed_at < of_check[-1].started_at:
                 older.append((of_check[-1], given))
         # Of an outage known to have begun earlier than was looked, and not since when.
         same = await OutageCoreService.were_going_on(
             db, [(span, given.failed_at) for span, given in older]
         )
+        unsure: dict[int, list[OutageAcknowledgement]] = defaultdict(list)
         for (span, given), is_same in zip(older, same, strict=True):
             if is_same:
                 span.started_at = min(span.started_at, given.failed_at)
                 found[id(span)].append(given)
+            elif is_same is None:
+                unsure[id(span)].insert(0, given)
+        # The results of then are dropped by now, so nothing says that it is another's.
+        # Of several, the newest is the likeliest to be this one's.
+        for outage, of_outage in unsure.items():
+            found[outage] += of_outage
         return found
+
+    @staticmethod
+    async def _going_on(
+        db: AsyncSession, check_id: UUID, started_at: datetime
+    ) -> OutageSpan:
+        """The outage of the check that began at `started_at` and goes on.
+
+        Raises:
+            OutageNotOngoingException: It is over, or was another
+            CheckNotFoundException: The check is gone
+        """
+        await CheckCoreService.get_check_by_id(db, check_id)
+        span = await OutageCoreService.going_on(db, check_id, utc_now())
+        if span is None or started_at > span.last_failed_at:
+            raise OutageNotOngoingException()
+        if started_at < span.started_at:
+            (same,) = await OutageCoreService.were_going_on(db, [(span, started_at)])
+            if same is False:
+                raise OutageNotOngoingException()
+        return span
 
     @staticmethod
     async def of_outages(
@@ -88,14 +115,9 @@ class OutageAcknowledgementCoreService:
             CheckNotFoundException: The check is gone, or went meanwhile
             CheckBusyException: Another transaction is deleting the check
         """
-        await CheckCoreService.get_check_by_id(db, check_id)
-        span = await OutageCoreService.going_on(db, check_id, utc_now())
-        if span is None or started_at > span.last_failed_at:
-            raise OutageNotOngoingException()
-        if started_at < span.started_at:
-            (same,) = await OutageCoreService.were_going_on(db, [(span, started_at)])
-            if same is False:
-                raise OutageNotOngoingException()
+        span = await OutageAcknowledgementCoreService._going_on(
+            db, check_id, started_at
+        )
         given = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
         if given:
             return OutageAcknowledged.model_validate(given[id(span)][0])
@@ -118,13 +140,19 @@ class OutageAcknowledgementCoreService:
         return OutageAcknowledged.model_validate(made)
 
     @staticmethod
-    async def withdraw(db: AsyncSession, username: str, check_id: UUID) -> None:
-        """Say that nobody is on the outage of the check that goes on, whoever said that
-        they were; nothing to do when there is none."""
-        await CheckCoreService.get_check_by_id(db, check_id)
-        span = await OutageCoreService.going_on(db, check_id, utc_now())
-        if span is None:
-            return
+    async def withdraw(
+        db: AsyncSession, username: str, check_id: UUID, started_at: datetime
+    ) -> None:
+        """Say that nobody is on the outage of the check that began at `started_at` and
+        goes on, whoever said that they were; nothing to do when nobody did.
+
+        Raises:
+            OutageNotOngoingException: It is over, or was another
+            CheckNotFoundException: The check is gone
+        """
+        span = await OutageAcknowledgementCoreService._going_on(
+            db, check_id, started_at
+        )
         found = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
         given = found.get(id(span), [])
         if not given:
