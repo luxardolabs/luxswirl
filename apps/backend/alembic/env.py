@@ -14,6 +14,10 @@ from app.db.migration_locks import upgrade_with_short_locks
 # The package, not base_model: importing app.models registers every table on
 # Base.metadata, which autogenerate compares against.
 from app.models import Base
+from app.services.core.database_role_core_service import (
+    DatabaseRoleCoreService,
+    DatabaseRoleRefusedError,
+)
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -84,8 +88,28 @@ def get_url() -> str:
     the two are indistinguishable through the Config and no expression can
     prefer the caller — so a bare `alembic upgrade head` still falls through to
     settings. Enforced by repo.alembic_env_honors_caller_url.
+
+    Of the settings, the server's own role comes before the database's superuser:
+    what a migration makes is then the server's.
     """
-    return config.get_main_option("sqlalchemy.url") or settings.database.url
+    return (
+        config.get_main_option("sqlalchemy.url")
+        or settings.database.app_url
+        or settings.database.url
+    )
+
+
+async def prepare_role() -> None:
+    """Make the server's own role, as the database's superuser, where the settings have
+    both addresses and no caller chose one (compose.yml, luxswirl_migrate)."""
+    superuser, app = settings.database.url, settings.database.app_url
+    if config.get_main_option("sqlalchemy.url") or not app or app == superuser:
+        return
+    try:
+        await DatabaseRoleCoreService.prepare(superuser, app)
+    except DatabaseRoleRefusedError as refused:
+        # Which alembic prints as it is, with no traceback, and exits.
+        raise CommandError(f"the database was not migrated: {refused}") from refused
 
 
 def run_migrations_offline() -> None:
@@ -157,6 +181,7 @@ def _refuse_several_steps() -> None:
 async def run_async_migrations() -> None:
     """Build a fresh async engine and run migrations against it."""
     _refuse_several_steps()
+    await prepare_role()
     configuration = config.get_section(config.config_ini_section) or {}
     # get_url() consults the Config first, so this assignment re-states the
     # caller's own value rather than overriding it.

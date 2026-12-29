@@ -185,7 +185,7 @@ services:
     logging: *logging
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?run ./setup.sh or set TAG in the env file}
     scale: 0
-    command: ["python", "-m", "app.migrate"]
+    command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
     environment:
       DATABASE__APP_URL: "${DATABASE__APP_URL:-}"
     env_file:

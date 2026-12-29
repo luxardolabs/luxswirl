@@ -1,7 +1,7 @@
 """The role the server signs in to its database as, which is no superuser.
 
 `DATABASE__URL` is the database's superuser in an install made with setup.sh. With
-`DATABASE__APP_URL` the server gets a role of its own (`python -m app.migrate`, before each
+`DATABASE__APP_URL` the server gets a role of its own (`alembic/env.py`, before each
 release's migrations): it owns LuxSwirl's tables, so everything the server does goes on
 working, and a statement that somebody smuggled into it can neither run a program nor read
 a file on the database's machine, nor touch another database or role there.

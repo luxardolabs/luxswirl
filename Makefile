@@ -40,11 +40,13 @@ agent_BUILD_CONTEXT   ?= .
 # The deploy waits this long for every HEALTHCHECK.
 DEV_WAIT_TIMEOUT      ?= 180
 # Migrations run once per deploy, in a throwaway container of the new server image,
-# before anything restarts on it (no start migrates): compose.yml's luxswirl_migrate, which
-# also makes the server's database role where the env file names one (DATABASE__APP_URL).
-DEV_MIGRATE           := python -m app.migrate
+# before anything restarts on it (no start migrates). alembic.ini sits in the backend
+# component, not at the repo-root build context, so the command names it. compose.yml's
+# luxswirl_migrate also makes the server's database role, where the env file names one
+# (DATABASE__APP_URL).
+DEV_MIGRATE           := alembic -c /app/alembic.ini upgrade head
 DEV_MIGRATE_SERVICE   := luxswirl_migrate
-PROD_MIGRATE          := python -m app.migrate
+PROD_MIGRATE          := alembic -c /app/alembic.ini upgrade head
 PROD_MIGRATE_SERVICE  := luxswirl_migrate
 # The tracked files prod-sync sends beside compose.yml: the ones a prod service bind-mounts, and
 # backup.sh, which the node's cron runs every night.

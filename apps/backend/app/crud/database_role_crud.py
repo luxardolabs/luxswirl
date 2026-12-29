@@ -122,7 +122,9 @@ class DatabaseRoleCRUD:
         # swallowed-exceptions: the Database Health page alone goes without, and says so.
         except DBAPIError as error:
             logger.warning(
-                "pg_stat_statements was not created", extra={"error": str(error.orig)}
+                "pg_stat_statements was not created",
+                exc_info=True,
+                extra={"error_type": type(error).__name__},
             )
 
     @staticmethod

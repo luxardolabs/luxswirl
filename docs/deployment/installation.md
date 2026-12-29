@@ -401,7 +401,7 @@ cd /opt/luxswirl/apps/backend
 PYTHONPATH=. python -m alembic upgrade head
 ```
 
-The `luxswirl` role of Step 2 is no superuser, so this server needs no `DATABASE__APP_URL`. Where yours is one, see [The server's database role](server.md#the-servers-database-role): `PYTHONPATH=. python -m app.migrate`, given both addresses, takes the place of the last command, and the server's own `.env` then holds the new role's address alone, as `DATABASE__URL`.
+The `luxswirl` role of Step 2 is no superuser, so this server needs no `DATABASE__APP_URL`. Where yours is one, see [The server's database role](server.md#the-servers-database-role): give the last command both addresses, and it makes the role before it migrates. The server's own `.env` then holds the new role's address alone, as `DATABASE__URL`.
 
 ### Step 7: Create systemd Services
 

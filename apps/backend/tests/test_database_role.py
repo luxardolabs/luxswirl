@@ -1,4 +1,4 @@
-"""The server's own database role, which is no superuser: made by `python -m app.migrate`,
+"""The server's own database role, which is no superuser: made by `alembic upgrade`,
 the owner of LuxSwirl's tables, able to do all that the server does and nothing on the
 database's machine."""
 
@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from app import migrate
+from alembic import command
+from alembic.config import Config
+from alembic.util import CommandError
 from app.core.config import settings
 from app.crud.database_maintenance_crud import MAINTAINED_TABLES
 from app.crud.statement_stats_crud import StatementStatsCRUD
@@ -33,7 +35,9 @@ from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import make_url, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
     AsyncSession,
+    async_engine_from_config,
     async_sessionmaker,
     create_async_engine,
 )
@@ -445,21 +449,38 @@ async def test_an_address_in_another_place_hands_nothing_over(
         await _as_owner(f'DROP SCHEMA "{ROLE}"')
 
 
-@pytest.fixture
-def _given(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _upgrade(monkeypatch: pytest.MonkeyPatch, app_url: str) -> None:
+    """`alembic upgrade head` as a deploy runs it, with both addresses in the settings."""
     monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
-    yield
+    monkeypatch.setattr(settings.database, "app_url", app_url)
+    command.upgrade(Config("alembic.ini"), "head")
 
 
-def test_migrate_makes_the_role_and_migrates_as_it(
-    _given: None, real_commits: None, monkeypatch: pytest.MonkeyPatch
+async def _role_and_owner() -> tuple[bool, str]:
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        there = await db.scalar(
+            text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :r)"),
+            {"r": ROLE},
+        )
+        return bool(there), dict((await db.execute(OWNERS)).all())["checks"]
+
+
+def test_the_migrations_make_the_role_and_run_as_it(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ran: list[str] = []
-    monkeypatch.setattr(settings.database, "app_url", APP_URL)
-    monkeypatch.setattr(migrate, "upgrade", ran.append)
+    """As it: a table that a migration makes would be the role's."""
+    signed_in: list[str | None] = []
+    made = async_engine_from_config
+
+    def noted(configuration: dict[str, str], **options: object) -> AsyncEngine:
+        signed_in.append(make_url(configuration["sqlalchemy.url"]).username)
+        return made(configuration, **options)
+
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.async_engine_from_config", noted)
+    _upgrade(monkeypatch, APP_URL)
     try:
-        assert migrate.main() == 0
-        assert ran == [APP_URL]
+        assert asyncio.run(_role_and_owner()) == (True, ROLE)
+        assert signed_in == [ROLE]
     finally:
         asyncio.run(
             _as_owner(
@@ -471,24 +492,20 @@ def test_migrate_makes_the_role_and_migrates_as_it(
 
 
 @pytest.mark.parametrize("app_url", ["", WORKER_DATABASE_URL], ids=["none", "same"])
-def test_migrate_with_one_address_migrates_as_before(
-    _given: None, monkeypatch: pytest.MonkeyPatch, app_url: str
+def test_with_one_address_the_migrations_run_as_before(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch, app_url: str
 ) -> None:
-    ran: list[str] = []
-    monkeypatch.setattr(settings.database, "app_url", app_url)
-    monkeypatch.setattr(migrate, "upgrade", ran.append)
-    assert migrate.main() == 0
-    assert ran == [WORKER_DATABASE_URL]
+    before = asyncio.run(_role_and_owner())
+    _upgrade(monkeypatch, app_url)
+    assert asyncio.run(_role_and_owner()) == before
+    assert before[0] is False
 
 
-def test_migrate_says_why_it_refused_and_migrates_nothing(
-    _given: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_a_refused_address_stops_the_migrations_and_says_why(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ran: list[str] = []
-    monkeypatch.setattr(settings.database, "app_url", _with(username="pg_monitor"))
-    monkeypatch.setattr(migrate, "upgrade", ran.append)
-    assert migrate.main() == 1
-    assert ran == []
-    said = capsys.readouterr().err
-    assert said.startswith("The database was not migrated: DATABASE__APP_URL names no")
-    assert "Pl4nted" not in said
+    before = asyncio.run(_role_and_owner())
+    with pytest.raises(CommandError, match="was not migrated: .*names no") as refused:
+        _upgrade(monkeypatch, _with(username="pg_monitor"))
+    assert "Pl4nted" not in str(refused.value)
+    assert asyncio.run(_role_and_owner()) == before

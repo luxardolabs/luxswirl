@@ -807,7 +807,7 @@ role)
   # As `make prod-deploy` does: the migrations in their service, then the stack, and no setup.sh.
   deploy() {
     sed -i "s/^TAG=.*/${as_new[2]}/" .env
-    new docker compose run --rm --no-deps -T luxswirl_migrate python -m app.migrate > "$work/deploy.log" 2>&1 </dev/null || return 1
+    new docker compose run --rm --no-deps -T luxswirl_migrate alembic -c /app/alembic.ini upgrade head > "$work/deploy.log" 2>&1 </dev/null || return 1
     new docker compose up -d --wait --wait-timeout 180 >> "$work/deploy.log" 2>&1 && docker compose restart nginx 2>/dev/null
   }
 

@@ -29,7 +29,7 @@ class DatabaseSettings(BaseSettings):
     app_url: str = Field(
         default="",
         description="The address the server signs in at, where DATABASE__URL is the "
-        "database's superuser: `python -m app.migrate` makes its role. compose.yml "
+        "database's superuser: `alembic upgrade` makes its role. compose.yml "
         "gives the server this one as its DATABASE__URL",
     )
     echo: bool = Field(default=False, description="Echo SQL statements")
