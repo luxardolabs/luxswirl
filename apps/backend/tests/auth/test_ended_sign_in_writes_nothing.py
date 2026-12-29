@@ -45,7 +45,9 @@ def signed_in_only(monkeypatch: pytest.MonkeyPatch) -> object:
     monkeypatch.setattr(settings.security, "auth_enabled", True)
     # As the defaults have it, whatever an earlier test left in memory.
     monkeypatch.setattr(
-        display_settings, "_current", display_settings.DisplaySettings(time_format="24h")
+        display_settings,
+        "_current",
+        display_settings.DisplaySettings(time_format="24h"),
     )
     limiter.reset()
     yield
