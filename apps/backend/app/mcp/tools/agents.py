@@ -23,8 +23,9 @@ from app.mcp.tools._base import (
     without,
 )
 from app.mcp.tools._changes import changes_arg
-from app.mcp.validators import parse_body, validate_uuid
+from app.mcp.validators import parse_body, validate_int_range, validate_uuid
 from app.schemas.admin_agent_schema import AdminAgentReason, AdminAgentUpdate
+from app.schemas.agent_run_schema import RUNS_KEPT
 from app.services.core.admin_agent_core_service import (
     AdminAgentCoreService,
     AgentAction,
@@ -77,6 +78,29 @@ TOOLS: list[Tool] = [
         name="get_agent",
         description="One agent: its status, approval, last heartbeat and self-metrics.",
         inputSchema=_ONE_AGENT,
+    ),
+    Tool(
+        name="get_agent_runs",
+        description=(
+            "When an agent ran and how each run ended: `stopped` (it said that it was "
+            "stopping), `silent` (it did not: killed, or its host or network down) or "
+            "`unknown` (it was paused, disabled or archived meanwhile), newest first, "
+            "with its average uptime and the share of runs that stopped cleanly."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                **_AGENT_ID,
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": RUNS_KEPT,
+                    "default": 50,
+                    "description": "How many runs to list; the figures are of all kept",
+                },
+            },
+            "required": ["agent_id"],
+        },
     ),
     Tool(
         name="update_agent",
@@ -229,6 +253,23 @@ async def handle_get_agent(arguments: dict[str, Any]) -> list[TextContent]:
     )
 
 
+async def handle_get_agent_runs(arguments: dict[str, Any]) -> list[TextContent]:
+    agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
+    return json_response(
+        await AdminAgentCoreService.get_runs(
+            get_db(),
+            agent_id,
+            limit=validate_int_range(
+                arguments.get("limit"),
+                "limit",
+                default=50,
+                minimum=1,
+                maximum=RUNS_KEPT,
+            ),
+        )
+    )
+
+
 async def handle_update_agent(arguments: dict[str, Any]) -> list[TextContent]:
     agent_id = validate_uuid(arguments.get("agent_id"), "agent_id")
     data = changes_arg(AdminAgentUpdate, arguments)
@@ -334,6 +375,7 @@ async def handle_revoke_agent_key(arguments: dict[str, Any]) -> list[TextContent
 HANDLERS = {
     "list_agents": handle_list_agents,
     "get_agent": handle_get_agent,
+    "get_agent_runs": handle_get_agent_runs,
     "update_agent": handle_update_agent,
     "approve_agent": handle_approve_agent,
     "reject_agent": handle_reject_agent,

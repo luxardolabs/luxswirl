@@ -48,6 +48,7 @@ from app.services.core._agent_heartbeat import (
     end_lost_runs,
     heartbeat_metric,
     is_from_a_stopped_run,
+    record_run,
     show_heartbeat,
 )
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
@@ -681,6 +682,7 @@ class AgentCoreService:
 
         received_at = utc_now()
         await end_lost_runs(db, agent, heartbeat, received_at)
+        await record_run(db, agent, heartbeat, received_at)
         apply_heartbeat(agent, heartbeat, received_at)
         await AgentCRUD.save_agent(db, agent)
 

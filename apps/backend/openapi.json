@@ -7491,6 +7491,128 @@
         "title": "AgentResponse",
         "type": "object"
       },
+      "AgentRunHistory": {
+        "description": "An agent's runs, newest first, and what all those kept say of it.",
+        "example": {},
+        "properties": {
+          "average_uptime_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long those runs lasted, on average; null with none",
+            "title": "Average Uptime Seconds"
+          },
+          "clean_stop_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Clean stops, of the runs that ended and are known to have stopped or gone silent; null with none",
+            "title": "Clean Stop Percent"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunResponse"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "runs_kept": {
+            "description": "How many runs are kept, 200 at most: the figures are of them",
+            "title": "Runs Kept",
+            "type": "integer"
+          },
+          "stopped_cleanly": {
+            "description": "Runs that ended with a word of it",
+            "title": "Stopped Cleanly",
+            "type": "integer"
+          },
+          "went_silent": {
+            "description": "Runs that ended without one",
+            "title": "Went Silent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "runs_kept",
+          "stopped_cleanly",
+          "went_silent",
+          "clean_stop_percent",
+          "average_uptime_seconds"
+        ],
+        "title": "AgentRunHistory",
+        "type": "object"
+      },
+      "AgentRunResponse": {
+        "description": "One run of an agent.",
+        "example": {},
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it said that it was stopping, else when it was last heard from; null while it runs",
+            "title": "Ended At"
+          },
+          "run_id": {
+            "description": "The run's id, the agent's `agent_run_id`",
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "When the agent started",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AgentRunState",
+            "description": "running; stopped: the agent said that it was stopping; silent: it did not (killed, or its host or its network went down); unknown: the server was refusing its heartbeats (paused, disabled, archived, its key revoked)"
+          },
+          "uptime_seconds": {
+            "description": "From its start to its end, or to now while it runs",
+            "title": "Uptime Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "started_at",
+          "state",
+          "ended_at",
+          "uptime_seconds"
+        ],
+        "title": "AgentRunResponse",
+        "type": "object"
+      },
+      "AgentRunState": {
+        "description": "One run of an agent, from its start: whether it still runs, or how it ended.",
+        "enum": [
+          "running",
+          "stopped",
+          "silent",
+          "unknown"
+        ],
+        "title": "AgentRunState",
+        "type": "string"
+      },
       "AgentSecret": {
         "description": "A stored secret as the agent that runs a check is given it: its value and where\nthat may go, or why it is withheld.",
         "example": {},
@@ -11167,6 +11289,18 @@
           "data"
         ],
         "title": "DataResponse[AgentResponse]",
+        "type": "object"
+      },
+      "DataResponse_AgentRunHistory_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AgentRunHistory"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[AgentRunHistory]",
         "type": "object"
       },
       "DataResponse_AlertCheckSnooze_": {
@@ -18739,6 +18873,88 @@
           }
         },
         "summary": "Admin Resume Agent",
+        "tags": [
+          "Admin API: Agents"
+        ]
+      }
+    },
+    "/api/v1/admin/agents/{agent_id}/runs": {
+      "get": {
+        "description": "When the agent ran and how each run ended: stopped cleanly, or went silent.\n\n`runs` holds its newest `limit`; the counts, the average uptime and the share of\nclean stops are of every run kept, the newest 200.",
+        "operationId": "admin_get_agent_runs_api_v1_admin_agents__agent_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_AgentRunHistory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Agent Runs",
         "tags": [
           "Admin API: Agents"
         ]

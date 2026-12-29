@@ -455,6 +455,18 @@ class PlatformProblemKind(StrEnum):
     ALERTING_STUCK = "alerting_stuck"
 
 
+class AgentRunState(StrEnum):
+    """One run of an agent, from its start: whether it still runs, or how it ended."""
+
+    RUNNING = "running"
+    # It said that it was stopping.
+    STOPPED = "stopped"
+    # It said nothing: killed, or its host or its way to the server went down.
+    SILENT = "silent"
+    # Nobody knows: the server was refusing its heartbeats when it ended.
+    UNKNOWN = "unknown"
+
+
 class StarterAlert(StrEnum):
     """An alert an install should have (`core/starter_alerts.py`). Not stored."""
 

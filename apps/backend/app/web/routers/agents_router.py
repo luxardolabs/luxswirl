@@ -21,6 +21,7 @@ from app.core.query_params import PerPageFilter, SearchFilter
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.base_schema import StorableText
+from app.services.views.agent_run_view_service import AgentRunViewService
 from app.services.views.agents_view_service import AgentsViewService
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
 from app.shared.logger import get_logger
@@ -105,6 +106,29 @@ async def agent_edit_form(
         )
     except HTTPException:
         raise
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.get(
+    "/agents/{agent_id}/runs",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="agents.runs",
+)
+async def agent_runs_panel(
+    agent_id: UUID,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    current_user: CurrentUserWeb,
+) -> HTMLResponse:
+    """The agent's runs and how each ended, for the side panel."""
+    return templates.TemplateResponse(
+        request,
+        "partials/panels/agents/agent_runs_panel.html",
+        await AgentRunViewService.build_runs_context(
+            db, request, current_user, agent_id
+        ),
+    )
 
 
 # ---- Mutations ----------------------------------------------------------

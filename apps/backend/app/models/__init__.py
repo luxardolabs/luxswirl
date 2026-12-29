@@ -6,6 +6,7 @@ from app.db.soft_delete import SoftDeleteMixin
 from app.models.accepted_finding_model import AcceptedFinding
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
+from app.models.agent_run_model import AgentRun
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_decision_model import (
     AgentBacklog,
@@ -78,6 +79,7 @@ __all__ = [
     "CheckRun",
     "Heartbeat",
     "AgentMetric",
+    "AgentRun",
     "StatusPage",
     "NotificationProvider",
     "Alert",

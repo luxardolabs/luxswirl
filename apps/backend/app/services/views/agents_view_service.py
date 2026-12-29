@@ -81,6 +81,7 @@ def build_agent_urls(request: Request, agent_id: UUID) -> AgentUrls:
     return AgentUrls(
         force_reload=u("agents.force_reload"),
         edit_form=u("agents.edit"),
+        runs=u("agents.runs"),
         import_export_form=u("agent_checks.transfer_form"),
         view_checks=f"{request.url_for('dashboard.index').path}?agent_id={agent_id}",
         key_management_panel=u("agent_keys.show"),

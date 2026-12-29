@@ -25,6 +25,7 @@ from app.schemas.admin_agent_schema import (
     AgentPage,
 )
 from app.schemas.admin_page_schema import MAX_PAGE
+from app.schemas.agent_run_schema import RUNS_KEPT, AgentRunHistory
 from app.schemas.agent_schema import AgentResponse
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
@@ -79,6 +80,29 @@ async def admin_get_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
     return DataResponse(data=await AdminAgentCoreService.get_agent(db, agent_id))
+
+
+@router.get(
+    "/{agent_id}/runs",
+    response_model=DataResponse[AgentRunHistory],
+    name="api.admin.agents.runs",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_get_agent_runs(
+    request: Request,
+    agent_id: UUID,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    limit: Annotated[int, Query(ge=1, le=RUNS_KEPT)] = 50,
+) -> DataResponse[AgentRunHistory]:
+    """When the agent ran and how each run ended: stopped cleanly, or went silent.
+
+    `runs` holds its newest `limit`; the counts, the average uptime and the share of
+    clean stops are of every run kept, the newest 200.
+    """
+    return DataResponse(
+        data=await AdminAgentCoreService.get_runs(db, agent_id, limit=limit)
+    )
 
 
 @router.patch(

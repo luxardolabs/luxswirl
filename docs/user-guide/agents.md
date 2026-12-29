@@ -99,6 +99,7 @@ Shows all approved agents, paginated, with rich performance metrics. Four contro
 | **Edit**            | Opens a panel to edit the agent name, tags, heartbeat interval, check-sync interval, and custom metadata (JSON); no restart required                                                    |
 | **Import / Export** | Bulk check management — export all of this agent's checks as JSON, or import JSON to bulk-create checks (handy for cloning config across agents). See [Import/Export](import-export.md) |
 | **View Checks**     | Navigates to the Dashboard filtered to this agent                                                                                                                                       |
+| **Runs**            | Opens the history of the agent's runs: when it ran, and whether each run stopped cleanly or went silent ([Runs](#runs))                                                                 |
 
 In the **Edit** panel, an empty setting runs at the default shown beside it. Emptying one clears the agent's own value: at the next heartbeat the heartbeat and check-sync intervals return to the server's default, and the reporter, performance and log settings to the value the agent started with. Removing the last tag leaves the agent with none, and it stops running the checks that tag selected. A name, once given, can be changed but not emptied.
 
@@ -119,6 +120,21 @@ A **clock N min fast** badge means the agent's clock runs ahead of the server's:
 The badge changes only when the clock moves from one of these states to another, and N is the lead when it did, so a clock that drifts from 2 to 4 minutes fast still reads 2; hovering over the badge shows the lead in seconds and when it was recorded. Each state is left only well inside its line: the red badge turns amber once the clock is back within 4.5 minutes, and the amber badge clears once it is back within 30 seconds, so a clock hovering near a minute or near five minutes fast does not make it flicker. The red clock badge says results "may be" lost because the server refuses them one by one: only a result stamped more than five minutes ahead of the server's clock is refused, so a clock that has dropped back between 4.5 and 5 minutes fast, or the older results in a batch, are still stored. A slow clock is not flagged: the badge only shows a clock that runs ahead. The admin API's agent carries the same two values as `clock_ahead_seconds` and `clock_ahead_at`.
 
 A red **N results lost (stamped ahead) since <time>** badge counts the results the server has refused from this agent because they were stamped more than five minutes ahead of its clock, whatever the agent's clock says now: results the agent held while it could not reach the server, stamped while its clock ran further ahead, are lost even if the clock has since been corrected. Each lost result is counted once, so a report the agent sends again after a lost answer adds nothing. The count covers one episode: <time> is the first loss after a day with none, and a loss more than a day after the last starts the count again from it, so an old loss never inflates a new one. The badge shows while the last loss is within 24 hours, and hovering over it shows when that was; the agent's next report does not clear it. The admin API's agent carries the count and its times as `future_refused_count`, `future_refused_since` and `last_future_refusal_at`.
+
+### Runs
+
+**Runs** on an agent's card, for every role, opens the history of its runs: a timeline of the last 30 days, how long the agent runs on average, the share of its runs that stopped cleanly, and its newest runs with the start, end and uptime of each.
+
+| How a run ended     | Means                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **Running**         | The agent is in it now                                                                                                            |
+| **Stopped cleanly** | The agent said that it was stopping, and the server heard it                                                                      |
+| **Went silent**     | It did not: it was killed, its host or its network went down, or the server was down as it stopped. The end is its last heartbeat |
+| **Not known**       | The agent was paused, disabled, archived or rejected, or its key revoked, so the server refused what it would have said           |
+
+A run is one process of the agent: a restart begins another. One that went silent and is heard again, as after a network outage, goes on as the same run. The average and the share count the runs that ended, but not those whose end is not known.
+
+The history begins with the run each agent is in when the server is upgraded to a release that keeps it. The newest 200 runs of each agent are kept, and go with the agent when it is deleted. The admin API gives them at `GET /api/v1/admin/agents/{id}/runs`, and the MCP tool is `get_agent_runs`.
 
 ### Agent changes that affect a synthetic check
 

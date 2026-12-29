@@ -21,10 +21,12 @@ from app.schemas.admin_agent_schema import (
     AgentKey,
     AgentPage,
 )
+from app.schemas.agent_run_schema import AgentRunHistory
 from app.schemas.agent_schema import AgentResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_run_core_service import AgentRunCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 
 type AgentAction = Literal[
@@ -70,6 +72,13 @@ class AdminAgentCoreService:
     @staticmethod
     async def get_agent(db: AsyncSession, agent_id: UUID) -> AgentResponse:
         return await AgentCoreService.get_agent(db, agent_id)
+
+    @staticmethod
+    async def get_runs(
+        db: AsyncSession, agent_id: UUID, *, limit: int
+    ) -> AgentRunHistory:
+        """The agent's runs, its newest `limit`, and what all those kept say."""
+        return await AgentRunCoreService.history(db, agent_id, limit=limit)
 
     @staticmethod
     async def update_agent(

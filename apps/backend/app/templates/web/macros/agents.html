@@ -76,6 +76,8 @@
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            {% set runs_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>{% endset %}
+            {{ text_btn(runs_svg, 'Runs', style='secondary', size='sm', hx_get=item.urls.runs, hx_target='#panel-container', hx_swap='innerHTML', extra_attrs='title="When it ran, and how each run ended"') }}
             {% if can_edit %}
             {{ btn_refresh(label='Reload', size='sm', hx_post=item.urls.force_reload, extra_attrs='hx-swap="none" hx-on::after-request="if(event.detail.successful) { htmx.trigger(\'#main-content\', \'refresh\'); showToast(\'Config reload triggered\', \'success\'); }" title="Force agent to reload checks"') }}
             {{ btn_edit_text(hx_get=item.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}

@@ -580,6 +580,7 @@ class AgentUrls:
 
     force_reload: str
     edit_form: str
+    runs: str
     import_export_form: str
     view_checks: str
     key_management_panel: str

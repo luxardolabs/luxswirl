@@ -4,10 +4,12 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.agent_run_crud import AgentRunCRUD
 from app.crud.check_run_crud import CheckRunCRUD
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
-from app.models.enum_model import AgentApprovalStatus, AgentStatus
+from app.models.enum_model import AgentApprovalStatus, AgentRunState, AgentStatus
+from app.schemas.agent_run_schema import RUNS_KEPT
 from app.schemas.agent_schema import AgentHeartbeat
 from app.schemas.base_schema import storable_tags
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
@@ -43,6 +45,53 @@ _UPTIME_LAG = timedelta(seconds=10)
 _LONGEST_UPTIME = 10**9
 
 
+def _began(heartbeat: AgentHeartbeat, received_at: datetime) -> datetime:
+    """When the process that sent `heartbeat` started, by the server's clock."""
+    up = min(heartbeat.uptime_seconds or 0, _LONGEST_UPTIME)
+    return received_at - timedelta(seconds=up)
+
+
+async def record_run(
+    db: AsyncSession, agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
+) -> None:
+    """Keep the agent's history of runs: the start of one in the first heartbeat that
+    names it, and its end when it says that it is stopping or when another begins.
+    Any other heartbeat runs no statement. Called before the heartbeat is applied, with
+    the agent's row held.
+
+    An agent from before a heartbeat named its run names it only as it stops, so each
+    of its runs is recorded then."""
+    run_id = heartbeat.agent_run_id
+    another = (str(run_id) if run_id else None) != agent.agent_run_id
+    if not another and not heartbeat.is_shutdown:
+        return
+    if another:
+        # Held out since it was last heard: whether it stopped cleanly then, nobody
+        # was told.
+        held_since = (
+            agent.status_changed_at is not None
+            and agent.status_changed_at > agent.last_seen
+        )
+        await AgentRunCRUD.end_running(
+            db,
+            agent.id,
+            AgentRunState.UNKNOWN if held_since else AgentRunState.SILENT,
+            agent.last_seen,
+        )
+    if run_id is None:
+        return
+    await AgentRunCRUD.record(
+        db,
+        agent_id=agent.id,
+        run_id=run_id,
+        started_at=_began(heartbeat, received_at),
+        stopped_at=received_at if heartbeat.is_shutdown else None,
+        now=received_at,
+    )
+    if another:
+        await AgentRunCRUD.keep_newest(db, agent.id, RUNS_KEPT)
+
+
 async def end_lost_runs(
     db: AsyncSession, agent: Agent, heartbeat: AgentHeartbeat, received_at: datetime
 ) -> None:
@@ -57,12 +106,10 @@ async def end_lost_runs(
         or heartbeat.uptime_seconds is None
     ):
         return
-    up = min(heartbeat.uptime_seconds, _LONGEST_UPTIME)
-    began = received_at - timedelta(seconds=up) - _UPTIME_LAG
     await CheckRunCRUD.fail_begun_before(
         db,
         agent.id,
-        began,
+        _began(heartbeat, received_at) - _UPTIME_LAG,
         received_at,
         "The agent restarted before it answered the run",
     )
@@ -85,8 +132,8 @@ def apply_heartbeat(
     # id. last_seen is when the server heard from the agent, not the time
     # the agent claims to have sent it.
     agent.last_seen = received_at
-    if heartbeat.agent_run_id:
-        agent.agent_run_id = str(heartbeat.agent_run_id)
+    # None from an agent that does not name its run: which it is, is not known.
+    agent.agent_run_id = str(heartbeat.agent_run_id) if heartbeat.agent_run_id else None
 
     # Update agent fields from heartbeat
     if heartbeat.hostname:
