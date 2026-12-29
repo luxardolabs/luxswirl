@@ -2,6 +2,7 @@
 CheckResult CRUD - database queries for check result operations.
 """
 
+from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
@@ -207,6 +208,23 @@ class CheckResultCRUD:
             result = await db.execute(stmt)
             inserted.extend(result.scalars().all())
         return inserted
+
+    @staticmethod
+    async def runs_of_ids(
+        db: AsyncSession, ids: list[UUID], since: datetime, until: datetime
+    ) -> dict[UUID, set[tuple[UUID, datetime]]]:
+        """The (check, timestamp) stored under each of `ids` between two moments, which
+        bound how much of the table is read."""
+        found: defaultdict[UUID, set[tuple[UUID, datetime]]] = defaultdict(set)
+        rows = await db.execute(
+            select(CheckResult.id, CheckResult.check_id, CheckResult.timestamp).where(
+                CheckResult.id == any_(literal(ids, ARRAY(PG_UUID(as_uuid=True)))),
+                CheckResult.timestamp.between(since, until),
+            )
+        )
+        for result_id, check_id, timestamp in rows:
+            found[result_id].add((check_id, timestamp))
+        return found
 
     @staticmethod
     async def get_latest_results_for_agent_with_check(

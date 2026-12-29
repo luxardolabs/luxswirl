@@ -59,7 +59,8 @@ class CheckResult(Base):
     )
 
     # Primary key (composite with timestamp for TimescaleDB partitioning)
-    # Separate unique index on id allows foreign keys to reference just id
+    # The agent chooses the id, so the id alone is not unique: a report's result whose
+    # id another result has is refused (CheckResultCoreService._reused_ids)
     id: Mapped[UUID] = mapped_column(
         Uuid,
         primary_key=True,

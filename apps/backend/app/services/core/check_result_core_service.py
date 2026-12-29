@@ -67,6 +67,9 @@ LATE_UNSAID = timedelta(minutes=10)
 # How many of a check's newest runs a person picks one from, and how many failed ones
 # older than those.
 RECENT_RUNS = 50
+# How far from a report's own results a stored one with the same id is looked for: an id
+# is made for each run, and a report sent again holds the runs it held.
+REUSED_ID_WITHIN = timedelta(hours=1)
 _FIRST_YEAR_OVER = datetime(2, 1, 1, tzinfo=UTC)
 
 
@@ -517,6 +520,21 @@ class CheckResultCoreService:
                     "agent_id": str(agent_id),
                 },
             )
+        reused = await CheckResultCoreService._reused_ids(db, kept_rows)
+        if reused:
+            results_failed += len(reused)
+            logger.warning(
+                "Results whose id another result has - skipping them",
+                extra={
+                    "results_skipped": len(reused),
+                    "agent_name": agent.agent_name,
+                    "agent_id": str(agent_id),
+                },
+            )
+            kept_rows = [r for n, r in enumerate(kept_rows) if n not in reused]
+            check_display_names = [
+                name for n, name in enumerate(check_display_names) if n not in reused
+            ]
         results_processed = len(kept_rows)
 
         inserted_results: list[CheckResult] = []
@@ -603,6 +621,30 @@ class CheckResultCoreService:
             "results_failed": results_failed,
             "check_display_names": check_display_names,
         }
+
+    @staticmethod
+    async def _reused_ids(db: AsyncSession, rows: list[dict[str, Any]]) -> set[int]:
+        """Which of `rows` have the id of a result of another check or time, by their
+        place: one stored within `REUSED_ID_WITHIN` of the report's results, or one
+        earlier in the report. One stored of the same check and time is the report sent
+        again, which the insert leaves as it is."""
+        if not rows:
+            return set()
+        times = [row["timestamp"] for row in rows]
+        stored = await CheckResultCRUD.runs_of_ids(
+            db,
+            [row["id"] for row in rows],
+            min(times) - REUSED_ID_WITHIN,
+            max(times) + REUSED_ID_WITHIN,
+        )
+        first: dict[UUID, tuple[UUID, datetime]] = {}
+        reused: set[int] = set()
+        for place, row in enumerate(rows):
+            run = (row["check_id"], row["timestamp"])
+            held = stored.get(row["id"])
+            if (held and run not in held) or first.setdefault(row["id"], run) != run:
+                reused.add(place)
+        return reused
 
     @staticmethod
     def _clock_lead_change(
