@@ -5,6 +5,7 @@ Check CRUD - database queries for check operations.
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import batched
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -68,6 +69,8 @@ class PlacedCheck:
     needed_features: frozenset[str] = frozenset()
 
 
+# How many checks one statement of a bulk delete removes.
+DELETE_BATCH = 1_000
 # The first key of the two-key advisory lock that keeps the writers choosing
 # an agent's check names to one transaction at a time (the second is the agent
 # id's hashtext). Any constant works: the two-key space does not overlap the
@@ -1062,13 +1065,19 @@ class CheckCRUD:
 
     @staticmethod
     async def bulk_delete_by_ids(db: AsyncSession, check_ids: list[UUID]) -> int:
-        """Delete checks in bulk; the number deleted."""
-        if not check_ids:
-            return 0
-        result = await db.execute(
-            delete(Check).where(Check.id.in_(check_ids)).returning(Check.id)
-        )
-        return len(result.all())
+        """Delete checks in bulk; the number deleted.
+
+        A statement for each `DELETE_BATCH` of them, all in the caller's
+        transaction, under the locks it holds. A check's delete reaches every table
+        that refers to it, so one statement for them all would grow past any timeout.
+        """
+        deleted = 0
+        for batch in batched(check_ids, DELETE_BATCH, strict=False):
+            result = await db.execute(
+                delete(Check).where(Check.id.in_(batch)).returning(Check.id)
+            )
+            deleted += len(result.all())
+        return deleted
 
     @staticmethod
     async def hold_disabled_heartbeats(

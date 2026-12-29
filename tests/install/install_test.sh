@@ -22,6 +22,8 @@
 #   install_test.sh pgcut        that move cut off, by a lost terminal, Ctrl-C or a power cut, at each of its steps
 #   install_test.sh pgback       after that upgrade: a restore, the release before, the old database's end
 #   install_test.sh pgproxy      that upgrade behind a proxy
+#   install_test.sh pgdata       that upgrade where the database is in a directory of the volume (PGDATA)
+#   install_test.sh pguser       that upgrade where the database runs as a user of its own, on a disk that fills up
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
@@ -72,6 +74,7 @@ cleanup() {
       docker network rm "$n" >/dev/null || :
     done
   done
+  docker rm -f "luxswirl-keeper-$run" >/dev/null 2>&1 || :
   for v in "luxswirl_${run}_db_data" "luxswirl_${run}_agent_reports" "luxswirl_${second}_db_data" "luxswirl_${second}_agent_reports"; do
     docker volume rm "$v" >/dev/null 2>&1 || :
   done
@@ -122,6 +125,12 @@ stand_in() {
   mkdir -p "$1"
   printf '#!/bin/sh\nPATH=${PATH#%s:}\n%s\nexec %s "$@"\n' "$1" "$2" "$(command -v docker)" > "$1/docker"
   chmod +x "$1/docker"
+}
+
+# A stand-in that, once, at the command that holds TEXT, runs DOES in place of it or before it.
+once_at() {
+  rm -f "$work/$1.once"
+  stand_in "$work/$1" "case \"\$*\" in *\"$2\"*) [ -e $work/$1.once ] || { touch $work/$1.once; $3; };; esac"
 }
 
 # The proxy's network, with addresses that can be pinned: the proxy is .2 there and LuxSwirl .3.
@@ -308,6 +317,7 @@ on_sixteen() {
   # this checkout was made without tags.
   git rev-parse -q --verify "refs/tags/v$earlier" >/dev/null || git fetch -q https://github.com/luxardolabs/luxswirl tag "v$earlier"
   git checkout -q "v$earlier"
+  [ -z "${OVERRIDE:-}" ] || printf '%s\n' "$OVERRIDE" > compose.override.yml
   # shellcheck disable=SC2086  # options and their values
   ./setup.sh "${1:-127.0.0.1.example.com}" ${behind:-} > "$work/first.log" 2>&1 || { tail -20 "$work/first.log"; fail "$earlier did not install"; }
   domain=$(sed -nE 's#.*https://([A-Za-z0-9.-]+)(:[0-9]+)?.*#\1#p' "$work/first.log" | tail -1)
@@ -365,7 +375,7 @@ still_sixteen() {
   [ "$(runs_on)" = 16 ] || fail "$1: the database is not on PostgreSQL 16 any more"
   is_as_held "$1"
   [ -z "$(docker ps -aq --filter "name=luxswirl-move-$COMPOSE_PROJECT_NAME")" ] || fail "$1: containers of the move are left"
-  left=$(docker exec "luxswirl_timescaledb$STACK_SUFFIX" sh -c 'ls -A /var/lib/postgresql/data | grep -x -e 18 -e moving' || :)
+  left=$(docker exec "luxswirl_timescaledb$STACK_SUFFIX" sh -c 'ls -A /var/lib/postgresql/data "$PGDATA" | grep -x -e 18 -e moving' || :)
   [ -z "$left" ] || fail "$1: a part of the move is left in the volume ($left)"
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "$1: the server does not run"
   drive asks /health
@@ -1468,6 +1478,7 @@ PY
 
 postgres)
   on_sixteen
+  query < "$repo/tests/install/operators.sql" > "$work/operators.log" 2>&1 || { tail -5 "$work/operators.log"; fail "the operator's own things were not made"; }
   git checkout -q install-test
 
   echo "== what a move cannot do is said while LuxSwirl runs on, untouched"
@@ -1482,7 +1493,12 @@ postgres)
   move_refuses "an image of PostgreSQL 16" 'is PostgreSQL 16, and this release is made for 18' new ./setup.sh
   printf 'services:\n  timescaledb:\n    volumes: ["luxswirl_db_data:/var/lib/postgresql/data"]\n' > compose.override.yml
   move_refuses "the old mount" "change ':/var/lib/postgresql/data' to" new ./setup.sh
+  printf 'services:\n  timescaledb:\n    environment: ["PGDATA=/var/lib/postgresql/data/pgdata"]\n' > compose.override.yml
+  move_refuses "a PGDATA with nothing in it" 'sets PGDATA to /var/lib/postgresql/data/pgdata, which is empty' new ./setup.sh
   rm compose.override.yml
+  query -c "CREATE EXTENSION adminpack" </dev/null
+  move_refuses "an extension that PostgreSQL 18 has not got" 'does not have: adminpack' new ./setup.sh
+  query -c "DROP EXTENSION adminpack" </dev/null
   query -c "ALTER DATABASE \"an 'odd=name\" ALLOW_CONNECTIONS false" </dev/null
   move_refuses "a database that cannot be read" 'takes no connection' new ./setup.sh
   query -c "ALTER DATABASE \"an 'odd=name\" ALLOW_CONNECTIONS true" </dev/null
@@ -1514,6 +1530,21 @@ postgres)
   ./backup.sh "$work/stopped" >/dev/null || fail "no backup could be made with the database stopped"
   [ "$(runs_on)" = 16 ] || fail "the backup started the database on another PostgreSQL"
 
+  echo "== differences planted in the new database are found, each by its name, and nothing is moved"
+  hold
+  docker compose start luxswirl_agent 2>/dev/null
+  # Of the programs that go to the new server, the comparison is the second.
+  : > "$work/programs"
+  stand_in "$work/planted" "case \"\$*\" in \"exec -i luxswirl-move-$COMPOSE_PROJECT_NAME-to bash -s\"*) echo >> $work/programs
+    [ \"\$(wc -l < $work/programs)\" != 2 ] || docker exec -i luxswirl-move-$COMPOSE_PROJECT_NAME-to psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl < $repo/tests/install/planted.sql > $work/planted.log 2>&1 || touch $work/not-planted;; esac"
+  if PATH="$work/planted:$PATH" new ./setup.sh > "$work/differs.log" 2>&1; then fail "setup took a new database that is not as the old one"; fi
+  [ ! -e "$work/not-planted" ] || { cat "$work/planted.log"; fail "the differences were not planted, so this shows nothing"; }
+  missed=$(sed -n 's/^-- finds: //p' "$repo/tests/install/planted.sql" | while read -r found; do grep -qF -- "  $found" "$work/differs.log" || echo "$found"; done)
+  [ -z "$missed" ] || { cat "$work/differs.log"; fail "the comparison did not find:
+$missed"; }
+  still_sixteen "a comparison that found differences"
+  echo "$(grep -c '^-- finds: ' "$repo/tests/install/planted.sql") planted differences found"
+
   echo "== the same database, and all it held"
   hold
   new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move the database"; }
@@ -1522,6 +1553,12 @@ postgres)
   is_as_held "the move"
   [ "$(query -c 'SHOW data_checksums' </dev/null)" = on ] || fail "the new database has no checksums"
   docker compose exec -T -e PGPASSWORD="it's theirs" timescaledb psql -h timescaledb -U reader -d luxswirl -tAc 'SELECT count(*) > 9 FROM checks' </dev/null | grep -x t >/dev/null || fail "a role of the operator's cannot read what it could"
+  own=$(for d in tpl template1 latin aged; do docker compose exec -T timescaledb psql -X -U luxswirl -d "$d" -tAc "SELECT count(*) FROM $(case $d in tpl) echo precious;; template1) echo in_template1;; latin) echo w;; aged) echo old_readings;; esac)" </dev/null; done | tr '\n' ' ')
+  [ "$own" = "777 1 1 1000 " ] || fail "databases of the operator's, a template and template1 among them, are not what they were: $own"
+  # What a setting or a definition holds can be a login, and is written nowhere.
+  if grep -h -e conninfo-secret -e 'fdw secret' -e 'another secret' "$work/moved.log" "$work/differs.log"; then fail "setup printed a login"; fi
+  grep -qx primary_conninfo "$work/moved.log" || fail "setup did not say which settings it took along"
+  [ "$(stat -c %a .database.lock)" = 644 ] || fail "everybody may write to database.sh's lock"
   drive survives
   in_a_chunk
   new ./setup.sh > "$work/again.log" 2>&1 || fail "setup did not run a second time"
@@ -1570,6 +1607,18 @@ CUTS
   still_sixteen "a move cut off once the network was made again"
   drive survives
 
+  echo "== the old containers, started by hand while the database is copied: nothing they record is left out"
+  hold
+  new ./setup.sh > "$work/hand.log" 2>&1 &
+  moving=$!
+  timeout 300 bash -c "until grep -q 'Copying it' $work/hand.log; do sleep 0.1; done" || { cat "$work/hand.log"; fail "setup never came to copy the database"; }
+  docker start "luxswirl_timescaledb$STACK_SUFFIX" >/dev/null
+  timeout 60 bash -c "until docker exec luxswirl_timescaledb$STACK_SUFFIX psql -X -q -U luxswirl -d luxswirl -c 'CREATE TABLE made_by_hand (n int)' 2>/dev/null; do sleep 0.2; done" || fail "the old database did not start by hand"
+  if wait "$moving"; then [ "$(runs_on)" = 16 ] || fail "what was recorded on PostgreSQL 16 while it was copied is left out, and not a word said of it"; fi
+  grep -q 'was started while the database was being moved' "$work/hand.log" || { tail "$work/hand.log"; fail "setup did not say why it stopped"; }
+  [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_by_hand'" </dev/null)" = 1 ] || fail "what was recorded by hand is gone"
+  still_sixteen "a move that old containers were started in"
+
   echo "== killed, as by a power cut: the next run makes a new start, or goes on where the move was done"
   killed_at() {
     setsid env "${as_new[@]}" ./setup.sh > "$work/killed.log" 2>&1 &
@@ -1589,9 +1638,37 @@ CUTS
     --label com.docker.compose.oneoff=False -v "luxswirl_${run}_db_data:/var/lib/postgresql" timescale/timescaledb:latest-pg18 >/dev/null
   if ./database.sh remove-old > "$work/early.log" 2>&1; then fail "the old database could be removed before LuxSwirl ran on the new one"; fi
   grep -q 'Run it again first' "$work/early.log" || { cat "$work/early.log"; fail "remove-old did not say what comes first"; }
+  # After a power cut the machine starts LuxSwirl by itself, or a user does, and it goes on on 18. A
+  # later run that fails takes nothing of that away.
+  docker rm "luxswirl-half-$run" >/dev/null
+  docker compose up -d --wait --wait-timeout 180 luxswirl_server 2>/dev/null
+  query -c "CREATE TABLE made_on_eighteen (n int)" </dev/null
+  CUT_AT="Preparing the database" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
+  [ "$(runs_on)" = 18 ] || fail "a later run's Ctrl-C took LuxSwirl back to PostgreSQL 16, without what was recorded on 18"
+  [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_on_eighteen'" </dev/null)" = 1 ] || fail "what was recorded on PostgreSQL 18 is gone"
   new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not finish a move that was killed"; }
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
   is_as_held "the move"
+  drive survives
+
+  echo "== used again on 16 since: the old one goes only by the word that says so, and never while it is in use"
+  git checkout -q "v$earlier"
+  docker compose up -d --wait --no-deps timescaledb 2>/dev/null
+  [ "$(runs_on)" = 16 ] || fail "$earlier did not start on the old database"
+  query -c "CREATE TABLE made_on_sixteen (n int)" </dev/null
+  git checkout -q install-test
+  for word in '' recorded-on-16; do
+    # shellcheck disable=SC2086  # a word, or none
+    if ./database.sh remove-old $word > "$work/used.log" 2>&1; then fail "remove-old $word deleted the database in use"; fi
+    grep -q 'in use, by' "$work/used.log" || { cat "$work/used.log"; fail "remove-old $word did not say that the old database is in use"; }
+  done
+  [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_on_sixteen'" </dev/null)" = 1 ] || fail "remove-old took something of the database in use"
+  docker compose stop -t 60 timescaledb 2>/dev/null
+  if ./database.sh remove-old > "$work/used.log" 2>&1; then fail "remove-old deleted what was recorded on PostgreSQL 16 since, with no word of it"; fi
+  grep -q 'remove-old recorded-on-16' "$work/used.log" || { cat "$work/used.log"; fail "remove-old did not say what would go"; }
+  ./database.sh remove-old recorded-on-16 > "$work/used.log" 2>&1 || { cat "$work/used.log"; fail "remove-old did not take the word it gave"; }
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail -30 "$work/again.log"; fail "setup did not run after the old database was removed"; }
+  [ "$(query -c "SELECT string_agg(relname, ' ') FROM pg_class WHERE relname LIKE 'made_on_%'" </dev/null)" = made_on_eighteen ] || fail "remove-old left LuxSwirl on another database"
   drive survives
 
   cd /
@@ -1602,13 +1679,31 @@ pgback)
   on_sixteen
   git checkout -q install-test
   hold; keep_as "the move"
-  new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move the database"; }
+  echo "== moved by hand, and cut off as LuxSwirl was to start again: the same command starts it"
+  ./backup.sh "$work/on16" >/dev/null
+  # shellcheck disable=SC2016  # for the stand-in's shell
+  once_at started 'compose up -d --no-deps --wait' 'kill -9 $PPID; exit 137'
+  if PATH="$work/started:$PATH" ./database.sh move > "$work/moved.log" 2>&1; then fail "the move was not cut off, so this shows nothing"; fi
+  [ -e "$work/started.once" ] || { tail "$work/moved.log"; fail "the move never came to start LuxSwirl"; }
+  ./database.sh move > "$work/moved.log" 2>&1 || { tail "$work/moved.log"; fail "a move that was cut off could not be finished"; }
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || { cat "$work/moved.log"; fail "database.sh said that there is nothing to move, and left the server stopped"; }
+  is_as_held "a move by hand"
+  drive survives
+  new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not go on after a move by hand"; }
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
 
   echo "== the backup the upgrade made on 16 goes back on 18"
   drive survives
   ./backup.sh "$work/on18" >/dev/null
-  new ./backup.sh restore backups/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup made on 16 did not go back on 18"; }
+  # Cut off first: by a Ctrl-C, and by a kill between the two databases' change of name.
+  CUT_AT=Stopped cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./backup.sh restore "$work"/on16/luxswirl-*
+  [ "$(runs_on)" = 18 ] || fail "a restore that was cut off left the database on another PostgreSQL"
+  is_as_held "a restore that was cut off"
+  # shellcheck disable=SC2016  # for the stand-in's shell
+  once_at renamed 'RENAME TO luxswirl' 'kill -9 $PPID; exit 137'
+  if PATH="$work/renamed:$PATH" new ./backup.sh restore "$work"/on16/luxswirl-* > "$work/restore.log" 2>&1; then fail "the restore was not cut off, so this shows nothing"; fi
+  [ -e "$work/renamed.once" ] || { tail "$work/restore.log"; fail "the restore never came to change the databases' names"; }
+  new ./backup.sh restore "$work"/on16/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup made on 16 did not go back on 18"; }
   grep -q "is brought up to" "$work/restore.log" || fail "the restore did not say that it brought an older release's database up"
   [ "$(runs_on)" = 18 ] || fail "the restore left the database on another PostgreSQL"
   is_as_held "a restore of a backup made on 16"
@@ -1631,6 +1726,8 @@ pgback)
   query -c "CREATE TABLE made_on_sixteen (n int)" </dev/null
   before=$(started)
   move_refuses "two databases" 'move-again' new ./setup.sh
+  if ./database.sh remove-old > "$work/used.log" 2>&1; then fail "remove-old deleted the database that LuxSwirl runs on"; fi
+  [ "$before" = "$(started)" ] || fail "remove-old stopped the database in use"
   ./database.sh move-again
   new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move the database a second time"; }
   [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_on_sixteen'" </dev/null)" = 1 ] || fail "the second move took the wrong database"
@@ -1639,8 +1736,19 @@ pgback)
   echo "== the old database goes when it is told to, and only then"
   in_the_volume() { docker compose exec -T timescaledb sh -c 'ls -A /var/lib/postgresql' </dev/null; }
   in_the_volume | grep -x base >/dev/null || fail "the move removed the old database"
-  ./database.sh remove-old
-  [ "$(in_the_volume)" = 18 ] || { in_the_volume; fail "something of the old database is left"; }
+  # Directories of the operator's own beside it, one by a name like PostgreSQL's.
+  docker compose exec -T timescaledb sh -c 'cd /var/lib/postgresql && mkdir pg_archive notes && echo mine > pg_archive/w && echo mine > notes/n' </dev/null
+  # Cut off part way, as by a power cut.
+  once_at removed 'rm -rf base global' "docker exec luxswirl-move-$COMPOSE_PROJECT_NAME-look sh -c 'cd /var/lib/postgresql && rm -rf base && sync'; docker kill luxswirl-move-$COMPOSE_PROJECT_NAME-look >/dev/null; kill -9 \$PPID; exit 137"
+  if PATH="$work/removed:$PATH" ./database.sh remove-old > "$work/removed.log" 2>&1; then fail "remove-old was not cut off, so this shows nothing"; fi
+  [ -e "$work/removed.once" ] || { cat "$work/removed.log"; fail "remove-old never came to delete the old database"; }
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail "$work/again.log"; fail "setup did not run after a removal that was cut off"; }
+  if ! grep -q 'cut off before, is finished' "$work/again.log"; then in_the_volume; fail "a ruined copy of the old database is taken for a whole one"; fi
+  [ "$(in_the_volume | tr '\n' ' ')" = "18 notes pg_archive " ] || { in_the_volume; fail "remove-old left something of the old database, or took something of the operator's"; }
+  docker compose exec -T timescaledb sh -c 'cd /var/lib/postgresql && grep -qx mine pg_archive/w notes/n && rm -r pg_archive notes' </dev/null || fail "remove-old took something of the operator's"
+  [ -n "$(docker compose exec -T timescaledb sh -c 'ls -d /var/lib/postgresql/18/set-aside-*' </dev/null)" ] || fail "remove-old took what was set aside, with no word of it"
+  ./database.sh remove-old set-aside
+  [ "$(docker compose exec -T timescaledb ls -A /var/lib/postgresql/18 </dev/null)" = docker ] || fail "something that was set aside is left"
   docker compose restart timescaledb 2>/dev/null
   timeout 60 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_timescaledb$STACK_SUFFIX)\" = healthy ]; do sleep 1; done"
   is_as_held "removing the old database"
@@ -1689,6 +1797,90 @@ pgproxy)
   drive survives
   cd /
   echo "PASS  a database moves to PostgreSQL 18 behind a proxy too"
+  ;;
+
+pgdata)
+  OVERRIDE='services:
+  timescaledb:
+    environment: ["PGDATA=/var/lib/postgresql/data/pgdata"]' on_sixteen
+  git checkout -q install-test
+  hold; before=$(started)
+  echo "== a database in a directory of the volume is found, whatever PGDATA says, and no empty one is served"
+  if new ./setup.sh > "$work/refused.log" 2>&1; then fail "setup started LuxSwirl on another database: $(query -c "SELECT count(*) || ' results, on PostgreSQL ' || current_setting('server_version') FROM check_results" </dev/null)"; fi
+  grep -q 'Take PGDATA out' "$work/refused.log" || { cat "$work/refused.log"; fail "setup did not say what to do about PGDATA"; }
+  [ "$before" = "$(started)" ] || fail "setup stopped LuxSwirl before it refused PGDATA"
+  # As a deploy would, or a user in a hurry.
+  if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database beside the old one was taken for healthy"; fi
+  docker compose down 2>/dev/null
+  rm compose.override.yml
+  if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database in 18/docker was taken for healthy beside the old one"; fi
+  docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "luxswirl_timescaledb$STACK_SUFFIX" | grep pgdata/PG_VERSION >/dev/null || fail "the health check does not say what it found"
+  docker compose down 2>/dev/null
+  if new ./setup.sh > "$work/refused.log" 2>&1; then fail "setup took an empty database for LuxSwirl's"; fi
+  grep -q 'makes one, empty' "$work/refused.log" || { cat "$work/refused.log"; fail "setup did not say that the new database is an empty one"; }
+  ./database.sh move-again
+
+  echo "== it is moved, cut off and whole"
+  CUT_AT="Holding the two" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
+  still_sixteen "a move cut off, of a database in a directory of the volume"
+  hold
+  new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move a database in a directory of the volume"; }
+  [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
+  is_as_held "the move"
+  drive survives
+  ./database.sh remove-old
+  ./database.sh remove-old set-aside
+  left=$(docker compose exec -T timescaledb sh -c 'cd /var/lib/postgresql && ls -A . 18 | tr "\n" " "' </dev/null)
+  [ "$left" = ".: 18  18: docker " ] || fail "something of the old database is left: $left"
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail -30 "$work/again.log"; fail "setup did not run after the old database was removed"; }
+  drive survives
+  cd /
+  echo "PASS  a database in a directory of the volume moves to PostgreSQL 18, and no empty one takes its place"
+  ;;
+
+pguser)
+  # A volume in memory, of the user the database runs as.
+  OVERRIDE='services:
+  timescaledb:
+    user: "4321:4321"
+volumes:
+  luxswirl_db_data:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1500m,uid=4321,gid=4321,mode=0700"}'
+  # What is in it goes with the last container that has it, so one of the test's own keeps it. The
+  # move takes no container but its own beside the database, so it is not told of this one.
+  keeper="luxswirl-keeper-$run"
+  OVERRIDE=$OVERRIDE on_sixteen
+  docker run -d --name "$keeper" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME-keeper" --network none -v "luxswirl_${run}_db_data:/v" --entrypoint sleep timescale/timescaledb:latest-pg18 86400 >/dev/null
+  # shellcheck disable=SC2016  # for the stand-in's shell
+  stand_in "$work/kept_in_memory" 'case "$1 $*" in "ps "*"--filter volume="*) id=$(docker inspect --format "{{.Id}}" '"$keeper"' | cut -c1-12); docker "$@" | grep -v -e '"$keeper"' -e "$id"; exit 0;; esac'
+  export PATH="$work/kept_in_memory:$PATH"
+  git checkout -q install-test
+  files() { docker exec "$keeper" sh -c 'cd /v && find . -path ./18 -prune -o -path ./moving -prune -o -exec stat -c "%n %u:%g %a" {} + | grep -v -e postmaster.pid -e pg_stat -e pg_wal/ -e pg_logical -e "[0-9]_[a-z]*" -e "/base/" -e postmaster.opts | sort'; }
+  hold; files > "$work/files"
+
+  echo "== a disk that fills up while the database is copied: LuxSwirl is back on PostgreSQL 16"
+  # Looked at, it has room. Then something else takes it, but for 250 MB.
+  # shellcheck disable=SC2016  # for the stand-in's shell
+  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh -c "dd if=/dev/zero of=/v/ballast bs=1M count=\$((\$(df -Pm /v | tail -n 1 | tr -s " " | cut -d" " -f4) - 250)) 2>/dev/null";; esac'
+  if PATH="$work/roomy:$PATH" new ./setup.sh > "$work/full.log" 2>&1; then fail "a move went on with no room left"; fi
+  grep -q 'No space left on device' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
+  still_sixteen "a disk that filled up"
+  docker exec "$keeper" rm /v/ballast
+
+  echo "== moved as the user it runs as, with the old files as they were"
+  hold
+  new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move a database that runs as a user of its own"; }
+  [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
+  is_as_held "the move"
+  files | diff "$work/files" - || fail "the move changed the old files' owner or rights"
+  [ -z "$(docker exec "$keeper" find /v/18 ! -user 4321)" ] || fail "the new database holds files of another user"
+  drive survives
+  git checkout -q "v$earlier"
+  ./setup.sh > "$work/back.log" 2>&1 || { tail -20 "$work/back.log"; fail "$earlier did not start again on the database it had"; }
+  [ "$(runs_on)" = 16 ] || fail "$earlier runs on another PostgreSQL"
+  is_as_held "going back"
+  cd /
+  echo "PASS  a database that runs as a user of its own moves to PostgreSQL 18, and a disk that fills up costs nothing"
   ;;
 
 settings)

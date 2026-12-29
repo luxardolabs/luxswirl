@@ -202,16 +202,16 @@ services:
     # Ready = an authenticated query over TCP. A bare `pg_isready` probes the unix
     # socket, which initdb's temporary server answers before the role and its
     # password exist, so the server would start against a database mid-bootstrap.
-    # A server whose data is elsewhere while this volume holds a database runs beside it, on an
-    # empty one (an image of another PostgreSQL in an override): never ready (1 / 0).
+    # Never ready beside another database that it was not moved from (18/docker/moved-from says that
+    # it was): it is then a new and empty one, made where ./setup.sh should have moved the old one,
+    # or by an override's PGDATA or image. What it found is in `docker inspect`.
     healthcheck:
       test:
         - CMD-SHELL
         - >-
-          PGOPTIONS='-c search_path=pg_catalog,pg_temp' PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc "SELECT 1 / (
-          current_setting('data_directory') = '/var/lib/postgresql/18/docker' OR
-          (pg_stat_file('/var/lib/postgresql/PG_VERSION', true)).size IS NULL AND
-          (pg_stat_file('/var/lib/postgresql/18/docker/PG_VERSION', true)).size IS NULL)::int" >/dev/null
+          at=$$(PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc "SHOW data_directory") && [ -n "$$at" ] &&
+          { [ -e "$$at/moved-from" ] ||
+          ! find /var/lib/postgresql -maxdepth 6 \( -name base -o -name pg_wal -o -name 'set-aside-*' -o -path "$$at" \) -prune -o -name PG_VERSION -print 2>/dev/null | grep . ; }
       interval: 10s
       timeout: 5s
       retries: 5

@@ -670,7 +670,7 @@ left_by() {
 put_back() {
   # The version that ran knows no role that is not in .env.
   [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
-  ./database.sh back
+  ./database.sh back --hold="$this_run"
   if [ -n "$replaced" ] && [ -n "$was" ]; then
     TAG=$was docker compose up -d --no-deps --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null
   fi
@@ -689,8 +689,10 @@ go_back() {
   [ -z "$before" ] || rm -f "$before"
   exit "$status"
 }
+# By this, `back` knows a move of this run's from one that LuxSwirl may have run on since.
+this_run="$$-$(random_hex 8)"
 trap go_back EXIT
-./database.sh move --hold
+./database.sh move --hold="$this_run"
 # TimescaleDB is brought to its image's version as the database starts on it. The older LuxSwirl goes
 # on running on that, where the database was not moved.
 if [ -n "$was" ]; then

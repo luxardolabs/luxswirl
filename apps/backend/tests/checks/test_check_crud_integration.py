@@ -7,13 +7,16 @@ Exercises every public method on `CheckCRUD`. Pattern mirrors
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from app.core.datetime_utils import utc_now
+from app.crud import check_crud
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from fixtures.factories import make_agent, make_check
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -310,6 +313,42 @@ class TestGetChecksByIds:
 class TestBulkDelete:
     async def test_empty_input_returns_zero(self, db: AsyncSession):
         assert await CheckCRUD.bulk_delete_by_ids(db, []) == 0
+
+    async def test_no_statement_deletes_more_than_a_batch(
+        self, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A check and its parent in two batches go too, and every one is counted."""
+        monkeypatch.setattr(check_crud, "DELETE_BATCH", 2)
+        agent = make_agent()
+        db.add(agent)
+        await db.flush()
+        parent = make_check(agent_id=agent.id)
+        db.add(parent)
+        await db.flush()
+        children = [
+            make_check(agent_id=agent.id, depends_on_check_id=parent.id)
+            for _ in range(4)
+        ]
+        db.add_all(children)
+        await db.flush()
+        sizes: list[int] = []
+        connection = await db.connection()
+
+        def note(_c: Any, _cur: Any, statement: str, args: Any, *_: Any) -> None:
+            if statement.startswith("DELETE FROM checks"):
+                sizes.append(len(args))
+
+        event.listen(connection.sync_connection, "before_cursor_execute", note)
+        try:
+            count = await CheckCRUD.bulk_delete_by_ids(
+                db, [parent.id, *(c.id for c in children)]
+            )
+        finally:
+            event.remove(connection.sync_connection, "before_cursor_execute", note)
+
+        assert sizes == [2, 2, 1]
+        assert count == 5
+        assert await CheckCRUD.list_for_agent(db, agent.id) == []
 
     async def test_deletes_and_returns_rowcount(self, db: AsyncSession):
         agent = make_agent()
