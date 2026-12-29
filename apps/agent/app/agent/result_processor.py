@@ -14,8 +14,10 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
+
 from app.agent import server_api
-from app.agent.http_client import server_client
+from app.agent.http_client import is_servers_error, server_client
 from app.agent.reporter import Reporter
 from app.shared.logger import get_logger
 
@@ -26,6 +28,11 @@ logger = get_logger("luxswirl.agent.result_processor")
 # artifact this size fits the 10 MiB body limit of the documented nginx proxy
 # (`client_max_body_size 10M`), which refuses a larger upload with 413.
 ARTIFACT_MAX_BYTES = 7 * 1024 * 1024
+
+# The seconds before each further try at an artifact the server answered busy: another
+# write held the agent (503) or the check (409). Few and short, since the results that
+# come meanwhile wait for it.
+BUSY_RETRY_DELAYS: tuple[float, ...] = (1.0, 3.0)
 
 
 class ResultProcessor:
@@ -208,11 +215,8 @@ class ResultProcessor:
                     }
 
                     # Upload to server
-                    client = server_client()
-                    response = await client.post(
-                        artifact_url,
-                        json=artifact_data,
-                        headers=headers,
+                    response = await self._post_artifact(
+                        artifact_url, artifact_data, headers
                     )
 
                     if response.status_code == 201:
@@ -258,6 +262,22 @@ class ResultProcessor:
                     "Removed artifacts from result",
                     extra={"display_name": result.get("display_name", "unknown")},
                 )
+
+    async def _post_artifact(
+        self, url: str, artifact: dict[str, Any], headers: dict[str, str]
+    ) -> httpx.Response:
+        """Send an artifact, again while the server answers that it is busy, at most
+        `BUSY_RETRY_DELAYS`; not while the agent stops. The last answer."""
+        for delay in BUSY_RETRY_DELAYS:
+            response = await server_client().post(url, json=artifact, headers=headers)
+            if (
+                response.status_code not in (409, 503)
+                or not is_servers_error(response)
+                or self._stopped()
+            ):
+                return response
+            await asyncio.sleep(delay)
+        return await server_client().post(url, json=artifact, headers=headers)
 
     def start(self) -> None:
         """Start the result processor."""

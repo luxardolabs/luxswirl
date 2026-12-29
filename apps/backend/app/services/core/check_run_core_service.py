@@ -72,6 +72,7 @@ from app.schemas.check_run_schema import (
 from app.schemas.check_schema import AgentSecret, CheckCreate
 from app.schemas.secret_use_schema import CheckUse
 from app.services.core._agent_features import secrets_refusal
+from app.services.core._agent_key_use import note_key_used
 from app.services.core._check_endpoints import vetted_create
 from app.services.core._check_script import scripted_config
 from app.services.core._secret_use import (
@@ -829,7 +830,7 @@ class CheckRunCoreService:
                 read.response_data,
                 keeps=run is not None and run.keeps_answer,
             )
-        return await CheckRunCRUD.finish(
+        taken = await CheckRunCRUD.finish(
             db,
             run_id,
             utc_now(),
@@ -837,6 +838,8 @@ class CheckRunCoreService:
             error=UNREADABLE if result is None else None,
             will_retry=data.will_retry and result is not None,
         )
+        await note_key_used(db, agent_id)
+        return taken
 
 
 async def cleanup_check_runs() -> dict[str, int]:

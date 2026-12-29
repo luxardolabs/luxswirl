@@ -24,6 +24,7 @@ from app.schemas.check_artifact_schema import (
     CheckArtifactCreate,
     CheckArtifactResponse,
 )
+from app.services.core._agent_key_use import note_key_used
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -71,10 +72,10 @@ class ArtifactCoreService:
             agent_id: The authenticated uploading agent
             data: Artifact creation data (includes base64-encoded binary data)
             verified_key_hash: The key hash the upload's key was checked
-                against: once the artifact is written the agent is judged
-                again (`AgentCoreService.require_still_admitted`), after the
-                check's row is locked by the insert, as an agent delete locks
-                them.
+                against: the agent is judged again
+                (`AgentCoreService.require_still_admitted`) before anything is
+                written, and after the check's row is locked, as an agent delete
+                locks them.
 
         Returns:
             The artifact's metadata
@@ -85,6 +86,7 @@ class ArtifactCoreService:
                 or the agent left active meanwhile
             AuthenticationException: If the agent's key changed meanwhile
             CheckBusyException: If another write is deleting the check
+            AgentBusyException: If another write holds the agent
         """
         await ArtifactCoreService._require_check(db, data.check_id)
         if not await AgentAssignmentCoreService.may_report_for_check(
@@ -97,13 +99,18 @@ class ArtifactCoreService:
             raise AuthorizationException(
                 "This check is not assigned to the uploading agent"
             )
-        response = await ArtifactCoreService._keep(db, agent_id, data)
-        await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
+        response = await ArtifactCoreService._keep(
+            db, agent_id, data, verified_key_hash
+        )
+        await note_key_used(db, agent_id)
         return response
 
     @staticmethod
     async def _keep(
-        db: AsyncSession, agent_id: UUID, data: CheckArtifactCreate
+        db: AsyncSession,
+        agent_id: UUID,
+        data: CheckArtifactCreate,
+        verified_key_hash: str | None,
     ) -> CheckArtifactResponse:
         """Store the artifact of a failed run, or of the check's newest passing one,
         whose older passing runs then lose theirs. Newest is by the results' own
@@ -119,6 +126,9 @@ class ArtifactCoreService:
         passed = await CheckResultCRUD.passed(db, data.check_id, run, ran_at)
         latest_stamp = utc_now() + RESULT_CLOCK_TOLERANCE
         if passed is None and ran_at > latest_stamp:
+            await AgentCoreService.require_still_admitted(
+                db, agent_id, verified_key_hash
+            )
             return ArtifactCoreService._not_kept(data)
 
         # Without it (another upload holds it past a request's wait) nothing stored is
@@ -128,6 +138,7 @@ class ArtifactCoreService:
         # The check's row before any artifact's, the order a delete of it takes them.
         if not await CheckCRUD.hold_existing(db, [data.check_id]):
             raise CheckNotFoundException("unknown", str(data.check_id))
+        await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
 
         if alone:
             await ArtifactCRUD.settle_runs(

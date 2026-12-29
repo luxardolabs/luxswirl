@@ -181,7 +181,7 @@ def decrypted_text(value: str, fernet: Fernet | None = None) -> str:
     The cipher is the configured key's unless one is given.
 
     Raises:
-        RuntimeError: See `_refuse_wrong_key`.
+        DatabaseException: See `_refuse_wrong_key`.
     """
     try:
         # Try to decrypt (will fail if plaintext)

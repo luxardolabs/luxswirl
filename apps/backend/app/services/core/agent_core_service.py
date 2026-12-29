@@ -732,6 +732,7 @@ class AgentCoreService:
         as the secret check would refuse it now.
 
         Raises:
+            AgentBusyException: Another write held the agent's row throughout.
             AuthorizationException: The key was checked while the agent was
                 active, and it is not any more.
             RecoverySecretRefusedException: The recovery secret was checked,
@@ -750,7 +751,7 @@ class AgentCoreService:
         # never interleave: the tags a pending agent suggests land either before
         # approval judges them, or not at all. FOR NO KEY UPDATE, so a write of
         # the agent's checks (FOR KEY SHARE on this row) never holds it up.
-        await AgentCRUD.lock_without_key(db, agent_id)
+        await AgentCRUD.lock_for_heartbeat(db, agent_id)
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         if using_agent_key and agent.api_key_hash != verified_key_hash:
             # The key was revoked or regenerated after it was checked: this
@@ -780,6 +781,9 @@ class AgentCoreService:
             agent.approval_status == AgentApprovalStatus.PENDING
             and not agent.api_key_hash
         ):
+            if using_agent_key and settings.security.auth_enabled:
+                # Written with the rest of the heartbeat, in its one update.
+                agent.api_key_last_used = utc_now()
             agent = await AgentCoreService.update_from_heartbeat(
                 db, agent_id, heartbeat
             )

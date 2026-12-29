@@ -16,6 +16,7 @@ from app.schemas.job_schema import (
     JobResponse,
     JobResultSubmit,
 )
+from app.services.core._agent_key_use import note_key_used
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.job_core_service import JobCoreService
 
@@ -93,6 +94,11 @@ class JobApiCoreService:
             )
 
     @staticmethod
+    async def _note_owners_key(db: AsyncSession, agent_id: UUID | None) -> None:
+        if agent_id is not None:
+            await note_key_used(db, agent_id)
+
+    @staticmethod
     async def mark_job_started(
         db: AsyncSession,
         job_id: UUID,
@@ -111,6 +117,7 @@ class JobApiCoreService:
         """
         await JobApiCoreService._judge_owner(db, agent_id, verified_key_hash)
         job = await JobCoreService.update_job_status(db, job_id, JobStatus.RUNNING)
+        await JobApiCoreService._note_owners_key(db, agent_id)
         return None if job is None else await JobApiCoreService._with_hostname(db, job)
 
     @staticmethod
@@ -128,6 +135,7 @@ class JobApiCoreService:
         """
         await JobApiCoreService._judge_owner(db, agent_id, verified_key_hash)
         job = await JobCoreService.submit_job_result(db, job_id, data)
+        await JobApiCoreService._note_owners_key(db, agent_id)
         return None if job is None else await JobApiCoreService._with_hostname(db, job)
 
     @staticmethod

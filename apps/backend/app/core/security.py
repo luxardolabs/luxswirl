@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent_key import bearer_holds_agent_key
 from app.core.bcrypt_secret import bcrypt_matches_threaded
 from app.core.config import settings
-from app.core.datetime_utils import utc_now
 from app.core.rate_limit import reserve_pending_heartbeat_attempt
 from app.core.recovery_secret import recovery_secret_matches
 from app.core.safe_redirect import safe_redirect_target
@@ -598,7 +597,6 @@ async def verify_agent_token(
     1. Extract token from Authorization header
     2. If agent has agent-specific key (api_key_hash):
        - Validate token against agent.api_key_hash using bcrypt
-       - Update api_key_last_used on success
     4. If agent has no key (newly approved):
        - This shouldn't happen - keys are auto-generated on approval
        - Return 401 and instruct to call /get-api-key endpoint
@@ -657,9 +655,6 @@ async def verify_agent_token(
                 detail="Invalid agent API key",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-
-        # Update last used timestamp — get_db() will commit on request return.
-        agent.api_key_last_used = utc_now()
 
         logger.debug(
             "Agent authenticated with agent-specific key",

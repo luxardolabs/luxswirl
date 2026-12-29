@@ -17,7 +17,10 @@ from sqlalchemy.orm import lazyload, selectinload
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentBusyException, DuplicateResourceException
 from app.crud._like import LIKE_ESCAPE, contains_pattern
-from app.crud._request_wait import refused_past_request_wait
+from app.crud._request_wait import (
+    refused_past_request_wait,
+    refused_past_statement_timeout,
+)
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.check_model import Check
@@ -206,8 +209,8 @@ class AgentCRUD:
         measured_at: datetime | None,
     ) -> bool:
         """Set how far ahead the agent's clock is (None, None: clear it);
-        True when written (`_note_clock`)."""
-        return await AgentCRUD._note_clock(
+        True when written (`_note`)."""
+        return await AgentCRUD._note(
             db,
             agent_id,
             {"clock_ahead_seconds": seconds, "clock_ahead_at": measured_at},
@@ -218,19 +221,24 @@ class AgentCRUD:
         db: AsyncSession, agent_id: UUID, seconds: int | None
     ) -> bool:
         """Set how far behind the agent's clock is (None: it is not); True when
-        written (`_note_clock`)."""
-        return await AgentCRUD._note_clock(
-            db, agent_id, {"clock_behind_seconds": seconds}
-        )
+        written (`_note`)."""
+        return await AgentCRUD._note(db, agent_id, {"clock_behind_seconds": seconds})
 
     @staticmethod
-    async def _note_clock(
+    async def note_key_used(
+        db: AsyncSession, agent_id: UUID, used_at: datetime
+    ) -> bool:
+        """Set when the agent's own key was last used; True when written (`_note`)."""
+        return await AgentCRUD._note(db, agent_id, {"api_key_last_used": used_at})
+
+    @staticmethod
+    async def _note(
         db: AsyncSession, agent_id: UUID, values: dict[str, int | datetime | None]
     ) -> bool:
-        """Write a report's note of the agent's clock; True when written. A row
-        another transaction holds for a write is skipped (False), never waited
+        """Write what an agent's request says of it by the way; True when written. A
+        row another transaction holds for a write is skipped (False), never waited
         for: the note is not worth a wait toward the statement timeout, and the
-        agent's next report writes it again."""
+        agent's next request writes it again."""
         free_row = (
             select(Agent.id)
             .where(Agent.id == agent_id)
@@ -389,6 +397,17 @@ class AgentCRUD:
             .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
+
+    @staticmethod
+    async def lock_for_heartbeat(db: AsyncSession, agent_id: UUID) -> None:
+        """`lock_without_key` for a heartbeat, which another write of the row (a
+        delete, say) holds up to the end of the statement timeout.
+
+        Raises:
+            AgentBusyException: That wait ran out; the transaction is over.
+        """
+        async with refused_past_statement_timeout(AgentBusyException):
+            await AgentCRUD.lock_without_key(db, agent_id)
 
     @staticmethod
     async def hold_admission(

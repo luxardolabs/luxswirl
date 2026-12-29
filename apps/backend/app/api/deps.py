@@ -56,6 +56,7 @@ from app.schemas.api_token_schema import ApiPrincipal
 from app.schemas.check_artifact_schema import CheckArtifactCreate
 from app.schemas.check_result_schema import AgentReportSubmission
 from app.schemas.uptime_report_schema import UptimeReportQuery
+from app.services.core._agent_key_use import note_key_used
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_run_core_service import CheckRunCoreService
@@ -235,6 +236,7 @@ async def require_agent_in_own_session(
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
         key_hash = agent.api_key_hash
         await verify_agent_token(agent, authorization)
+        await note_key_used(db, agent.id)
         return VerifiedAgent(agent_id=agent.id, key_hash=key_hash)
 
 

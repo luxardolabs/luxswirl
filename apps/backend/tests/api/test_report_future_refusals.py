@@ -710,12 +710,11 @@ async def agent_client(
         yield c
 
 
-async def test_every_keyed_report_already_ends_in_a_plain_agent_update(
+async def test_every_keyed_report_ends_in_an_agent_update(
     agent_client: AsyncClient, db: AsyncSession
 ) -> None:
-    """Context for the count's lock: every report sent with the agent's key
-    already ended in a plain, unskipped update of the agent's row
-    (`api_key_last_used`), so the count adds no new kind of wait."""
+    """Every report sent with the agent's key ends in an update of the agent's row
+    (`api_key_last_used`), left out while another write holds it."""
     agent = make_agent(approval_status="pending")
     db.add(agent)
     await db.flush()

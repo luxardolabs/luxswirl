@@ -5,9 +5,11 @@ timeout's 500 and nothing the agent takes for a final refusal."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,6 +20,7 @@ from app.core.rate_limit import limiter
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.main import app
+from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
 from app.services.core.agent_core_service import AgentCoreService
 from fixtures.factories import make_check
@@ -28,6 +31,8 @@ pytestmark = pytest.mark.integration
 
 # Less than the 5 s after which PostgreSQL cancels a request's statement.
 BOUND = 4.8
+# A heartbeat's own lock is what it waits for, to the end of that statement timeout.
+HEARTBEAT_BOUND = 8.0
 
 
 async def _agent(worker_db: Any) -> tuple[UUID, str, UUID]:
@@ -133,3 +138,78 @@ async def test_its_checks_are_fetched_later_too(
     assert busy.status_code == 503, busy.text
     assert took < BOUND
     assert after.status_code == 200
+
+
+async def _used(worker_db: Any, agent_id: UUID) -> datetime | None:
+    async with worker_db() as s:
+        used: datetime | None = await s.scalar(
+            select(Agent.api_key_last_used).where(Agent.id == agent_id)
+        )
+        return used
+
+
+async def test_a_heartbeat_is_answered_busy_then_taken(
+    worker_db: Any, _as_deployed: None
+) -> None:
+    agent_id, key, _ = await _agent(worker_db)
+    beat = {
+        "agent_id": str(agent_id),
+        "timestamp": utc_now().isoformat(),
+        "agent_run_id": str(uuid4()),
+        "hostname": "busy.test",
+        "status": "online",
+        "uptime_seconds": 5,
+    }
+
+    async with _deleting(worker_db, agent_id, "agent"):
+        busy, took = await _send(key, "POST", "/heartbeat", json=beat)
+    after, _ = await _send(key, "POST", "/heartbeat", json=beat)
+
+    assert busy.status_code == 503, busy.text
+    assert busy.json()["error"] == "AGENT_BUSY"
+    assert took < HEARTBEAT_BOUND
+    assert after.status_code == 200, after.text
+    assert await _used(worker_db, agent_id) is not None
+
+
+async def test_an_artifact_is_answered_busy_then_kept(
+    worker_db: Any, _as_deployed: None
+) -> None:
+    agent_id, key, check_id = await _agent(worker_db)
+    artifact = {
+        "agent_id": str(agent_id),
+        "check_id": str(check_id),
+        "check_result_id": str(uuid4()),
+        "check_result_timestamp": utc_now().isoformat(),
+        "artifact_type": "screenshot",
+        "content_type": "image/png",
+        "filename": "a.png",
+        "data_base64": base64.b64encode(b"\x89PNG\r\n\x1a\nxx").decode(),
+    }
+
+    async with _deleting(worker_db, agent_id, "agent"):
+        busy, took = await _send(key, "POST", "/artifacts", json=artifact)
+    after, _ = await _send(key, "POST", "/artifacts", json=artifact)
+
+    assert busy.status_code == 503, busy.text
+    assert took < BOUND
+    assert after.status_code == 201, after.text
+    assert await _used(worker_db, agent_id) is not None
+
+
+async def test_an_ask_for_runs_waits_for_nobody_when_none_waits(
+    worker_db: Any, _as_deployed: None
+) -> None:
+    agent_id, key, _ = await _agent(worker_db)
+    path = f"/check-runs/claim?agent_id={agent_id}&limit=1&wait=0"
+
+    async with _deleting(worker_db, agent_id, "agent"):
+        beside, took = await _send(key, "POST", path)
+    unused = await _used(worker_db, agent_id)
+    after, _ = await _send(key, "POST", path)
+
+    assert beside.status_code == 200, beside.text
+    assert took < BOUND
+    assert unused is None
+    assert after.status_code == 200
+    assert await _used(worker_db, agent_id) is not None
