@@ -51,3 +51,16 @@ class AgentRunHistory(BaseSchema):
     average_uptime_seconds: int | None = Field(
         ..., description="How long those runs lasted, on average; null with none"
     )
+
+
+class RunStretch(BaseSchema):
+    """A part of an agent's timeline as it is drawn: the agent running, or the time
+    after a run, of the kind that run ended in."""
+
+    kind: AgentRunState
+    label: str
+    fill: str
+    begins_at: datetime
+    ends_at: datetime
+    x: float
+    width: float

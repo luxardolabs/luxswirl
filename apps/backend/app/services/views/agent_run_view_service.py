@@ -2,7 +2,6 @@
 Agent run view service - an agent's runs as its panel draws them.
 """
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -12,7 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.models.enum_model import AgentRunState
-from app.schemas.agent_run_schema import RUNS_KEPT, AgentRunResponse
+from app.schemas.agent_run_schema import (
+    RUNS_KEPT,
+    AgentRunResponse,
+    RunStretch,
+)
 from app.schemas.auth_schema import AuthedUser
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.agent_run_core_service import AgentRunCoreService
@@ -26,43 +29,53 @@ RUNS_LISTED = 20
 WIDTH = 1000
 _LEAST = 3
 
-# The badge of each state: its words, never its color alone, say what it is.
+# What the panel calls each state, its badge, and how the timeline fills it. The words
+# and the pattern say what it is, never a color alone.
 BADGES = {
     AgentRunState.RUNNING: ("Running", "success"),
     AgentRunState.STOPPED: ("Stopped cleanly", "neutral"),
     AgentRunState.SILENT: ("Went silent", "danger"),
     AgentRunState.UNKNOWN: ("Not known", "warning"),
 }
-
-
-@dataclass(frozen=True)
-class Stretch:
-    """A part of the timeline: the agent running, or the time after it `kind`."""
-
-    kind: AgentRunState
-    begins_at: datetime
-    ends_at: datetime
-    x: float
-    width: float
+FILLS = {
+    AgentRunState.RUNNING: "#10b981",
+    AgentRunState.STOPPED: "#0f172a",
+    AgentRunState.SILENT: "url(#runs-silent)",
+    AgentRunState.UNKNOWN: "url(#runs-unknown)",
+}
+LEGEND = (
+    (FILLS[AgentRunState.RUNNING], "Running"),
+    (FILLS[AgentRunState.SILENT], "Silent, with no word that it was stopping"),
+    (FILLS[AgentRunState.STOPPED], "Stopped cleanly"),
+    (FILLS[AgentRunState.UNKNOWN], "Not known: it was held out"),
+)
 
 
 def timeline(
     runs: list[AgentRunResponse], since: datetime, now: datetime
-) -> list[Stretch]:
+) -> list[RunStretch]:
     """What the agent did from `since` to `now`, oldest first, from its runs newest
     first: each run, and the time from its end to the next one's start, which is of the
     kind the run ended in. That time is last, so it is drawn over the run beside it: an
     agent restarted at once shows where."""
     span = (now - since).total_seconds()
-    ran: list[Stretch] = []
-    between: list[Stretch] = []
+    ran: list[RunStretch] = []
+    between: list[RunStretch] = []
 
-    def stretch(kind: AgentRunState, begins: datetime, ends: datetime) -> Stretch:
+    def stretch(kind: AgentRunState, begins: datetime, ends: datetime) -> RunStretch:
         begins = max(begins, since)
         x = (begins - since).total_seconds() / span * WIDTH
         width = max((ends - begins).total_seconds() / span * WIDTH, _LEAST)
         x = min(x, WIDTH - width)
-        return Stretch(kind, begins, ends, round(x, 2), round(width, 2))
+        return RunStretch(
+            kind=kind,
+            label=BADGES[kind][0],
+            fill=FILLS[kind],
+            begins_at=begins,
+            ends_at=ends,
+            x=round(x, 2),
+            width=round(width, 2),
+        )
 
     next_start = now
     for run in runs:
@@ -95,8 +108,12 @@ class AgentRunViewService:
             "current_user": current_user,
             "agent": agent,
             "history": history,
-            "runs": history.runs[:RUNS_LISTED],
-            "badges": BADGES,
+            "newest": history.runs[0] if history.runs else None,
+            "run_rows": [
+                {"run": run, "badge": BADGES[run.state]}
+                for run in history.runs[:RUNS_LISTED]
+            ],
+            "legend": LEGEND,
             "stretches": stretches,
             "since": since,
             "width": WIDTH,
