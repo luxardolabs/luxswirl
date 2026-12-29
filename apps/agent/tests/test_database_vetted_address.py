@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import gc
 import socket
 import ssl
 import struct
@@ -60,7 +61,9 @@ class Names:
         if not found:
             raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
         return [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, port or 0, 0, 0))
+            if ":" in address
+            else (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))
             for address in found
         ]
 
@@ -183,6 +186,114 @@ async def test_a_dead_address_leaves_the_next(
     result = await _check(f"{kind}://u:p@db.test:{port}/d").run()
     assert result["error"] == LOGIN_REFUSED
     assert dialled[:2] == ["127.0.0.9", "127.0.0.1"]
+
+
+DROPS = "2001:db8::1"
+
+
+@pytest.fixture
+def dropped(monkeypatch: pytest.MonkeyPatch, dialled: list[str]) -> list[str]:
+    """`dialled`, where nothing sent to `DROPS` is ever answered."""
+    loop_type = asyncio.SelectorEventLoop
+    real = loop_type.sock_connect
+
+    async def drop(self: Any, sock: socket.socket, address: Any) -> None:
+        if address[0] == DROPS:
+            dialled.append(DROPS)
+            await asyncio.sleep(60)
+        await real(self, sock, address)
+
+    monkeypatch.setattr(loop_type, "sock_connect", drop)
+    return dialled
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_an_address_that_never_answers_leaves_time_for_the_next(
+    kind: str, names: Names, dropped: list[str], start: Start
+) -> None:
+    """A host with an IPv6 route that drops everything is reached over IPv4."""
+    port = await start(REFUSING[kind])
+    names.answers["db.test"] = [[DROPS, "127.0.0.1"]]
+    result = await _check(f"{kind}://u:p@db.test:{port}/d").run()
+    assert result["error"] == LOGIN_REFUSED
+    assert dropped[:2] == [DROPS, "127.0.0.1"]
+
+
+def _message(kind: bytes, body: bytes) -> bytes:
+    return kind + struct.pack("!I", len(body) + 4) + body
+
+
+def _postgres_that_is(standby: bool, asked: list[bool]) -> Serve:
+    """A PostgreSQL server that lets anybody in and says whether it is a standby, and
+    in `asked` that a query was sent to it, which it refuses."""
+
+    async def serve(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
+            [length] = struct.unpack("!I", await r.readexactly(4))
+            await r.readexactly(length - 4)
+            state = b"on" if standby else b"off"
+            w.write(
+                _message(b"R", struct.pack("!I", 0))
+                + _message(b"S", b"server_version\x0017.0\0")
+                + _message(b"S", b"in_hot_standby\0" + state + b"\0")
+                + _message(b"K", struct.pack("!II", 1, 1))
+                + _message(b"Z", b"I")
+            )
+            await w.drain()
+            while True:
+                kind = await r.readexactly(1)
+                [length] = struct.unpack("!I", await r.readexactly(4))
+                await r.readexactly(length - 4)
+                if kind == b"X":
+                    break
+                if kind in b"PQ":
+                    asked.append(standby)
+                    w.write(_message(b"E", b"SERROR\0VERROR\0C42501\0Mno\0\0"))
+                if kind in b"SQ":
+                    w.write(_message(b"Z", b"I"))
+                await w.drain()
+        w.close()
+
+    return serve
+
+
+@pytest.mark.parametrize("by", ["url", "environment"])
+@pytest.mark.parametrize("wanted", ["primary", "standby", "read-write", "read-only"])
+async def test_the_server_asked_for_is_found_among_several(
+    wanted: str,
+    by: str,
+    names: Names,
+    dialled: list[str],
+    start: Start,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`target_session_attrs`, and the settings libpq reads of the environment."""
+    asked: list[bool] = []
+    ports = [
+        await start(_postgres_that_is(standby, asked)) for standby in (True, False)
+    ]
+    names.answers["standby.test"] = names.answers["primary.test"] = [["127.0.0.1"]]
+    if by == "url":
+        url = (
+            f"postgresql://u:p@standby.test:{ports[0]},primary.test:{ports[1]}/d"
+            f"?sslmode=disable&target_session_attrs={wanted}"
+        )
+    else:
+        url = "postgresql:///d"
+        for name, value in {
+            "PGHOST": "standby.test,primary.test",
+            "PGPORT": f"{ports[0]},{ports[1]}",
+            "PGUSER": "u",
+            "PGPASSWORD": "p",
+            "PGSSLMODE": "disable",
+            "PGTARGETSESSIONATTRS": wanted,
+        }.items():
+            monkeypatch.setenv(name, value)
+    result = await _check(url).run()
+    assert result["success"] is False
+    assert asked, result["error"]
+    assert set(asked) == {wanted in ("standby", "read-only")}
+    assert set(dialled) == {"127.0.0.1"}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -324,3 +435,36 @@ async def test_tls_checks_the_name_and_never_the_address(
     else:
         assert result["error"] != LOGIN_REFUSED
         assert "certificate" in result["error"].lower()
+
+
+@pytest.mark.parametrize("kind", ["postgresql", "mysql", "mysql-tls"])
+async def test_a_check_cut_off_closes_its_connection(kind: str) -> None:
+    """The server takes the connection and says nothing; the check is cancelled."""
+    taken, ended = asyncio.Event(), asyncio.Event()
+
+    async def silent(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        taken.set()
+        try:
+            while await r.read(4096):
+                pass
+        except ConnectionError:
+            pass
+        ended.set()
+        w.close()
+
+    server = await asyncio.start_server(silent, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    scheme, _, tls = kind.partition("-")
+    url = f"{scheme}://u:p@127.0.0.1:{port}/d" + ("?ssl=true" if tls else "")
+    gc.disable()
+    try:
+        run = asyncio.create_task(_check(url, timeout=20).run())
+        await asyncio.wait_for(taken.wait(), 5)
+        await asyncio.sleep(0.2)
+        run.cancel()
+        await asyncio.gather(run, return_exceptions=True)
+        del run
+        await asyncio.wait_for(ended.wait(), 3)
+    finally:
+        gc.enable()
+        server.close()

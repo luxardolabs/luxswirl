@@ -55,10 +55,13 @@ async def on_a_vetted_address[T](
 class VettedLoop:
     """The running event loop, as asyncpg is given it: every TCP connection it asks for
     by name, each of several hosts and the one that cancels a query too, is opened by
-    `on_a_vetted_address`. All else, a unix socket included, is the loop's own."""
+    `on_a_vetted_address`. The addresses of a name share what is left of `seconds`, so
+    one that never answers leaves time for the next. All else, a unix socket included, is
+    the loop's own."""
 
-    def __init__(self) -> None:
+    def __init__(self, seconds: float) -> None:
         self._loop = asyncio.get_running_loop()
+        self._ends = self._loop.time() + seconds
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._loop, name)
@@ -72,13 +75,22 @@ class VettedLoop:
         ssl: ssl.SSLContext | None = None,
     ) -> tuple[asyncio.BaseTransport, asyncio.BaseProtocol]:
         """The loop's own, by the forms asyncpg uses."""
-        return await on_a_vetted_address(
-            host,
-            lambda address, _: self._loop.create_connection(
-                protocol_factory,
-                address,
-                port,
-                ssl=ssl,
-                server_hostname=host if ssl else None,
-            ),
-        )
+
+        async def dial(
+            address: str, left: int
+        ) -> tuple[asyncio.BaseTransport, asyncio.BaseProtocol]:
+            # The last has all the time left, which the driver itself ends; so has any
+            # dialled past it, to cancel a query.
+            spare = self._ends - self._loop.time()
+            async with asyncio.timeout(
+                spare / left if left > 1 and spare > 0 else None
+            ):
+                return await self._loop.create_connection(
+                    protocol_factory,
+                    address,
+                    port,
+                    ssl=ssl,
+                    server_hostname=host if ssl else None,
+                )
+
+        return await on_a_vetted_address(host, dial)

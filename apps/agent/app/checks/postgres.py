@@ -148,7 +148,7 @@ class PostgreSQLCheck(BaseCheck):
                 conn = await asyncpg.connect(
                     **driver_args,
                     timeout=timeout,
-                    loop=VettedLoop(),
+                    loop=VettedLoop(timeout),
                 )
 
                 connection_latency_ms = self.stop_timer(start_time)

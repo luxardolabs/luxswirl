@@ -544,3 +544,40 @@ def test_a_listed_check_the_agent_does_not_run_is_said_once(
         alerts.runs(["Shop", "Mail"])
     said = [r for r in caplog.records if getattr(r, "check_names", None) == ["Mial"]]
     assert len(said) == 1
+
+
+@pytest.mark.parametrize("trickle", [False, True])
+async def test_a_hostile_webhook_is_bounded_and_holds_up_no_stop(
+    make: Make, trickle: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(emergency_alert, "POST_SECONDS", 2.0)
+    async def serve(r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        try:
+            await r.readuntil(b"\r\n\r\n")
+            w.write(b"HTTP/1.1 200 X\r\n" if trickle else b"")
+            while True:
+                w.write(b"X-A: b\r\n" if trickle else b"")
+                await w.drain()
+                await asyncio.sleep(0.05)
+        except ConnectionError:
+            pass
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    reporter = await make(Server(DOWN))
+    reporter.emergency = EmergencyAlerts(
+        EmergencySettings(f"http://127.0.0.1:{port}/x", None, frozenset({"Shop"})), {}
+    )
+    clock = asyncio.get_running_loop().time
+    began = clock()
+    await reporter.send_batch([result("Shop", False)])
+    assert clock() - began < 2, "the batch waited for the webhook"
+    await asyncio.sleep(0.5)
+    telling = reporter.emergency._telling
+    assert telling is not None and not telling.done()
+    if trickle:
+        await asyncio.wait_for(telling, 6)
+    began = clock()
+    await reporter.stop()
+    assert clock() - began < 4
+    server.close()
