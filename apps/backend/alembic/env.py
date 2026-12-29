@@ -108,6 +108,17 @@ def do_run_migrations(connection: Connection) -> None:
         context.run_migrations()
 
 
+# The commands that read the database and write nothing, by the function each runs.
+_READS = frozenset({"check", "current", "history"})
+
+
+def only_reads() -> bool:
+    """Whether the command typed is known to write nothing. Alembic run by code names
+    no command, so it is taken for one that writes."""
+    command = getattr(config.cmd_opts, "cmd", None)
+    return command is not None and command[0].__name__ in _READS
+
+
 async def run_async_migrations() -> None:
     """Build a fresh async engine and run migrations against it."""
     configuration = config.get_section(config.config_ini_section) or {}
@@ -127,10 +138,14 @@ async def run_async_migrations() -> None:
     async with connectable.connect() as connection:
         # A revision that rewrites an encrypted column writes under the key
         # configured now, so a key that cannot read what is stored stops the
-        # upgrade here, before any revision runs, as it stops the server.
-        async with AsyncSession(bind=connection) as session:
-            await FieldEncryptionCoreService.require_readable_before_migrating(session)
-        await connection.rollback()
+        # upgrade here, before any revision runs, as it stops the server. A command
+        # that only reads (which revision is this database at?) needs no key.
+        if not only_reads():
+            async with AsyncSession(bind=connection) as session:
+                await FieldEncryptionCoreService.require_readable_before_migrating(
+                    session
+                )
+            await connection.rollback()
         await connection.run_sync(do_run_migrations)
 
     await connectable.dispose()
