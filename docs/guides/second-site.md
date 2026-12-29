@@ -11,7 +11,7 @@ One server watches many places: each has an agent of its own, on a machine insid
 ## 1. Start the agent
 
 1. **Make a registration key** for the site: **Settings → Registration Keys**, or `create_registration_key`. It is shown once. A key of its own can be revoked without touching another site.
-1. **Get the compose file.** `get_agent_install` (`GET /api/v1/admin/agents/install`) answers with it, the server's address filled in; [the agent guide](../deployment/agent.md#1-create-composeyml) shows the same file. It uses the host's network, so the agent sees the site as the machine does and a scan finds the real subnet.
+1. **Get the compose file.** `get_agent_install` (`GET /api/v1/admin/agents/install`) answers with it, the server's address filled in (check it, and give `server_url` where the new machine uses another); [the agent guide](../deployment/agent.md#1-create-composeyml) shows the same file. It uses the host's network, so the agent sees the site as the machine does and a scan finds the real subnet.
 1. **On the new machine**, save it as `compose.yml`, write the registration key into `LUXSWIRL_AUTH_KEY`, and run `docker compose up -d`.
 1. **Approve it.** The agent waits as pending on the **Agents** page. Compare its hostname and address with the machine's, then approve (`approve_agent`).
 1. **Name it and tag it** after the site (`update_agent`), such as `store-2` and the tag `store`. A check is found by its agent's tags too, so the tag picks out the whole site in filters, status pages and alerts.
@@ -32,7 +32,7 @@ Run `network_discover` on the agent, then `network_scan` on the network it sugge
   "template": {
     "rules": [
       {"category": "host"},
-      {"ports": [8006], "check_type": "http", "tags": ["proxmox"], "verify_ssl": false},
+      {"ports": [8006], "check_type": "http", "scheme": "https", "tags": ["proxmox"], "verify_ssl": false},
       {"category": "web"},
       {"category": "ssh", "interval_seconds": 300}
     ]
@@ -41,7 +41,8 @@ Run `network_discover` on the agent, then `network_scan` on the network it sugge
 ```
 
 - The first rule that names a port takes it, so a rule for one port goes before its category's. What no rule names gets no check.
-- Each check is named for its host's reverse DNS name, or its address where it has none or shares it (`named_by: "address"` for all).
+- A web check asks over `https` on a port known to speak it, and over `http` on any other: name the `scheme` where that is wrong.
+- Each check is named for its host's reverse DNS name, or its address where it has none, shares it or is on a public address. Whoever holds an address chooses that name, on a network you do not run too: `named_by: "address"` uses none.
 - Each check of a port depends on its host's ping check.
 - `dry_run` lists the checks and makes none. Read the list, then send the call without it.
 

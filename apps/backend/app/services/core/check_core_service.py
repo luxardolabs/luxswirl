@@ -314,6 +314,7 @@ class CheckCoreService:
         skip_config_update: bool = False,
         *,
         actor_is_admin: bool = False,
+        looked_up: bool = False,
     ) -> Check:
         """Create a new check.
 
@@ -322,10 +323,11 @@ class CheckCoreService:
             agent_id: Agent UUID or ID
             data: Check creation data
             skip_config_update: If True, don't update agent.checks_updated_at (for internal/system checks)
+            looked_up: The caller vetted every host the check connects to
         """
         # A TCP check's port put in its target, and SSRF protection: every address
         # the check connects to, looked up before anything is held.
-        data = await vetted_create(db, data)
+        data = await vetted_create(db, data, looked_up=looked_up)
         if data.check_type == SYNTHETIC:
             require_admin_actor(actor_is_admin=actor_is_admin)
             # Placed by selector, it reaches agents other than its owner:
@@ -1017,9 +1019,9 @@ class CheckCoreService:
                 success_count = await CheckCRUD.bulk_set_enabled(db, check_ids, enabled)
                 await CheckCoreService._touch_agents_of(db, check_ids)
         except SQLAlchemyError as e:
+            DryRunCRUD.end_if_busy(e)
             logger.exception("Failed to bulk-toggle checks", extra={"enabled": enabled})
             return bulk_failed(asked, e)
-            DryRunCRUD.end_if_busy(e)
         logger.info(
             "Bulk toggle complete",
             extra={"enabled": enabled, "success_count": success_count},
@@ -1120,9 +1122,9 @@ class CheckCoreService:
                     else await CheckCRUD.bulk_delete_by_ids(db, check_ids)
                 )
         except SQLAlchemyError as e:
+            DryRunCRUD.end_if_busy(e)
             logger.exception("Failed to bulk-delete checks")
             return bulk_failed(asked, e)
-            DryRunCRUD.end_if_busy(e)
         logger.info(
             "Bulk deleted checks",
             extra={"success_count": success_count, "affected_agent_count": affected},
@@ -1225,9 +1227,9 @@ class CheckCoreService:
                 new_agent_error = e.message
 
         for check_id in check_ids:
+            await DryRunCRUD.give_way(db)
             try:
                 check = checks_by_id.get(check_id)
-            await DryRunCRUD.give_way(db)
                 if not check:
                     raise CheckNotFoundException("unknown", str(check_id))
 
@@ -1305,9 +1307,9 @@ class CheckCoreService:
                 changed.append(check_id)
 
             except Exception as e:
+                DryRunCRUD.end_if_busy(e)
                 logger.warning(
                     "Failed to modify check",
-                DryRunCRUD.end_if_busy(e)
                     extra={"check_id": str(check_id)},
                     exc_info=True,
                 )
@@ -1381,9 +1383,9 @@ class CheckCoreService:
         numbers: dict[str, int] = {}
 
         for req in requests:
+            await DryRunCRUD.give_way(db)
             try:
                 check_type, url, parsed = CheckCoreService.classify_bulk_url(
-            await DryRunCRUD.give_way(db)
                     req.url.strip()
                 )
                 # A given name too: the web form posts the name its preview made.
@@ -1413,9 +1415,9 @@ class CheckCoreService:
                 succeeded += 1
 
             except Exception as e:
+                DryRunCRUD.end_if_busy(e)
                 # Record failure
                 logger.warning(
-                DryRunCRUD.end_if_busy(e)
                     "Failed to create check for URL",
                     extra={"url": target_origin(req.url)},
                     exc_info=True,

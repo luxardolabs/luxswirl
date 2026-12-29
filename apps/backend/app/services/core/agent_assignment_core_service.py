@@ -298,6 +298,19 @@ class AgentAssignmentCoreService:
         return await CheckCRUD.list_assignment_candidates(db, agent.id, as_stored=True)
 
     @staticmethod
+    async def checks_placed_here(db: AsyncSession, agent: Agent) -> list[Check]:
+        """The checks `agent` runs as they are placed, whoever owns them, the disabled
+        ones and those of a distribute check's whole pool too."""
+        return [
+            check
+            for check in await CheckCRUD.list_assignment_candidates(db, agent.id)
+            if check.assignment_mode == AssignmentMode.MANUAL
+            or AgentAssignmentCoreService.agent_matches_selector(
+                agent, check.agent_selector
+            )
+        ]
+
+    @staticmethod
     async def runs_scripts(db: AsyncSession, agent: Agent) -> bool:
         """Whether a synthetic check is placed to run on `agent`, as the session holds
         the checks: what a save has changed and not written stays as it is."""

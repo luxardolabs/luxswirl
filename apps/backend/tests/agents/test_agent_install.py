@@ -3,13 +3,13 @@ never holds a registration key."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 import pytest_asyncio
+import yaml
 from app.core.agent_install import (
     EXAMPLE_SERVER,
     KEY_PLACEHOLDER,
@@ -56,14 +56,31 @@ def test_the_file_holds_what_an_agent_needs() -> None:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("name", ["store-2", 'a "b" $HOME c: d', "x\ny"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "store-2",
+        'a "b" $HOME c: d',
+        "x\ny",
+        "a\x7fb",
+        "a\x85b: c",
+        "a\u2028b",
+        "a\ufeffb",
+        "Zürich 店",
+        "shop \U0001f600",
+        "a\U000e0001b",
+    ],
+)
 def test_a_name_stays_one_value(name: str) -> None:
     """Compose reads YAML's double quotes, then a dollar as a variable, and two as one."""
     written = _line(
         agent_compose("1", EXAMPLE_SERVER, agent_name=name), "LUXSWIRL_AGENT_ID"
     )
     assert "$" not in written.replace("$$", "")
-    assert json.loads(written).replace("$$", "$") == name
+    assert written.isprintable()
+    read = yaml.safe_load(agent_compose("1", EXAMPLE_SERVER, agent_name=name))
+    environment = read["services"]["luxswirl_agent"]["environment"]
+    assert environment["LUXSWIRL_AGENT_ID"].replace("$$", "$") == name
 
 
 @pytest.mark.unit
@@ -147,3 +164,38 @@ async def test_the_admin_api_gives_the_same_file(
 
     refused = await client.get(path, params={"server_url": "x"}, headers=headers)
     assert refused.status_code == 422
+
+
+@pytest.mark.integration
+async def test_the_port_the_front_passes_on_is_named(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """nginx/luxswirl.conf.example sends the host with the port a client asked for. A
+    front that leaves it out (a site changed by hand, a proxy of one's own) cannot be
+    told from one at 443, so the answer says what it assumes."""
+    _, token = await make_mcp_token(db, "viewer", ["agents:read"])
+    name = settings.allowed_hosts[0]
+
+    async def told(host: str, **query: str) -> dict[str, Any]:
+        answer = await client.get(
+            "/api/v1/admin/agents/install",
+            params=query,
+            headers={"Authorization": f"Bearer {token}", "Host": host},
+        )
+        assert answer.status_code == 200, answer.text
+        body: dict[str, Any] = api_body(answer)
+        return body
+
+    with_port = await told(f"{name}:9000")
+    assert with_port["server_url"] == f"https://{name}:9000"
+    assert f'LUXSWIRL_SERVER_URL: "https://{name}:9000"' in with_port["compose"]
+    assert not [w for w in with_port["warnings"] if "port 443" in w]
+
+    without = await told(name)
+    assert without["server_url"] == f"https://{name}"
+    (said,) = [w for w in without["warnings"] if "port 443" in w]
+    assert "server_url" in said
+
+    named = await told(name, server_url=f"https://{name}:9000")
+    assert named["server_url"] == f"https://{name}:9000"
+    assert not [w for w in named["warnings"] if "port 443" in w]

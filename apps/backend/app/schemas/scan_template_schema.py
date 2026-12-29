@@ -43,6 +43,11 @@ class ScanRule(BaseModel):
     retry_attempts: int | None = Field(None, ge=0, le=10)
     expected_status: int | None = Field(None, ge=100, le=599, description="http only")
     verify_ssl: bool | None = Field(None, description="http only")
+    scheme: Literal["http", "https"] | None = Field(
+        None,
+        description="http only. Left out: `https` for a port known to speak it, such "
+        "as 443, else `http`",
+    )
 
     @property
     def makes(self) -> ScanMadeType:
@@ -59,9 +64,11 @@ class ScanRule(BaseModel):
             raise ValueError("A rule names a category or ports, one of the two")
         if (self.category == "host") != (self.makes == "ping"):
             raise ValueError("A ping check is made of a host, and of nothing else")
-        web_alone = self.expected_status is not None or self.verify_ssl is not None
-        if web_alone and self.makes != "http":
-            raise ValueError("expected_status and verify_ssl are an http check's")
+        web_alone = (self.expected_status, self.verify_ssl, self.scheme)
+        if any(each is not None for each in web_alone) and self.makes != "http":
+            raise ValueError(
+                "expected_status, verify_ssl and scheme are an http check's"
+            )
         return self
 
 
@@ -74,13 +81,15 @@ class ScanTemplate(BaseModel):
     under_ping: bool = Field(
         True,
         description="Have each check of a port depend on its host's ping check, the one "
-        "the agent has or the one made here, so that a dead host makes one notification",
+        "the agent has or the one made here, so that a dead host makes one "
+        "notification. A ping check that a selector places is nobody's parent here: "
+        "one agent's failure would quiet the others'",
     )
     named_by: Literal["hostname", "address"] = Field(
         "hostname",
         description="`hostname`: the reverse DNS name the scan found is the check's "
-        "name and its target; a host without one, or whose name several hosts share, "
-        "goes by its address. `address`: every host does",
+        "name and its target; a host without one, whose name several hosts share, or "
+        "whose address is a public one goes by its address. `address`: every host does",
     )
     hosts: list[IPvAnyAddress] | None = Field(
         None,

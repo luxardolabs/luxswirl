@@ -888,3 +888,5 @@ class BulkCheckCreateSummary:
     skipped_count: int
     refused_count: int = 0
     errors: list[str] = field(default_factory=list[str])
+    # The names of the checks made.
+    made: list[str] = field(default_factory=list[str])

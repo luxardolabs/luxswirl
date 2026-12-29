@@ -435,6 +435,7 @@ class CheckTransferCoreService:
         overwrite: bool,
         *,
         actor_is_admin: bool,
+        looked_up: bool = False,
     ) -> dict[str, Any]:
         """Import checks for an agent: the ONE import, run by the web upload's
         worker job.
@@ -446,7 +447,8 @@ class CheckTransferCoreService:
         named as null is cleared, so an export restores the check it was made
         from); otherwise it is skipped. `actor_is_admin` is the caller's
         authority, as for a single create: a synthetic check is refused unless
-        it is True.
+        it is True. `looked_up` says that the caller judged every host the entries
+        connect to (`blocked_hosts`), so no name is looked up under the locks.
 
         Each entry runs in its own savepoint, so one that fails (even in the
         database) leaves the rest to commit. A parent an entry names is linked
@@ -548,9 +550,9 @@ class CheckTransferCoreService:
         to_link: list[CheckExport] = []
 
         for raw in checks:
+            await DryRunCRUD.give_way(db)
             name = str(raw.get("name") or "unknown")
             # swallowed-exceptions: one entry's failure is that entry's error, kept for the caller; its savepoint keeps the rest of the import committable
-            await DryRunCRUD.give_way(db)
             try:
                 check_data = CheckExport.model_validate(raw)
                 async with db.begin_nested():
@@ -561,12 +563,13 @@ class CheckTransferCoreService:
                         existing_map,
                         overwrite=overwrite,
                         actor_is_admin=actor_is_admin,
+                        looked_up=looked_up,
                     )
             except Exception as e:
+                DryRunCRUD.end_if_busy(e)
                 errors.append({"check": name, "error": error_summary(e)})
                 logger.exception("Error importing check", extra={"check_name": name})
                 continue
-                DryRunCRUD.end_if_busy(e)
             counts[outcome] += 1
             outcomes.append((check_data.name, outcome))
             if outcome != "skipped" and check_data.names_parent():
@@ -601,6 +604,7 @@ class CheckTransferCoreService:
         *,
         overwrite: bool,
         actor_is_admin: bool,
+        looked_up: bool,
     ) -> str:
         """Import one entry; "created", "updated" or "skipped".
 
@@ -632,6 +636,7 @@ class CheckTransferCoreService:
             check_data.as_create(),
             skip_config_update=True,
             actor_is_admin=actor_is_admin,
+            looked_up=looked_up,
         )
         existing_map[check_data.name] = made.id
         return "created"

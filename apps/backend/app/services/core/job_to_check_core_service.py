@@ -267,7 +267,7 @@ class JobToCheckCoreService:
                 f"this scan would make {len(planned):,}"
             )
 
-        created_count = 0
+        made: list[str] = []
         refused_count = 0
         errors: list[str] = []
         for name, target, _ in planned:
@@ -290,22 +290,24 @@ class JobToCheckCoreService:
                 if len(errors) < _ERRORS_NAMED:
                     errors.append(f"{target[:_TARGET_SHOWN]}: {refusal}")
                 continue
-            created_count += 1
-        if created_count:
+            made.append(name)
+        if made:
             await CheckCoreService.mark_checks_changed(db, params.agent_id)
 
         logger.info(
             "Bulk created checks from job",
             extra={
                 "check_kind": check_kind,
-                "created_count": created_count,
+                "created_count": len(made),
                 "skipped_count": skipped_count,
                 "refused_count": refused_count,
                 "job_id": str(job_id),
             },
         )
         return (
-            BulkCheckCreateSummary(created_count, skipped_count, refused_count, errors),
+            BulkCheckCreateSummary(
+                len(made), skipped_count, refused_count, errors, made
+            ),
             None,
         )
 

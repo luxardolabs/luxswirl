@@ -16718,6 +16718,22 @@
             ],
             "title": "Retry Attempts"
           },
+          "scheme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "http",
+                  "https"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "http only. Left out: `https` for a port known to speak it, such as 443, else `http`",
+            "title": "Scheme"
+          },
           "tags": {
             "description": "Tags besides the call's own",
             "items": {
@@ -16781,7 +16797,7 @@
           },
           "named_by": {
             "default": "hostname",
-            "description": "`hostname`: the reverse DNS name the scan found is the check's name and its target; a host without one, or whose name several hosts share, goes by its address. `address`: every host does",
+            "description": "`hostname`: the reverse DNS name the scan found is the check's name and its target; a host without one, whose name several hosts share, or whose address is a public one goes by its address. `address`: every host does",
             "enum": [
               "hostname",
               "address"
@@ -16800,7 +16816,7 @@
           },
           "under_ping": {
             "default": true,
-            "description": "Have each check of a port depend on its host's ping check, the one the agent has or the one made here, so that a dead host makes one notification",
+            "description": "Have each check of a port depend on its host's ping check, the one the agent has or the one made here, so that a dead host makes one notification. A ping check that a selector places is nobody's parent here: one agent's failure would quiet the others'",
             "title": "Under Ping",
             "type": "boolean"
           }
@@ -18168,6 +18184,7 @@
             "type": "string"
           },
           "near": {
+            "description": "The first 10 checks that may be on it",
             "items": {
               "$ref": "#/components/schemas/NearCheck"
             },
@@ -18184,7 +18201,6 @@
           "category",
           "near"
         ],
-            "description": "The first 10 checks that may be on it",
         "title": "UnwatchedPort",
         "type": "object"
       },

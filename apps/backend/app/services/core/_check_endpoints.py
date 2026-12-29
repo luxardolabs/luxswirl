@@ -4,13 +4,18 @@ MySQL check's URL holding no option it does not read (`shared.mysql_url`), and e
 address vetted against the network protection settings (SSRF)."""
 
 import asyncio
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Iterable, Mapping, MutableMapping
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_port import require_port_used, tcp_target
-from app.core.check_target_validator import validate_check_target
+from app.core.check_target_validator import (
+    CheckTargetBlockedError,
+    validate_check_target,
+)
 from app.core.exceptions import ValidationException
 from app.models.check_model import Check
 from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType, DnsRecordType
@@ -23,6 +28,10 @@ from app.shared.request_settings import ConnectTo
 # What a dns check asks for when it names no record type: without one the agent
 # cannot run it.
 DEFAULT_RECORD_TYPE = DnsRecordType.A
+# How long a request looks up the names of many checks, all told: a proxy gives it about
+# a minute, and the checks are yet to be made.
+LOOKUPS_SECONDS = 15.0
+_LOOKUPS = ThreadPoolExecutor(max_workers=32, thread_name_prefix="many-checks-lookup")
 
 
 def _require_askable(nameserver: str | None) -> None:
@@ -185,15 +194,53 @@ async def vet_check_endpoints(
             )
 
 
-async def vetted_create(db: AsyncSession, data: CheckCreate) -> CheckCreate:
+async def blocked_hosts(db: AsyncSession, hosts: Iterable[str]) -> dict[str, str]:
+    """Those of `hosts` (names and addresses) that the SSRF settings let no check
+    connect to, each with why. Many names are looked up at once, on threads of their
+    own: a slow nameserver holds up nothing else.
+
+    Raises:
+        TimeoutError: The lookups took longer than LOOKUPS_SECONDS together.
+    """
+    protection = await SettingsCoreService.get_network_protection(db)
+    loop = asyncio.get_running_loop()
+    judged = {
+        host: loop.run_in_executor(
+            _LOOKUPS,
+            partial(
+                validate_check_target,
+                host,
+                block_cloud_metadata=protection.block_cloud_metadata,
+                block_private_networks=protection.block_private_networks,
+            ),
+        )
+        for host in dict.fromkeys(hosts)
+    }
+    # Those still waiting for a thread are cancelled with it.
+    async with asyncio.timeout(LOOKUPS_SECONDS):
+        refusals = await asyncio.gather(*judged.values(), return_exceptions=True)
+    blocked: dict[str, str] = {}
+    for host, refusal in zip(judged, refusals, strict=True):
+        if isinstance(refusal, CheckTargetBlockedError):
+            blocked[host] = refusal.message
+        elif refusal is not None:
+            raise refusal
+    return blocked
+
+
+async def vetted_create(
+    db: AsyncSession, data: CheckCreate, *, looked_up: bool = False
+) -> CheckCreate:
     """`data` as the check is stored: a TCP check's port in its target, and every
-    address it connects to vetted.
+    address it connects to vetted, unless the caller did (`blocked_hosts`).
 
     Raises:
         ValidationException: As `_settled_create`.
         CheckTargetBlockedError: If any address is blocked by SSRF protection
     """
     data = _settled_create(data)
+    if looked_up:
+        return data
     await vet_check_endpoints(
         db,
         data.check_type,

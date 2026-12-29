@@ -4,16 +4,26 @@ nothing."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+import re
+import socket
+import threading
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
+from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
+from app.schemas.admin_job_schema import AdminJobChecks
+from app.services.core import _check_endpoints
+from app.services.core.admin_job_core_service import AdminJobCoreService
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token, mcp_client
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -114,7 +124,8 @@ async def test_a_template_makes_each_check_under_its_hosts_ping(
 async def test_a_check_the_agent_has_under_another_name_is_kept_and_used(
     db: AsyncSession,
 ) -> None:
-    job, agent = await _scan(db, HOSTS[:1])
+    nas = {"ip": "10.0.0.10", "hostname": "nas.example.com", "open_ports": [22, 443]}
+    job, agent = await _scan(db, [nas])
     mine = make_check(
         agent_id=agent, display_name="NAS", check_type="ping", target="10.0.0.10"
     )
@@ -226,3 +237,229 @@ async def test_only_a_completed_scan_and_an_agent_that_takes_checks(
         db, job, archived.id, refused=True, template=template, dry_run=True
     )
     assert "takes no checks" in said
+
+
+async def test_a_host_a_placed_check_covers_is_skipped_and_is_no_parent(
+    db: AsyncSession,
+) -> None:
+    """As a `kind` skips it. A ping check several agents run is down when any of them
+    says so: with the services here under it, another site's failure would quiet them."""
+    owner, here = make_agent(), make_agent(tags=["site"])
+    db.add_all([owner, here])
+    await db.flush()
+    placed = {"assignment_mode": "replicate", "agent_selector": {"tags": ["site"]}}
+    db.add_all(
+        [
+            make_check(
+                agent_id=owner.id,
+                display_name="ping_10_0_0_9",
+                check_type="ping",
+                target="10.0.0.9",
+                **placed,
+            ),
+            make_check(
+                agent_id=owner.id,
+                display_name="their web",
+                check_type="http",
+                target="http://10.0.0.9/",
+                enabled=False,
+                **placed,
+            ),
+            # The agent's own, placed on others alone: it does not run here.
+            make_check(
+                agent_id=here.id,
+                display_name="away",
+                check_type="tcp",
+                target="10.0.0.9:22",
+                assignment_mode="replicate",
+                agent_selector={"tags": ["elsewhere"]},
+            ),
+        ]
+    )
+    await db.flush()
+    here_id = here.id
+    job, _ = await _scan(
+        db, [{"ip": "10.0.0.9", "hostname": None, "open_ports": [22, 80]}]
+    )
+    rules = [{"category": "host"}, {"category": "ssh"}, {"category": "web"}]
+    made = await _make(db, job, here_id, template={"rules": rules})
+    assert (made["created"], made["skipped"], made["refused"]) == (1, 2, 0), made
+    assert [(c["name"], c["depends_on"]) for c in made["checks"]] == [
+        ("ssh_10_0_0_9_22", None)
+    ]
+
+
+@pytest.mark.parametrize(
+    "how", [{"kind": "ping"}, {"template": {"rules": [{"category": "host"}]}}]
+)
+async def test_a_dry_run_lists_no_check_another_request_made(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch, how: dict[str, Any]
+) -> None:
+    async with worker_db() as s:
+        job, agent = await _scan(s, HOSTS[1:])
+        await s.commit()
+    make = AdminJobCoreService._make_checks
+
+    async def with_another(*args: Any) -> Any:
+        async with worker_db() as other:
+            other.add(make_check(agent_id=agent, display_name="theirs"))
+            await other.commit()
+        return await make(*args)
+
+    monkeypatch.setattr(AdminJobCoreService, "_make_checks", with_another)
+    async with worker_db() as s:
+        body = {"agent_id": agent, "dry_run": True, **how}
+        made = await AdminJobCoreService.create_checks(
+            s, job, AdminJobChecks.model_validate(body)
+        )
+    assert [c.name for c in made.checks] == ["ping_10_0_0_11"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+async def test_a_slow_name_holds_up_no_other_write(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    """The names are looked up before the lock every import, bulk delete and agent
+    delete of the server waits for."""
+    async with worker_db() as s:
+        job, agent = await _scan(
+            s, [{"ip": "10.0.0.8", "hostname": "slow.example", "open_ports": [22]}]
+        )
+        await s.commit()
+    asked, answer = threading.Event(), threading.Event()
+    lookup = socket.getaddrinfo
+
+    def slow(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host != "slow.example":
+            return lookup(host, *args, **kwargs)
+        asked.set()
+        answer.wait(30)
+        raise socket.gaierror("no such name")
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    rules = [{"category": "host"}, {"category": "ssh"}]
+    body = AdminJobChecks.model_validate(
+        {"agent_id": agent, "dry_run": dry_run, "template": {"rules": rules}}
+    )
+
+    async def create() -> Any:
+        async with worker_db() as s:
+            made = await AdminJobCoreService.create_checks(s, job, body)
+            await s.commit()
+            return made
+
+    creating = asyncio.create_task(create())
+    try:
+        assert await asyncio.to_thread(asked.wait, 20)
+        async with worker_db() as other:
+            await other.execute(text("SET LOCAL statement_timeout = '5s'"))
+            assert await CheckCRUD.hold_bulk_check_writes(other)
+    finally:
+        answer.set()
+    made = await creating
+    assert (made.created, made.refused) == (2, 0)
+
+
+async def test_names_that_take_too_long_make_no_check(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, agent = await _scan(
+        db, [{"ip": "10.0.0.8", "hostname": "slow.example", "open_ports": []}]
+    )
+    release = threading.Event()
+    lookup = socket.getaddrinfo
+
+    def never(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host == "slow.example":
+            release.wait(30)
+        return lookup(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", never)
+    monkeypatch.setattr(_check_endpoints, "LOOKUPS_SECONDS", 0.3)
+    hosts = {"rules": [{"category": "host"}]}
+    try:
+        said = await _make(db, job, agent, refused=True, template=hosts)
+        assert "named_by" in said
+        assert await _checks(db, agent) == {}
+        made = await _make(db, job, agent, template={**hosts, "named_by": "address"})
+        assert made["created"] == 1
+    finally:
+        release.set()
+
+
+async def test_a_name_that_leads_where_no_check_may_is_refused(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, agent = await _scan(
+        db,
+        [
+            {"ip": "10.0.0.8", "hostname": "evil.example", "open_ports": [22]},
+            {"ip": "10.0.0.9", "hostname": None, "open_ports": []},
+        ],
+    )
+    lookup = socket.getaddrinfo
+
+    def metadata(host: Any, *args: Any, **kwargs: Any) -> Any:
+        led_to = "169.254.169.254" if host == "evil.example" else host
+        return lookup(led_to, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", metadata)
+    rules = [{"category": "host"}, {"category": "ssh"}]
+    made = await _make(db, job, agent, template={"rules": rules})
+    assert (made["created"], made["refused"]) == (1, 2)
+    assert all("169.254.169.254" in error for error in made["errors"])
+    assert set(await _checks(db, agent)) == {"ping_10_0_0_9"}
+
+
+ROOT = Path(__file__).resolve().parents[4]
+_SERVICE = {"web": 443, "ssh": 22, "database": 5432, "other": 9100}
+_SHOWN_IN = ("docs/guides/second-site.md", "docs/user-guide/admin-api.md")
+
+
+def _examples(name: str) -> list[dict[str, Any]]:
+    """Each template the page shows."""
+    blocks = re.findall(r"```json\n(.*?)```", (ROOT / name).read_text(), re.S)
+    return [json.loads(block) for block in blocks if '"template"' in block]
+
+
+@pytest.mark.parametrize("name", _SHOWN_IN)
+async def test_each_rule_the_docs_show_makes_the_check_it_should(
+    db: AsyncSession, name: str
+) -> None:
+    (body,) = _examples(name)
+    template = body["template"]
+    ports = {
+        port
+        for rule in template["rules"]
+        for port in rule.get("ports", [_SERVICE.get(rule.get("category"))])
+        if port
+    }
+    (ip,) = template.get("hosts", ["192.168.1.10"])
+    job, agent = await _scan(
+        db, [{"ip": ip, "hostname": None, "open_ports": sorted(ports)}]
+    )
+    made = await _make(
+        db, job, agent, template=template, tags=body["tags"], dry_run=body["dry_run"]
+    )
+    assert (made["created"], made["refused"]) == (len(template["rules"]), 0), made
+    targets = {check["target"] for check in made["checks"]}
+    assert targets == {ip, f"{ip}:22", f"https://{ip}:443", f"https://{ip}:8006"}
+
+
+async def test_a_rule_names_its_scheme(db: AsyncSession) -> None:
+    job, agent = await _scan(
+        db, [{"ip": "10.0.0.9", "hostname": None, "open_ports": [80, 443, 9443]}]
+    )
+    rules: list[dict[str, Any]] = [
+        {"ports": [9443], "check_type": "http", "scheme": "https"},
+        {"ports": [443], "check_type": "http", "scheme": "http"},
+        {"category": "web"},
+    ]
+    made = await _make(db, job, agent, template={"rules": rules}, dry_run=True)
+    assert {c["target"] for c in made["checks"]} == {
+        "http://10.0.0.9:80",
+        "http://10.0.0.9:443",
+        "https://10.0.0.9:9443",
+    }
+    ssh = {"rules": [{"category": "ssh", "scheme": "https"}]}
+    assert "scheme" in await _make(db, job, agent, refused=True, template=ssh)

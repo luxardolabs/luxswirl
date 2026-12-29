@@ -106,7 +106,9 @@ def refused_over_http(server_url: str) -> bool:
 
 def _quoted(value: str) -> str:
     """`value` in YAML's double quotes, read by compose as it is written."""
-    return json.dumps(value.replace("$", "$$"), ensure_ascii=False)
+    text = json.dumps(value.replace("$", "$$"), ensure_ascii=False)
+    # JSON leaves these as they are, and YAML ends a line at some and refuses others.
+    return "".join(c if c.isprintable() else f"\\U{ord(c):08x}" for c in text)
 
 
 def agent_compose(

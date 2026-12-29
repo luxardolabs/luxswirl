@@ -7,7 +7,8 @@ locks and the chain rules an import holds. An entry of a plan is a ping, http or
 check, which an editor makes.
 """
 
-from collections.abc import Sequence
+import asyncio
+from collections.abc import Collection, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -22,13 +23,16 @@ from app.core.scan_check_names import (
     port_category,
     web_url,
 )
+from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
-from app.models.enum_model import CheckType, JobType
+from app.models.enum_model import AssignmentMode, CheckType, JobType
 from app.schemas.admin_job_schema import AdminJobChecks, JobChecksCreated
 from app.schemas.job_schema import JobResponse
 from app.schemas.scan_template_schema import ScanRule, ScanTemplate
 from app.schemas.setting_schema import CheckDefaults
-from app.services.core.check_core_service import CheckCoreService
+from app.services.core._check_endpoints import blocked_hosts
+from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
+from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
@@ -50,65 +54,93 @@ class _Plan:
         template: ScanTemplate,
         defaults: CheckDefaults,
         names: HostNames,
-        existing: Sequence[Check],
+        running: Sequence[Check],
+        taken: Collection[str],
     ) -> None:
         self._data = data
         self._template = template
         self._defaults = defaults
         self._names = names
-        self._taken = {check.display_name for check in existing}
-        # Where each check the agent has connects, whatever it is called, and the ping
-        # check of each machine.
+        self._taken = set(taken)
+        # Where each check the agent runs connects, whatever it is called, and the ping
+        # check of each machine that this agent alone runs: a check placed by a selector
+        # is down when any of its agents says so.
         self._watched: set[tuple[str, str, int | None]] = set()
         self._ping: dict[str, str] = {}
-        for check in existing:
+        for check in running:
             if reach := reach_of(check):
                 machine = names.machine(reach.host)
                 self._watched.add((check.check_type, machine, reach.port))
-                if check.check_type == CheckType.PING:
+                if (
+                    check.check_type == CheckType.PING
+                    and check.agent_id == data.agent_id
+                    and check.assignment_mode == AssignmentMode.MANUAL
+                ):
                     self._ping.setdefault(machine, check.display_name)
         self.entries: list[dict[str, Any]] = []
         self.skipped = 0
+        # The host each entry connects to, by its place in `entries`.
+        self.hosts: list[str] = []
+        # The rule that takes each port, or each category: the first that names it.
+        self._of_port: dict[int, tuple[int, ScanRule]] = {}
+        self._of_category: dict[str | None, tuple[int, ScanRule]] = {}
+        for number, rule in enumerate(template.rules):
+            for port in rule.ports or ():
+                self._of_port.setdefault(port, (number, rule))
+            if rule.category:
+                self._of_category.setdefault(rule.category, (number, rule))
 
     def take(self, host: dict[str, Any]) -> None:
         """Plan the checks of one host."""
         name = one_host(host["hostname"])
-        if self._template.named_by == "address" or name in self._names.shared:
+        if self._template.named_by == "address" or not (
+            name and (host["ip"] is None or self._names.trusted(name))
+        ):
             name = None
         shown = name or host["ip"]
         machine = one_host(host["ip"]) or name
         if not shown or not machine:
             return
-        rules = self._template.rules
         # The host's ping check before its ports', which name it.
-        for rule in rules:
-            if rule.category == "host":
-                if self._add(rule, check_name("ping", shown), shown, machine, None):
-                    self._ping[machine] = check_name("ping", shown)
-                break
+        if (ping := self._of_category.get("host")) and self._add(
+            ping[1], check_name("ping", shown), shown, shown, machine, None
+        ):
+            self._ping[machine] = check_name("ping", shown)
         for port in sorted(set(host["open_ports"])):
             category = port_category(port)
-            for rule in rules:
-                if port in rule.ports if rule.ports else rule.category == category:
-                    self._add_port(rule, category, shown, machine, port)
-                    break
+            named = [
+                each
+                for each in (self._of_port.get(port), self._of_category.get(category))
+                if each
+            ]
+            if named:
+                _, rule = min(named, key=lambda each: each[0])
+                self._add_port(rule, category, shown, machine, port)
 
     def _add_port(
         self, rule: ScanRule, category: str, shown: str, machine: str, port: int
     ) -> None:
         if rule.makes == "http":
             prefix, target = CATEGORY_PREFIX["web"], web_url(shown, port)
+            if rule.scheme:
+                target = f"{rule.scheme}://{target.partition('://')[2]}"
         else:
             # A web port asked for as tcp is not named as its http check is.
             own = category if category != "web" else "other"
             prefix, target = CATEGORY_PREFIX[own], join_host_port(shown, port)
-        self._add(rule, check_name(prefix, shown, port), target, machine, port)
+        self._add(rule, check_name(prefix, shown, port), target, shown, machine, port)
 
     def _add(
-        self, rule: ScanRule, name: str, target: str, machine: str, port: int | None
+        self,
+        rule: ScanRule,
+        name: str,
+        target: str,
+        shown: str,
+        machine: str,
+        port: int | None,
     ) -> bool:
-        """Plan one check, unless the agent, or the plan, has it by name or by where it
-        connects."""
+        """Plan one check, unless the agent runs, or the plan has, it by name or by
+        where it connects."""
         watched = (rule.makes, machine, port)
         if name in self._taken or watched in self._watched:
             self.skipped += 1
@@ -149,6 +181,7 @@ class _Plan:
         if port is not None and self._template.under_ping and machine in self._ping:
             entry["depends_on"] = self._ping[machine]
         self.entries.append(entry)
+        self.hosts.append(shown)
         return True
 
 
@@ -158,51 +191,102 @@ class ScanTemplateCoreService:
     @staticmethod
     async def create(
         db: AsyncSession, job: JobResponse, data: AdminJobChecks, template: ScanTemplate
-    ) -> JobChecksCreated:
-        """Make the checks `template` asks of `job`, a completed scan.
+    ) -> tuple[JobChecksCreated, list[str]]:
+        """Make the checks `template` asks of `job`, a completed scan; with the names
+        of those made.
 
         Raises:
-            ValidationException: The plan is of more than TEMPLATE_MAX checks, or an
-                address asked for is not in the scan; none is made
+            ValidationException: The plan is of more than TEMPLATE_MAX checks, an
+                address asked for is not in the scan, or the hosts' names took too long
+                to look up; none is made
             CheckBusyException: Another write holds the agent's checks
         """
-        hosts = NetworkScanCoreService.scan_hosts(
-            read_result(JobType.NETWORK_SCAN, job.result or {})
-        )
-        names = HostNames(hosts)
-        plan = _Plan(
+        agent = await AgentCoreService.get_agent_by_id(db, data.agent_id)
+        # A scan can hold 65,536 hosts: planned off the event loop, reading no more.
+        plan = await asyncio.to_thread(
+            _planned,
+            job,
             data,
             template,
             await SettingsCoreService.get_check_defaults(db),
-            names,
-            await CheckCoreService.list_checks_for_agent(db, data.agent_id),
+            await AgentAssignmentCoreService.checks_placed_here(db, agent),
+            await CheckCRUD.display_names_for_agent(db, agent.id),
         )
-        for host in _asked(hosts, template):
-            plan.take(host)
         if len(plan.entries) > TEMPLATE_MAX:
             raise ValidationException(
                 f"One call makes at most {TEMPLATE_MAX:,} checks by template; this one "
                 f"would make {len(plan.entries):,}. Name some of the hosts, or fewer rules"
             )
-        made = await _import(db, data.agent_id, plan.entries)
-        return JobChecksCreated(
-            created=made["created"],
-            skipped=plan.skipped + made["skipped"],
-            refused=len(made["errors"]),
-            errors=[
-                MaintenanceJobCoreService.readable_error(f"{e['check']}: {e['error']}")
-                for e in [*made["errors"], *made["not_linked"]][:_ERRORS_NAMED]
-            ],
+        # Looked up before the import takes the lock that every other waits for.
+        try:
+            blocked = await blocked_hosts(db, plan.hosts)
+        except TimeoutError:
+            raise ValidationException(
+                "The hosts' names took too long to look up, and no check was made. Name "
+                'fewer of the hosts, or have the checks go by address (named_by "address")'
+            ) from None
+        planned = list(zip(plan.entries, plan.hosts, strict=True))
+        made = await _import(
+            db, data.agent_id, [entry for entry, host in planned if host not in blocked]
         )
+        refused = [
+            {"check": entry["name"], "error": blocked[host]}
+            for entry, host in planned
+            if host in blocked
+        ] + made["errors"]
+        return (
+            JobChecksCreated(
+                created=made["created"],
+                skipped=plan.skipped + made["skipped"],
+                refused=len(refused),
+                errors=[
+                    MaintenanceJobCoreService.readable_error(
+                        f"{e['check']}: {e['error']}"
+                    )
+                    for e in [*refused, *made["not_linked"]][:_ERRORS_NAMED]
+                ],
+            ),
+            [name for name, outcome in made["outcomes"] if outcome == "created"],
+        )
+
+
+def _planned(
+    job: JobResponse,
+    data: AdminJobChecks,
+    template: ScanTemplate,
+    defaults: CheckDefaults,
+    running: Sequence[Check],
+    taken: Collection[str],
+) -> _Plan:
+    """The plan for the hosts the template is for: `running` are the checks placed on
+    the agent, and `taken` the names of its own."""
+    hosts = NetworkScanCoreService.scan_hosts(
+        read_result(JobType.NETWORK_SCAN, job.result or {})
+    )
+    plan = _Plan(data, template, defaults, HostNames(hosts), running, taken)
+    for host in _asked(hosts, template):
+        plan.take(host)
+    return plan
 
 
 async def _import(
     db: AsyncSession, agent_id: UUID, entries: list[dict[str, Any]]
 ) -> dict[str, Any]:
     if not entries:
-        return {"created": 0, "skipped": 0, "errors": [], "not_linked": []}
+        return {
+            "created": 0,
+            "skipped": 0,
+            "errors": [],
+            "not_linked": [],
+            "outcomes": [],
+        }
     return await CheckTransferCoreService.bulk_import_checks(
-        db, agent_id, entries, overwrite=False, actor_is_admin=False
+        db,
+        agent_id,
+        entries,
+        overwrite=False,
+        actor_is_admin=False,
+        looked_up=True,
     )
 
 

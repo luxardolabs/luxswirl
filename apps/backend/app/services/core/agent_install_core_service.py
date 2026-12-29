@@ -16,6 +16,9 @@ from app.core.agent_install import (
 from app.core.config import settings
 from app.core.exceptions import ValidationException
 from app.schemas.agent_install_schema import AgentInstall
+from app.shared.secret_reference import Origin
+
+_DEFAULT_PORTS = frozenset({80, 443})
 
 _STEPS = [
     "An admin makes a registration key: Settings, Registration Keys, or "
@@ -53,6 +56,14 @@ class AgentInstallCoreService:
                 "server_url is the address this call was made to. Name another when the "
                 "new machine reaches the server by a different one."
             )
+            # What a front that drops the port looks like: the two cannot be told apart.
+            port = Origin.parse(address).port
+            if port in _DEFAULT_PORTS:
+                warnings.append(
+                    f"It means port {port}, since the call named none that reached this "
+                    "server. If you open LuxSwirl at another port, what stands in front "
+                    "of it does not pass the port on: give server_url with it."
+                )
         if refused_over_http(address):
             warnings.append(
                 "The agent does not start with this server_url: it sends its key over "

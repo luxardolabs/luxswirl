@@ -256,15 +256,18 @@ class AdminJobCoreService:
             return made.model_copy(update={"dry_run": True})
         if data.template is not None:
             return await AdminJobCoreService._made_and_named(db, job_id, data)
-        return await AdminJobCoreService._make_checks(db, job_id, data)
+        made, _ = await AdminJobCoreService._make_checks(db, job_id, data)
+        return made
 
     @staticmethod
     async def _made_and_named(
         db: AsyncSession, job_id: UUID, data: AdminJobChecks
     ) -> JobChecksCreated:
         """`_make_checks`' answer, with the checks it made as they are stored."""
-        had = set((await CheckCRUD.ids_by_name(db, data.agent_id)).values())
-        made = await AdminJobCoreService._make_checks(db, job_id, data)
+        made, made_names = await AdminJobCoreService._make_checks(db, job_id, data)
+        # By name, one check's on each agent: whatever another request makes meanwhile
+        # is under others.
+        mine = set(made_names)
         checks = await CheckCRUD.list_for_agent(db, data.agent_id)
         names = {check.id: check.display_name for check in checks}
         return made.model_copy(
@@ -282,7 +285,7 @@ class AdminJobCoreService:
                         ),
                     )
                     for check in checks
-                    if check.id not in had
+                    if check.display_name in mine
                 ]
             }
         )
@@ -290,7 +293,8 @@ class AdminJobCoreService:
     @staticmethod
     async def _make_checks(
         db: AsyncSession, job_id: UUID, data: AdminJobChecks
-    ) -> JobChecksCreated:
+    ) -> tuple[JobChecksCreated, list[str]]:
+        """What was made, with the names of the checks."""
         job = await AdminJobCoreService._get_job(db, job_id)
         if data.template is not None:
             if (
@@ -335,9 +339,12 @@ class AdminJobCoreService:
         summary, error = await _CREATE_CHECKS[data.kind](db, job_id, params)
         if summary is None:
             raise ValidationException(error or "The job has no scan result")
-        return JobChecksCreated(
-            created=summary.created_count,
-            skipped=summary.skipped_count,
-            refused=summary.refused_count,
-            errors=summary.errors,
+        return (
+            JobChecksCreated(
+                created=summary.created_count,
+                skipped=summary.skipped_count,
+                refused=summary.refused_count,
+                errors=summary.errors,
+            ),
+            summary.made,
         )
