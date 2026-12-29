@@ -181,8 +181,9 @@ class CheckResultCRUD:
     ) -> list[CheckResult]:
         """Bulk-insert check results idempotently.
 
-        ON CONFLICT DO NOTHING on the ``(check_id, timestamp)`` unique index, so
-        an agent retry (same check, same instant) is a no-op at the DB level.
+        ON CONFLICT DO NOTHING on either unique index: an agent retry (same check,
+        same instant) is a no-op at the DB level, and so is a row whose id another
+        report took for another check at the same instant while this one ran.
         Returns only the rows actually inserted — skipped duplicates are not
         returned, so the caller never re-processes them.
 
@@ -202,7 +203,7 @@ class CheckResultCRUD:
             stmt = (
                 pg_insert(CheckResult)
                 .values(rows[start : start + chunk_size])
-                .on_conflict_do_nothing(index_elements=["check_id", "timestamp"])
+                .on_conflict_do_nothing()
                 .returning(CheckResult)
             )
             result = await db.execute(stmt)

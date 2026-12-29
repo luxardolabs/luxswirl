@@ -521,26 +521,35 @@ class CheckResultCoreService:
                 },
             )
         reused = await CheckResultCoreService._reused_ids(db, kept_rows)
-        if reused:
-            results_failed += len(reused)
-            logger.warning(
-                "Results whose id another result has - skipping them",
-                extra={
-                    "results_skipped": len(reused),
-                    "agent_name": agent.agent_name,
-                    "agent_id": str(agent_id),
-                },
-            )
-            kept_rows = [r for n, r in enumerate(kept_rows) if n not in reused]
-            check_display_names = [
-                name for n, name in enumerate(check_display_names) if n not in reused
-            ]
-        results_processed = len(kept_rows)
+        kept_rows = [r for n, r in enumerate(kept_rows) if n not in reused]
+        check_display_names = [
+            name for n, name in enumerate(check_display_names) if n not in reused
+        ]
+        skipped = len(reused)
 
         inserted_results: list[CheckResult] = []
         if kept_rows:
             inserted_results = await CheckResultCRUD.bulk_insert_idempotent(
                 db, kept_rows
+            )
+        if len(inserted_results) < len(kept_rows):
+            # Stored already, or its id taken by a report that ran beside this one,
+            # whose results could not be seen before it committed.
+            reused = await CheckResultCoreService._reused_ids(db, kept_rows)
+            check_display_names = [
+                name for n, name in enumerate(check_display_names) if n not in reused
+            ]
+            skipped += len(reused)
+        results_processed = len(check_display_names)
+        if skipped:
+            results_failed += skipped
+            logger.warning(
+                "Results whose id another result has - skipping them",
+                extra={
+                    "results_skipped": skipped,
+                    "agent_name": agent.agent_name,
+                    "agent_id": str(agent_id),
+                },
             )
 
         logger.info(
