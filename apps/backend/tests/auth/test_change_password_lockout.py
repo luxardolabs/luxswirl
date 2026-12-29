@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import LoginBusyException, SessionEndedException
 from app.core.rate_limit import limiter
-from app.db.commit_conditions import commit
+from app.db.commit_conditions import judge
 from app.main import app
 from app.models.session_model import Session
 from app.models.user_model import User
@@ -278,7 +278,8 @@ async def _request(auth: AuthCoreService, s, token: str, uid, current: str) -> s
     try:
         assert await auth.verify_session(s, token) is not None
         outcome = await _change(auth, s, uid, current) or "changed"
-        await commit(s)
+        await judge(s)
+        await s.commit()
     except DBAPIError as exc:
         await s.rollback()
         return f"db-error:{getattr(exc.orig, 'sqlstate', '')}"

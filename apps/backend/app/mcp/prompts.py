@@ -11,7 +11,7 @@ from collections.abc import Callable
 from mcp.types import Prompt, PromptArgument
 
 from app.mcp.context import get_base_url
-from app.mcp.tools._base import text_arg
+from app.mcp.tools import text_arg
 from app.mcp.validators import MCPValidationError
 from app.schemas.insight_schema import MAX_HOURS
 

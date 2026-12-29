@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.core.config import settings
-from app.db.commit_conditions import commit
+from app.db.commit_conditions import judge
 from app.db.soft_delete import install_soft_delete
 from app.shared.logger import get_logger
 
@@ -99,7 +99,8 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
     async with session_maker() as session:
         try:
             yield session
-            await commit(session)
+            await judge(session)
+            await session.commit()
         except Exception:
             await session.rollback()
             raise
@@ -116,7 +117,8 @@ async def end_request_transaction(session: AsyncSession) -> None:
     request with an error. The session begins another transaction at its next use,
     which `get_db()` commits as ever.
     """
-    await commit(session)
+    await judge(session)
+    await session.commit()
 
 
 @asynccontextmanager
@@ -137,7 +139,8 @@ async def worker_session() -> AsyncGenerator[AsyncSession]:
     async with session_maker() as session:
         try:
             yield session
-            await commit(session)
+            await judge(session)
+            await session.commit()
         except Exception:
             await session.rollback()
             raise

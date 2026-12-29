@@ -19,7 +19,8 @@ from app.core.heartbeat_token import new_heartbeat_token
 from app.core.rate_limit import limiter
 from app.main import app
 from app.mcp.server import create_mcp_app
-from app.services.core.admin_bootstrap_core_service import _client_bucket
+from app.services.core import admin_bootstrap_core_service as sign_ins
+from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient, Response
 from limits import parse
@@ -164,7 +165,22 @@ def test_the_client_an_address_is_counted_under(address: str, client: str) -> No
     "address",
     ["2001:db8:1:2:aaaa::7", "2001:db8:1:ffff::1", "::ffff:192.0.2.1", "192.0.2.1"],
 )
-def test_the_sign_in_throttle_counts_the_same_client(address: str) -> None:
+async def test_the_sign_in_throttle_counts_the_same_client(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
     """The account throttle behind the sign-in limit has a rule of its own, in the
     fleet's module: the two name one visitor alike."""
-    assert rate_limit.rate_limit_client(address) == _client_bucket(address)
+    keys: list[str] = []
+    reserve = sign_ins.sign_in_reserve
+
+    async def noted(db: AsyncSession, key: str) -> float:
+        keys.append(key)
+        return await reserve(db, key)
+
+    monkeypatch.setattr(sign_ins, "sign_in_reserve", noted)
+    await AdminBootstrapCoreService().sign_in(db, "nobody", "wrong", client=address)
+
+    assert keys
+    assert {key.rpartition("|")[2] for key in keys} == {
+        rate_limit.rate_limit_client(address)
+    }

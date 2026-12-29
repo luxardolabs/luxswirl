@@ -208,14 +208,14 @@ class _Read:
         found = self._sizes.get(id(value))
         if found is None:
             if isinstance(value, list):
-                entries = self.distinct(value).first.items()
+                entries = self.once(value).first.items()
                 found = {line: _length(item) + 2 for line, item in entries}
             else:
                 found = {n: _length(n) + _length(i) + 4 for n, i in value.items()}
             self._sizes[id(value)] = found
         return found
 
-    def distinct(self, value: list[object]) -> _Distinct:
+    def once(self, value: list[object]) -> _Distinct:
         found = self._read.get(id(value))
         if found is None:
             first: dict[str, object] = {}
@@ -228,9 +228,7 @@ class _Read:
         found = self._digests.get(id(value))
         if found is None:
             lines = (
-                self.distinct(value).first
-                if isinstance(value, list)
-                else [_line(value)]
+                self.once(value).first if isinstance(value, list) else [_line(value)]
             )
             found = self._digests[id(value)] = _digest(lines)
         return found
@@ -405,7 +403,7 @@ class _Cut:
     ) -> tuple[list[object], bool]:
         """Each distinct entry once, as many as the form keeps, and whether that says
         all the list did but its repeats."""
-        distinct = self._read.distinct(value)
+        distinct = self._read.once(value)
         number = len(distinct.first)
         most = self._form.entries if level <= _LEVELS else 0
         if in_list:

@@ -145,7 +145,7 @@ MCP_MAX_BODY = 1024 * 1024
 # The most requests one token may have in flight at once; a request over it is 429.
 MCP_TOKEN_IN_FLIGHT = 4
 # Each token's requests in flight, in this process.
-_in_flight: Counter[UUID] = Counter()
+in_flight: Counter[UUID] = Counter()
 
 # What a client reads as it connects.
 _INSTRUCTIONS = (
@@ -162,7 +162,7 @@ mcp_server = Server("luxswirl", instructions=_INSTRUCTIONS)
 
 # What each tool's arguments are: the audit keeps no value a schema does not name. A
 # name no tool has names no argument.
-_INPUT_SCHEMAS = {tool.name: tool.inputSchema for tool in ALL_TOOLS}
+INPUT_SCHEMAS = {tool.name: tool.inputSchema for tool in ALL_TOOLS}
 # Each prompt's arguments in the same form: all are text.
 _PROMPT_SCHEMAS: dict[str, dict[str, Any]] = {
     prompt.name: {
@@ -229,7 +229,7 @@ async def call_tool(
     `CallToolResult(isError=True)`, NOT a bare content list, so the audit trail and the
     client agree on what failed.
     """
-    schema = _INPUT_SCHEMAS.get(name, {})
+    input_schema = INPUT_SCHEMAS.get(name, {})
 
     async def run(principal: ApiPrincipal) -> ToolAnswer:
         authorize_tool_call(principal=principal, tool_name=name)
@@ -238,11 +238,11 @@ async def call_tool(
         handler = HANDLERS.get(name)
         if handler is None:
             raise RuntimeError(f"Tool {name} is registered but has no handler")
-        _refuse_unknown_arguments(name, arguments, schema)
+        _refuse_unknown_arguments(name, arguments, input_schema)
         return await _run(handler, arguments)
 
     try:
-        return await _answered(name, arguments, schema, run)
+        return await _answered(name, arguments, input_schema, run)
     except _ToolFailed as exc:
         return _error_result(exc.reply)
 
@@ -250,7 +250,7 @@ async def call_tool(
 async def _answered[T](
     tool_name: str,
     arguments: dict[str, Any],
-    schema: Mapping[str, Any],
+    input_schema: Mapping[str, Any],
     run: Callable[[ApiPrincipal], Awaitable[T]],
 ) -> T:
     """What `run` answers the caller, audited as `tool_name` however it ends.
@@ -294,7 +294,13 @@ async def _answered[T](
         raise _ToolFailed(_INTERNAL_ERROR, error_message, INTERNAL_ERROR) from exc
     finally:
         await _audit(
-            tool_name, arguments, schema, success, error_message, denial_code, start
+            tool_name,
+            arguments,
+            input_schema,
+            success,
+            error_message,
+            denial_code,
+            start,
         )
 
 
@@ -311,11 +317,11 @@ async def list_prompts() -> list[Prompt]:
 async def get_prompt(name: str, arguments: dict[str, str] | None) -> GetPromptResult:
     """The prompt's text, written for the arguments the person gave."""
     given = arguments or {}
-    schema = _PROMPT_SCHEMAS.get(name, {})
+    input_schema = _PROMPT_SCHEMAS.get(name, {})
 
     async def run(principal: ApiPrincipal) -> GetPromptResult:
         authorize_prompt(principal=principal, name=name)
-        _refuse_unknown_arguments(name, given, schema)
+        _refuse_unknown_arguments(name, given, input_schema)
         try:
             text = WRITERS[name](given)
         except MCPValidationError as exc:
@@ -327,7 +333,7 @@ async def get_prompt(name: str, arguments: dict[str, str] | None) -> GetPromptRe
         )
 
     try:
-        return await _answered(f"prompt:{name}", given, schema, run)
+        return await _answered(f"prompt:{name}", given, input_schema, run)
     except _ToolFailed as exc:
         raise McpError(ErrorData(code=exc.code, message=exc.reply)) from exc
 
@@ -381,18 +387,18 @@ async def read_resource(uri: AnyUrl) -> Iterable[ReadResourceContents]:
 
 
 def _refuse_unknown_arguments(
-    tool_name: str, arguments: Mapping[str, Any], schema: Mapping[str, Any]
+    tool_name: str, arguments: Mapping[str, Any], input_schema: Mapping[str, Any]
 ) -> None:
     """Refuse a call holding an argument its tool's input schema does not name, before
     the handler runs: a handler reads only the arguments it knows, so one misnamed or
     misplaced would be dropped, and the call answered as if it had been followed."""
-    known = schema.get("properties", {})
+    known = input_schema.get("properties", {})
     unknown = [name for name in arguments if name not in known]
     if not unknown:
         return
     named = ", ".join(repr(shown_name(name)) for name in unknown[:_NAMES_SHOWN])
     more = len(unknown) - _NAMES_SHOWN
-    required = schema.get("required", [])
+    required = input_schema.get("required", [])
     takes = [f"{name} (required)" if name in required else name for name in known]
     message = (
         f"Unknown argument: {named}{f' and {more} more' if more > 0 else ''}. "
@@ -436,7 +442,7 @@ async def _run(handler: ToolHandler, arguments: dict[str, Any]) -> ToolAnswer:
 async def _audit(
     tool_name: str,
     arguments: dict[str, Any],
-    schema: Mapping[str, Any],
+    input_schema: Mapping[str, Any],
     success: bool,
     error_message: str | None,
     denial_code: MCPDenialCode | None,
@@ -458,7 +464,7 @@ async def _audit(
                 principal=principal,
                 tool_name=tool_name,
                 arguments=arguments,
-                input_schema=schema,
+                input_schema=input_schema,
                 success=success,
                 error_message=error_message,
                 duration_ms=int((time.monotonic() - start) * 1000),
@@ -631,7 +637,7 @@ class MCPAuthMiddleware:
         # The token's room, taken before any of the body is read: a client may hold a
         # body back for as long as it likes, and each one held is memory.
         token_id = principal.token_id
-        if _in_flight[token_id] >= MCP_TOKEN_IN_FLIGHT:
+        if in_flight[token_id] >= MCP_TOKEN_IN_FLIGHT:
             logger.info(
                 "MCP request refused: token has too many requests in flight",
                 extra={"token_id": str(token_id)},
@@ -643,13 +649,13 @@ class MCPAuthMiddleware:
             )
             await response(scope, receive, send)
             return
-        _in_flight[token_id] += 1
+        in_flight[token_id] += 1
         try:
             await self._answer(request, token, client_ip, receive, send)
         finally:
-            _in_flight[token_id] -= 1
-            if _in_flight[token_id] <= 0:
-                del _in_flight[token_id]
+            in_flight[token_id] -= 1
+            if in_flight[token_id] <= 0:
+                del in_flight[token_id]
 
     async def _answer(
         self,

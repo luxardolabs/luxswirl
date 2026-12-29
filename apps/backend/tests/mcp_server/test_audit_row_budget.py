@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from app.core import audit_row_budget as budget
-from app.mcp.server import _INPUT_SCHEMAS
+from app.mcp.server import INPUT_SCHEMAS
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.services.core.mcp_audit_core_service import (
     MCPAuditCoreService,
@@ -102,7 +102,7 @@ def test_very_many_names_the_tool_has_not_take_no_time() -> None:
     arguments = {f"!{n:06d}": 0 for n in range(60_000)}
 
     began = time.perf_counter()
-    kept = audited_arguments(arguments, _INPUT_SCHEMAS["list_checks"])
+    kept = audited_arguments(arguments, INPUT_SCHEMAS["list_checks"])
 
     assert time.perf_counter() - began < 10
     assert _length(kept) <= budget.ROW_LENGTH

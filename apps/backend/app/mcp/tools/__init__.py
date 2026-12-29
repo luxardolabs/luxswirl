@@ -31,7 +31,7 @@ from app.mcp.tools import (
     stored_secrets,
     users,
 )
-from app.mcp.tools._base import ToolError
+from app.mcp.tools._base import ToolError, text_arg
 
 _MODULES = [
     meta,
@@ -67,4 +67,11 @@ HANDLERS: dict[str, ToolHandler] = {}
 for _mod in _MODULES:
     HANDLERS.update(_mod.HANDLERS)
 
-__all__ = ["ALL_TOOLS", "HANDLERS", "ToolAnswer", "ToolError", "ToolHandler"]
+__all__ = [
+    "ALL_TOOLS",
+    "HANDLERS",
+    "ToolAnswer",
+    "ToolError",
+    "ToolHandler",
+    "text_arg",
+]

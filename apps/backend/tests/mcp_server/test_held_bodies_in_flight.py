@@ -126,7 +126,7 @@ async def test_every_way_a_request_ends_gives_its_place_back(worker_db: Any) -> 
     held = [_Held(token) for _ in range(4)]
     for one in held:
         await one.reading()
-    assert sum(mcp._in_flight.values()) == 4
+    assert sum(mcp.in_flight.values()) == 4
 
     assert await held[0].finish(too_large) == 413
     assert await held[1].finish({"type": "http.disconnect"}) is None
@@ -137,4 +137,4 @@ async def test_every_way_a_request_ends_gives_its_place_back(worker_db: Any) -> 
         await s.commit()
     assert await held[3].finish(WHOLE) == 401
 
-    assert not mcp._in_flight
+    assert not mcp.in_flight

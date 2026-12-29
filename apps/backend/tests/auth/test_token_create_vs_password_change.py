@@ -13,7 +13,7 @@ import asyncio
 
 import pytest
 from app.core.security import get_current_user_web
-from app.db.commit_conditions import commit
+from app.db.commit_conditions import judge
 from app.main import app
 from app.models.enum_model import ApiTokenAccess
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -84,7 +84,8 @@ async def test_change_commits_between_admission_and_insert(worker_db) -> None:
                 req, _request(), admitted, "race-c", None, ApiTokenAccess.FULL
             )
             plaintext = ctx["created_token"]
-            await commit(req)
+            await judge(req)
+            await req.commit()
         except Exception as exc:  # what the real get_db would see
             outcome = f"{type(exc).__name__}: {exc}"
             await req.rollback()
@@ -109,7 +110,8 @@ async def test_change_in_flight_when_insert_flushes(worker_db) -> None:
             ctx = await ProfileViewService.create_api_token(
                 req, _request(), admitted, "race-b", None, ApiTokenAccess.FULL
             )
-            await commit(req)
+            await judge(req)
+            await req.commit()
             return ctx["created_token"]
 
         task = asyncio.create_task(create())
@@ -147,7 +149,8 @@ async def test_insert_flushed_before_change_deletes(worker_db) -> None:
         task = asyncio.create_task(change())
         await asyncio.sleep(0.5)
         blocked = not task.done()
-        await commit(req)
+        await judge(req)
+        await req.commit()
         await task
     finally:
         await req.close()

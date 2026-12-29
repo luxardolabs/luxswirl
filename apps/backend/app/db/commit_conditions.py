@@ -23,7 +23,7 @@ type Condition = Callable[[AsyncSession], Awaitable[None]]
 _KEY = "commit_conditions"
 
 
-def _held(db: AsyncSession) -> dict[UUID, Condition]:
+def _left_with(db: AsyncSession) -> dict[UUID, Condition]:
     held: dict[UUID, Condition] = db.info.setdefault(_KEY, {})
     return held
 
@@ -31,23 +31,23 @@ def _held(db: AsyncSession) -> dict[UUID, Condition]:
 def require_at_commit(db: AsyncSession, user_id: UUID, condition: Condition) -> None:
     """Have every commit of `db` from now on judge `condition`, by which `user_id` was
     let in."""
-    _held(db)[user_id] = condition
+    _left_with(db)[user_id] = condition
 
 
 async def settle(db: AsyncSession, user_id: UUID) -> None:
     """Judge what `user_id` was let in by now, and no more: for a transaction about to
     end or change it itself. Nothing when `db` serves somebody else."""
-    held = _held(db)
+    held = _left_with(db)
     condition = held.get(user_id)
     if condition is not None:
         await condition(db)
         del held[user_id]
 
 
-async def commit(db: AsyncSession) -> None:
-    """Commit `db` once every condition left with it still holds. A session that ran
-    no statement has nothing to commit, and is asked nothing."""
+async def judge(db: AsyncSession) -> None:
+    """Raise unless every condition left with `db` still holds: the last thing before
+    each commit (`app/db/database.py`). A session that ran no statement has nothing to
+    commit, and is asked nothing."""
     if db.in_transaction():
-        for condition in list(_held(db).values()):
+        for condition in list(_left_with(db).values()):
             await condition(db)
-    await db.commit()
