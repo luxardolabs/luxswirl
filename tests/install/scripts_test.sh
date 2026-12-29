@@ -28,6 +28,8 @@ esac
 STUB
 chmod +x "$work/bin/docker"
 cd "$work/install"
+# The release comes from .env alone here, as on an install.
+unset TAG
 runs() { PATH="$work/bin:$PATH" "$@" > "$work/log" 2>&1; }
 
 echo "== a restore that failed says whether LuxSwirl runs again"
