@@ -25,7 +25,7 @@ Sends notifications via an SMTP server.
 
 | Field                 | Required | Default  | Notes                                                                                                                               |
 | --------------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Hostname**          | Yes      | —        | SMTP server, e.g. `smtp.gmail.com`, `smtp.office365.com`, or `localhost`                                                            |
+| **Hostname**          | Yes      | —        | SMTP server, e.g. `smtp.gmail.com`, `smtp.office365.com`, or `localhost`. Held to Network Protection, as a Post URL is              |
 | **Port**              | Yes      | 587      | 25 (none), 587 (STARTTLS), 465 (SSL/TLS)                                                                                            |
 | **Security**          | Yes      | STARTTLS | `None` (no encryption — not for external SMTP), `STARTTLS` (upgrade to TLS), `SSL/TLS` (TLS from the start)                         |
 | **From Email**        | Yes      | —        | Sender address, one: `Alerts <alerts@example.com>`, or `alerts@example.com` alone, which is sent as `LuxSwirl <alerts@example.com>` |

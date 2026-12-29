@@ -260,8 +260,8 @@ class BaseNotificationProvider(ABC):
         return self.handover.given and self.handover.taken is not False
 
     def network_targets(self) -> list[str]:
-        """The operator-given URLs this provider connects to, which the SSRF settings
-        judge when it is saved. A provider that opens no such connection names none."""
+        """The operator-given URLs and hosts this provider connects to, which the SSRF
+        settings judge when it is saved. A provider that opens no such connection names none."""
         return []
 
     @abstractmethod

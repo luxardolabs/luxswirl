@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from ssl import SSLContext
 from typing import Any
 
 import aiosmtplib
@@ -13,10 +14,15 @@ import pytest
 
 
 @asynccontextmanager
-async def listening(handle: Any) -> AsyncIterator[int]:
-    """A TCP server on a free local port, each connection given to `handle`."""
+async def listening(
+    handle: Any, ssl: SSLContext | None = None
+) -> AsyncIterator[int]:
+    """A TCP server on a free local port, over TLS with `ssl`, each connection given to
+    `handle`."""
     # The limit holds the longest message a test sends.
-    server = await asyncio.start_server(handle, "127.0.0.1", 0, limit=1 << 20)
+    server = await asyncio.start_server(
+        handle, "127.0.0.1", 0, limit=1 << 20, ssl=ssl
+    )
     async with server:
         yield server.sockets[0].getsockname()[1]
 
@@ -42,8 +48,11 @@ class MailServer:
         self.accepted: list[str] = []
         self.messages: list[str] = []
 
-    async def __call__(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
-        w.write(b"220 test\r\n")
+    async def __call__(
+        self, r: asyncio.StreamReader, w: asyncio.StreamWriter, greets: bool = True
+    ) -> None:
+        if greets:
+            w.write(b"220 test\r\n")
         while line := (await r.readline()).decode():
             verb = line[:4].upper()
             if verb == self.drops_at:

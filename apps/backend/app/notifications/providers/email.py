@@ -25,6 +25,7 @@ from app.models.enum_model import AlertNews
 from app.notifications.config_fields import require_fields
 from app.notifications.email_templates import render_email
 from app.notifications.news import LOOKS, PLATFORM_NEWS
+from app.notifications.providers._vetted_mail import VettedSMTP
 from app.notifications.providers.base import (
     TEST_NOTE,
     BaseNotificationProvider,
@@ -81,7 +82,7 @@ class RecipientsRefusedError(Exception):
         super().__init__(f"{refused} of {recipients} recipients refused (SMTP {code})")
 
 
-class _MailClient(aiosmtplib.SMTP):
+class _MailClient(VettedSMTP):
     """The SMTP client for one message, noting in `handover` when the message is
     handed over and what the server says of it. Nothing follows that answer: the
     goodbye is said and not waited for, so a server that falls silent then
@@ -178,6 +179,10 @@ class EmailNotificationProvider(BaseNotificationProvider):
         """
         require_fields(config, "hostname", "port", "from_email", "to_email")
 
+    def network_targets(self) -> list[str]:
+        """The mail server, which the SSRF settings judge when it is saved."""
+        return [self.config["hostname"]]
+
     async def send(self, context: NotificationContext) -> bool:
         """
         Send email notification.
@@ -189,6 +194,8 @@ class EmailNotificationProvider(BaseNotificationProvider):
             True if email was sent successfully
 
         Raises:
+            CheckTargetBlockedError: The SSRF settings refuse every address of the
+                mail server.
             Exception: If email fails to send
         """
         self.logger.debug(
@@ -397,6 +404,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
             timeout=timeout,
         )
         client.handover = self.handover
+        client.network = self.network
         self.logger.debug(
             "Attempting SMTP connection",
             extra={"smtp_hostname": hostname, "smtp_port": port},
