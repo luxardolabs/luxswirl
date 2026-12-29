@@ -34,6 +34,7 @@ from app.agent.dead_letter import (
     insert_dead_letter,
     prune_dead_letters,
 )
+from app.agent.emergency_alert import EmergencyAlerts
 from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
 from app.core.telemetry import (
@@ -128,6 +129,10 @@ class Reporter:
 
         # Told what the server answers a report it took (set by the agent).
         self.on_answer: Callable[[dict[str, Any]], None] | None = None
+
+        # Tells a webhook of its own of failures the server cannot be told of (set
+        # by the agent); None without one.
+        self.emergency: EmergencyAlerts | None = None
 
         # Flag to control background tasks
         self.running = False
@@ -362,6 +367,8 @@ class Reporter:
 
             # Close the client
             await self.close()
+            if self.emergency is not None:
+                await self.emergency.aclose()
 
             # Wait for background tasks to complete with timeout
             tasks: list[asyncio.Task[None]] = []
@@ -773,6 +780,7 @@ class Reporter:
 
         status_code: int | None = None
         detail = ""
+        answered = refused = False
         for attempt in range(self.max_retries):
             if self._stopped():
                 break
@@ -798,12 +806,15 @@ class Reporter:
                     "Connection error while sending results", exc_info=True
                 )
                 status_code, detail = None, ""
+                refused = isinstance(error, httpx.ConnectError | httpx.ConnectTimeout)
             # swallowed-exceptions: the reporter retries and spools to disk; raising would drop results already collected
             except Exception as error:
                 record_exception_in_span(error)
                 self.logger.exception("Unexpected error while sending results")
-                status_code, detail = None, ""
+                status_code, detail, refused = None, "", False
             else:
+                answered = True
+                self._tell_emergency(batch, stored, unreachable=False)
                 status_code = resp.status_code
                 outcome = classify_response(status_code, resp.text)
                 finish_report(outcome.value, taken=outcome is Delivery.SENT)
@@ -846,8 +857,22 @@ class Reporter:
 
         if stored is None:
             self._note_unreached(given_up=True)
+        if refused and not answered and not self._stopped():
+            self._tell_emergency(batch, stored, unreachable=True)
         finish_report(Delivery.TRANSIENT.value, taken=False)
         return Delivery.TRANSIENT, status_code, detail
+
+    def _tell_emergency(
+        self,
+        batch: list[dict[str, Any]],
+        stored: frozenset[int] | None,
+        *,
+        unreachable: bool,
+    ) -> None:
+        """Hand a live batch to the agent's own alerts: one the server answered,
+        whatever it said, or could not be reached with."""
+        if self.emergency is not None and stored is None:
+            self.emergency.note(batch, unreachable=unreachable)
 
     def _tell_answer(self, response: httpx.Response) -> None:
         """Pass on the answer to a report the server took; one that is not the

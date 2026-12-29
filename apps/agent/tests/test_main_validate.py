@@ -27,7 +27,8 @@ class _AgentStarted(Exception):
 class _FakeAgent:
     started: list[dict[str, Any]] = []
 
-    def __init__(self, config: dict[str, Any]) -> None:
+    def __init__(self, config: dict[str, Any], emergency: None) -> None:
+        assert emergency is None
         _FakeAgent.started.append(config)
         raise _AgentStarted
 

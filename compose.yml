@@ -44,6 +44,12 @@ x-agent-environment: &agent-environment
   # (docs/user-guide/secrets.md). The bundled agent needs no such thing.
   LUXSWIRL_ALLOW_SECRETS_OVER_HTTP: ${LUXSWIRL_ALLOW_SECRETS_OVER_HTTP:-}
   LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION: ${LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION:-}
+  # The agent's own alert while it cannot reach the server (docs/user-guide/
+  # emergency-alerts.md): a webhook, an optional secret to sign with, and the names of
+  # the checks to tell of, separated by commas.
+  LUXSWIRL_EMERGENCY_WEBHOOK_URL: ${LUXSWIRL_EMERGENCY_WEBHOOK_URL:-}
+  LUXSWIRL_EMERGENCY_WEBHOOK_SECRET: ${LUXSWIRL_EMERGENCY_WEBHOOK_SECRET:-}
+  LUXSWIRL_EMERGENCY_CHECKS: ${LUXSWIRL_EMERGENCY_CHECKS:-}
   # Traces (docs/user-guide/opentelemetry.md): to the server's collector, or one of the
   # agent's own; set empty, the agent sends none. The server's OTEL_EXPORTER_OTLP_HEADERS
   # is not passed on, since it may hold a credential: the agent has its own.

@@ -71,7 +71,7 @@ ______________________________________________________________________
 
 ## Knowing that LuxSwirl is down
 
-No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must.
+No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must. (An agent can tell a webhook of its own of a check that fails meanwhile: [Emergency Alerts](emergency-alerts.md).)
 
 **Outside watch** calls an address of yours every 5 minutes (**Alerting → Outside watch → Set one up**, for an admin). Whatever listens there tells you when the calls stop:
 

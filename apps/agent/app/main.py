@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from app.agent.core import LuxSwirlAgent
+from app.agent.emergency_alert import EmergencySettings, take_settings
 from app.agent.install_key import EncryptionKeyError
 from app.agent.server_api import server_origin
 from app.checks.dns import DNSCheck
@@ -128,8 +129,10 @@ async def main() -> int:
     agent = None
 
     try:
+        # First: it takes what it reads out of the environment.
+        emergency, usable = _emergency_settings(logger)
         config = _effective_config(args.config, logger)
-        if config is None or not _config_is_valid(config, logger):
+        if config is None or not _config_is_valid(config, logger) or not usable:
             logger.error("Configuration is invalid")
             return 1
         if args.validate_only:
@@ -137,7 +140,7 @@ async def main() -> int:
             return 0
 
         # Create agent instance
-        agent = LuxSwirlAgent(config)
+        agent = LuxSwirlAgent(config, emergency)
 
         # Register check types
         agent.register_check_type("dns", DNSCheck)
@@ -229,6 +232,19 @@ def _effective_config(config_file: str | None, logger: Any) -> dict[str, Any] | 
         return None
     config.update(loaded)
     return config
+
+
+def _emergency_settings(logger: Any) -> tuple[EmergencySettings | None, bool]:
+    """The agent's own alerts, as the environment sets them, and whether that can be
+    used; a refusal is logged, naming the variable."""
+    try:
+        return take_settings(), True
+    except ValueError as exc:
+        logger.exception(
+            "Invalid emergency alert settings",
+            extra={"error_type": type(exc).__name__},
+        )
+        return None, False
 
 
 def _config_is_valid(config: dict[str, Any], logger: Any) -> bool:

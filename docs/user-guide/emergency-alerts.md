@@ -1,0 +1,84 @@
+# Emergency Alerts
+
+Alerts are the server's to send. While an agent cannot reach its server, that agent can tell a webhook of its own that a check you named has failed, so an outage during the server's own is not found out hours later.
+
+It is off until the agent's environment names a webhook, and it is set per agent, where the agent runs. Nothing about it is stored on the server.
+
+## Setting it up
+
+| Variable                            | Required | What it is                                                                                                                                                                  |
+| ----------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LUXSWIRL_EMERGENCY_WEBHOOK_URL`    | Yes      | Where to `POST`. HTTPS, or plain HTTP to an address on your own network                                                                                                     |
+| `LUXSWIRL_EMERGENCY_CHECKS`         | Yes      | The checks to tell of, by the names they have on this agent, separated by commas: `Shop front, Payments API`. For a name that holds a comma, a JSON list: `["Shop, front"]` |
+| `LUXSWIRL_EMERGENCY_WEBHOOK_SECRET` | No       | A secret to [sign](#checking-the-signature) each message with                                                                                                               |
+
+For the agent of `compose.yml`, put them in `.env` and run `docker compose up -d`. For an agent of its own, add them to the `environment:` of its compose file ([Agent deployment](../deployment/agent.md)).
+
+An agent given settings it cannot use does not start, and its log names the variable. A listed name that none of its checks has is a warning in its log: look for it after you set this up, since a check renamed on the server has to be renamed here too.
+
+Choose a webhook that does not need the server's network: if both are behind the same line, one cut takes both.
+
+## When it is sent
+
+- **The server cannot be reached.** Every attempt to send a report failed (three, over about ten seconds, or longer where connections time out rather than being refused), and the last could make no connection. A server that answers, whatever it answers (a 401, a 429, a 502), is one that can be reached, and nothing is sent.
+- **And a listed check's newest result is a failure.** Its retries have been used up, as for any result.
+
+A check is told of at most once every 15 minutes while both last. When it passes again, one more message says so, whether or not the server is back by then. A message the webhook refuses, or that cannot be delivered, is tried again with the check's next failure at least a minute later.
+
+> **Behind a proxy, a stopped server still answers.** The front that `setup.sh` installs answers 502 for a server that is down, and so do most proxies. An agent that connects through it sends no emergency alert for that: it sends one when the machine, the proxy or the network between is gone. The bundled agent connects to the server itself, and does notice it stop.
+
+What the agent does not know: a [snooze or a maintenance window](maintenance.md), what a check [depends on](alerts.md#dependency-suppression), and how many failures in a row an alert waits for are all the server's. Each agent of a check that several run sends its own. An agent restarted in between has forgotten what it told.
+
+## When the server is back
+
+The agent sends the results it kept, and the server's own alerts judge them once it has them all:
+
+- **A check that is still down** is told once by the server's alerts, as a new outage, and its recovery when it comes. So you hear of that outage twice: from the agent, and from the server.
+- **One that failed and recovered while the server was away** is not told by the server at all, neither its start nor its end. It is in the check's history. The agent's two messages are all you get of it.
+- **One the server had told of before the cut** gets its recovery from the server.
+
+So the server's return brings at most one notification a check for each alert, however long it was away. See [Evaluation and de-duplication](alerts.md#evaluation-and-de-duplication).
+
+To know that the server itself is down, with nothing else failing, have [something outside watch it](alerting.md#knowing-that-luxswirl-is-down).
+
+## What is sent
+
+A `POST` with a JSON body. The fields the server's own [webhook notifications](notifications.md) have too are named and written the same way:
+
+```json
+{
+  "source": "luxswirl-agent",
+  "text": "Shop front is DOWN, seen by the agent site-two: Connection timed out. The LuxSwirl server cannot be reached from there",
+  "check_name": "Shop front",
+  "check_type": "http",
+  "target": "shop.example.com",
+  "agent_id": "0197f6a0-5c1e-7c3e-9d55-3f1f0f6f9a10",
+  "agent_name": "site-two",
+  "status": "error",
+  "success": false,
+  "is_recovery": false,
+  "latency_ms": null,
+  "timestamp": "2026-12-28T02:17:04.512000+00:00",
+  "error_message": "Connection timed out",
+  "server_unreachable_since": "2026-12-28T02:15:31.004000+00:00"
+}
+```
+
+`target` is the host alone, and credentials in the error are masked. Any 2xx answer is a yes, and a redirect is not followed.
+
+### Checking the signature
+
+With a secret set, each message has the header `X-LuxSwirl-Signature: t=<unix seconds>,v1=<hex>`. `v1` is the HMAC-SHA256, under the secret, of the time, a full stop and the body exactly as received:
+
+```python
+import hashlib, hmac, time
+
+def is_ours(header: str, body: bytes, secret: str) -> bool:
+    at, _, sent = header.removeprefix("t=").partition(",v1=")
+    made = hmac.new(secret.encode(), f"{at}.".encode() + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(made, sent) and abs(time.time() - int(at)) < 300
+```
+
+## Who can read the address and the secret
+
+The agent takes both out of its environment as it starts, so no browser or other process it starts is given them. They are in none of its reports, and are hidden in its log. They are in the container's configuration, as the registration key is: whoever can run `docker inspect` on that machine reads them. A [synthetic check's script](checks.md#8-synthetic-playwright) is given neither, and the ways to open a file are refused in one; but it is an administrator's code in the agent's own container, so one set on reading that configuration could ([SECURITY.md](../../SECURITY.md)). Use a webhook of its own for this, which can post to one place alone.

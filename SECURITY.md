@@ -103,6 +103,8 @@ Public status pages take no custom CSS. A page's stored `config` is never writte
 
 - ⚠️ The last 4 KB a heartbeat's job sends with a failure are stored too, unencrypted, for the same time, and go out with its alert. Credentials of the forms LuxSwirl knows are masked first; editors and admins read it, never viewers
 
+- ⚠️ An agent's emergency webhook ([Emergency Alerts](docs/user-guide/emergency-alerts.md)): its address and signing secret come from the agent container's environment, are taken out of it as the agent starts, so no process it starts holds them, and are in no report or log line. The container's configuration still holds them, as it does the registration key, and a synthetic script written to read that could: script validation refuses the plain ways, and is hardening rather than a barrier (§1)
+
 - ✅ Header values and bodies of http and json checks are encrypted with the check, shown to editors alone, hidden in the MCP audit and left out of an export unless asked. A redirect to another address carries none of them (`apps/agent/app/checks/_request.py`)
 
 - ✅ Stored secrets (`docs/user-guide/secrets.md`): a value is encrypted as the check credentials are, and no page, API, MCP or export answer has a field for it. It is sent only to an agent the secret names, for a check whose use of it was judged when it was saved, and the agent sends it only to an address the secret names, judged on the address its client connects to

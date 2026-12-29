@@ -1,0 +1,438 @@
+"""The agent's own alert: a listed check that fails while the server cannot be reached is
+told to the webhook the agent's environment names, once in a while, and its end once."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import pytest_asyncio
+from app import main as agent_main
+from app.agent import emergency_alert
+from app.agent.emergency_alert import (
+    CHECKS_VARIABLE,
+    SECRET_VARIABLE,
+    SIGNATURE_HEADER,
+    URL_VARIABLE,
+    EmergencyAlerts,
+    EmergencySettings,
+    take_settings,
+)
+from app.agent.reporter import Reporter
+from app.shared.log_redaction import scrub_text
+
+pytestmark = pytest.mark.unit
+
+SECRET = "a-shared-secret-of-the-webhook"
+PATH = "/hooks/T0001/B0002/zq7-credential-in-the-path"
+VARIABLES = (URL_VARIABLE, SECRET_VARIABLE, CHECKS_VARIABLE)
+
+
+class Webhook:
+    """A real endpoint: what it was sent, and what it answers."""
+
+    def __init__(self) -> None:
+        self.got: list[dict[str, Any]] = []
+        self.signed: list[tuple[str, bytes]] = []
+        self.answers: list[int] = []
+        self.silent = False
+        self.port = 0
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}{PATH}"
+
+    def told(self) -> list[tuple[str, str]]:
+        return [
+            (each["check_name"], "up" if each["is_recovery"] else "down")
+            for each in self.got
+        ]
+
+    async def serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        head = (await reader.readuntil(b"\r\n\r\n")).decode()
+        lines = [line.split(": ", 1) for line in head.split("\r\n")[1:] if ": " in line]
+        headers = {name.lower(): value for name, value in lines}
+        body = await reader.readexactly(int(headers["content-length"]))
+        assert head.startswith(f"POST {PATH} ")
+        self.got.append(json.loads(body))
+        self.signed.append((headers.get(SIGNATURE_HEADER.lower(), ""), body))
+        if self.silent:
+            await asyncio.sleep(30)
+        status = self.answers.pop(0) if self.answers else 204
+        writer.write(f"HTTP/1.1 {status} X\r\nContent-Length: 0\r\n\r\n".encode())
+        await writer.drain()
+        writer.close()
+
+
+@pytest_asyncio.fixture
+async def webhook() -> AsyncIterator[Webhook]:
+    hook = Webhook()
+    server = await asyncio.start_server(hook.serve, "127.0.0.1", 0)
+    hook.port = server.sockets[0].getsockname()[1]
+    yield hook
+    server.close()
+
+
+class Server:
+    """The LuxSwirl server: each status it answers in turn, the last one again and
+    again; an exception is raised as a client's is."""
+
+    def __init__(self, *answers: int | Exception) -> None:
+        self.answers = list(answers)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(answer, text="")
+
+
+DOWN = httpx.ConnectError("refused")
+Make = Callable[..., Any]
+
+
+@pytest_asyncio.fixture
+async def make(tmp_path: Path, webhook: Webhook) -> AsyncIterator[Make]:
+    """A reporter whose agent watches "Shop" and "Mail"."""
+    made: list[Reporter] = []
+
+    async def _make(server: Server, secret: str | None = None) -> Reporter:
+        config = {
+            "agent_id": "a1",
+            "agent_name": "site-two",
+            "server_url": "https://server.example",
+            "auth_key": "k1",
+            "report_storage_path": str(tmp_path),
+            "report_max_retries": 2,
+            "report_retry_delay": 0,
+        }
+        reporter = Reporter(config)
+        reporter.client = httpx.AsyncClient(transport=httpx.MockTransport(server))
+        reporter.running = True
+        reporter.emergency = EmergencyAlerts(
+            EmergencySettings(webhook.url, secret, frozenset({"Shop", "Mail"})), config
+        )
+        await reporter._init_storage()
+        made.append(reporter)
+        return reporter
+
+    yield _make
+    for reporter in made:
+        if reporter.emergency is not None:
+            await reporter.emergency.aclose()
+        await reporter.close()
+
+
+def result(name: str, ok: bool, **over: Any) -> dict[str, Any]:
+    return {
+        "check_id": name,
+        "display_name": name,
+        "check_type": "http",
+        "target": "https://user:hunter2@shop.example/cart?key=abc",
+        "timestamp": time.time(),
+        "success": ok,
+        "latency_ms": 5.0 if ok else None,
+        **({} if ok else {"error": "timed out"}),
+        **over,
+    }
+
+
+async def send(reporter: Reporter, *results: dict[str, Any]) -> None:
+    """One live batch, and what it had posted."""
+    await reporter.send_batch(list(results))
+    assert reporter.emergency is not None
+    if reporter.emergency._telling is not None:
+        await asyncio.wait_for(reporter.emergency._telling, 10)
+
+
+@pytest.fixture
+def later(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Move the alerts' clock on."""
+    ahead = [0.0]
+    real = time.monotonic
+    monkeypatch.setattr(
+        emergency_alert.time, "monotonic", lambda: real() + ahead[0], raising=True
+    )
+
+    def _later(seconds: float) -> None:
+        ahead[0] += seconds
+
+    return _later
+
+
+async def test_a_listed_failure_is_told_once_across_two_batches(
+    make: Make, webhook: Webhook
+) -> None:
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False), result("Other", False))
+    await send(reporter, result("Shop", False))
+    assert webhook.told() == [("Shop", "down")]
+    [message] = webhook.got
+    assert message["agent_name"] == "site-two"
+    assert message["error_message"] == "timed out"
+    assert message["server_unreachable_since"]
+    assert message["target"] == "shop.example"
+    assert "hunter2" not in json.dumps(message)
+    assert webhook.signed[0][0] == ""
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        (401,),
+        (429,),
+        (502,),
+        (503,),
+        (200,),
+        (400,),
+        # One attempt was answered: the server is there.
+        (503, DOWN),
+        # Connected, and never answered.
+        (httpx.ReadTimeout("slow"),),
+        (httpx.RemoteProtocolError("closed"),),
+    ],
+)
+async def test_a_server_that_was_reached_leaves_it_to_the_server(
+    make: Make, webhook: Webhook, answers: tuple[int | Exception, ...]
+) -> None:
+    reporter = await make(Server(*answers))
+    await send(reporter, result("Shop", False))
+    assert webhook.got == []
+
+
+@pytest.mark.parametrize("error", [DOWN, httpx.ConnectTimeout("no route")])
+async def test_a_connection_lost_and_not_made_again_is_unreachable(
+    make: Make, webhook: Webhook, error: Exception
+) -> None:
+    """The kept connection dies first, then no new one is made."""
+    reporter = await make(Server(httpx.ReadError("reset"), error))
+    await send(reporter, result("Shop", False))
+    assert webhook.told() == [("Shop", "down")]
+
+
+@pytest.mark.parametrize("back", [False, True])
+async def test_its_end_is_told_once_whether_or_not_the_server_is_back(
+    make: Make, webhook: Webhook, back: bool
+) -> None:
+    server = Server(DOWN)
+    reporter = await make(server)
+    await send(reporter, result("Shop", False))
+    if back:
+        server.answers = [200]
+    await send(reporter, result("Shop", True), result("Mail", True))
+    await send(reporter, result("Shop", True))
+    assert webhook.told() == [("Shop", "down"), ("Shop", "up")]
+    assert (webhook.got[1]["server_unreachable_since"] is None) is back
+
+
+async def test_a_failure_over_within_the_batch_is_not_told(
+    make: Make, webhook: Webhook
+) -> None:
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False), result("Shop", True))
+    assert webhook.got == []
+
+
+async def test_one_that_goes_on_is_told_again_after_fifteen_minutes(
+    make: Make, webhook: Webhook, later: Callable[[float], None]
+) -> None:
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False))
+    later(14 * 60)
+    await send(reporter, result("Shop", False))
+    assert len(webhook.got) == 1
+    later(61)
+    await send(reporter, result("Shop", False))
+    assert webhook.told() == [("Shop", "down")] * 2
+
+
+async def test_one_that_comes_and_goes_is_told_once_in_fifteen_minutes(
+    make: Make, webhook: Webhook
+) -> None:
+    reporter = await make(Server(DOWN))
+    for ok in (False, True, False, True, False):
+        await send(reporter, result("Shop", ok))
+    assert webhook.told() == [("Shop", "down"), ("Shop", "up")]
+
+
+async def test_a_message_the_webhook_refused_is_tried_again_a_minute_later(
+    make: Make, webhook: Webhook, later: Callable[[float], None]
+) -> None:
+    webhook.answers = [500]
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False))
+    await send(reporter, result("Shop", False))
+    assert len(webhook.got) == 1
+    later(61)
+    await send(reporter, result("Shop", False))
+    await send(reporter, result("Shop", True))
+    assert webhook.told() == [("Shop", "down")] * 2 + [("Shop", "up")]
+
+
+async def test_one_sent_whole_and_never_answered_is_not_sent_twice(
+    make: Make,
+    webhook: Webhook,
+    later: Callable[[float], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(emergency_alert, "POST_SECONDS", 0.5)
+    webhook.silent = True
+    reporter = await make(Server(DOWN))
+    await send(reporter, result("Shop", False))
+    later(120)
+    await send(reporter, result("Shop", False))
+    assert webhook.told() == [("Shop", "down")]
+
+
+async def test_a_replayed_batch_tells_nothing(make: Make, webhook: Webhook) -> None:
+    server = Server(503)
+    reporter = await make(server)
+    await send(reporter, result("Shop", False))
+    server.answers = [DOWN]
+    await reporter._replay_pending(
+        await reporter._in_storage(reporter._process_stored_reports_sync)
+    )
+    await asyncio.sleep(0.1)
+    assert webhook.got == []
+
+
+async def test_the_signature_covers_the_time_and_the_body(
+    make: Make, webhook: Webhook
+) -> None:
+    reporter = await make(Server(DOWN), SECRET)
+    await send(reporter, result("Shop", False))
+    [(header, body)] = webhook.signed
+    at, _, signed = header.removeprefix("t=").partition(",v1=")
+    expected = hmac.new(SECRET.encode(), f"{at}.".encode() + body, hashlib.sha256)
+    assert signed == expected.hexdigest()
+    assert abs(int(at) - time.time()) < 60
+
+
+async def test_a_metadata_address_is_never_dialled(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    alerts = EmergencyAlerts(
+        EmergencySettings("https://169.254.169.254/x", None, frozenset({"Shop"})), {}
+    )
+    alerts.note([result("Shop", False)], unreachable=True)
+    assert alerts._telling is not None
+    await alerts._telling
+    await alerts.aclose()
+    assert "SsrfBlockedError" in str([record.__dict__ for record in caplog.records])
+
+
+async def test_no_log_line_or_result_holds_the_address_or_the_secret(
+    make: Make,
+    webhook: Webhook,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in zip(VARIABLES, (webhook.url, SECRET, "Shop"), strict=True):
+        monkeypatch.setenv(name, value)
+    settings = take_settings()
+    assert settings is not None
+    assert SECRET not in repr(settings)
+    assert PATH not in repr(settings)
+    caplog.set_level(logging.DEBUG)
+    webhook.answers = [500]
+    reporter = await make(Server(DOWN), SECRET)
+    results = [result("Shop", False), result("Mail", False)]
+    await send(reporter, *results)
+    assert len(webhook.got) == 2
+    lines = [
+        scrub_text(f"{record.getMessage()} {record.__dict__}")
+        for record in caplog.records
+    ]
+    assert lines
+    for hidden in (SECRET, PATH, webhook.url):
+        assert not [line for line in lines if hidden in line]
+        assert hidden not in json.dumps([results, reporter.config])
+
+
+def test_what_the_agent_starts_is_not_given_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, f"https://hooks.example{PATH}")
+    monkeypatch.setenv(SECRET_VARIABLE, SECRET)
+    monkeypatch.setenv(CHECKS_VARIABLE, " Shop, ,Mail ")
+    settings = take_settings()
+    assert settings is not None
+    assert settings.checks == {"Shop", "Mail"}
+    assert not [name for name in VARIABLES if name in os.environ]
+    held = subprocess.run(
+        [sys.executable, "-c", "import os; print(dict(os.environ))"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert SECRET not in held
+    assert PATH not in held
+    assert take_settings() is None
+
+
+def test_a_json_list_names_a_check_with_a_comma(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, "https://hooks.example/x")
+    monkeypatch.setenv(CHECKS_VARIABLE, '["Shop, front", "Mail"]')
+    settings = take_settings()
+    assert settings is not None
+    assert settings.checks == {"Shop, front", "Mail"}
+
+
+@pytest.mark.parametrize(
+    ("url", "checks", "named"),
+    [
+        ("", "Shop", URL_VARIABLE),
+        ("https://hooks.example/zq7-credential", "", CHECKS_VARIABLE),
+        ("https://hooks.example/zq7-credential", " , ", CHECKS_VARIABLE),
+        ("https://hooks.example/zq7-credential", '["Shop"', CHECKS_VARIABLE),
+        ("https://hooks.example/zq7-credential", "[1]", CHECKS_VARIABLE),
+        ("http://hooks.example/zq7-credential", "Shop", URL_VARIABLE),
+        ("ftp://hooks.example/zq7-credential", "Shop", URL_VARIABLE),
+        ("hooks.example/zq7-credential", "Shop", URL_VARIABLE),
+        ("https://", "Shop", URL_VARIABLE),
+        ("https://hooks.example:port/zq7-credential", "Shop", URL_VARIABLE),
+    ],
+)
+async def test_settings_that_cannot_work_stop_the_start_by_name(
+    url: str,
+    checks: str,
+    named: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, url)
+    monkeypatch.setenv(CHECKS_VARIABLE, checks)
+    monkeypatch.setenv("LUXSWIRL_AUTH_KEY", "k")
+    monkeypatch.setattr(sys, "argv", ["luxswirl-agent", "--validate-only"])
+    assert await agent_main.main() == 1
+    assert named in caplog.text
+    assert "zq7-credential" not in caplog.text
+
+
+def test_a_listed_check_the_agent_does_not_run_is_said_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    alerts = EmergencyAlerts(
+        EmergencySettings("https://hooks.example/x", None, frozenset({"Shop", "Mial"})),
+        {},
+    )
+    for _ in range(2):
+        alerts.runs(["Shop", "Mail"])
+    said = [r for r in caplog.records if getattr(r, "check_names", None) == ["Mial"]]
+    assert len(said) == 1

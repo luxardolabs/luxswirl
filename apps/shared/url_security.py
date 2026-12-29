@@ -55,7 +55,7 @@ def validate_server_url(url: str) -> None:
 
     # HTTP requires validation
     if parsed.scheme == "http":
-        if _is_internal_destination(parsed.hostname):
+        if is_internal_destination(parsed.hostname):
             logger.debug(
                 "Internal HTTP connection allowed",
                 extra={"server_hostname": parsed.hostname},
@@ -94,7 +94,7 @@ def validate_server_url(url: str) -> None:
     )
 
 
-def _is_internal_destination(hostname: str) -> bool:
+def is_internal_destination(hostname: str) -> bool:
     """
     Check if hostname is an internal/local destination safe for HTTP.
 

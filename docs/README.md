@@ -15,6 +15,7 @@ The user guide covers every UI feature, one document per area:
 - [Agents](user-guide/agents.md)
 - [Checks](user-guide/checks.md)
 - [Heartbeats](user-guide/heartbeats.md)
+- [Emergency Alerts](user-guide/emergency-alerts.md)
 - [Outages](user-guide/outages.md)
 - [Maintenance windows](user-guide/maintenance.md)
 - [Secrets](user-guide/secrets.md)

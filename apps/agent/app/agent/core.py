@@ -30,6 +30,7 @@ from app.agent.check_manager import CheckManager
 from app.agent.check_runs import CheckRuns
 from app.agent.check_slots import CheckSlots
 from app.agent.credentials import AgentCredentials
+from app.agent.emergency_alert import EmergencyAlerts, EmergencySettings
 from app.agent.health import HealthMonitor
 from app.agent.heartbeat import HeartbeatSender
 from app.agent.http_client import aclose_all
@@ -55,7 +56,9 @@ _STOP_WAIT = 0.05
 class LuxSwirlAgent:
     """Main agent class that orchestrates health check execution."""
 
-    def __init__(self, config: dict[str, Any]):
+    def __init__(
+        self, config: dict[str, Any], emergency: EmergencySettings | None = None
+    ):
         self.config = config
         # Fail at startup, not on the first request, on an unusable server address.
         self.config["server_url"] = server_origin(config.get("server_url", ""))
@@ -150,6 +153,8 @@ class LuxSwirlAgent:
 
         # Create reporter
         self.reporter = Reporter(config)
+        if emergency is not None:
+            self.reporter.emergency = EmergencyAlerts(emergency, config)
 
         # Create job processor
         # The server's word on whether this agent may run anything: one gate
@@ -299,10 +304,7 @@ class LuxSwirlAgent:
     async def _reload_checks(self) -> bool:
         """Reload checks from server (callback for heartbeat_sender); True
         when the server served them."""
-        self.checks = await self.check_manager.load_checks()
-        # Update references in other modules
-        self.heartbeat_sender.checks = self.checks
-        self.health_monitor.checks = self.checks
+        await self.load_checks()
         return self.check_manager.served
 
     async def _handle_agent_approved(self) -> bool:
@@ -414,6 +416,8 @@ class LuxSwirlAgent:
         # Update references in other modules
         self.heartbeat_sender.checks = self.checks
         self.health_monitor.checks = self.checks
+        if self.reporter.emergency is not None and self.checks:
+            self.reporter.emergency.runs(check.name for check in self.checks)
 
     def _start_check(self, check: BaseCheck) -> None:
         """Run `check` in a task of its own. A check that cannot be started, or
