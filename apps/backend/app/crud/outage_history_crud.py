@@ -65,10 +65,7 @@ _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 # Each question names the window beside its own bounds: from those alone the database
 # cannot tell which days to leave out before it asks, and opens every one there is.
 #
-# A replicate agent's run is also cut where it was silent, which spares looking through
-# its siblings' successes: runs with no success between them are joined again by the
-# reader (`app/core/outage_span.py`). tests/insights/test_outages_against_results.py
-# holds what this reads to every result.
+# tests/insights/test_outages_against_results.py holds what this reads to every result.
 _RUNS = """
     WITH failed_hours AS MATERIALIZED (
         SELECT
@@ -237,11 +234,21 @@ _RUNS = """
             l.check_id, l.agent_id, l.first_at, l.last_at, l.results, l.is_beyond,
             COUNT(*) FILTER (
                 WHERE l.before IS NULL
-                    OR c.assignment_mode = 'replicate'
-                    AND l.first_at - l.before > make_interval(
-                        secs => 60 + 3 * COALESCE(NULLIF(c.interval_seconds, 0), 60)
-                    )
                     OR l.down_between IS NOT TRUE AND EXISTS (
+                        -- The agent's own, found by index however long it was silent.
+                        SELECT 1 FROM check_results s
+                        WHERE s.check_id = l.check_id
+                            AND s.agent_id = l.agent_id
+                            AND s.timestamp > l.before
+                            AND s.timestamp < l.first_at
+                            AND s.timestamp >= :start
+                            AND s.timestamp < CAST(:until AS timestamptz)
+                                + INTERVAL '7 days'
+                            AND s.success
+                    )
+                    OR l.down_between IS NOT TRUE
+                    AND c.assignment_mode <> 'replicate'
+                    AND EXISTS (
                         SELECT 1 FROM check_results s
                         WHERE s.check_id = l.check_id
                             AND s.timestamp > l.before
@@ -250,62 +257,59 @@ _RUNS = """
                             AND s.timestamp < CAST(:until AS timestamptz)
                                 + INTERVAL '7 days'
                             AND s.success
-                            AND CASE
-                                WHEN s.agent_id = l.agent_id THEN true
-                                WHEN c.assignment_mode = 'replicate' THEN false
-                                ELSE NOT (
-                                    -- Whether they took turns (see above).
-                                    SELECT COUNT(*) >= 3
-                                        AND BOOL_OR(gaps.since = l.before)
+                            AND s.agent_id <> l.agent_id
+                            AND NOT (
+                                -- Whether they took turns (see above).
+                                SELECT COUNT(*) >= 3
+                                    AND BOOL_OR(gaps.since = l.before)
+                                FROM (
+                                    SELECT
+                                        timestamp AS upto,
+                                        LAG(timestamp) OVER (ORDER BY timestamp)
+                                            AS since
                                     FROM (
-                                        SELECT
-                                            timestamp AS upto,
-                                            LAG(timestamp) OVER (ORDER BY timestamp)
-                                                AS since
-                                        FROM (
-                                            (
-                                                SELECT p.timestamp FROM check_results p
-                                                WHERE p.check_id = l.check_id
-                                                    AND p.agent_id = l.agent_id
-                                                    AND p.timestamp <= l.before
-                                                    AND p.timestamp
-                                                        >= CAST(:start AS timestamptz)
-                                                        - INTERVAL '7 days'
-                                                ORDER BY p.timestamp DESC LIMIT 3
-                                            )
-                                            UNION ALL
-                                            (
-                                                SELECT n.timestamp FROM check_results n
-                                                WHERE n.check_id = l.check_id
-                                                    AND n.agent_id = l.agent_id
-                                                    AND n.timestamp >= l.first_at
-                                                    AND n.timestamp >= :start
-                                                    AND n.timestamp
-                                                        < CAST(:until AS timestamptz)
-                                                        + INTERVAL '7 days'
-                                                ORDER BY n.timestamp LIMIT 3
-                                            )
-                                        ) own
-                                    ) gaps
-                                    CROSS JOIN LATERAL (
-                                        SELECT COUNT(*) AS turns FROM (
-                                            SELECT 1 FROM check_results o
-                                            WHERE o.check_id = l.check_id
-                                                AND o.agent_id = s.agent_id
-                                                AND o.timestamp > gaps.since
-                                                AND o.timestamp < gaps.upto
-                                                AND o.timestamp
+                                        (
+                                            SELECT p.timestamp FROM check_results p
+                                            WHERE p.check_id = l.check_id
+                                                AND p.agent_id = l.agent_id
+                                                AND p.timestamp <= l.before
+                                                AND p.timestamp
                                                     >= CAST(:start AS timestamptz)
                                                     - INTERVAL '7 days'
-                                                AND o.timestamp
+                                            ORDER BY p.timestamp DESC LIMIT 3
+                                        )
+                                        UNION ALL
+                                        (
+                                            SELECT n.timestamp FROM check_results n
+                                            WHERE n.check_id = l.check_id
+                                                AND n.agent_id = l.agent_id
+                                                AND n.timestamp >= l.first_at
+                                                AND n.timestamp >= :start
+                                                AND n.timestamp
                                                     < CAST(:until AS timestamptz)
                                                     + INTERVAL '7 days'
-                                            LIMIT 4
-                                        ) few
-                                    ) other
-                                    WHERE other.turns BETWEEN 1 AND 3
-                                )
-                            END
+                                            ORDER BY n.timestamp LIMIT 3
+                                        )
+                                    ) own
+                                ) gaps
+                                CROSS JOIN LATERAL (
+                                    SELECT COUNT(*) AS turns FROM (
+                                        SELECT 1 FROM check_results o
+                                        WHERE o.check_id = l.check_id
+                                            AND o.agent_id = s.agent_id
+                                            AND o.timestamp > gaps.since
+                                            AND o.timestamp < gaps.upto
+                                            AND o.timestamp
+                                                >= CAST(:start AS timestamptz)
+                                                - INTERVAL '7 days'
+                                            AND o.timestamp
+                                                < CAST(:until AS timestamptz)
+                                                + INTERVAL '7 days'
+                                        LIMIT 4
+                                    ) few
+                                ) other
+                                WHERE other.turns BETWEEN 1 AND 3
+                            )
                     )
             ) OVER (
                 PARTITION BY l.check_id, l.agent_id ORDER BY l.first_at
