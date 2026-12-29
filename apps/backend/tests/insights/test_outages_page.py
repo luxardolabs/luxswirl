@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from app.core.datetime_utils import utc_now
 from app.models.check_model import Check
+from app.models.enum_model import UserRole
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.schemas.insight_schema import WhatHappened
+from app.services.core.insight_core_service import InsightCoreService
+from app.services.views.outages_view_service import kept_lists
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.outages import MINUTE, outage
 from fixtures.web_client import web_client_as
@@ -19,6 +24,30 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(autouse=True)
+def _none_kept() -> Iterator[None]:
+    """No list drawn for another test."""
+    kept_lists.clear()
+    yield
+    kept_lists.clear()
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> list[UserRole]:
+    """The role of each reading of the outages, as they come."""
+    read, roles = InsightCoreService.what_happened, []
+
+    async def counted(
+        db: AsyncSession, role: UserRole, hours: int, **named: Any
+    ) -> WhatHappened:
+        roles.append(role)
+        return await read(db, role, hours, **named)
+
+    monkeypatch.setattr(InsightCoreService, "what_happened", counted)
+    return roles
+
 
 PAGE = "/outages"
 LIST = "/outages/partials/list"
@@ -133,3 +162,47 @@ async def test_a_page_drawn_before_the_outage_was_over(db: AsyncSession) -> None
         pressed = await http.post(path, data=values, headers={"HX-Request": "true"})
     assert pressed.status_code == 409
     assert "is over" in pressed.headers["HX-Trigger"]
+
+
+async def test_pages_open_at_once_are_answered_by_one_reading(
+    db: AsyncSession, reads: list[UserRole]
+) -> None:
+    await _fleet(db)
+    for _ in range(3):
+        async with web_client_as(db, "viewer") as http:
+            listed = await http.get(LIST)
+            page = await http.get(PAGE)
+        assert "Down now" in listed.text and listed.text in page.text
+    assert reads == [UserRole.VIEWER]
+
+
+async def test_a_role_is_never_given_what_another_reads(
+    db: AsyncSession, reads: list[UserRole]
+) -> None:
+    """An editor reads the error whole, a viewer with its address hidden."""
+    fleet = await _fleet(db)
+    newest = make_check_result(
+        check_id=fleet["down"].id,
+        agent_id=fleet["down"].agent_id,
+        success=False,
+        error="GET https://host.example/hidden-path said no",
+    )
+    db.add(newest)
+    await db.flush()
+    seen = {}
+    for role in ("editor", "viewer", "admin", "viewer", "editor"):
+        async with web_client_as(db, role) as http:
+            seen.setdefault(role, []).append((await http.get(LIST)).text)
+    assert all("hidden-path" in text for text in seen["editor"] + seen["admin"])
+    assert not any("hidden-path" in text for text in seen["viewer"])
+    assert sorted(reads) == ["admin", "editor", "viewer"]
+
+
+async def test_who_is_on_it_shows_at_once_to_everybody(db: AsyncSession) -> None:
+    await _fleet(db)
+    async with web_client_as(db, "editor") as editor:
+        assert "I'm on it" in html.unescape((await editor.get(LIST)).text)
+        async with web_client_as(db, "viewer") as viewer:
+            await _press(viewer)
+        given = (await db.execute(select(OutageAcknowledgement))).scalar_one()
+        assert given.acknowledged_by in (await editor.get(LIST)).text

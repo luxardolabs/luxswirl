@@ -21,6 +21,7 @@
      hx-get="{{ list_url }}"
      hx-trigger="every 60s"
      hx-swap="innerHTML">
-    {% include 'partials/outages/outage_list.html' %}
+    {# Rendered by partials/outages/outage_list.html, which the refresh is answered with too. #}
+    {{ list_html|safe }}
 </div>
 {% endblock %}

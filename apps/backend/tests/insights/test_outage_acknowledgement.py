@@ -14,14 +14,17 @@ import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from app.core.datetime_utils import utc_now
+from app.core.outage_span import OutageSpan
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.services.core.outage_core_service import OutageCoreService
 from fixtures.alert_scene import Wire, make_scene, open_wire
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from fixtures.outages import MINUTE, admin_api
-from sqlalchemy import func, select, text
+from fixtures.web_client import web_client_as
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -187,6 +190,46 @@ async def test_what_is_over_cannot_be_taken_on(db: AsyncSession, shape: str) -> 
     assert await _count(db) == 0
 
 
+@pytest.mark.parametrize(
+    "bad", ["0001-01-01T00:00:00+14:00", "0001-01-01T00:00:00Z", "1999-12-31T23:59:59Z"]
+)
+async def test_a_start_no_result_can_have_is_refused(
+    db: AsyncSession, bad: str
+) -> None:
+    check, agent = await _down(db, "x")
+    db.add_all(_runs(check, agent, utc_now() - DAY / 2, "x" * 24, DAY))
+    await db.flush()
+    assert (await _acknowledge(db, check, bad)).status_code == 422
+    async with mcp_client((await make_mcp_token(db, "viewer", ["*"]))[1]) as mcp:
+        asked = {"check_id": str(check.id), "started_at": bad}
+        assert "started_at" in await mcp.refused("acknowledge_outage", asked)
+    async with web_client_as(db, "viewer") as http:
+        pressed = await http.post(
+            f"/outages/{check.id}/acknowledgement", data={"started_at": bad}
+        )
+    assert pressed.status_code == 422
+    assert await _count(db) == 0
+
+
+async def test_a_start_from_after_every_time_is_refused(db: AsyncSession) -> None:
+    check, _ = await _down(db)
+    late = await _acknowledge(db, check, "9999-12-31T23:59:59-14:00")
+    assert late.status_code == 409
+
+
+async def test_an_outage_older_than_any_result_kept_can_be_taken_on(
+    db: AsyncSession,
+) -> None:
+    """The notifications date it from before the oldest result there is."""
+    check, agent = await _down(db, "x")
+    db.add_all(_runs(check, agent, utc_now() - DAY / 2, "x" * 24, DAY))
+    await db.flush()
+    long_ago = (utc_now() - 100 * DAY).isoformat()
+    assert (await _acknowledge(db, check, long_ago)).status_code == 200
+    (listed,) = await _outages(db)
+    assert listed["acknowledgement"] is not None
+
+
 async def test_it_can_be_taken_back(db: AsyncSession) -> None:
     check, _ = await _down(db)
     (listed,) = await _outages(db)
@@ -296,3 +339,21 @@ async def test_the_migration_goes_back_and_forth(db: AsyncSession) -> None:
     check, _ = await _down(db)
     (listed,) = await _outages(db)
     assert (await _acknowledge(db, check, listed["started_at"])).status_code == 200
+
+
+async def test_a_check_deleted_while_it_is_acknowledged(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check, _ = await _down(db)
+    (listed,) = await _outages(db)
+    look = OutageCoreService.going_on
+
+    async def deleted_since(*asked: Any) -> OutageSpan | None:
+        found = await look(*asked)
+        await asked[0].execute(delete(Check).where(Check.id == check.id))
+        return found
+
+    monkeypatch.setattr(OutageCoreService, "going_on", deleted_since)
+    response = await _acknowledge(db, check, listed["started_at"])
+    assert response.status_code == 404
+    assert await _count(db) == 0

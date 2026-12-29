@@ -14,8 +14,9 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import OutageNotOngoingException
+from app.core.exceptions import CheckNotFoundException, OutageNotOngoingException
 from app.core.outage_span import OutageSpan
+from app.crud.check_crud import CheckCRUD
 from app.crud.outage_acknowledgement_crud import OutageAcknowledgementCRUD
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
 from app.schemas.outage_acknowledgement_schema import OutageAcknowledged
@@ -71,6 +72,11 @@ class OutageAcknowledgementCoreService:
         }
 
     @staticmethod
+    async def version(db: AsyncSession) -> tuple[int, datetime | None]:
+        """What changes whenever one is given or taken back."""
+        return await OutageAcknowledgementCRUD.version(db)
+
+    @staticmethod
     async def acknowledge(
         db: AsyncSession, username: str, check_id: UUID, started_at: datetime
     ) -> OutageAcknowledged:
@@ -79,6 +85,8 @@ class OutageAcknowledgementCoreService:
 
         Raises:
             OutageNotOngoingException: It is over, or was another
+            CheckNotFoundException: The check is gone, or went meanwhile
+            CheckBusyException: Another transaction is deleting the check
         """
         await CheckCoreService.get_check_by_id(db, check_id)
         span = await OutageCoreService.going_on(db, check_id, utc_now())
@@ -86,11 +94,14 @@ class OutageAcknowledgementCoreService:
             raise OutageNotOngoingException()
         if started_at < span.started_at:
             (same,) = await OutageCoreService.were_going_on(db, [(span, started_at)])
-            if not same:
+            if same is False:
                 raise OutageNotOngoingException()
         given = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
         if given:
             return OutageAcknowledged.model_validate(given[id(span)][0])
+        if not await CheckCRUD.hold_existing(db, [check_id]):
+            # Deleted since it was read.
+            raise CheckNotFoundException("unknown", str(check_id))
         made = await OutageAcknowledgementCRUD.add(
             db,
             OutageAcknowledgement(

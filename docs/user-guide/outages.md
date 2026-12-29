@@ -4,7 +4,7 @@ An outage is a check's failing results in a row, from the first failure to the n
 
 **Access:** **Outages** in the sidebar, for everyone signed in.
 
-The page lists the outages of the last 24 hours, 3 days or 7 days: those going on first, then the newest. Each has when it began, how long it lasted, its error, and whether anybody was notified of it. Choose a check's name to open its details. The list renews itself every minute and holds the newest 200.
+The page lists the outages of the last 24 hours, 3 days or 7 days: those going on first, then the newest. Each has when it began, how long it lasted, its error, and whether anybody was notified of it. Choose a check's name to open its details. The list renews itself every minute and holds the newest 200. It is at most 15 seconds older than the results.
 
 | State     | Means                                                        |
 | --------- | ------------------------------------------------------------ |

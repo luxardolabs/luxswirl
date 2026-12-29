@@ -25,7 +25,7 @@
             <td class="text-sm whitespace-nowrap">{{ outage.started_at | format_datetime(include_date=true) }}</td>
             <td class="text-sm whitespace-nowrap">{{ outage.duration_seconds | humanize_seconds }}{% if outage.is_ongoing %} so far{% endif %}</td>
             <td class="text-sm">{{ outage.told }}</td>
-            <td class="text-sm">
+            <td class="text-sm whitespace-nowrap">
                 {% if outage.acknowledgement %}
                 <p>{{ outage.acknowledgement.acknowledged_by }}</p>
                 <p class="text-xs text-dark-text-muted">since {{ outage.acknowledgement.acknowledged_at | format_datetime(include_date=true) }}</p>

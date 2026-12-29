@@ -1,9 +1,10 @@
 """Outage acknowledgement CRUD."""
 
 from collections.abc import Collection
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import any_, cast, delete, select
+from sqlalchemy import any_, cast, delete, func, select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +30,17 @@ class OutageAcknowledgementCRUD:
             .order_by(OutageAcknowledgement.acknowledged_at)
         )
         return list(result.scalars().all())
+
+    @staticmethod
+    async def version(db: AsyncSession) -> tuple[int, datetime | None]:
+        """What changes when one is given or taken back: how many there are, and when the
+        newest was given."""
+        # unbounded-reads: one is a person's click
+        result = await db.execute(
+            select(func.count(), func.max(OutageAcknowledgement.acknowledged_at))
+        )
+        count, newest = result.one()
+        return count, newest
 
     @staticmethod
     async def add(

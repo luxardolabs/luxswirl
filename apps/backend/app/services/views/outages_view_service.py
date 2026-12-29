@@ -2,6 +2,7 @@
 Outages view service - the page that lists the last days' outages, and who is on each.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -9,6 +10,8 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.display_settings import current_display_settings
+from app.core.render_cache import RenderCache
 from app.models.enum_model import OutageState
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.insight_schema import MAX_OUTAGES, Outage
@@ -19,6 +22,13 @@ from app.services.core.outage_acknowledgement_core_service import (
 
 # How far back the page offers to look, in hours.
 PERIODS = ((24, "Last 24 hours"), (72, "Last 3 days"), (168, "Last 7 days"))
+
+# How old a list may be when it is given again: an open page asks each minute.
+LIST_SECONDS = 15
+kept_lists = RenderCache(ttl=LIST_SECONDS, max_entries=32, max_bytes=32 * 1024 * 1024)
+
+type DrawList = Callable[[dict[str, Any]], str]
+"""Draws the list from its context (the web layer's)."""
 
 _BADGES = {
     OutageState.ONGOING: ("Down now", "danger"),
@@ -59,13 +69,65 @@ class OutagesViewService:
         }
 
     @staticmethod
-    async def build_context(
-        db: AsyncSession, request: Request, current_user: AuthedUser, hours: int
-    ) -> dict[str, Any]:
-        """The outages of the last `hours`: those going on first, then the newest."""
-        happened = await InsightCoreService.what_happened(
-            db, current_user.role, hours, limit=MAX_OUTAGES
+    async def draw_list(
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        hours: int,
+        draw: DrawList,
+    ) -> str:
+        """The outages of the last `hours`, those going on first and then the newest,
+        drawn by `draw`.
+
+        Reading them takes seconds where many checks fail often, and each open page asks
+        again every minute. So one is kept for LIST_SECONDS and given to everyone of the
+        same role, who read the same: it holds nothing about who asks. One drawn before
+        somebody said that they are on an outage is not given after it.
+        """
+
+        async def render() -> str:
+            happened = await InsightCoreService.what_happened(
+                db, current_user.role, hours, limit=MAX_OUTAGES
+            )
+            return draw(
+                {
+                    "columns": [
+                        {"label": label}
+                        for label in (
+                            "Check",
+                            "Began",
+                            "Lasted",
+                            "Notified",
+                            "Who is on it",
+                        )
+                    ],
+                    "outages": [
+                        OutagesViewService._row(request, outage, hours)
+                        for outage in happened.outages
+                    ],
+                    "outage_count": happened.outage_count,
+                    "counted_all": happened.counted_all,
+                    "going_on": sum(
+                        outage.state == OutageState.ONGOING
+                        for outage in happened.outages
+                    ),
+                }
+            )
+
+        taken_on = await OutageAcknowledgementCoreService.version(db)
+        return await kept_lists.get(
+            (current_user.role, hours, current_display_settings(), taken_on), render
         )
+
+    @staticmethod
+    async def build_context(
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        hours: int,
+        draw: DrawList,
+    ) -> dict[str, Any]:
+        """The page, its list drawn by `draw`."""
 
         def u(name: str) -> str:
             return str(request.url_for(name).path)
@@ -75,18 +137,8 @@ class OutagesViewService:
             "page_title": "Outages",
             "hours": hours,
             "periods": PERIODS,
-            "columns": [
-                {"label": label}
-                for label in ("Check", "Began", "Lasted", "Notified", "Who is on it")
-            ],
-            "outages": [
-                OutagesViewService._row(request, outage, hours)
-                for outage in happened.outages
-            ],
-            "outage_count": happened.outage_count,
-            "counted_all": happened.counted_all,
-            "going_on": sum(
-                outage.state == OutageState.ONGOING for outage in happened.outages
+            "list_html": await OutagesViewService.draw_list(
+                db, request, current_user, hours, draw
             ),
             "page_url": u("outages.index"),
             "list_url": f"{u('outages.list')}?hours={hours}",
