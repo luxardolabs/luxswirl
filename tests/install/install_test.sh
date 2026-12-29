@@ -1640,7 +1640,7 @@ CUTS
   grep -q 'Run it again first' "$work/early.log" || { cat "$work/early.log"; fail "remove-old did not say what comes first"; }
   # After a power cut the machine starts LuxSwirl by itself, or a user does, and it goes on on 18. A
   # later run that fails takes nothing of that away.
-  docker compose up -d --wait --wait-timeout 180 luxswirl_server 2>/dev/null
+  docker compose up -d --wait --wait-timeout 180 luxswirl_server luxswirl_agent nginx 2>/dev/null
   query -c "CREATE TABLE made_on_eighteen (n int)" </dev/null
   CUT_AT="Preparing the database" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
   [ "$(runs_on)" = 18 ] || fail "a later run's Ctrl-C took LuxSwirl back to PostgreSQL 16, without what was recorded on 18"
