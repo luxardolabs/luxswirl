@@ -5,7 +5,7 @@ from the job's runs, `job_executions`. The downgrade adds the column back, empty
 was, for the release before, whose server does not start without it.
 
 Revision ID: 5e0c9a47d1b6
-Revises: 9b27e4d1a6c3
+Revises: 5e0c7a92d4b8
 Create Date: 2026-12-28
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "5e0c9a47d1b6"
-down_revision = "9b27e4d1a6c3"
+down_revision = "5e0c7a92d4b8"
 branch_labels = None
 depends_on = None
 

@@ -2,7 +2,8 @@
 
 The history starts here: the run each agent is in is recorded, from its last heartbeat
 and the uptime that gave, but no earlier than the agent itself; earlier ones were never
-stored. The server settles at its start what an older one heard after this ran. The downgrade drops the table.
+stored. The server settles at its start what an older one heard after this ran. The
+downgrade drops the table.
 
 Revision ID: a4d7183f6e2c
 Revises: 5e0c9a47d1b6
@@ -45,7 +46,7 @@ def upgrade() -> None:
             "state",
             sa.String(20),
             nullable=False,
-            comment="running, stopped (it said so), silent (it did not) or unknown (it was held out)",
+            comment="running, stopped (it said so), silent (it did not) or unknown (held out, or the server was being upgraded)",
         ),
         sa.Column(
             "ended_at",

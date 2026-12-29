@@ -18,9 +18,10 @@ class AgentRun(Base):
 
     Written by the first heartbeat that names the run, by the one that says it is
     stopping, and by the first of the run after it (`record_run`), never by an ordinary
-    heartbeat; and by each action that holds its agent out (`hold_run`). While the agent is silent its run stays `running` here: whether it went
-    silent is judged as it is read (`AgentRunCoreService`), since the same run may be
-    heard again. An agent keeps its newest `RUNS_KEPT`.
+    heartbeat; and by each action that holds its agent out (`hold_run`). While the agent
+    is silent its run stays `running` here: whether it went silent is judged as it is
+    read (`AgentRunCoreService`), since the same run may be heard again. An agent keeps
+    its newest `RUNS_KEPT`.
     """
 
     __tablename__ = "agent_runs"
@@ -46,7 +47,7 @@ class AgentRun(Base):
     state: Mapped[AgentRunState | None] = mapped_column(
         LenientStrEnum(AgentRunState, 20),
         nullable=False,
-        comment="running, stopped (it said so), silent (it did not) or unknown (it was held out)",
+        comment="running, stopped (it said so), silent (it did not) or unknown (held out, or the server was being upgraded)",
     )
 
     ended_at: Mapped[datetime | None] = mapped_column(

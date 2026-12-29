@@ -84,8 +84,9 @@ TOOLS: list[Tool] = [
         description=(
             "When an agent ran and how each run ended: `stopped` (it said that it was "
             "stopping), `silent` (it did not: killed, or its host or network down) or "
-            "`unknown` (it was paused, disabled or archived meanwhile), newest first, "
-            "with its average uptime and the share of runs that stopped cleanly."
+            "`unknown` (it was held out meanwhile: paused, disabled, archived, rejected "
+            "or its key revoked; or the server was being upgraded), newest first, with "
+            "its average uptime and the share of runs that stopped cleanly."
         ),
         inputSchema={
             "type": "object",

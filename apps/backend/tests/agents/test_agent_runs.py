@@ -292,7 +292,7 @@ async def test_the_panel_draws_the_runs_and_says_each_in_words(
         "Running for",
         "Stopped cleanly",
         "Went silent",
-        "Not known",
+        "Not known: it was held out, or the server was being upgraded",
         "2 of 3",
     ):
         assert said in panel.text

@@ -47,7 +47,10 @@ LEGEND = (
     (FILLS[AgentRunState.RUNNING], "Running"),
     (FILLS[AgentRunState.SILENT], "Silent, with no word that it was stopping"),
     (FILLS[AgentRunState.STOPPED], "Stopped cleanly"),
-    (FILLS[AgentRunState.UNKNOWN], "Not known: it was held out"),
+    (
+        FILLS[AgentRunState.UNKNOWN],
+        "Not known: it was held out, or the server was being upgraded",
+    ),
 )
 
 
