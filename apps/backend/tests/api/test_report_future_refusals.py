@@ -34,6 +34,7 @@ from app.models.check_result_model import CheckResult
 from app.models.refused_future_result_model import RefusedFutureResult
 from app.services.core.admin_agent_core_service import AdminAgentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from fixtures.agent_reports import (
     agent_report,
@@ -593,7 +594,7 @@ async def _operator_write(
             if kind == "pause":
                 await AgentCoreService.pause_agent(s, aid, reason="maint")
             elif kind == "revoke":
-                await AgentCoreService.revoke_agent_key(s, aid)
+                await AgentKeyCoreService.revoke_agent_key(s, aid)
             else:
                 await AgentCoreService.delete_agent(s, aid, actor_is_admin=True)
             await s.commit()

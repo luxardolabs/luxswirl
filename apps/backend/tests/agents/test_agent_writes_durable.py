@@ -18,6 +18,7 @@ from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus, AgentStatus
 from app.schemas.agent_schema import AgentCreate, AgentHeartbeat, AgentUpdate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fixtures.factories import make_agent
 from sqlalchemy import func, select
 
@@ -107,7 +108,7 @@ async def test_a_regenerated_key_is_committed(worker_db) -> None:
     agent_id = await _seed(worker_db, api_key_hash="old-hash")
 
     async with worker_db() as s:
-        await AgentCoreService.regenerate_agent_key(s, agent_id)
+        await AgentKeyCoreService.regenerate_agent_key(s, agent_id)
         await s.commit()
 
     stored = await _stored(worker_db, agent_id)
@@ -118,7 +119,7 @@ async def test_a_revoked_key_is_committed(worker_db) -> None:
     agent_id = await _seed(worker_db, api_key_hash="old-hash")
 
     async with worker_db() as s:
-        await AgentCoreService.revoke_agent_key(s, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(s, agent_id)
         await s.commit()
 
     stored = await _stored(worker_db, agent_id)

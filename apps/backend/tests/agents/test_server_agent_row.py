@@ -10,6 +10,7 @@ from app.crud.agent_crud import SERVER_AGENT_NAME, AgentCRUD
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_core_service import CheckCoreService
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -92,7 +93,7 @@ async def test_no_one_reads_changes_or_deletes_it(db: AsyncSession) -> None:
     with pytest.raises(AgentNotFoundException):
         await AgentCoreService.enable_agent(db, server)
     with pytest.raises(AgentNotFoundException):
-        await AgentCoreService.generate_agent_key(db, server)
+        await AgentKeyCoreService.generate_agent_key(db, server)
     with pytest.raises(AgentNotFoundException):
         await CheckCoreService.get_admitted_agent(db, server)
     assert await AgentCoreService.get_agent_by_name(db, SERVER_AGENT_NAME) is None

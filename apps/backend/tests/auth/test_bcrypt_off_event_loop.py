@@ -27,6 +27,7 @@ from app.main import app
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.schemas.user_schema import UserCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.registration_key_core_service import (
     RegistrationKeyCoreService,
@@ -248,7 +249,7 @@ async def test_issuing_an_agent_key_runs_bcrypt_off_the_event_loop(
     db.add(agent)
     await db.flush()
     _, key = await _off_loop(
-        bcrypt_calls, AgentCoreService.generate_agent_key(db, agent.id)
+        bcrypt_calls, AgentKeyCoreService.generate_agent_key(db, agent.id)
     )
     assert key
 
@@ -260,6 +261,6 @@ async def test_regenerating_an_agent_key_runs_bcrypt_off_the_event_loop(
     await db.flush()
     await AgentCoreService.approve_agent(db, agent.id, actor_is_admin=True)
     _, key = await _off_loop(
-        bcrypt_calls, AgentCoreService.regenerate_agent_key(db, agent.id)
+        bcrypt_calls, AgentKeyCoreService.regenerate_agent_key(db, agent.id)
     )
     assert key

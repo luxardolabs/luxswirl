@@ -22,6 +22,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.schemas.agent_schema import AgentHeartbeat, AgentHeartbeatResponse
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fastapi import HTTPException
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent
@@ -49,9 +50,9 @@ async def _pending_secret_beat(
             if meanwhile in ("approve", "approve_revoke", "approve_regenerate"):
                 await AgentCoreService.approve_agent(op, agent.id, actor_is_admin=True)
             if meanwhile == "approve_revoke":
-                await AgentCoreService.revoke_agent_key(op, agent.id)
+                await AgentKeyCoreService.revoke_agent_key(op, agent.id)
             if meanwhile == "approve_regenerate":
-                await AgentCoreService.regenerate_agent_key(op, agent.id)
+                await AgentKeyCoreService.regenerate_agent_key(op, agent.id)
             if meanwhile == "reject":
                 await AgentCoreService.reject_agent(op, agent.id)
             if meanwhile == "delete":

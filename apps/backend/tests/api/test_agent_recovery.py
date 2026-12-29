@@ -26,6 +26,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent
@@ -371,7 +372,7 @@ async def test_revoked_agents_asking_recover_key_spend_no_budget(
     for _ in range(allowed + 1):
         agent_id, secret = await _register(client, reg_key)
         await _approve(db, agent_id)
-        await AgentCoreService.revoke_agent_key(db, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(db, agent_id)
         revoked.append((agent_id, secret))
         # /register keeps a budget of its own; this test spends recoveries.
         limiter.reset()

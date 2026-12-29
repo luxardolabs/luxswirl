@@ -17,6 +17,7 @@ from app.core.exceptions import (
 from app.models.agent_model import Agent
 from app.schemas.agent_schema import AgentCreate, AgentUpdate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fixtures.factories import make_agent
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -221,7 +222,7 @@ class TestApiKeyManagement:
         )
         original_hash = (await _stored(db, pending.id)).api_key_hash
 
-        _, new_key = await AgentCoreService.regenerate_agent_key(db, pending.id)
+        _, new_key = await AgentKeyCoreService.regenerate_agent_key(db, pending.id)
         regenerated = await _stored(db, pending.id)
         assert new_key != original_key
         assert regenerated.api_key_hash != original_hash
@@ -236,7 +237,7 @@ class TestApiKeyManagement:
         await AgentCoreService.approve_agent(db, pending.id, actor_is_admin=True)
         assert (await _stored(db, pending.id)).api_key_hash is not None
 
-        await AgentCoreService.revoke_agent_key(db, pending.id)
+        await AgentKeyCoreService.revoke_agent_key(db, pending.id)
         assert (await _stored(db, pending.id)).api_key_hash is None
 
 

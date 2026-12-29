@@ -18,7 +18,7 @@ from app.models.stored_secret_model import StoredSecret, StoredSecretAgent
 from app.schemas.check_schema import CheckUpdate
 from app.schemas.stored_secret_schema import StoredSecretUpdate
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
-from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
@@ -454,7 +454,7 @@ async def test_the_version_moves_with_what_the_agent_may_have(db: AsyncSession) 
     version = AgentAssignmentCoreService.config_version
     first = await version(db, agent)
     assert (await given(db, agent))["value"] == VALUE
-    await AgentCoreService.regenerate_agent_key(db, agent.id)
+    await AgentKeyCoreService.regenerate_agent_key(db, agent.id)
     shown = await version(db, agent)
     assert (await given(db, agent))["value"] is None
     agent.api_key_shown_at = None

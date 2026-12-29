@@ -12,6 +12,7 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import ValidationException
 from app.crud.agent_crud import AgentCRUD
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fixtures.factories import make_agent
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +30,7 @@ async def _registered(db: AsyncSession, status: str) -> UUID:
 @pytest.mark.parametrize("status", ["pending", "rejected"])
 @pytest.mark.parametrize(
     "make",
-    [AgentCoreService.generate_agent_key, AgentCoreService.regenerate_agent_key],
+    [AgentKeyCoreService.generate_agent_key, AgentKeyCoreService.regenerate_agent_key],
     ids=["generate", "regenerate"],
 )
 async def test_no_key_is_made_for_an_agent_awaiting_approval(
@@ -58,7 +59,7 @@ async def test_an_agent_whose_secret_was_voided_is_not_approved(
 ) -> None:
     monkeypatch.setattr(settings.security, "auth_enabled", True)
     agent_id = await _registered(db, status)
-    await AgentCoreService.revoke_agent_key(db, agent_id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent_id)
 
     with pytest.raises(ValidationException, match="recovery secret was voided"):
         await AgentCoreService.approve_agent(db, agent_id, actor_is_admin=True)
@@ -72,7 +73,7 @@ async def test_with_authentication_off_a_voided_secret_stops_no_approval(
 ) -> None:
     monkeypatch.setattr(settings.security, "auth_enabled", False)
     agent_id = await _registered(db, "pending")
-    await AgentCoreService.revoke_agent_key(db, agent_id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent_id)
     agent, _ = await AgentCoreService.approve_agent(db, agent_id, actor_is_admin=True)
     assert agent.approval_status == "active"
 

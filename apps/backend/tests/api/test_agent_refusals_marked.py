@@ -27,6 +27,7 @@ from app.models.check_run_model import CheckRun
 from app.schemas.job_schema import JobCreate
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.shared.agent_protocol import (
@@ -238,7 +239,7 @@ async def test_a_refusal_names_what_it_refused(
         client, db
     )
     limiter.reset()
-    await AgentCoreService.regenerate_agent_key(db, agent_id)
+    await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
     key_alone = await client.post(
         f"{AGENT_PREFIX}/heartbeat", json=_beat(agent_id), headers=WRONG_KEY
     )
@@ -284,7 +285,7 @@ async def test_a_revoked_key_sent_alone_is_marked_as_the_agents_key(
 ) -> None:
     agent_id, _secret, key, _ = await _registered_and_approved(client, db)
     limiter.reset()
-    await AgentCoreService.revoke_agent_key(db, agent_id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent_id)
 
     refused = await client.post(
         f"{AGENT_PREFIX}/heartbeat",

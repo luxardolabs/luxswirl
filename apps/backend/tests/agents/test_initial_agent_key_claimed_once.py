@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 from app.models.agent_model import Agent
-from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fixtures.factories import make_agent
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +24,7 @@ async def test_first_key_is_issued_and_stored(db: AsyncSession) -> None:
     db.add(agent)
     await db.flush()
 
-    _, key = await AgentCoreService.generate_agent_key(db, agent.id)
+    _, key = await AgentKeyCoreService.generate_agent_key(db, agent.id)
 
     stored = await db.scalar(select(Agent.api_key_hash).where(Agent.id == agent.id))
     assert key.startswith("luxswirl_ak_")
@@ -47,7 +47,7 @@ async def test_a_key_written_by_a_concurrent_request_is_not_overwritten(
     )
 
     with pytest.raises(ValueError, match="already has an API key"):
-        await AgentCoreService.generate_agent_key(db, agent.id)
+        await AgentKeyCoreService.generate_agent_key(db, agent.id)
 
     stored = await db.scalar(
         select(Agent.api_key_hash)

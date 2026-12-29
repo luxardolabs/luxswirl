@@ -18,6 +18,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.shared.agent_protocol import (
     AGENT_KEY_REFUSED,
@@ -89,7 +90,7 @@ async def test_regenerate_round_trip_recovers_and_spends_no_budget(
     )
     await db.flush()
     limiter.reset()
-    await AgentCoreService.regenerate_agent_key(db, UUID(agent_id))
+    await AgentKeyCoreService.regenerate_agent_key(db, UUID(agent_id))
     await db.flush()
     allowed = parse(settings.security.registration_rate_limit).amount
 
@@ -135,7 +136,7 @@ async def test_revoke_round_trip_reregisters_and_new_agent_heartbeats(
     )
     await db.flush()
     limiter.reset()
-    await AgentCoreService.revoke_agent_key(db, UUID(agent_id))
+    await AgentKeyCoreService.revoke_agent_key(db, UUID(agent_id))
     await db.flush()
 
     alone = await client.post(
@@ -200,7 +201,7 @@ async def test_secret_less_refusal_is_the_same_whatever_the_agent_state(
     await AgentCoreService.approve_agent(db, UUID(approved_id), actor_is_admin=True)
     pending_id, _ = await _register(client, reg)
     voided_id, _ = await _register(client, reg)
-    await AgentCoreService.revoke_agent_key(db, UUID(voided_id))
+    await AgentKeyCoreService.revoke_agent_key(db, UUID(voided_id))
     pre_secret = make_agent(approval_status="pending")
     pre_secret_approved = make_agent(approval_status="pending")
     db.add_all([pre_secret, pre_secret_approved])

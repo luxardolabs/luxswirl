@@ -30,6 +30,7 @@ from app.schemas.agent_schema import (
 )
 from app.services.core import metrics_collector_core_service as mc
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.settings_core_service import SettingsCoreService
@@ -409,7 +410,7 @@ async def test_a_revoked_agent_is_not_said_to_be_stopped(
     agent = await _agent(db, "stop-revoked", api_key_hash="h")
     await _stop(db, agent)
     assert "stopped cleanly" in await _card(web, "stop-revoked")
-    await AgentCoreService.revoke_agent_key(db, agent.id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent.id)
 
     assert stopped_at(agent) is None
     assert "stopped cleanly" not in await _card(web, "stop-revoked")

@@ -15,6 +15,7 @@ from app.models.agent_model import Agent
 from app.models.agent_run_model import AgentRun
 from app.models.enum_model import AgentApprovalStatus, AgentStatus
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.agent_run_core_service import AgentRunCoreService
 from fixtures.agent_runs import (
     HOUR,
@@ -89,7 +90,7 @@ async def test_a_reject_and_a_revoke_end_the_run_as_a_hold_does(
     await db.flush()
 
     await AgentCoreService.reject_agent(db, pending.id)
-    await AgentCoreService.revoke_agent_key(db, active.id)
+    await AgentKeyCoreService.revoke_agent_key(db, active.id)
 
     ended = ["silent" if crashed else "unknown"]
     assert (await _states(db, pending), await _states(db, active)) == (ended, ended)

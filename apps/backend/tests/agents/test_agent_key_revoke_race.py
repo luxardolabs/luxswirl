@@ -17,6 +17,7 @@ import pytest
 from app.core.rate_limit import reserve_key_recovery_attempt
 from app.models.agent_model import Agent
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from sqlalchemy import select
 
 pytestmark = pytest.mark.integration
@@ -43,12 +44,12 @@ async def test_a_revoke_during_a_key_recovery_leaves_no_working_key(
     worker_db, monkeypatch
 ) -> None:
     agent_id, secret = await _approved(worker_db)
-    issue_key = AgentCoreService.regenerate_agent_key
+    issue_key = AgentKeyCoreService.regenerate_agent_key
     revoke: list[asyncio.Task[object]] = []
 
     async def revoke_on_the_side() -> None:
         async with worker_db() as operator:
-            await AgentCoreService.revoke_agent_key(operator, agent_id)
+            await AgentKeyCoreService.revoke_agent_key(operator, agent_id)
             await operator.commit()
 
     async def operator_revokes_meanwhile(db, aid, *, shown):
@@ -59,14 +60,14 @@ async def test_a_revoke_during_a_key_recovery_leaves_no_working_key(
         return await issue_key(db, aid, shown=shown)
 
     monkeypatch.setattr(
-        AgentCoreService,
+        AgentKeyCoreService,
         "regenerate_agent_key",
         staticmethod(operator_revokes_meanwhile),
     )
     async with worker_db() as capturer:
         attempt = reserve_key_recovery_attempt("revoke-race")
         assert not isinstance(attempt, int)
-        key = await AgentCoreService.recover_agent_key(
+        key = await AgentKeyCoreService.recover_agent_key(
             capturer, agent_id, secret, attempt
         )
         await capturer.commit()
@@ -87,11 +88,11 @@ async def test_only_an_active_agent_with_a_secret_can_recover_a_key(worker_db) -
         agent, _secret = await AgentCoreService.register_agent(s, hostname="k2.test")
         await s.commit()
     async with worker_db() as s:
-        pending = await AgentCoreService.can_recover_key(s, agent.id)
+        pending = await AgentKeyCoreService.can_recover_key(s, agent.id)
         await AgentCoreService.approve_agent(s, agent.id, actor_is_admin=True)
-        active = await AgentCoreService.can_recover_key(s, agent.id)
-        await AgentCoreService.revoke_agent_key(s, agent.id)
-        revoked = await AgentCoreService.can_recover_key(s, agent.id)
+        active = await AgentKeyCoreService.can_recover_key(s, agent.id)
+        await AgentKeyCoreService.revoke_agent_key(s, agent.id)
+        revoked = await AgentKeyCoreService.can_recover_key(s, agent.id)
         await s.commit()
 
     assert (pending, active, revoked) == (False, True, False)

@@ -34,6 +34,7 @@ from app.models.agent_model import Agent
 from app.models.base_model import str_enum
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.cleanup_core_service import delete_stale_agents
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
@@ -282,7 +283,7 @@ async def _reg_key_heartbeat_onto_archived(
     await AgentCoreService.approve_agent(db, agent_id, actor_is_admin=True)
     await AgentCoreService.archive_agent(db, agent_id)
     if revoke:
-        await AgentCoreService.revoke_agent_key(db, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(db, agent_id)
 
     resp = await client.post(
         "/api/v1/agent/heartbeat",

@@ -20,6 +20,7 @@ from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.job_schema import JobCreate, JobResultSubmit
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.cleanup_core_service import delete_stale_agents
 from app.services.core.job_core_service import JobCoreService
 from fixtures.factories import make_agent
@@ -83,7 +84,7 @@ async def test_revoke_fails_pending_jobs_of_the_abandoned_row(
     db: AsyncSession,
 ) -> None:
     agent_id, ids = await _agent_with_open_jobs(db)
-    await AgentCoreService.revoke_agent_key(db, agent_id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent_id)
     # The install registers again under a new id (register_again_after_revoke):
     # this row never heartbeats with a key again, so its pending job never runs.
     assert await _statuses(db, ids) == ["failed"] * 3

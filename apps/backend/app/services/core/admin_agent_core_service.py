@@ -26,6 +26,7 @@ from app.schemas.agent_schema import AgentResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.agent_run_core_service import AgentRunCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 
@@ -149,16 +150,16 @@ class AdminAgentCoreService:
     @staticmethod
     async def generate_key(db: AsyncSession, agent_id: UUID) -> AgentKey:
         """A first key for an agent with none."""
-        agent, api_key = await AgentCoreService.generate_agent_key(db, agent_id)
+        agent, api_key = await AgentKeyCoreService.generate_agent_key(db, agent_id)
         return AgentKey(agent_id=agent.id, api_key=api_key)
 
     @staticmethod
     async def regenerate_key(db: AsyncSession, agent_id: UUID) -> AgentKey:
         """A new key in place of the agent's current one, which stops working."""
-        agent, api_key = await AgentCoreService.regenerate_agent_key(db, agent_id)
+        agent, api_key = await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
         return AgentKey(agent_id=agent.id, api_key=api_key)
 
     @staticmethod
     async def revoke_key(db: AsyncSession, agent_id: UUID) -> None:
         """Clear the agent's key and recovery secret: that install must register again."""
-        await AgentCoreService.revoke_agent_key(db, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(db, agent_id)

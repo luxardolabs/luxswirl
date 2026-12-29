@@ -24,6 +24,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.shared.agent_protocol import (
     AGENT_KEY_REFUSED,
@@ -349,7 +350,7 @@ async def test_a_regenerated_key_with_the_secret_is_told_its_key_was_not_accepte
     agent_id, secret, old_key = await _registered_and_approved(
         client, db, registration_token
     )
-    await AgentCoreService.regenerate_agent_key(db, agent_id)
+    await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
 
     resp = await client.post(
         "/api/v1/agent/heartbeat",
@@ -374,7 +375,7 @@ async def test_a_revoke_voids_the_recovery_secret(
     agent_id, secret, old_key = await _registered_and_approved(
         client, db, registration_token
     )
-    await AgentCoreService.revoke_agent_key(db, agent_id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent_id)
 
     resp = await client.post(
         "/api/v1/agent/heartbeat",
@@ -404,7 +405,7 @@ async def test_g5_after_a_revoke_a_captured_secret_recovers_no_key(
 ) -> None:
     agent_id, secret, _ = await _registered_and_approved(client, db, registration_token)
     limiter.reset()  # registration spent one of the address's budget
-    await AgentCoreService.revoke_agent_key(db, agent_id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent_id)
 
     stolen = await client.post(
         f"/api/v1/agent/{agent_id}/recover-key",
@@ -429,7 +430,7 @@ async def test_after_a_regenerate_the_secret_still_recovers_a_key(
 ) -> None:
     agent_id, secret, _ = await _registered_and_approved(client, db, registration_token)
     limiter.reset()
-    await AgentCoreService.regenerate_agent_key(db, agent_id)
+    await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
 
     resp = await client.post(
         f"/api/v1/agent/{agent_id}/recover-key",
@@ -452,7 +453,7 @@ async def test_other_refusals_are_not_marked_as_refusing_the_secret(
 ) -> None:
     agent_id, secret, _ = await _registered_and_approved(client, db, registration_token)
     limiter.reset()
-    await AgentCoreService.regenerate_agent_key(db, agent_id)
+    await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
 
     key_alone = await client.post(
         "/api/v1/agent/heartbeat",
@@ -535,7 +536,7 @@ async def test_registration_key_cannot_drive_a_pending_agent_whose_secret_was_re
     client: AsyncClient, db: AsyncSession, registration_token: str
 ) -> None:
     agent_id = await _registered_pending(client, registration_token)
-    await AgentCoreService.revoke_agent_key(db, UUID(agent_id))
+    await AgentKeyCoreService.revoke_agent_key(db, UUID(agent_id))
     await db.flush()
 
     resp = await client.post(

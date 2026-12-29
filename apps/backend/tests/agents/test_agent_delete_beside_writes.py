@@ -27,6 +27,7 @@ from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.check_schema import CheckCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.cleanup_core_service import delete_stale_agents
 from fixtures.factories import make_agent, make_check
@@ -206,10 +207,10 @@ async def test_revoke_then_new_key_keeps_new_jobs(worker_db: Any) -> None:
     agent_id = await _seed_agent(worker_db, approval_status="active")
     old_job = await _add_job(worker_db, agent_id, JobStatus.PENDING)
     async with worker_db() as s:
-        await AgentCoreService.revoke_agent_key(s, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(s, agent_id)
         await s.commit()
     async with worker_db() as s:
-        await AgentCoreService.generate_agent_key(s, agent_id)
+        await AgentKeyCoreService.generate_agent_key(s, agent_id)
         await s.commit()
     new_job = await _add_job(worker_db, agent_id, JobStatus.PENDING)
     async with worker_db() as s:

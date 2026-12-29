@@ -28,6 +28,7 @@ from app.schemas.agent_schema import (
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.registration_key_schema import AgentKeyRecoveryResponse
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent_router")
@@ -112,7 +113,7 @@ async def recover_agent_key(
         str | None, Header(alias="X-Agent-Recovery-Secret")
     ] = None,
 ) -> DataResponse[AgentKeyRecoveryResponse]:
-    new_key = await AgentCoreService.recover_agent_key(
+    new_key = await AgentKeyCoreService.recover_agent_key(
         db, agent_id, recovery_secret, attempt
     )
 

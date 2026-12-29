@@ -16,6 +16,7 @@ from app.crud.job_crud import HELD_OUT_JOB_ERROR
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fixtures.factories import make_agent
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,9 +70,9 @@ async def _hold(db: AsyncSession, agent_id: UUID, how: str) -> None:
     elif how == "archive":
         await AgentCoreService.archive_agent(db, agent_id)
     elif how == "revoke":
-        await AgentCoreService.revoke_agent_key(db, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(db, agent_id)
     else:
-        await AgentCoreService.regenerate_agent_key(db, agent_id)
+        await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
 
 
 @pytest.mark.parametrize("how", ["pause", "disable", "archive", "revoke", "regenerate"])

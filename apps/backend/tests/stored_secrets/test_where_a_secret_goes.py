@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.rate_limit import CredentialAttempt, limiter
 from app.core.recovery_secret import recovery_secret_digest
 from app.schemas.check_schema import CheckUpdate
-from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.shared.agent_protocol import AGENT_FEATURES, FEATURE_SECRETS
@@ -139,7 +139,7 @@ async def test_an_agent_whose_key_a_person_saw_is_given_nothing(
     await make_secret(admin, agent)
     await make_login(admin, agent)
 
-    await AgentCoreService.regenerate_agent_key(db, agent.id)
+    await AgentKeyCoreService.regenerate_agent_key(db, agent.id)
     withheld = await given(db, agent)
     assert withheld["value"] is None
     assert "key" in withheld["refused"]
@@ -148,14 +148,14 @@ async def test_an_agent_whose_key_a_person_saw_is_given_nothing(
     agent.recovery_secret_hash = recovery_secret_digest(SECRET)
     agent.approval_status = "active"
     await db.flush()
-    await AgentCoreService.recover_agent_key(
+    await AgentKeyCoreService.recover_agent_key(
         db, agent.id, SECRET, CredentialAttempt((), (), 0, limiter.limiter)
     )
     await db.flush()
     assert (await given(db, agent))["value"] == VALUE
 
-    await AgentCoreService.revoke_agent_key(db, agent.id)
-    await AgentCoreService.generate_agent_key(db, agent.id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent.id)
+    await AgentKeyCoreService.generate_agent_key(db, agent.id)
     assert (await given(db, agent))["value"] is None
     late = await make_secret(admin, agent, name="later")
     assert late.status_code == 422, late.text

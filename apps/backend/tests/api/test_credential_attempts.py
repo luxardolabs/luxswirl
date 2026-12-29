@@ -27,7 +27,7 @@ from app.core.rate_limit import (
 )
 from app.crud.agent_crud import AgentCRUD
 from app.main import app
-from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from fixtures.factories import make_agent
 from httpx import ASGITransport, AsyncClient, Response
 from limits import parse, parse_many
@@ -200,7 +200,9 @@ def _fleet(monkeypatch: pytest.MonkeyPatch, n: int) -> list[tuple[UUID, str]]:
     monkeypatch.setattr(deps, "verify_recovery_registration_key", key_ok)
     monkeypatch.setattr(AgentCRUD, "lock", staticmethod(lock))
     monkeypatch.setattr(AgentCRUD, "get_by_id_with_checks", staticmethod(get))
-    monkeypatch.setattr(AgentCoreService, "regenerate_agent_key", staticmethod(regen))
+    monkeypatch.setattr(
+        AgentKeyCoreService, "regenerate_agent_key", staticmethod(regen)
+    )
     return fleet
 
 

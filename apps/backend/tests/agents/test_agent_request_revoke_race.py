@@ -33,6 +33,7 @@ from app.schemas.check_artifact_schema import CheckArtifactCreate
 from app.schemas.check_result_schema import AgentReportSubmission
 from app.schemas.job_schema import JobCreate, JobResultSubmit
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.artifact_core_service import ArtifactCoreService
 from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -192,9 +193,11 @@ async def _request_after_operator_acts(worker_db: Any, path: str, *, act: str) -
         if act != "none":
             async with worker_db() as operator:
                 if act == "revoke":
-                    await AgentCoreService.revoke_agent_key(operator, seeded.agent_id)
+                    await AgentKeyCoreService.revoke_agent_key(
+                        operator, seeded.agent_id
+                    )
                 elif act == "regenerate":
-                    await AgentCoreService.regenerate_agent_key(
+                    await AgentKeyCoreService.regenerate_agent_key(
                         operator, seeded.agent_id
                     )
                 else:
@@ -235,6 +238,13 @@ async def test_control_a_request_with_nothing_changed_is_served(
     await _request_after_operator_acts(worker_db, path, act="none")
 
 
+def _transition(name: str) -> Callable[..., Awaitable[Any]]:
+    """What an operator does to an agent, or to its key, by its name."""
+    owner = AgentKeyCoreService if name.endswith("_agent_key") else AgentCoreService
+    act: Callable[..., Awaitable[Any]] = getattr(owner, name)
+    return act
+
+
 # The re-read holds the agent's row FOR KEY SHARE to the request's commit. A
 # revoke or regenerate locks the row (FOR UPDATE), so it waits for the request;
 # a transition out of active must wait too, or it could commit between the
@@ -251,7 +261,7 @@ async def _transition_waits_for_a_request_in_flight(
         try:
             async with worker_db() as operator:
                 await operator.execute(text("SET LOCAL lock_timeout = '500ms'"))
-                await getattr(AgentCoreService, transition)(operator, seeded.agent_id)
+                await _transition(transition)(operator, seeded.agent_id)
                 await operator.commit()
         except DBAPIError:
             return True
@@ -346,9 +356,7 @@ async def test_an_operator_can_stop_an_agent_whose_report_is_delivering_alerts(
         await asyncio.wait_for(delivering.wait(), 10)
         try:
             async with worker_db() as op:
-                await asyncio.wait_for(
-                    getattr(AgentCoreService, transition)(op, seeded.agent_id), 5
-                )
+                await asyncio.wait_for(_transition(transition)(op, seeded.agent_id), 5)
                 await op.commit()
         finally:
             stopped.set()

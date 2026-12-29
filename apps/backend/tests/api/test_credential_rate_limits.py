@@ -30,6 +30,7 @@ from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.registration_key_schema import RegistrationKeyCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.registration_key_core_service import RegistrationKeyCoreService
 from app.shared.agent_protocol import AGENT_KEY_REFUSED, REFUSAL_HEADER
 from fastapi import HTTPException
@@ -254,7 +255,7 @@ async def _agent_key_format_token(db: AsyncSession) -> str:
     issuer = make_agent(approval_status="active", api_key_hash=None)
     db.add(issuer)
     await db.flush()
-    _, key = await AgentCoreService.generate_agent_key(db, issuer.id)
+    _, key = await AgentKeyCoreService.generate_agent_key(db, issuer.id)
     return key
 
 
@@ -299,8 +300,8 @@ async def test_a_revoked_key_keeps_its_marked_401_and_spends_nothing(
     agent = make_agent(approval_status="active", api_key_hash=None)
     db.add(agent)
     await db.flush()
-    _, key = await AgentCoreService.generate_agent_key(db, agent.id)
-    await AgentCoreService.revoke_agent_key(db, agent.id)
+    _, key = await AgentKeyCoreService.generate_agent_key(db, agent.id)
+    await AgentKeyCoreService.revoke_agent_key(db, agent.id)
     allowed = parse(settings.security.registration_rate_limit).amount
 
     answers = [

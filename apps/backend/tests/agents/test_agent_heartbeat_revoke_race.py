@@ -21,6 +21,7 @@ from app.models.agent_model import Agent
 from app.schemas.agent_schema import AgentHeartbeat, AgentHeartbeatResponse
 from app.schemas.job_schema import JobCreate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.job_core_service import JobCoreService
 
 pytestmark = pytest.mark.integration
@@ -43,7 +44,7 @@ async def _heartbeat(worker_db, *, revoke_meanwhile: bool) -> bool:
         assert used_key is True
         if revoke_meanwhile:
             async with worker_db() as operator:
-                await AgentCoreService.revoke_agent_key(operator, agent.id)
+                await AgentKeyCoreService.revoke_agent_key(operator, agent.id)
                 await operator.commit()
         resp = await AgentCoreService.process_heartbeat(
             hb,
@@ -147,7 +148,7 @@ async def _pending_heartbeat_revoked_meanwhile(worker_db, *, revoke: bool) -> Ag
         assert used_key is False
         if revoke:
             async with worker_db() as operator:
-                await AgentCoreService.revoke_agent_key(operator, agent.id)
+                await AgentKeyCoreService.revoke_agent_key(operator, agent.id)
                 await operator.commit()
         await AgentCoreService.process_heartbeat(
             hb,

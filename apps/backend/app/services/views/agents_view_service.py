@@ -35,6 +35,7 @@ from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
@@ -529,13 +530,15 @@ class AgentsViewService:
 
         Raises ValueError if the agent already has a key.
         """
-        agent, plaintext_key = await AgentCoreService.generate_agent_key(db, agent_id)
+        agent, plaintext_key = await AgentKeyCoreService.generate_agent_key(
+            db, agent_id
+        )
         return AgentsViewService._render_key_panel(
             request,
             current_user,
             agent,
             plaintext_key,
-            recoverable=await AgentCoreService.can_recover_key(db, agent_id),
+            recoverable=await AgentKeyCoreService.can_recover_key(db, agent_id),
         )
 
     @staticmethod
@@ -543,13 +546,15 @@ class AgentsViewService:
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> Response:
         """Regenerate the API key (revoking the old one) and render the panel."""
-        agent, plaintext_key = await AgentCoreService.regenerate_agent_key(db, agent_id)
+        agent, plaintext_key = await AgentKeyCoreService.regenerate_agent_key(
+            db, agent_id
+        )
         return AgentsViewService._render_key_panel(
             request,
             current_user,
             agent,
             plaintext_key,
-            recoverable=await AgentCoreService.can_recover_key(db, agent_id),
+            recoverable=await AgentKeyCoreService.can_recover_key(db, agent_id),
         )
 
     @staticmethod
@@ -572,7 +577,7 @@ class AgentsViewService:
 
     @staticmethod
     async def revoke_agent_key(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
-        await AgentCoreService.revoke_agent_key(db, agent_id)
+        await AgentKeyCoreService.revoke_agent_key(db, agent_id)
         return hx_empty_with_toast("API key revoked successfully")
 
     # ------------------------------------------------------------------
