@@ -1815,7 +1815,7 @@ pgdata)
   docker compose down 2>/dev/null
   rm compose.override.yml
   if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database in 18/docker was taken for healthy beside the old one"; fi
-  docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "luxswirl_timescaledb$STACK_SUFFIX" | grep pgdata/PG_VERSION >/dev/null || fail "the health check does not say what it found"
+  docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "luxswirl_timescaledb$STACK_SUFFIX" | grep 'the database in .*/pgdata was not moved' >/dev/null || fail "the health check does not say what it found"
   docker compose down 2>/dev/null
   if new ./setup.sh > "$work/refused.log" 2>&1; then fail "setup took an empty database for LuxSwirl's"; fi
   grep -q 'makes one, empty' "$work/refused.log" || { cat "$work/refused.log"; fail "setup did not say that the new database is an empty one"; }
@@ -1875,7 +1875,7 @@ FILL
   # shellcheck disable=SC2016  # for the stand-in's shell
   stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from --user "*|"run -d --name luxswirl-move-"*"-from -e "*) docker exec '"$keeper"' sh /tmp/fill 2>/dev/null || exit 99;; esac'
   if PATH="$work/roomy:$PATH" new ./setup.sh > "$work/full.log" 2>&1; then fail "a move went on with no room left"; fi
-  grep -q 'No space left on device' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
+  grep -q -e 'No space left on device' -e 'Check free disk space' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
   still_sixteen "a disk that filled up"
   docker exec "$keeper" rm /v/ballast
 

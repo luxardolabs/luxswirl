@@ -204,14 +204,31 @@ services:
     # password exist, so the server would start against a database mid-bootstrap.
     # Never ready beside another database that it was not moved from (18/docker/moved-from says that
     # it was): it is then a new and empty one, made where ./setup.sh should have moved the old one,
-    # or by an override's PGDATA or image. What it found is in `docker inspect`.
+    # or by an override's PGDATA or image. `docker inspect` shows which it found. A directory that
+    # PostgreSQL may not read (a disk's lost+found) is passed over.
     healthcheck:
       test:
         - CMD-SHELL
         - >-
-          at=$$(PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc "SHOW data_directory") && [ -n "$$at" ] &&
-          { [ -e "$$at/moved-from" ] ||
-          ! find /var/lib/postgresql -maxdepth 6 \( -name base -o -name pg_wal -o -name 'set-aside-*' -o -path "$$at" \) -prune -o -name PG_VERSION -print 2>/dev/null | grep . ; }
+          PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -v ON_ERROR_STOP=1 -qc "DO '
+          DECLARE mine text := current_setting(''data_directory''); dirs text[] := ARRAY[''/var/lib/postgresql'']; below text[]; dir text; f text;
+          BEGIN
+          IF (pg_stat_file(mine || ''/moved-from'', true)).size IS NOT NULL THEN RETURN; END IF;
+          FOR depth IN 1..5 LOOP
+          below := ARRAY[]::text[];
+          FOREACH dir IN ARRAY dirs LOOP
+          BEGIN
+          FOR f IN SELECT pg_ls_dir(dir) LOOP
+          CONTINUE WHEN dir || ''/'' || f = mine OR f IN (''base'', ''pg_wal'') OR f LIKE ''set-aside-%'';
+          IF f = ''PG_VERSION'' THEN RAISE EXCEPTION ''the database in % was not moved: run ./setup.sh'', dir; END IF;
+          IF (pg_stat_file(dir || ''/'' || f, true)).isdir THEN below := below || (dir || ''/'' || f); END IF;
+          END LOOP;
+          EXCEPTION WHEN insufficient_privilege THEN NULL;
+          END;
+          END LOOP;
+          dirs := below;
+          END LOOP;
+          END'"
       interval: 10s
       timeout: 5s
       retries: 5
