@@ -854,6 +854,7 @@ settings)
     case "$known" in *" $s "*) ;; *) fail "the docs name a compose service $s, and there is none";; esac
   done
   tests/install/backup_heartbeat_test.sh .
+  tests/install/scripts_test.sh .
   echo "PASS  every documented env file resolves, setup writes what it says and refuses what it must"
   ;;
 *) fail "no part $mode";;

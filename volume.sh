@@ -20,8 +20,13 @@ umask 077
 unset ENV
 
 die() { printf 'volume: %s\n' "$*" >&2; exit 1; }
-# NAME's value in an env file, without the quotes compose allows around it.
-value() { sed -n "s/^$1=//p" "$2" | tail -n 1 | sed -e 's/\r$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"; }
+# NAME's value in an env file, as compose reads it: without the quotes around it, or, with none,
+# without a comment after it and the blanks at its end.
+value() {
+  sed -n "s/^$1=//p" "$2" | tail -n 1 | sed -e 's/\r$//' \
+    -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
+    -e 's/[[:blank:]]#.*$//' -e 's/[[:blank:]]*$//'
+}
 files="db_data.tar files.tar env volume.sh"
 sums() { ( cd "$1" && for f in $files; do cksum "$f"; done ); }
 # A --mount of a directory of this machine, whatever its name holds.

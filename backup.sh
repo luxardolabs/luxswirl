@@ -80,8 +80,14 @@ if [ "${1:-}" = restore ]; then
   undo() {
     sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)"
     # Stopped whole first: compose starts none that is still stopping, as a Ctrl-C can leave one.
-    for s in luxswirl_server "$agent"; do docker compose stop "$s"; docker compose start "$s"; done
-    docker compose restart "$front"
+    local down=0
+    for s in luxswirl_server "$agent"; do
+      docker compose stop "$s"
+      # An install that was never given a key has no agent to start.
+      docker compose start "$s" || { [ "$s" = "$agent" ] && [ -z "$(value LUXSWIRL_AUTH_KEY)" ]; } || down=1
+    done
+    docker compose restart "$front" || down=1
+    return "$down"
   }
   # In a process group of its own and with no output, so that neither a second Ctrl-C nor the end
   # of this terminal stops it.
@@ -91,7 +97,7 @@ if [ "${1:-}" = restore ]; then
     echo "backup: the restore failed, and the database is as it was. Starting LuxSwirl again" >&2
     set -m
     undo < /dev/null > /dev/null 2>&1 &
-    wait "$!"
+    wait "$!" || echo "backup: LuxSwirl did not start again. Run ./setup.sh" >&2
   }
   trap failed EXIT
   docker compose stop luxswirl_server "$agent"

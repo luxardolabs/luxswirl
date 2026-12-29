@@ -4,7 +4,7 @@ The Database Health page provides monitoring and metrics for TimescaleDB perform
 
 **Access:** **Database Health** in the sidebar, or `/database-health`. Requires an **admin** account.
 
-The page has five parts: a **Storage Breakdown** grid (a card per hypertable/table with size, chunk count, and compression status — `check_results`, `check_results_hourly`/`_daily`, `agent_metrics`, `check_artifacts`, and a Total Database summary), an **Active Retention Policies** section, a **Data Growth Over Time** chart, the [**Slowest Statements**](#slowest-statements), and a **Refresh** button (top-right) to re-pull all metrics after maintenance.
+The page has six parts: a **Storage Breakdown** grid (a card per hypertable/table with size, chunk count, and compression status — `check_results`, `check_results_hourly`/`_daily`, `agent_metrics`, `check_artifacts`, and a Total Database summary), an **Active Retention Policies** section, a **Data Growth Over Time** chart, what [maintenance](#the-two-charts) finds wasted and gives back, the [**Slowest Statements**](#slowest-statements), and a **Refresh** button (top-right) to re-pull all metrics after maintenance.
 
 ______________________________________________________________________
 
