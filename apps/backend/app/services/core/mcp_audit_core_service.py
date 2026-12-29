@@ -3,9 +3,10 @@ MCP audit core service - the log of every tool call an AI agent makes over /mcp.
 
 Arguments are kept with every credential masked, an address (a check's target,
 connection string or nameserver) by its scheme, host and port alone and any other URL by
-its scheme and host, each string cut to a length, and a synthetic script, and whatever the
-tool's input schema does not name, by its size alone, since the log is for seeing what an agent did, not for replaying it. Rows older
-than the retention are pruned by the job purge task.
+its scheme and host, each string cut to a length and the whole to `ROW_LENGTH`, and a
+synthetic script, and whatever the tool's input schema does not name, by its size alone,
+since the log is for seeing what an agent did, not for replaying it. Rows older than the
+retention are pruned by the job purge task.
 """
 
 import asyncio
@@ -19,6 +20,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit_row_budget import is_not_kept_note, within_row
 from app.core.credential_mask import (
     KeyNames,
     mask_credentials,
@@ -56,8 +58,8 @@ TOOL_NAME_LENGTH = 100
 # clients apart, never a payload.
 USER_AGENT_LENGTH = 256
 
-# The longest argument string kept. An argument can reach 4 MiB, and what is kept is
-# masked again each time a row is opened.
+# The longest argument string kept: a call can be a MiB, and what is kept is masked again
+# each time a row is opened.
 ARGUMENT_LENGTH = 4096
 # Longer than this, a string is kept by its size alone: what decides how it is masked can
 # lie past any cut, so a piece of it cannot be masked safely.
@@ -91,19 +93,22 @@ def masked_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     """A tool call's arguments as the audit log keeps them: every credential masked,
     keys included, every string under a key naming a secret hidden, a notification
     provider's config by its fields known to hold no secret, each string cut to
-    `ARGUMENT_LENGTH`, a synthetic script by its size alone.
+    `ARGUMENT_LENGTH`, a synthetic script by its size alone, and the whole to
+    `ROW_LENGTH`, saying what was left out.
 
-    This can take seconds over 4 MiB of short strings: callers on the event loop run it
+    This can take a second over a MiB of short strings: callers on the event loop run it
     through `_audited_off_the_loop`.
     """
     names = KeyNames()
     secret_value = not _sets_a_plain_setting(arguments)
-    return {
-        names.of(key, _kept(key)): _masked(
-            key, value, names, secret_value and key == "value"
-        )
-        for key, value in arguments.items()
-    }
+    return within_row(
+        {
+            names.of(key, _kept(key)): _masked(
+                key, value, names, secret_value and key == "value"
+            )
+            for key, value in arguments.items()
+        }
+    )
 
 
 def _sets_a_plain_setting(arguments: dict[str, Any]) -> bool:
@@ -195,7 +200,7 @@ def _kept_header(name: str) -> str:
 def _kept_left_out(item: object) -> str:
     """What an entry says its export left out, as a row keeps it."""
     text = item if isinstance(item, str) else str(item)
-    if text == "body" or _SCRIPT_SIZE.fullmatch(text):
+    if text == "body" or _SCRIPT_SIZE.fullmatch(text) or is_not_kept_note(text):
         return text
     header = text.removeprefix("headers.")
     return f"headers.{_kept_header(header)}" if header != text else _sized(text)
@@ -206,7 +211,7 @@ def _sized(text: str) -> str:
 
 
 def _masked(key: object, value: object, names: KeyNames, hidden: bool) -> object:
-    if is_size_alone(value):
+    if is_size_alone(value) or is_not_kept_note(value):
         return value
     name = storable_text(key) if isinstance(key, str) else ""
     if name == "script_code":

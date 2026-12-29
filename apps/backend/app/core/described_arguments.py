@@ -40,12 +40,13 @@ def _by_name(described: Iterable[tuple[str, bool, object]]) -> dict[str, object]
     """Each (name, whether the tool has it, value) under its shown name, numbered
     when an earlier one is shown alike."""
     kept: dict[str, object] = {}
+    # How far each shown name is numbered: a call can hold very many shown alike.
+    counts: dict[str, int] = {}
     for name, is_named, value in described:
         shown = first = name if is_named else shown_name(name)
-        count = 1
         while shown in kept:
-            count += 1
-            shown = f"{first} ({count})"
+            counts[first] = counts.get(first, 1) + 1
+            shown = f"{first} ({counts[first]})"
         kept[shown] = value
     return kept
 
