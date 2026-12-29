@@ -1852,7 +1852,7 @@ pguser)
     user: "4321:4321"
 volumes:
   luxswirl_db_data:
-    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1500m,uid=4321,gid=4321,mode=0700"}'
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=2200m,uid=4321,gid=4321,mode=0700"}'
   # What is in it goes with the last container that has it, so one of the test's own keeps it. The
   # move takes no container but its own beside the database, so it is not told of this one.
   keeper="luxswirl-keeper-$run"

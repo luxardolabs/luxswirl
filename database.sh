@@ -344,7 +344,7 @@ Nothing was changed"
     [ -z "$kept" ] || die "in the database $d, rights were given on $kept.pg_stat_statements_reset, which is another function in PostgreSQL $major. Take them back (REVOKE ALL ON FUNCTION $kept.pg_stat_statements_reset FROM ...), run this again, and give them again after it. Nothing was changed"
   done
   # What a copy cannot hold, said while there is still a choice.
-  leaves=()
+  leaves=("what PostgreSQL and TimescaleDB count of themselves, which begins again: the slowest statements on the Database Health page, and the record of past TimescaleDB jobs")
   slots=$(ask template1 "SELECT string_agg(slot_name, ', ') FROM pg_replication_slots")
   [ -z "$slots" ] || leaves+=("replication slots ($slots): make them again on PostgreSQL $major, and start each standby or reader of them anew")
   slots=$(ask template1 "SELECT string_agg(subname, ', ') FROM pg_subscription")
@@ -353,7 +353,8 @@ Nothing was changed"
 # What setup.sh, or a move by hand, says before anything stops.
 say_leaves() {
   [ -z "$besides" ] || say "The volume holds another database too, in ${besides//$'\n'/, } ($source), beside LuxSwirl's in $old_at. It stays there as it is."
-  [ "${#leaves[@]}" = 0 ] || { say "Not taken along:"; printf '  %s\n' "${leaves[@]}"; }
+  say "Not taken along:"
+  printf '  %s\n' "${leaves[@]}"
 }
 # On a fast disk: 5 GB, 17 million results, took from 77 to 141 seconds.
 minutes() { echo "$((size / 1024 / 2000 + 1))"; }
