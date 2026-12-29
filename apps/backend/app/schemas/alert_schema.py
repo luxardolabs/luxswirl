@@ -2,6 +2,7 @@
 Pydantic schemas for Alert domain.
 """
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
@@ -355,12 +356,22 @@ class SendDecision:
     `send` gates the provider call; `is_resend` and `resend_count` are written
     through to `notification_logs.is_resend` and `notification_logs.resend_count`,
     so the audit trail tells a resend (the Nth) of an ongoing incident from
-    first contact.
+    first contact. `provider_ids` are the providers a resend goes to; None for
+    all of the alert's.
     """
 
     send: bool
     is_resend: bool
     resend_count: int
+    provider_ids: frozenset[UUID] | None = None
+
+    def among(self, provider_ids: Iterable[UUID]) -> list[UUID]:
+        """Those of an alert's providers this is sent through."""
+        return [
+            provider_id
+            for provider_id in provider_ids
+            if self.provider_ids is None or provider_id in self.provider_ids
+        ]
 
 
 @dataclass(slots=True)

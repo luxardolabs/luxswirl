@@ -964,10 +964,12 @@ class AlertEvaluationCoreService:
 
         Returns:
             How many notification rows were written (0 when the alert has no
-            live provider).
+            live provider the decision goes to).
         """
         mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert_id)
-        provider_ids = [mapping.notification_provider.id for mapping in mappings]
+        provider_ids = decision.among(
+            mapping.notification_provider.id for mapping in mappings
+        )
         if not provider_ids:
             return 0
         await NotificationLogCRUD.ask_put_off_again(db, alert_id, check_id, agent_id)

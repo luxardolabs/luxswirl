@@ -336,14 +336,15 @@ class PlatformWatchCoreService:
             if last is None
             else await AlertEvaluationCoreService.same_state_decision(db, alert, last)
         )
-        if not decision.send:
+        through = tuple(decision.among(providers))
+        if not decision.send or not through:
             return None
         return PlatformWatchCoreService._notice(
             alert,
             problem,
             PLATFORM_PROBLEM,
             decision,
-            providers,
+            through,
             problem.detail,
             untold=None if decision.is_resend else last,
         )

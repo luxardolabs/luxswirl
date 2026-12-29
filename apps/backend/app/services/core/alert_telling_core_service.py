@@ -16,6 +16,7 @@ announcement is tried, at a pace that never floods a provider.
 
 from collections.abc import Collection
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,13 +58,46 @@ class AlertTellingCoreService:
         return delivery.reached or delivery.awaiting
 
     @staticmethod
-    async def has_reached(
-        db: AsyncSession, alert: Alert, outage: NotificationLog
-    ) -> bool:
-        """Whether the outage `outage` is the newest row of reached somebody
-        already, or may have."""
+    async def to_remind(
+        db: AsyncSession, alert: Alert, outage: NotificationLog, *, told_only: bool
+    ) -> frozenset[UUID]:
+        """The providers a reminder of the outage `outage` is the newest row of can go
+        to now; with `told_only`, none while it has reached nobody.
+
+        Not one that has yet to be sent the last notification of it, or they would pile
+        up at a provider that is down; nor one that is disabled, whose rate limit has
+        no room, or whose last delivery failed for good lately and reached nobody. No row is written for
+        those, so none counts against `max_resends`, and the outage's next result or
+        pass asks again. One a maintenance window puts off holds up nothing: it gives
+        way to what is decided now (`MaintenanceHoldCoreService.over`).
+        """
         delivery = await AlertTellingCoreService._delivery(db, alert, outage)
-        return delivery is not None and delivery.reached
+        if told_only and (delivery is None or not delivery.reached):
+            return frozenset()
+        now = utc_now()
+        pause = FAILED_AGAIN_AFTER
+        if alert.resend_interval_minutes is not None:
+            pause = min(pause, timedelta(minutes=alert.resend_interval_minutes))
+        found: set[UUID] = set()
+        for mapping in await AlertCRUD.list_active_notif_mappings_for_alert(
+            db, alert.id
+        ):
+            provider = mapping.notification_provider
+            if not provider.is_enabled:
+                continue
+            if delivery is not None:
+                if provider.id in delivery.on_the_way:
+                    continue
+                status, ended_at = delivery.ended.get(provider.id, (None, now))
+                refused = (
+                    status == NotificationStatus.FAILED
+                    and provider.id not in delivery.arrived
+                )
+                if refused and now < ended_at + pause:
+                    continue
+            if await AlertTellingCoreService._has_room(db, provider, now):
+                found.add(provider.id)
+        return frozenset(found)
 
     @staticmethod
     async def due_again(

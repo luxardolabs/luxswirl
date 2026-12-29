@@ -23,6 +23,9 @@ from app.services.core.alert_evaluation_core_service import AlertEvaluationCoreS
 
 pytestmark = pytest.mark.unit  # all tests in this module are pure-logic
 
+# The providers a resend can go to now.
+REACHABLE = frozenset({uuid4()})
+
 
 def _alert(
     *,
@@ -228,6 +231,10 @@ async def test_same_state_resend_interval_elapsed_increments_counter():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        patch(
+            "app.services.core.alert_resend_core_service.AlertTellingCoreService.to_remind",
+            AsyncMock(return_value=REACHABLE),
+        ),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -235,7 +242,9 @@ async def test_same_state_resend_interval_elapsed_increments_counter():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=True, is_resend=True, resend_count=3)
+    assert d == SendDecision(
+        send=True, is_resend=True, resend_count=3, provider_ids=REACHABLE
+    )
 
 
 @pytest.mark.asyncio
@@ -283,6 +292,10 @@ async def test_max_resends_not_yet_reached_proceeds():
             "app.services.core.alert_evaluation_core_service.AlertCRUD.get_last_notification_for_dedup",
             AsyncMock(return_value=prior),
         ),
+        patch(
+            "app.services.core.alert_resend_core_service.AlertTellingCoreService.to_remind",
+            AsyncMock(return_value=REACHABLE),
+        ),
     ):
         d = await AlertEvaluationCoreService._should_send_notification(
             db,
@@ -290,7 +303,9 @@ async def test_max_resends_not_yet_reached_proceeds():
             _check(),
             _result(success=False),
         )
-    assert d == SendDecision(send=True, is_resend=True, resend_count=3)
+    assert d == SendDecision(
+        send=True, is_resend=True, resend_count=3, provider_ids=REACHABLE
+    )
 
 
 # ---------------------------------------------------------------------------

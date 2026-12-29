@@ -121,6 +121,10 @@ class OutageDelivery(NamedTuple):
     ended: dict[UUID, tuple[NotificationStatus, datetime]]
     # Whether all that awaits is put off by a maintenance window.
     put_off: bool = False
+    # The providers whose newest awaits its delivery, not put off.
+    on_the_way: frozenset[UUID] = frozenset()
+    # The providers whose newest reached somebody, or may have, however it ended.
+    arrived: frozenset[UUID] = frozenset()
 
 
 class NotificationLogCRUD:
@@ -421,6 +425,8 @@ class NotificationLogCRUD:
                 func.bool_and(
                     or_(NotificationLog.status.not_in(_AWAITING), _PUT_OFF)
                 ).over(),
+                and_(NotificationLog.status.in_(_AWAITING), ~_PUT_OFF),
+                _REACHED,
             )
             .where(in_state, seq <= last, seq > before_it)
             .ext(distinct_on(NotificationLog.notification_provider_id))
@@ -436,6 +442,8 @@ class NotificationLogCRUD:
                 if status not in _AWAITING
             },
             put_off=any(row[4] and row[5] for row in rows),
+            on_the_way=frozenset(row[0] for row in rows if row[6]),
+            arrived=frozenset(row[0] for row in rows if row[7]),
         )
 
     @staticmethod

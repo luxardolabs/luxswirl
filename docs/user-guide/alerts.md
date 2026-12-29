@@ -192,6 +192,7 @@ Resend Interval: 30m   Max Resends: 4   Notify on Recovery: true
 - Whichever is due first sends the notification, and both counts start again from it.
 - **Max Resends** counts both kinds. A snooze, a maintenance window and the provider's rate limit hold a reminder of either kind.
 - Of a check that several agents run, each agent's failures are counted on their own: the first agent to reach the number has the outage sent again, once.
+- A reminder of either kind goes to each provider that can be sent it. One that is down keeps a single reminder waiting, however long it is away; one with no room under its rate limit, or that refused the last notification within the hour (or within the Resend Interval, when that is shorter), is reminded at the next failure once it can be. A provider passed over so uses up none of **Max Resends**, and holds up no other provider.
 - An outage nobody was told of has no reminders: it is announced late, as [the rules below](#evaluation-and-de-duplication) say.
 - A run its retries saved is no failure. Latency, certificate, No Data and Agent Offline alerts go by the interval alone, and a heartbeat has no such setting.
 

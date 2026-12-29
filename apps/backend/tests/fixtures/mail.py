@@ -15,13 +15,13 @@ import pytest
 
 @asynccontextmanager
 async def listening(
-    handle: Any, ssl: SSLContext | None = None
+    handle: Any, ssl: SSLContext | None = None, host: str = "127.0.0.1"
 ) -> AsyncIterator[int]:
-    """A TCP server on a free local port, over TLS with `ssl`, each connection given to
+    """A TCP server on a free port of `host`, over TLS with `ssl`, each connection given to
     `handle`."""
     # The limit holds the longest message a test sends.
     server = await asyncio.start_server(
-        handle, "127.0.0.1", 0, limit=1 << 20, ssl=ssl
+        handle, host, 0, limit=1 << 20, ssl=ssl
     )
     async with server:
         yield server.sockets[0].getsockname()[1]

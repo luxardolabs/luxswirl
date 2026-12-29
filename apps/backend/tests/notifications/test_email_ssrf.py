@@ -42,7 +42,9 @@ def answers(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[list[str]]]:
         if not addresses:
             raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
         return [
-            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (address, port or 0, 0, 0))
+            if ":" in address
+            else (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port or 0))
             for address in addresses
         ]
 
@@ -221,6 +223,54 @@ def _certificate(directory: Path, name: str) -> Path:
         )
     )
     return path
+
+
+DROPS = "2001:db8::1"
+
+
+@pytest.mark.parametrize("security", ["none", "ssl"])
+@pytest.mark.parametrize(
+    ("where", "tried"),
+    [
+        (["::1"], ["::1"]),
+        (["::1", "127.0.0.1"], ["::1"]),
+        (["127.0.0.9", "::1"], ["127.0.0.9", "::1"]),
+        ([DROPS, "127.0.0.9", "::1"], [DROPS, "127.0.0.9", "::1"]),
+    ],
+    ids=["ipv6", "both", "dead-first", "dropping-first"],
+)
+async def test_a_server_of_several_addresses_is_reached_on_one_that_answers(
+    db: AsyncSession,
+    answers: dict[str, list[list[str]]],
+    dialled: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    where: list[str],
+    tried: list[str],
+    security: str,
+) -> None:
+    loop_type = asyncio.SelectorEventLoop
+    real = loop_type.sock_connect
+
+    async def drop(self: Any, sock: socket.socket, address: Any) -> None:
+        if address[0] == DROPS:
+            dialled.append(DROPS)
+            await asyncio.sleep(60)
+        await real(self, sock, address)
+
+    monkeypatch.setattr(loop_type, "sock_connect", drop)
+    pem = _certificate(tmp_path, "mail.lan")
+    monkeypatch.setenv("SSL_CERT_FILE", str(pem))
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(pem)
+    server = MailServer()
+    answers["mail.lan"] = [where]
+    tls = context if security == "ssl" else None
+    async with listening(server, ssl=tls, host="::1") as port:
+        provider = await _provider(db, "mail.lan", port, security=security)
+        assert await NotificationCoreService.test_provider(provider.id) == (True, None)
+    assert dialled == tried
+    assert len(server.messages) == 1
 
 
 @pytest.mark.parametrize("security", ["ssl", "starttls"])
