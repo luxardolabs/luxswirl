@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import ApiUser, require_scope, require_scopes
+from app.api.deps import ApiUser, ScopedUptimeReport, require_scope, require_scopes
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import AgentIdFilter
@@ -31,12 +31,14 @@ from app.schemas.recurring_outage_schema import (
     RecurringOutagesQuery,
 )
 from app.schemas.scan_coverage_schema import ParentSuggestions
+from app.schemas.uptime_report_schema import UptimeReport
 from app.services.core.failed_result_core_service import FailedResultCoreService
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
 from app.services.core.recurring_outage_core_service import RecurringOutageCoreService
+from app.services.core.uptime_report_core_service import UptimeReportCoreService
 
 router = APIRouter(
     route_class=HandlerNamedRoute,
@@ -109,6 +111,23 @@ async def admin_search_failed_results(
     return DataResponse(
         data=await FailedResultCoreService.search(db, principal.user.role, asked)
     )
+
+
+@router.get(
+    "/uptime-report",
+    response_model=DataResponse[UptimeReport],
+    name="api.admin.insights.uptime_report",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_uptime_report(
+    request: Request,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+    asked: ScopedUptimeReport,
+) -> DataResponse[UptimeReport]:
+    """Uptime, outages, downtime and the worst checks of each tag, status page or check
+    over 7, 30 or 90 days, the lowest uptime first."""
+    return DataResponse(data=await UptimeReportCoreService.report(db, asked))
 
 
 @router.get(

@@ -752,6 +752,19 @@ class CheckCRUD:
         return [PlacedCheck(*row) for row in result.all()]
 
     @staticmethod
+    async def list_names_and_tags(
+        db: AsyncSession, *, tag: str | None = None
+    ) -> list[tuple[UUID, str, list[str]]]:
+        """Every check's id, name and tags (each check's that has `tag`, when given),
+        heartbeats among them, disabled ones too."""
+        query = select(Check.id, Check.display_name, Check.tags)
+        if tag is not None:
+            query = query.where(Check.tags.op("@>")(cast([tag], ARRAY(String))))
+        # unbounded-reads: a report groups every check, and reads three short columns of each
+        result = await db.execute(query.order_by(Check.display_name, Check.id))
+        return [(check_id, name, tags or []) for check_id, name, tags in result.all()]
+
+    @staticmethod
     async def list_enabled_selectors(db: AsyncSession) -> list[dict[str, Any] | None]:
         """The selector of each enabled replicate or distribute check."""
         # unbounded-reads: which checks a pending agent's tags select is worked out in core over every placed check

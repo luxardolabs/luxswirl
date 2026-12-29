@@ -64,6 +64,12 @@ class OutageSpan:
             return OutageState.OVER
         return OutageState.UNKNOWN
 
+    def reaches(self, state: OutageState, now: datetime) -> datetime:
+        """How far it is known to have lasted, being in `state`: until now, its end, or
+        the last failure of one whose agent stopped reporting."""
+        until = now if state == OutageState.ONGOING else self.ended_at
+        return until or self.last_failed_at
+
 
 def _span(
     run: Any, check: Check, next_start: datetime | None, now: datetime

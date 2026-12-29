@@ -133,6 +133,18 @@ class AggregateRefreshCoreService:
         return max((b for b in bounds if b is not None), default=utc_now())
 
     @staticmethod
+    async def results_known_from(db: AsyncSession) -> datetime:
+        """Since when no result was dropped, for what is told of them: before then some
+        are gone, or there were none yet."""
+        _, recorded = await _recorded(db)
+        bounds = (
+            recorded,
+            await _whole_from(db),
+            await TimescaleCRUD.get_oldest_results_chunk_start(db),
+        )
+        return max((b for b in bounds if b is not None), default=utc_now())
+
+    @staticmethod
     async def refresh_from(db: AsyncSession, aggregate: str) -> datetime:
         """Where a refresh of `aggregate` starts: where the results are whole, and no
         earlier than the aggregate itself is kept."""

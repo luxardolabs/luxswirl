@@ -47,7 +47,6 @@ from app.models.enum_model import (
     CheckHealthStatus,
     CheckType,
     NotificationStatus,
-    OutageState,
     UserRole,
 )
 from app.schemas.alert_trigger_config_schema import tells_of_a_failure
@@ -414,8 +413,7 @@ class InsightCoreService:
     ) -> Outage:
         span = outage.span
         state = span.state(None if current is None else bool(current.success))
-        until = now if state == OutageState.ONGOING else span.ended_at
-        length = (until or span.last_failed_at) - span.started_at
+        length = span.reaches(state, now) - span.started_at
         error = (
             error_as_read(
                 failure.error,

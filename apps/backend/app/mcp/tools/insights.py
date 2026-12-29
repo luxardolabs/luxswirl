@@ -8,6 +8,7 @@ from typing import Any
 
 from mcp.types import TextContent, Tool
 
+from app.mcp.authorization import require_tool_scope
 from app.mcp.context import get_db
 from app.mcp.formatting import json_response
 from app.mcp.tools._base import body_schema, principal
@@ -17,15 +18,18 @@ from app.mcp.validators import (
     validate_optional_uuid,
     validate_uuid,
 )
+from app.models.enum_model import UptimeGroupBy
 from app.schemas.failed_result_schema import FailedResultsQuery
 from app.schemas.insight_schema import MAX_HOURS, MAX_OUTAGES
 from app.schemas.recurring_outage_schema import RecurringOutagesQuery
+from app.schemas.uptime_report_schema import UptimeReportQuery
 from app.services.core.failed_result_core_service import FailedResultCoreService
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
 from app.services.core.recurring_outage_core_service import RecurringOutageCoreService
+from app.services.core.uptime_report_core_service import UptimeReportCoreService
 
 TOOLS: list[Tool] = [
     Tool(
@@ -102,6 +106,17 @@ TOOLS: list[Tool] = [
             "error this week?'."
         ),
         inputSchema=body_schema(FailedResultsQuery),
+    ),
+    Tool(
+        name="uptime_report",
+        description=(
+            "Uptime, outages, downtime and the 5 worst checks over 7, 30 or 90 days, "
+            "for each tag, status page or check, the lowest uptime first: a monthly "
+            "report in one call. prefix keeps the groups whose name starts so, and tag "
+            "the checks with one tag. outages_known_since says how far back outages and "
+            "downtime are counted, when that is less than the days asked for."
+        ),
+        inputSchema=body_schema(UptimeReportQuery),
     ),
     Tool(
         name="fleet_health",
@@ -183,6 +198,13 @@ async def handle_search_failed_results(
     )
 
 
+async def handle_uptime_report(arguments: dict[str, Any]) -> list[TextContent]:
+    asked = parse_body(UptimeReportQuery, arguments)
+    if asked.group_by == UptimeGroupBy.STATUS_PAGE:
+        require_tool_scope(principal(), "uptime_report", "status_pages:read")
+    return json_response(await UptimeReportCoreService.report(get_db(), asked))
+
+
 async def handle_fleet_health(arguments: dict[str, Any]) -> list[TextContent]:
     return json_response(
         await InsightCoreService.fleet_health(
@@ -205,6 +227,7 @@ HANDLERS = {
     "suggest_check_parents": handle_suggest_check_parents,
     "what_happened": handle_what_happened,
     "recurring_outages": handle_recurring_outages,
+    "uptime_report": handle_uptime_report,
     "search_failed_results": handle_search_failed_results,
     "fleet_health": handle_fleet_health,
     "explain_alerts": handle_explain_alerts,

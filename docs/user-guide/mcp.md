@@ -42,6 +42,7 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 | `what_happened`         | `checks:read` and `notifications:read`                | any  | Each outage of the last hours (up to a week): when, how long, whether it is over, its error, what was sent about it, and what a maintenance window held                                                                                                                                        |
 | `recurring_outages`     | `checks:read`                                         | any  | The checks that [fail on a schedule](outages.md#outages-that-repeat-on-a-schedule): the period, the times of day and how long they usually last                                                                                                                                                |
 | `search_failed_results` | `checks:read`                                         | any  | Failed results across every check [by what they say](outages.md#what-failed-with-this-error): text in the error, its kind or category, or an HTTP status, counted by check with the first and the last                                                                                         |
+| `uptime_report`         | `checks:read`, and `status_pages:read` by status page | any  | [Uptime, outages, downtime and the worst checks](outages.md#an-uptime-report) over 7, 30 or 90 days for each tag, status page or check                                                                                                                                                         |
 | `explain_alerts`        | `checks:read`, `alerts:read` and `notifications:read` | any  | Whether an outage of one check would be told, and to whom; what holds each alert back (off, snoozed, a maintenance window, the check it depends on down, no provider, a rate limit); how its last notification went                                                                            |
 | `suggest_check_parents` | `checks:read` and `jobs:read`                         | any  | Which checks to have depend on their machine's ping check, and which dependents' parent pings another machine                                                                                                                                                                                  |
 
@@ -199,6 +200,8 @@ The admin API's own document, for anything a client would rather call directly, 
 **Why does it keep failing?** `recurring_outages` names the checks that fail on a schedule and at what times, which is where to look for a cron job. For a weekly one, ask for 31 days.
 
 **Every certificate error this week?** `search_failed_results` with `error_kind: tls_error` and `hours: 168`.
+
+**A monthly report for each customer.** Tag their checks `customer:…`, then ask `uptime_report` for `prefix: customer:`.
 
 **Email alerts for everything, through Gmail.** Make an [app password](notifications.md#email-smtp) first, then ask:
 

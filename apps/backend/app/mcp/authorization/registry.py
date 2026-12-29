@@ -141,6 +141,8 @@ REGISTRY: dict[str, ToolGate] = {
     "recurring_outages": ToolGate(("checks:read",)),
     "search_failed_results": ToolGate(("checks:read",)),
     "suggest_check_parents": ToolGate(("checks:read", "jobs:read")),
+    # By status page it needs status_pages:read too, which its handler judges.
+    "uptime_report": ToolGate(("checks:read",)),
     "what_happened": ToolGate(("checks:read", "notifications:read")),
     # --- Jobs ---------------------------------------------------------------
     "cancel_job": ToolGate(("jobs:write",), _EDITOR),

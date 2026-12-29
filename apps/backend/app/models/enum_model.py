@@ -135,6 +135,14 @@ class OutageState(StrEnum):
     UNKNOWN = "unknown"
 
 
+class UptimeGroupBy(StrEnum):
+    """What the checks of one line of the report share."""
+
+    TAG = "tag"
+    STATUS_PAGE = "status_page"
+    CHECK = "check"
+
+
 class CheckHealthStatus(StrEnum):
     """Derived health of a check, used by the status dashboard filter.
 

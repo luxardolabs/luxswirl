@@ -50,6 +50,22 @@ A viewer's text search reads at most 20,000 different errors. When there are mor
 
 ______________________________________________________________________
 
+## An uptime report
+
+`uptime_report` gives uptime, the number of outages, the total downtime and the five worst checks for each tag, status page or check, over 7, 30 or 90 days, the lowest uptime first. One call makes a monthly report for each customer, with a tag such as `customer:acme` on their checks and `prefix: customer:`.
+
+| Figure             | How it is counted                                                                                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uptime_percent`   | Of a check's results, those that passed, as on a status page. A group's is the mean of its checks', so one that runs every 10 seconds weighs no more than another            |
+| `outages`          | The outages of its checks, added up                                                                                                                                          |
+| `downtime_seconds` | How long those lasted, added up: two checks down for the same hour are two hours. One that goes on counts until now, and one from before the days asked for from their start |
+
+A check with two tags counts in both. A status page's checks are those it shows now. A check with no result in the time has no uptime and is not counted as up or down.
+
+**How far back outages are known.** Uptime is kept by the hour for a year (at least 90 days, whatever you set). Outages are read from the results themselves, which are kept for the days set under **Settings** and dropped after. `outages_known_since` says since when outages and downtime are counted: with results kept for 30 days, a 90-day report has 90 days of uptime and the outages of the last 30. It is also later when there were more failures than a report reads (about 20,000 outages); the newest are counted then.
+
+______________________________________________________________________
+
 ## See also
 
 - [Alerts](alerts.md): being told of an outage

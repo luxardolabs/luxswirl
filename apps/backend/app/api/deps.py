@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.audit_middleware import mark_authenticated
@@ -49,12 +49,13 @@ from app.core.security import (
     verify_registration_token,
 )
 from app.db import Conditions, conditions_of, get_db, worker_session
-from app.models.enum_model import UserRole
+from app.models.enum_model import UptimeGroupBy, UserRole
 from app.schemas.admin_check_schema import AdminBulkCreate, AdminBulkModify
 from app.schemas.agent_schema import AgentHeartbeat, AgentRegisterRequest
 from app.schemas.api_token_schema import ApiPrincipal
 from app.schemas.check_artifact_schema import CheckArtifactCreate
 from app.schemas.check_result_schema import AgentReportSubmission
+from app.schemas.uptime_report_schema import UptimeReportQuery
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_run_core_service import CheckRunCoreService
@@ -583,6 +584,24 @@ async def require_tested_check_scope(
     return check_id
 
 
+async def require_uptime_report_scopes(
+    asked: Annotated[UptimeReportQuery, Query()],
+    principal: Annotated[ApiPrincipal, Depends(require_api_user)],
+) -> UptimeReportQuery:
+    """An uptime report, once the token may also read status pages where it is about
+    them."""
+    if asked.group_by == UptimeGroupBy.STATUS_PAGE and not scope_grants(
+        principal.scopes, "status_pages:read"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This API token's scopes do not grant status_pages:read",
+        )
+    return asked
+
+
+# An uptime report by status page only for a token that may read those.
+ScopedUptimeReport = Annotated[UptimeReportQuery, Depends(require_uptime_report_scopes)]
 # The check a test send carries, if any, which the token may read.
 ScopedTestedCheck = Annotated[UUID | None, Depends(require_tested_check_scope)]
 # A bulk create whose alerts, if any, the token may assign.

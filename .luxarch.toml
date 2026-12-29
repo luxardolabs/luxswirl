@@ -18,7 +18,7 @@ declared = [
   "AlertNews", "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckRunStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
   "MaintenanceJobStatus", "MaintenanceWindowKind", "MaintenanceWindowState",
-  "NotificationProviderType", "NotificationStatus", "OutageState", "PlatformProblemKind", "ShownStatus",
+  "NotificationProviderType", "NotificationStatus", "OutageState", "PlatformProblemKind", "ShownStatus", "UptimeGroupBy",
   "RegistrationKeyStatus", "ScanCheckKind", "SchedulerExecutionStatus", "SchedulerJobCategory",
   "SchedulerTriggerType", "SettingCategory", "SettingValueType", "StarterAlert", "UserRole", "Weekday",
 ]
