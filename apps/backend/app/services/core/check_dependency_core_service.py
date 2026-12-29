@@ -7,7 +7,7 @@ chain never loops and holds at most `MAX_DEPENDENCY_CHAIN` checks.
 """
 
 from collections import Counter
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -193,6 +193,33 @@ class CheckDependencyCoreService:
         return (await CheckDependencyCRUD.links(db)).moved_up(deleted)
 
     @staticmethod
+    async def hold_chained(db: AsyncSession, check_ids: Collection[UUID]) -> None:
+        """Take the dependency lock on each of `check_ids` that is in a chain: a write
+        of many checks takes it before their rows, which it holds in id order. A
+        single delete holds its check and then the checks that depend on it, whatever
+        their ids, under the same lock on them all, so the two never cross.
+
+        Raises:
+            CheckBusyException: Another write holds one past a request's wait.
+        """
+        links = await CheckDependencyCRUD.links(db)
+        if not await CheckCRUD.hold_dependency(db, links.linked(check_ids)):
+            raise CheckBusyException()
+
+    @staticmethod
+    async def hold_for_change(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> Sequence[Check]:
+        """The checks a write of many is about to change, as stored now, their rows
+        held in id order under `hold_chained`'s locks.
+
+        Raises:
+            CheckBusyException: See `hold_chained`.
+        """
+        await CheckDependencyCoreService.hold_chained(db, check_ids)
+        return await CheckCRUD.get_locked_by_ids(db, check_ids)
+
+    @staticmethod
     async def hold_where_dependents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> set[UUID]:
@@ -209,9 +236,7 @@ class CheckDependencyCoreService:
         Raises:
             CheckBusyException: Another write holds one past a request's wait.
         """
-        links = await CheckDependencyCRUD.links(db)
-        if not await CheckCRUD.hold_dependency(db, links.linked(deleted)):
-            raise CheckBusyException()
+        await CheckDependencyCoreService.hold_chained(db, deleted)
         # Read again: a delete that was waited for moved the dependents of its own.
         up = await CheckDependencyCoreService.where_dependents_go(db, deleted)
         kept = {parent for parent in up.values() if parent is not None}

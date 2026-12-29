@@ -1206,7 +1206,7 @@ class CheckCoreService:
             guarded = {new_agent_id}
         if not await CheckCRUD.hold_synthetic_guard(db, guarded):
             raise CheckBusyException()
-        await CheckCRUD.get_locked_by_ids(
+        await CheckDependencyCoreService.hold_for_change(
             db,
             [
                 check.id
