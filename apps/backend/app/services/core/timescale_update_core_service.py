@@ -2,8 +2,8 @@
 
 A newer image holds the older versions too, so a database goes on with the one it was
 made with until somebody updates the extension. That can go wrong without a word: on a
-newer PostgreSQL every policy of an older TimescaleDB may fail, and then old results are
-not deleted and nothing is compressed.
+newer PostgreSQL every policy of an older TimescaleDB may fail, the ones that delete and
+compress old results among them.
 """
 
 import asyncio

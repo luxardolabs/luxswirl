@@ -958,6 +958,12 @@ timescale)
     done
     echo "did not run"
   }
+  # Thirty results of over 100 days ago, for the policy to delete.
+  make_old() {
+    query -c "CREATE TEMP TABLE one AS SELECT * FROM check_results LIMIT 1" \
+      -c "DO \$\$ BEGIN FOR n IN 101..130 LOOP UPDATE one SET id = gen_random_uuid(), timestamp = now() - n * interval '1 day'; INSERT INTO check_results SELECT * FROM one; END LOOP; END \$\$" </dev/null
+    [ "$(old_results)" = 30 ] || fail "there are no old results to delete"
+  }
   old_results() { query -c "SELECT count(*) FROM check_results WHERE timestamp < now() - interval '100 days'" </dev/null; }
   # What the server says of its database's own jobs, signed in as its own role.
   told() {
@@ -984,6 +990,7 @@ PY
   }
   current() {
     [ "$(has)" = "$(newest)" ] && [ "$(has)" != "$older" ] || fail "$1: TimescaleDB in the database is $(has), and its image has $(newest)"
+    make_old
     ended=$(retention)
     [ "$ended" = Success ] || fail "$1: the policy that deletes old results: $ended"
     [ "$(old_results)" = 0 ] || fail "$1: old results are still there"
@@ -1002,9 +1009,6 @@ PY
   ./setup.sh > "$work/same.log" 2>&1 || { tail -20 "$work/same.log"; fail "setup did not run again"; }
   ! grep -q 'Updating TimescaleDB' "$work"/*.log || fail "setup updated a TimescaleDB that is its image's"
   [ "$(backups)" = 0 ] || fail "setup made a backup with nothing to update"
-  query -c "CREATE TEMP TABLE one AS SELECT * FROM check_results LIMIT 1" \
-    -c "DO \$\$ BEGIN FOR n IN 101..130 LOOP UPDATE one SET id = gen_random_uuid(), timestamp = now() - n * interval '1 day'; INSERT INTO check_results SELECT * FROM one; END LOOP; END \$\$" </dev/null
-  [ "$(old_results)" = 30 ] || fail "there are no old results to delete"
 
   echo "== a newer image is published: a deploy's pull leaves the one there is"
   publish timescale/timescaledb:latest-pg16
@@ -1024,8 +1028,7 @@ PY
   done
   query -c "SELECT DISTINCT err_message FROM timescaledb_information.job_errors" </dev/null
   told | tee "$work/told"
-  grep -q "Old check results are not deleted.*still $older, and its server has $(newest): run ./setup.sh" "$work/told" || fail "the server does not say what stops, and what to do"
-  [ "$(old_results)" = 30 ] || fail "old results went without the policy"
+  grep -q "Old check results may not be deleted.*still $older, and its server has $(newest): run ./setup.sh" "$work/told" || fail "the server does not say what stops, and what to do"
 
   echo "== a backup and a copy of it as it is"
   ./backup.sh "$work/mine" >/dev/null

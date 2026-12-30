@@ -409,7 +409,7 @@ A database a newer release migrated is another matter: the older server says `Da
 
 ### TimescaleDB's version
 
-The database's image is updated apart from the TimescaleDB inside the database. An older one goes on running on a newer image, but its policies can fail there: old results are then not deleted, nothing is compressed, the hourly and daily figures fall behind, and the disk fills. The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) say so.
+The database's image is updated apart from the TimescaleDB inside the database. An older one goes on running on a newer image, but its policies can fail there. Old results may then stay, uncompressed, until the disk is full, and the hourly and daily figures may fall behind. The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) say so.
 
 - **`./setup.sh`** takes the newest image, makes a backup if the database's TimescaleDB is older, and updates it. If the update fails, nothing is changed, LuxSwirl goes on running, and setup says why.
 - **A deploy without `setup.sh`** updates TimescaleDB to the version of the image that runs, in its `luxswirl_migrate` step. `docker compose pull` leaves the database's image alone. To take a newer one, run this (add `--env-file .env.prod` after `docker compose` where the install has that file). The database restarts, which takes a few seconds:
@@ -429,7 +429,7 @@ psql -X -d luxswirl -c 'ALTER EXTENSION timescaledb UPDATE'
 
 A backup made under an older TimescaleDB can be restored: `./backup.sh restore` and `./volume.sh restore` put it back as it was and then update it.
 
-After an update the policies that failed run again within about five minutes, and by themselves from then on. What they left undone is done at that run: every result older than the retention setting is deleted, and all that is older than the compression setting is compressed.
+After an update the policies that failed run again within about five minutes, and by themselves from then on. Whatever they left undone is done at that run: every result older than the retention setting is deleted, and all that is older than the compression setting is compressed.
 
 ### The server's database role
 

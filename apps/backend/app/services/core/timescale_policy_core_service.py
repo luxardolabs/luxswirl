@@ -3,7 +3,7 @@ TimescaleDB's policies - whether the ones on LuxSwirl's tables do their work.
 
 They run inside the database: they delete old results, compress what is a week old and
 keep the hourly and daily figures up to date. When they fail, only the database's own log
-says so, and the disk fills. `PlatformHealthCoreService` tells of it from here, and
+says so, while the disk may fill up. `PlatformHealthCoreService` tells of it from here, and
 Database Health shows each.
 """
 
@@ -21,13 +21,14 @@ POLICY_FAILURES = 3
 # The most failures of one policy that are counted.
 MOST_COUNTED = 1000
 
+# One can fail after its work, or part of it, was done: TimescaleDB commits as it goes.
 RETENTION = "policy_retention"
 COMPRESSION = "policy_compression"
 REFRESH = "policy_refresh_continuous_aggregate"
-_NOT_DONE = {
-    RETENTION: "old {} are not deleted",
-    COMPRESSION: "{} are not compressed",
-    REFRESH: "the {} are not brought up to date",
+_LEFT_UNDONE = {
+    RETENTION: "old {} may not be deleted",
+    COMPRESSION: "{} may not be compressed",
+    REFRESH: "the {} may not be up to date",
 }
 # The tables and aggregates `init_timescale` gives a policy, by what they hold.
 _HOLDS = {
@@ -46,15 +47,15 @@ def _listed(names: Sequence[str]) -> str:
 
 
 def _stops(policies: Sequence[FailingPolicy]) -> str:
-    """What the policies leave undone, as one sentence."""
+    """What the policies may leave undone, in words."""
     parts = []
-    for proc, words in _NOT_DONE.items():
+    for proc, words in _LEFT_UNDONE.items():
         of = [name for name in _HOLDS if (proc, name) in _keys(policies)]
         if of:
             parts.append(words.format(_listed([_HOLDS[name] for name in of])))
     said = "; ".join(parts)
     grows = any(policy.proc != REFRESH for policy in policies)
-    return said[0].upper() + said[1:] + (". The disk fills" if grows else "")
+    return said[0].upper() + said[1:] + (". The disk can fill up" if grows else "")
 
 
 def _keys(policies: Sequence[FailingPolicy]) -> set[tuple[str, str]]:
@@ -84,7 +85,7 @@ class TimescalePolicyCoreService:
         if not await TimescalePolicyCRUD.can_be_read(db):
             return None
         failing = await TimescalePolicyCRUD.failing(
-            db, tuple(_NOT_DONE), tuple(_HOLDS), most=MOST_COUNTED
+            db, tuple(_LEFT_UNDONE), tuple(_HOLDS), most=MOST_COUNTED
         )
         if not failing:
             return None

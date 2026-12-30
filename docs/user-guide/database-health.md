@@ -50,7 +50,7 @@ ______________________________________________________________________
 
 ## Policies that fail
 
-TimescaleDB deletes old rows, compresses and brings the hourly and daily figures up to date by itself, in jobs called policies. While each works, the page says nothing of them. Once one of LuxSwirl's has failed three times in a row, with no success since, it is listed with its table, how often and since when it has failed, and its last error. The lines above the table say what is not done meanwhile, and what to run.
+TimescaleDB deletes old rows, compresses and brings the hourly and daily figures up to date by itself, in jobs called policies. While each works, the page says nothing of them. Once one of LuxSwirl's has failed three times in a row, with no success since, it is listed with its table, how often and since when it has failed, and its last error. The lines above the table say what may be left undone meanwhile, and what to run. A policy can fail after it did its work: the number of chunks and the table sizes on this page show whether old data goes.
 
 The usual cause is a TimescaleDB in the database that is older than its server's: `./setup.sh` updates it, after a backup. Without `setup.sh`: [TimescaleDB's version](../deployment/server.md#timescaledbs-version). For any other error the database's log says more: `docker compose logs timescaledb`.
 

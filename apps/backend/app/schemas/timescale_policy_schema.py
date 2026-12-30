@@ -25,6 +25,6 @@ class PolicyTrouble:
     # Whether one failed often enough in a row to be told of.
     lasts: bool
     since: datetime
-    # What is not done meanwhile, and what to do.
+    # What may be left undone meanwhile, and what to do.
     stops: str
     remedy: str

@@ -147,7 +147,7 @@ async def test_policies_that_keep_failing_are_one_problem_told_once_and_ended(
     await platform.watch(1)
     assert wire.told() == ["down"]
     detail = (await platform.problem()).detail
-    assert "Old check results are not deleted; check results are not compr" in detail
+    assert "Old check results may not be deleted; check results may not be compr" in detail
     assert "Failed 3 times in a row" in detail
     assert "still 2.22.1, and its server has 2.32.3: run ./setup.sh" in detail
     assert PORTAL not in detail
@@ -156,7 +156,7 @@ async def test_policies_that_keep_failing_are_one_problem_told_once_and_ended(
     alerting = await AlertingHealthCoreService.read(db, UserRole.VIEWER)
     assert not fleet.healthy
     for answer in (fleet, alerting):
-        assert "Old check results are not deleted" in answer.model_dump_json()
+        assert "Old check results may not be deleted" in answer.model_dump_json()
 
     for policy in both:
         await _succeeds(db, *policy)
@@ -186,7 +186,7 @@ async def test_an_aggregate_is_named_and_another_cause_points_to_the_log(
     await _fails(db, REFRESH, "check_results_hourly", times=3)
     await _fails(db, RETENTION, "check_results_daily", times=2)
     ((detail, in_between),) = await _policies(platform)
-    assert detail.startswith("The hourly figures are not brought up to date. Failed 3")
+    assert detail.startswith("The hourly figures may not be up to date. Failed 3")
     assert "docker compose logs timescaledb" in detail
     assert "setup.sh" not in detail
     assert not in_between
@@ -245,7 +245,7 @@ async def test_database_health_shows_each_and_its_error(
         for path in ("/database-health", "/database-health/refresh"):
             page = (await web.get(path)).text
             assert "Policies That Fail" in page
-            assert "Old check results are not deleted" in page
+            assert "Old check results may not be deleted" in page
             assert "run ./setup.sh" in page
             assert "Delete old rows" in page
             assert "no such host" in page
