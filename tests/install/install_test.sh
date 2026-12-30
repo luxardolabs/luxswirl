@@ -1821,6 +1821,7 @@ SQL
   hold; keep_as "the move"; was=$(password)
   docker compose start luxswirl_agent 2>/dev/null
 
+  ./backup.sh "$work/on16" >/dev/null
   echo "== a move whose migration fails goes back whole, and setup says that nothing of it stays"
   cp .env "$work/env"
   sed -i "s#^SECURITY__FIELD_ENCRYPTION_KEY=.*#SECURITY__FIELD_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')#" .env
@@ -1854,7 +1855,7 @@ SQL
   ./database.sh remove-old
 
   echo "== the backup that was made on 16 goes back on 18, with the role"
-  new ./backup.sh restore "$(find "$PWD/backups" -mindepth 1 -maxdepth 1 -type d | sort | head -n 1)" > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the release before, with its role, did not go back on 18"; }
+  new ./backup.sh restore "$work"/on16/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the release before, with its role, did not go back on 18"; }
   [ "$(runs_on)" = 18 ] || fail "the restore left the database on another PostgreSQL"
   is_as_held "a restore of a backup made on 16"
   restricted "after a restore of a backup made on 16"

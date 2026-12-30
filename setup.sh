@@ -335,12 +335,12 @@ fi
 # ── the new version's images, and a backup before an upgrade ─────────────────
 # The TimescaleDB in the database, asked before a newer image is here. compose.yml's own updates
 # it as it starts on one.
-has=
+timescale_has=
 if [ -n "$was" ] && [ -z "$own_database" ]; then
   case "$(value DATABASE__URL)" in *@timescaledb[:/]*)
     ./database.sh start >/dev/null 2>&1 || :
     # shellcheck disable=SC2016  # for the container's shell
-    has=$(docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec psql -X -U luxswirl -d luxswirl -tAc "$1"' sh "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" 2>/dev/null </dev/null) || has=;;
+    timescale_has=$(docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec psql -X -U luxswirl -d luxswirl -tAc "$1"' sh "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" 2>/dev/null </dev/null) || timescale_has=;;
   esac
 fi
 # Until the database is migrated, .env goes on naming the version that runs.
@@ -361,13 +361,13 @@ if [ -n "$was" ] && [ "$was" != "$version" ]; then
 fi
 # Before a move, and before the database starts on an image with a newer TimescaleDB, a backup is
 # made, unless this run made one, or volume.sh has a copy (BACKED_UP).
-newer=
+timescale_new=
 if [ -n "$was" ]; then
   # shellcheck disable=SC2016  # for the container's shell
-  newer=$(docker run --rm --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || newer=
+  timescale_new=$(docker run --rm --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || timescale_new=
   if [ -z "${BACKED_UP:-}" ]; then
     if moves; then say "First, a backup:"; ./backup.sh
-    elif [ -n "$has" ] && [ -n "$newer" ] && [ "$has" != "$newer" ]; then
+    elif [ -n "$timescale_has" ] && [ -n "$timescale_new" ] && [ "$timescale_has" != "$timescale_new" ]; then
       say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh
     fi
   fi
@@ -696,7 +696,7 @@ trap go_back EXIT
 # TimescaleDB is brought to its image's version as the database starts on it. The older LuxSwirl goes
 # on running on that, where the database was not moved.
 if [ -n "$was" ]; then
-  [ -z "$has" ] || [ -z "$newer" ] || [ "$has" = "$newer" ] || say "Updating TimescaleDB from $has to $newer"
+  if [ -n "$timescale_has" ] && [ -n "$timescale_new" ] && [ "$timescale_has" != "$timescale_new" ]; then say "Updating TimescaleDB from $timescale_has to $timescale_new"; fi
   message=$(docker compose up -d --wait --wait-timeout 180 timescaledb 2>&1) || die "the database did not start (docker compose logs timescaledb), and nothing was upgraded:
 $(printf '%s\n' "$message" | tail -n 5)"
 fi
