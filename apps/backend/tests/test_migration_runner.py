@@ -367,6 +367,34 @@ async def test_a_revision_that_is_not_there_is_said_to_change_nothing(
     assert "No migration was done" in said.splitlines()[-1]
 
 
+async def test_a_database_a_newer_release_migrated_ends_with_a_status_of_its_own(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    """The server starts on it, so backup.sh goes on from a restore of one."""
+    _chain(small, tmp_path, ["SELECT 1"])
+    async with small.begin() as c:
+        await c.execute(text("INSERT INTO alembic_version VALUES ('of_a_newer_one')"))
+    code, said = await _run(tmp_path)
+    assert (code, await _at(small)) == (6, "of_a_newer_one"), said
+    assert "Can't locate revision" in said.splitlines()[-1]
+    # A downgrade fails there too, and nothing goes on from it.
+    code, said = await _run(tmp_path, "downgrade", "r1")
+    assert code == 3, said
+
+
+async def test_an_upgrade_that_fails_otherwise_is_never_said_to_be_of_a_newer_one(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    """A revision nobody has, asked for by name, where the database is this build's."""
+    _chain(small, tmp_path, ["SELECT 1"])
+    async with engine.connect() as c:
+        own = await c.scalar(text("SELECT version_num FROM public.alembic_version"))
+    async with small.begin() as c:
+        await c.execute(text(f"INSERT INTO alembic_version VALUES ('{own}')"))
+    code, said = await _run(tmp_path, "upgrade", "nosuch")
+    assert code == 3, said
+
+
 @pytest.mark.parametrize(
     ("setting", "value"),
     [

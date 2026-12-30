@@ -357,7 +357,7 @@ services:
 
 ### Update Server
 
-`git checkout main && git pull && ./setup.sh`, and roll back, as [Upgrading](installation.md#upgrading) says.
+`git checkout main && git pull && ./setup.sh`, and roll back, as [Upgrading](installation.md#upgrading) and [Rollback](installation.md#rollback) say.
 
 **An install set up by hand, with `.env.prod`**, keeps working as it is. `.env.prod` names the network nginx reaches the server on, once: a range no other network on the machine has (`docker network inspect $(docker network ls -q) | grep Subnet` lists those), and nginx's address in it.
 
@@ -378,7 +378,7 @@ docker compose --env-file .env.prod run --rm luxswirl_migrate
 docker compose --env-file .env.prod --profile nginx up -d
 ```
 
-**To roll it back** to 2026.12.1, keeping what was recorded since, undo the newer release's database changes while `.env.prod` still names it:
+**To roll it back** to the release before, do as [Rollback](installation.md#rollback), A, says, with `.env.prod` in place of `.env`, and `--env-file .env.prod` after each `docker compose`. To 2026.12.1, keeping what was recorded since, undo the newer release's database changes while `.env.prod` still names it:
 
 ```bash
 docker compose --env-file .env.prod stop luxswirl_server luxswirl_agent
@@ -408,9 +408,9 @@ chmod 600 .env.prod && mv .env.prod env.prod.old
 docker compose run --rm luxswirl_migrate
 ```
 
-Each migration is a transaction of its own, run while the release before still answers. One that finds a table in use gives way to the requests and tries again, for up to 5 minutes, and a second run started meanwhile waits as long for the first, and says that it waits. A run that did no migration at all (the encryption key is not this database's, another run went on for longer) says so and ends with exit status 3: the version that runs is not affected. Any other failure (a setting that is refused, a container that did not start, a run that was killed, a database that went away just as a migration was committed) leaves that open: see whether the server still runs (`docker compose ps`), correct what the output names and run it again, which does what is left. If a migration fails after others were done, which ends with exit status 4, those before it stay: correct what it names and run the same command, or `setup.sh`, again, and it goes on from there. Do not leave it there: until it is done, the older server runs on a database it does not wholly know, and may not start on it again. To give the upgrade up instead, restore the backup `setup.sh` made before it began.
+Each migration is a transaction of its own, run while the release before still answers. One that finds a table in use gives way to the requests and tries again, for up to 5 minutes, and a second run started meanwhile waits as long for the first, and says that it waits. A run that did no migration at all (the encryption key is not this database's, another run went on for longer) says so and ends with exit status 3: the version that runs is not affected. An upgrade of a database that a newer release migrated ends with 6, and changes nothing there either. Any other failure (a setting that is refused, a container that did not start, a run that was killed, a database that went away just as a migration was committed) leaves that open: see whether the server still runs (`docker compose ps`), correct what the output names and run it again, which does what is left. If a migration fails after others were done, which ends with exit status 4, those before it stay: correct what it names and run the same command, or `setup.sh`, again, and it goes on from there. Do not leave it there: until it is done, the older server runs on a database it does not wholly know, and may not start on it again. To give the upgrade up instead, restore the backup `setup.sh` made before it began.
 
-A database a newer release migrated is another matter: the older server says `Database is ahead of this build` and goes on, but a column it reads may be gone (a release before 2027.01.0 ends there with `column job_configurations.average_duration does not exist`), and its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
+A database a newer release migrated is another matter: the older server says `Database is ahead of this build` and goes on, but a column it reads may be gone (a release before 2027.01.0 ends there with `column job_configurations.average_duration does not exist`), and its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. `./backup.sh restore` goes on past that, with a warning. How to go back: [Rollback](installation.md#rollback).
 
 ### TimescaleDB's version
 

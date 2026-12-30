@@ -849,7 +849,45 @@ This backs up, applies the release's migrations and restarts on the new version,
 
 An install set up by hand with `.env.prod`, before `setup.sh`: see [Update Server](server.md#update-server).
 
-**Rollback**, with the backup the upgrade made, to 2026.12.1 or later (releases before it have no `setup.sh`):
+### Rollback
+
+To the release before this one, with all that was recorded since. On the newer release, make each public status page that has a group with **Without tags** private, since the older one shows the checks it leaves out. Then, in one shell:
+
+```bash
+cd /opt/luxswirl
+sudo ./backup.sh
+before=2027.01.0 revision=c5d81f3e7a24     # the release before this one, and its database's revision
+```
+
+**A. Keep everything** (recommended). The older release runs on the newer database as it is. It shows nothing of what is new, and keeps it for the next upgrade:
+
+```bash
+sudo git checkout "v$before"
+sudo sed -i "s/^TAG=.*/TAG=$before/" .env
+sudo docker compose up -d
+sudo docker compose restart nginx          # nginx_proxy, behind a proxy of your own
+```
+
+Do not run `./setup.sh` while you are on the older release: it stops at `Can't locate revision`, and what runs goes on running. A backup you make there holds everything, but at the end of its `./backup.sh restore`, 2027.01.0 stops at the same words, with the database restored and LuxSwirl stopped. This starts it (`nginx_proxy` for `nginx`, as above):
+
+```bash
+sudo docker compose up -d && sudo docker compose restart nginx
+```
+
+On a new machine, that restore first needs `sudo docker compose exec timescaledb psql -U luxswirl -c 'CREATE ROLE luxswirl_app'`.
+
+**B. Undo the database's changes too**, so that `./setup.sh` and restores work as usual on the older release. This loses who is on which outage, and each agent's **Depends On**, and nothing else:
+
+```bash
+sudo docker compose stop luxswirl_server luxswirl_agent
+sudo docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini downgrade "$revision"
+sudo git checkout "v$before"
+sudo ./setup.sh
+```
+
+**Forward again**, from either: `sudo git checkout main && sudo git pull && sudo ./setup.sh`. Your other agents may stay on the newer release meanwhile.
+
+**To the backup the upgrade made**, without what was recorded since, on 2026.12.1 or later (releases before it have no `setup.sh`):
 
 ```bash
 sudo git checkout v<old version>
@@ -857,16 +895,7 @@ sudo sed -i 's/^TAG=.*/TAG=<old version>/' .env
 sudo ./backup.sh restore backups/luxswirl-<time>
 ```
 
-The database is then as it was at that backup: what was recorded since is gone. **To go back to 2026.12.1 and keep it**, first give every check with several expected statuses one (2026.12.1 judges such a check by 200), then undo the newer release's database changes first, while its version is still the one in `.env`:
-
-```bash
-sudo docker compose stop luxswirl_server luxswirl_agent
-sudo docker compose run --rm --no-deps luxswirl_server alembic -c /app/alembic.ini downgrade 4e8b1d7c2a90
-sudo git checkout v2026.12.1
-sudo ./setup.sh
-```
-
-Do not skip the `downgrade`: the older `setup.sh` stops at `Can't locate revision`, and no release before 2027.01.0 starts on a database 2027.01.0 migrated: it ends with `column job_configurations.average_duration does not exist`. Take your other agents back to the same release.
+**To 2026.12.1**, only B works: with `before=2026.12.1 revision=4e8b1d7c2a90`, after you gave every check with several expected statuses one (2026.12.1 judges such a check by 200). Without the `downgrade` it does not start: it ends with `column job_configurations.average_duration does not exist`. Take your other agents back to it too.
 
 ### Manual Installation Upgrades
 
@@ -906,7 +935,7 @@ sudo journalctl -u luxswirl_server -f
 
 If the upgrade came with a newer TimescaleDB package, update the extension too, while the services are stopped: [TimescaleDB's version](server.md#timescaledbs-version).
 
-**Rollback** to 2026.12.1, keeping what was recorded since. First give every check with several expected statuses one: 2026.12.1 judges such a check by 200. The `downgrade` comes first, while the newer code is still in place:
+**Rollback** to 2026.12.1, keeping what was recorded since. First give every check with several expected statuses one: 2026.12.1 judges such a check by 200. The `downgrade` comes first, while the newer code is still in place. To the release before this one, the same commands with its version and revision, from [Rollback](#rollback):
 
 ```bash
 sudo systemctl stop luxswirl_server luxswirl-agent

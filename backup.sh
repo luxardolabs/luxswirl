@@ -244,8 +244,17 @@ if [ "${1:-}" = restore ]; then
   # Nothing to do where the backup is of this release's own schema.
   trap 'echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
   # In the server's own container, as setup.sh does (migrate).
+  status=0
   message=$(FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$(value DATABASE__APP_URL) docker compose run --rm --no-deps \
-    -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
+    -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || status=$?
+  # Of a database that a newer release migrated (alembic/env.py), as one is that was backed up after
+  # going back to this release: there is no migration to run, and the server starts on it.
+  if [ "$status" = 6 ]; then
+    echo "backup: a newer release migrated this database, so no migration was run. LuxSwirl $tag starts on it as it is" >&2
+    trap 'echo "backup: the database is restored, and LuxSwirl $tag did not start on it, which a newer release migrated. Upgrade to that release: git checkout main && git pull && ./setup.sh" >&2' EXIT
+  elif [ "$status" != 0 ]; then
+    printf '%s\n' "$message" | tail -n 20 >&2; exit 1
+  fi
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps "$agent"
   # nginx looks the server's address up once, when it starts.

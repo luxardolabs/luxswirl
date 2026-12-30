@@ -115,6 +115,11 @@ did_none=$(sed -n 's/^_EXIT_NO_MIGRATION_DONE = //p' "$env_py")
 [ -n "$did_none" ] || fail "alembic/env.py names no exit status for a run that did no migration"
 left=$(bash -c "$functions; left_by $did_none")
 [[ "$left" == *"This run did no migration"* && "$left" != *"steps that were done"* ]] || fail "setup.sh says of a run that did nothing: $left"
+ahead=$(sed -n 's/^_EXIT_AHEAD = //p' "$env_py")
+[ -n "$ahead" ] || fail "alembic/env.py names no exit status for a database that a newer release migrated"
+grep -qx "  if \[ \"\$status\" = $ahead \]; then" "$clone/backup.sh" || fail "backup.sh knows a database that a newer release migrated by another status than $ahead"
+left=$(bash -c "$functions; left_by $ahead")
+[[ "$left" == *"This run did no migration"* && "$left" == *"newer release"* ]] || fail "setup.sh says of a database that a newer release migrated: $left"
 did_some=$(sed -n 's/^_EXIT_CUT_OFF = //p' "$env_py")
 [ -n "$did_some" ] || fail "alembic/env.py names no exit status for a run that ended part of the way"
 left=$(bash -c "$functions; left_by $did_some")

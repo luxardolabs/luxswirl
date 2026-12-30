@@ -646,11 +646,12 @@ tell_of_a_wait() {
   done
 }
 # What a run that failed left, by its exit status: 3 is of one that did no migration, 4 of one that
-# did some (alembic/env.py). Any other is of a run that cannot know, since the database went away as a
+# did some, 6 of one that found a newer release's database (alembic/env.py). Any other is of a run that cannot know, since the database went away as a
 # migration was committed, that ended before it could say, or that never began.
 left_by() {
   case "$1" in
     3) say "the database was not migrated. This run did no migration, and the version that ran before is still the one in .env. Correct this, then run setup again:";;
+    6) say "a newer release migrated this database, and this one cannot run setup on it. This run did no migration, and the version that ran before is still the one in .env. Upgrade to the newer release again, or go back as docs/deployment/installation.md, Rollback, says:";;
     4) say "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:";;
     *) say "the database was not migrated, and it cannot be told from here whether a step of it was done: the run ended before it could say so. The version that ran before is still the one in .env. See whether it still runs (docker compose ps) and what ended the run, below. Correct that, then run setup again, which does what is left:";;
   esac

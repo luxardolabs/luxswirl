@@ -32,6 +32,7 @@ from app.services.core.field_encryption_core_service import (
     FieldEncryptionCoreService,
     KeyNotJudgedError,
 )
+from app.services.core.schema_revision_core_service import SchemaRevisionCoreService
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     TimescaleUpdateRefusedError,
@@ -72,6 +73,10 @@ _NO_MIGRATION_DONE = (
     "named above (a lock timeout is a table that was in use, and passes), then run the "
     "same command again."
 )
+_AHEAD = (
+    "No migration was done: a newer release migrated this database, and this release has "
+    "no migration to run on it. The server may start on it as it is."
+)
 _NOT_KNOWN = (
     "Whether the last migration was done cannot be told: the database did not answer as "
     "it was to be kept. Correct what is named above. `alembic upgrade head`, run again, "
@@ -84,6 +89,9 @@ _NOT_KNOWN = (
 _EXIT_NO_MIGRATION_DONE = 3
 _EXIT_CUT_OFF = 4
 _EXIT_NOT_KNOWN = 5
+# An upgrade of a database that a newer release migrated, with all before the migrations
+# done: backup.sh goes on from it.
+_EXIT_AHEAD = 6
 
 _WAITS = "Another run migrates this database: waiting for its end"
 # PostgreSQL's words for a password it refuses, and for a role that may not sign in.
@@ -105,6 +113,8 @@ class _Progress:
     migrated = False
     # The database did not say whether it kept a migration, or a part of one.
     in_doubt = False
+    # An upgrade found the database at a newer release's revision.
+    ahead = False
 
     # Of the open transaction: a migration's last, and one that changed something.
     _finishes = False
@@ -370,12 +380,16 @@ def only_reads() -> bool:
 
 
 def _what_to_do() -> str:
+    if _progress.ahead:
+        return _AHEAD
     if not _progress.migrated:
         return _NOT_KNOWN if _progress.in_doubt else _NO_MIGRATION_DONE
     return _DOWNGRADE_CUT_OFF if _typed() == "downgrade" else _UPGRADE_CUT_OFF
 
 
 def _exit_status() -> int:
+    if _progress.ahead:
+        return _EXIT_AHEAD
     if _progress.migrated:
         return _EXIT_CUT_OFF
     return _EXIT_NOT_KNOWN if _progress.in_doubt else _EXIT_NO_MIGRATION_DONE
@@ -430,6 +444,12 @@ async def run_async_migrations() -> None:
         try:
             await connection.run_sync(do_run_migrations)
         except Exception as exc:
+            if isinstance(exc, CommandError) and _typed() == "upgrade":
+                async with (
+                    connectable.connect() as asked,
+                    AsyncSession(asked) as session,
+                ):
+                    _progress.ahead = await SchemaRevisionCoreService.is_ahead(session)
             if not only_reads():
                 exc.add_note(_what_to_do())
             raise

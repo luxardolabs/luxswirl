@@ -480,7 +480,7 @@ operate)
   grep -q "^Another run migrates the database. Waiting for its end" "$work/waits.log" || { cat "$work/waits.log"; fail "setup waited for another run and did not say so"; }
 
   echo "== a migration that fails says why, and what ran before runs again, its network made again or not"
-  version_is() { docker compose exec -T timescaledb psql -q -U luxswirl -d luxswirl -tAc "UPDATE alembic_version SET version_num = '$1'" </dev/null; }
+  version_is() { docker compose exec -T timescaledb psql -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -c "DELETE FROM alembic_version" -c "INSERT INTO alembic_version SELECT '$1' WHERE '$1' <> ''" </dev/null; }
   head=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc 'SELECT version_num FROM alembic_version' </dev/null)
   version_is 999_unknown
   for network in kept made; do
@@ -490,6 +490,18 @@ operate)
     grep -q 'This run did no migration' "$work/migrate.log" && ! grep -q 'steps that were done' "$work/migrate.log" || { cat "$work/migrate.log"; fail "setup did not say that a run which did nothing did nothing"; }
     drive survives
   done
+
+  echo "== a backup of a database that a newer release migrated goes back, and another migration that fails fails the restore"
+  ./backup.sh "$work/ahead" >/dev/null
+  # With no word of a migration, the first one meets the tables that are there.
+  version_is ""
+  ./backup.sh "$work/unknown" >/dev/null
+  if ./backup.sh restore "$work"/unknown/luxswirl-* > "$work/restore.log" 2>&1; then fail "a restore whose migration failed went on"; fi
+  grep -q 'No migration was done' "$work/restore.log" && grep -q 'LuxSwirl did not start on it' "$work/restore.log" || { cat "$work/restore.log"; fail "a restore whose migration failed did not say why"; }
+  ./backup.sh restore "$work"/ahead/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of a database ahead of this release did not go back"; }
+  grep -q 'a newer release migrated this database' "$work/restore.log" || { cat "$work/restore.log"; fail "the restore did not say that the database is ahead"; }
+  drive survives
+  restricted "after a restore of a database ahead of this release"
   version_is "$head"
 
   echo "== old backups go, through a link to where they are kept"

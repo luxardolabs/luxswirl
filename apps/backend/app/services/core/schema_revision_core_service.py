@@ -49,6 +49,28 @@ class SchemaRevisionCoreService:
         return set(SchemaRevisionCoreService._scripts().get_heads())
 
     @staticmethod
+    def _is_newer(stored: set[str]) -> bool:
+        """Whether this build knows none of these revisions, which is a newer release's
+        database. One with no revision is not."""
+        scripts = SchemaRevisionCoreService._scripts()
+        for revision in stored:
+            try:
+                if scripts.get_revision(revision) is not None:
+                    return False
+            # swallowed-exceptions: alembic's word for a revision it does not know.
+            except CommandError:
+                continue
+        return bool(stored)
+
+    @staticmethod
+    async def is_ahead(db: AsyncSession) -> bool:
+        """Whether a newer release migrated the database: the server starts on it, and
+        no migration of this build can run there."""
+        return SchemaRevisionCoreService._is_newer(
+            await SchemaRevisionCRUD.current_revisions(db)
+        )
+
+    @staticmethod
     async def require_current(db: AsyncSession) -> None:
         """Refuse a database behind this build's migrations: no migration ran,
         or it is at a revision this build knows that is not its head.
@@ -60,19 +82,10 @@ class SchemaRevisionCoreService:
             SchemaNotCurrentError: naming both revisions and the migrate command.
         """
         stored = await SchemaRevisionCRUD.current_revisions(db)
-        scripts = SchemaRevisionCoreService._scripts()
-        heads = set(scripts.get_heads())
+        heads = SchemaRevisionCoreService.code_heads()
         if stored == heads:
             return
-        unknown = set()
-        for revision in stored:
-            try:
-                known = scripts.get_revision(revision) is not None
-            except CommandError:
-                known = False
-            if not known:
-                unknown.add(revision)
-        if stored and unknown == stored:
+        if SchemaRevisionCoreService._is_newer(stored):
             logger.warning(
                 "Database is ahead of this build: a newer release migrated it",
                 extra={"database": sorted(stored), "build": sorted(heads)},
