@@ -59,7 +59,7 @@ def line_chart(
             spread = spread if spread > 0 else 1
 
             # Build chart points with coordinates
-            points = []
+            points: list[dict[str, Any]] = []
             num_points = len(points_in)
             for i, h in enumerate(points_in):
                 if h.value is not None:

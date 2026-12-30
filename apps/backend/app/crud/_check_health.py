@@ -207,7 +207,7 @@ def current_result(
             Heartbeat.last_result_at.label("timestamp"),
             null().cast(CheckResult.latency_ms.type).label("slow_ms"),
             and_(
-                Heartbeat.last_success,
+                Heartbeat.last_success.is_(True),
                 Heartbeat.due_at
                 - func.make_interval(0, 0, 0, 0, 0, 0, Heartbeat.grace_seconds)
                 < literal(at or utc_now(), DateTime(timezone=True)),

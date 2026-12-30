@@ -1194,8 +1194,7 @@ class CheckCRUD:
                 Check.id,
                 Check.display_name,
                 Check.check_type,
-                Check.assignment_mode,
-                Check.agent_id,
+                case((Check.assignment_mode == AssignmentMode.MANUAL, Check.agent_id)),
                 Agent.agent_name,
                 Heartbeat.last_success,
                 Heartbeat.last_result_at,
@@ -1215,14 +1214,14 @@ class CheckCRUD:
                 check_id,
                 name,
                 kind,
-                agent_id if mode == AssignmentMode.MANUAL else None,
+                only_agent_id,
                 owner,
                 last_success,
                 last_result_at,
                 last_run_seconds,
                 has_limit=limit is not None,
             )
-            for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at, last_run_seconds, limit in result
+            for check_id, name, kind, only_agent_id, owner, last_success, last_result_at, last_run_seconds, limit in result
         ]
 
     @staticmethod

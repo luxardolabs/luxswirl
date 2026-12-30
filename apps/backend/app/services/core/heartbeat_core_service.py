@@ -11,7 +11,6 @@ it stores one failure a period; between two of them its alerts are judged again
 every minute, so a resend, or one held back by a snooze, waits for no result.
 """
 
-import json
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -75,6 +74,7 @@ from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.heartbeat_activity_core_service import (
     HeartbeatActivityCoreService,
+    run_metrics,
 )
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
@@ -377,7 +377,7 @@ class HeartbeatCoreService:
                 now,
                 error=failure,
                 output=text if failure else None,
-                run_seconds=run.run_seconds if run else None,
+                metrics=run_metrics(run.run_seconds) if run else None,
             )
         return True
 

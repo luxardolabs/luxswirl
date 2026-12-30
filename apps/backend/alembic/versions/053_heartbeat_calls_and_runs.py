@@ -10,6 +10,8 @@ Create Date: 2026-12-30
 
 """
 
+from uuid import UUID
+
 import sqlalchemy as sa
 from alembic import op
 
@@ -19,7 +21,7 @@ branch_labels = None
 depends_on = None
 
 
-def _check_id() -> sa.Column:
+def _check_id() -> sa.Column[UUID]:
     return sa.Column(
         "check_id",
         sa.Uuid(),

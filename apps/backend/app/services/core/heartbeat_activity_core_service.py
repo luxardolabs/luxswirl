@@ -8,6 +8,7 @@ up. A run is judged against the job's others by the rule of a check that answers
 than usual (`core/usual_time.py`).
 """
 
+import json
 from datetime import datetime, timedelta
 from statistics import fmean
 from typing import NamedTuple
@@ -63,6 +64,12 @@ class EndedRun(NamedTuple):
     run_seconds: float
     # What its others usually take, when it is unlike them.
     unlike_usual: float | None = None
+
+
+def run_metrics(run_seconds: float) -> str:
+    """The metrics of the result that ends a run. A run time is no response time, so it
+    is no result's `latency_ms`: a latency alert would read it."""
+    return json.dumps({"heartbeat": {"run_seconds": round(run_seconds, 3)}})
 
 
 def unlike(seconds: float, usual: float) -> UnusualRun | None:

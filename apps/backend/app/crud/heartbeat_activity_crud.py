@@ -345,7 +345,11 @@ class HeartbeatActivityCRUD:
             .order_by(HeartbeatRun.started_at.desc())
             .limit(limit)
         )
-        return [(ended - started).total_seconds() for started, ended in rows]
+        return [
+            (ended - started).total_seconds()
+            for started, ended in rows
+            if ended is not None
+        ]
 
     @staticmethod
     async def list_runs(
