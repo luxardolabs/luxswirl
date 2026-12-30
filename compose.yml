@@ -106,7 +106,8 @@ services:
           stopped=; trap 'stopped=1' TERM INT
           # However long the database takes to start after a crash.
           export PGCTLTIMEOUT=86400
-          if as pg_ctl -D "$$PGDATA" -s -w -o "$$(printf '%q ' "$${@:2}" -c listen_addresses=)" start; then
+          # With none of TimescaleDB's workers: a policy that came due would be cut off as this ends.
+          if as pg_ctl -D "$$PGDATA" -s -w -o "$$(printf '%q ' "$${@:2}" -c timescaledb.max_background_workers=0 -c listen_addresses=)" start; then
             versions=$$(ask -U "$$POSTGRES_USER" -c "SELECT format('from %s to %s', e.extversion, a.default_version) FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extname = 'timescaledb' AND e.extversion <> a.default_version::text") || versions=
             if [ -n "$$versions" ]; then
               # Alone, as TimescaleDB wants it: the first statement of its session.

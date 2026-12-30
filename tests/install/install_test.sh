@@ -1158,6 +1158,10 @@ PY
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
   docker compose up -d --wait --wait-timeout 180 2>/dev/null
   current "after a pull and an up"
+  docker compose logs --no-log-prefix timescaledb > "$work/start.log" 2>&1
+  sed -i '/database system is shut down/,$d' "$work/start.log"
+  grep -q "luxswirl: TimescaleDB is updated" "$work/start.log" || fail "the log has no end of the server that updates, so this shows nothing"
+  ! grep "background worker launcher connected" "$work/start.log" || fail "the server that updates runs policies, which end with it"
   began=$(docker inspect --format '{{.State.StartedAt}}' "luxswirl_timescaledb$STACK_SUFFIX")
   docker compose restart timescaledb 2>/dev/null
   docker compose up -d --wait 2>/dev/null
