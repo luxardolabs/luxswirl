@@ -106,7 +106,7 @@ async def test_the_panel_shows_an_editor_the_address_and_a_viewer_none(
         set(re.findall(r'id="([\w-]+)" class="select-all"', p.text))
         for p in (editor, new)
     ]
-    assert [len(found) for found in ids] == [2, 2]
+    assert [len(found) for found in ids] == [4, 4]
     assert not ids[0] & ids[1]
     assert viewer.status_code == 200
     assert "luxswirl_hb_" not in viewer.text

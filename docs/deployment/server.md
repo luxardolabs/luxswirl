@@ -253,6 +253,7 @@ https://luxswirl.example.com:9000/metrics
 - `luxswirl_check_up` - Check still reporting (0/1)
 - `luxswirl_check_degraded` - Check passed slower than its own `latency_warn_ms` (0/1); no series for a check with no such limit
 - `luxswirl_check_latency_seconds` - Check latency
+- `luxswirl_heartbeat_run_seconds` - How long the last run of a [heartbeat](../user-guide/heartbeats.md)'s job took; no series for a job that never says when it starts
 - `luxswirl_check_last_execution_time` - Last execution timestamp
 - `luxswirl_agent_up` - Agent online status (0/1)
 - `luxswirl_database_pool_*` - How full the server's pool of database connections is: [what each says, and an alert rule](../user-guide/settings.md#when-the-database-connections-run-out)

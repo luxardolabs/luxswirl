@@ -576,9 +576,12 @@ PING_GUESSES = 30
 # as a job is ever due. The calls past it count, without their text: at every call's
 # 4 KB, one leaked address would fill gigabytes before the results' retention ends.
 PING_OUTPUTS = 60
+# The same for the texts of good runs and notes, so they never cost a failure its own.
+PING_NOTES = 60
 _ping_calls = KeyedLimiter(f"{PING_CALLS}/minute")
 _ping_guesses = KeyedLimiter(f"{PING_GUESSES}/minute", by_address=True)
 _ping_outputs = KeyedLimiter(f"{PING_OUTPUTS}/hour")
+_ping_notes = KeyedLimiter(f"{PING_NOTES}/hour")
 
 
 def count_ping(token_digest: str) -> int | None:
@@ -592,6 +595,12 @@ def may_keep_ping_output(token_digest: str) -> bool:
     return _ping_outputs.retry_after("ping-output", token_digest) is None
 
 
+def may_keep_ping_note(token_digest: str) -> bool:
+    """Count the text of one call that is no failure; whether it is within what is
+    stored."""
+    return _ping_notes.retry_after("ping-note", token_digest) is None
+
+
 def count_ping_guess(client: str) -> int | None:
     """Count one call of no heartbeat's address; seconds to wait past the limit."""
     return _ping_guesses.retry_after("ping-guess", client)
@@ -602,3 +611,4 @@ def reset_ping_limits() -> None:
     _ping_calls.storage.reset()
     _ping_guesses.storage.reset()
     _ping_outputs.storage.reset()
+    _ping_notes.storage.reset()

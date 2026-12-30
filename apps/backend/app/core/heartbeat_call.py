@@ -6,6 +6,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from app.core.job_output import LastBytes
 from app.models.enum_model import HeartbeatCallKind
 
 
@@ -18,12 +19,23 @@ class HeartbeatCall:
     exit_status: int | None = None
     # The end of what it sent, masked already (`core/job_output.py`).
     text: str | None = None
+    # The same, not masked yet: that is work, and is left until the text is asked for.
+    sent: LastBytes | None = None
     # Whether all it sent was read: of one cut off, nothing says what it lacks.
     text_whole: bool = True
     # The id that a start and its end share, for runs that overlap.
     run_id: UUID | None = None
     source_address: str | None = None
     user_agent: str | None = None
+
+    @property
+    def says_something(self) -> bool:
+        """Whether the job sent anything with it."""
+        return self.text is not None or bool(self.sent and self.sent.anything)
+
+    def read_text(self) -> str | None:
+        """The end of what it sent, masked."""
+        return self.sent.text() if self.text is None and self.sent else self.text
 
     @property
     def ends_a_run(self) -> bool:

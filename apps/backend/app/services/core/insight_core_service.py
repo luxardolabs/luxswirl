@@ -30,6 +30,7 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, stopped_at
 from app.core.outage_span import OutageSpan
+from app.core.usual_time import much_longer
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
@@ -66,6 +67,7 @@ from app.schemas.insight_schema import (
     ExplainedAlerts,
     FlappingCheck,
     FleetHealth,
+    LateHeartbeat,
     NotifiedProvider,
     Outage,
     SentNotice,
@@ -135,9 +137,8 @@ _AGENT_STATES = {AGENT_OFFLINE, AGENT_ONLINE, told_before(AGENT_OFFLINE)}
 # Flapping: this many outages in this long.
 FLAPPING_OUTAGES = 3
 FLAPPING_WINDOW = timedelta(hours=6)
-# Slower than usual: over the last hour, twice the mean of the week before and this
-# much more, each read from enough results to mean something.
-SLOW_FACTOR = 2.0
+# Slower than usual (`core/usual_time.py`): the mean of the last hour beside that of the
+# week before, and this much more at least, each read from enough results to mean something.
 SLOW_BY_MS = 50.0
 _RECENT = timedelta(hours=1)
 _USUAL = timedelta(days=7)
@@ -567,7 +568,11 @@ class InsightCoreService:
             limit=1,
         )
         degraded_rows, degraded = await CheckCoreService.list_checks_with_health(
-            db, enabled_only=True, degraded=True, limit=_LISTED
+            db,
+            enabled_only=True,
+            degraded=True,
+            with_heartbeats=True,
+            limit=_LISTED,
         )
         succeeded, never_did = await OutageCoreService.last_up(
             db,
@@ -634,6 +639,11 @@ class InsightCoreService:
                 for check, _, _, slow_ms in degraded_rows
                 if slow_ms is not None and check.latency_warn_ms is not None
             ],
+            late=[
+                LateHeartbeat(check_id=check.id, check_name=check.display_name)
+                for check, _, _, _ in degraded_rows
+                if check.check_type == CheckType.HEARTBEAT
+            ],
             silent=[
                 SilentCheck(
                     check_id=check.id,
@@ -684,8 +694,7 @@ class InsightCoreService:
             )
             if row.recent_count >= _ENOUGH_RESULTS
             and row.usual_hours >= _ENOUGH_HOURS
-            and row.recent_ms >= row.usual_ms * SLOW_FACTOR
-            and row.recent_ms >= row.usual_ms + SLOW_BY_MS
+            and much_longer(row.recent_ms, row.usual_ms, by=SLOW_BY_MS)
         }
         checks = await InsightCoreService._enabled(db, list(slower))
         found = [

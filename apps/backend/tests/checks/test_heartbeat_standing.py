@@ -57,7 +57,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
-MIGRATION = Path(__file__).resolve().parents[2] / "alembic/versions/034_heartbeats.py"
+VERSIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
+# The one that made the table, then each that added to it, in their order.
+MIGRATIONS = ("034_heartbeats.py", "053_heartbeat_calls_and_runs.py")
 
 FORM = {
     "display_name": "nightly",
@@ -320,12 +322,12 @@ async def test_down_and_up_again_with_a_heartbeat_told_down(
     await db.flush()
     kept = agent.id
     revisions = []
-    # Every one that changed the table, in order.
-    for name in (MIGRATION.name, "052_heartbeat_schedule.py"):
-        spec = importlib.util.spec_from_file_location(name[:3], MIGRATION.parent / name)
+    for name in MIGRATIONS:
+        spec = importlib.util.spec_from_file_location(name[:3], VERSIONS / name)
         assert spec is not None and spec.loader is not None
-        revisions.append(importlib.util.module_from_spec(spec))
-        spec.loader.exec_module(revisions[-1])
+        revision = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(revision)
+        revisions.append(revision)
 
     def both(session: Any) -> None:
         with Operations.context(MigrationContext.configure(session.connection())):

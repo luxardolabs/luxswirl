@@ -177,7 +177,7 @@ class StatusPageUrls:
 
 
 class JudgedHealth(NamedTuple):
-    """A check's health, and whether it is up and slower than its own limit."""
+    """A check's health, and whether it is up and slower than its own limit, or late."""
 
     status: CheckHealthStatus
     slow: bool = False

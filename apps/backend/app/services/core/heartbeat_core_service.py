@@ -11,12 +11,14 @@ it stores one failure a period; between two of them its alerts are judged again
 every minute, so a resend, or one held back by a snooze, waits for no result.
 """
 
+import json
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import server_start
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     CheckBusyException,
@@ -30,14 +32,24 @@ from app.core.heartbeat_token import (
     is_heartbeat_token,
     new_heartbeat_token,
 )
+from app.core.heartbeat_words import (
+    broken_rule,
+    failed_text,
+    missed_text,
+    span_text,
+    unfinished_text,
+    unusual_text,
+)
 from app.core.missed_call import missed_call_metrics
+from app.core.rate_limit import may_keep_ping_note, may_keep_ping_output
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.db import worker_session
 from app.models.check_model import Check
-from app.models.enum_model import CheckType
+from app.models.enum_model import CheckType, HeartbeatCallKind, HeartbeatRunState
 from app.models.heartbeat_model import HEARTBEAT_TARGET, Heartbeat
 from app.schemas.check_schema import CheckUpdate
 from app.schemas.heartbeat_schema import (
@@ -47,8 +59,8 @@ from app.schemas.heartbeat_schema import (
     HeartbeatUpdate,
 )
 from app.services.core._heartbeat_due import (
+    after_a_miss,
     deadline,
-    next_due,
     require_schedule,
     runs_every,
     schedule_of,
@@ -61,6 +73,9 @@ from app.services.core.alert_evaluation_core_service import (
 )
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
+from app.services.core.heartbeat_activity_core_service import (
+    HeartbeatActivityCoreService,
+)
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
 )
@@ -69,19 +84,13 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.services.heartbeat")
 
 _ONE_OF_THEM = "Give period_seconds or schedule, one of the two"
-FAILED_RUN = "The job reported a failed run"
-
-# When this server process began: before it, no job's call could reach it.
-_SERVER_STARTED = utc_now()
-
-
-def span_text(seconds: float) -> str:
-    """A length of time as a person says it, in its largest whole unit."""
-    minutes = max(1, int(seconds // 60))
-    if minutes < 60:
-        return f"{minutes} min"
-    hours = minutes // 60
-    return f"{hours} h" if hours < 72 else f"{hours // 24} days"
+# What of a heartbeat's own settings is about its calls and runs.
+_CALL_SETTINGS = (
+    "max_run_seconds",
+    "tell_unusual_runs",
+    "must_contain",
+    "must_not_contain",
+)
 
 
 def _stored(schedule: HeartbeatSchedule | None) -> dict[str, Any] | None:
@@ -152,6 +161,7 @@ class HeartbeatCoreService:
             grace_seconds=data.grace_seconds,
             schedule=_stored(data.schedule),
             waiting_since=now,
+            **{name: getattr(data, name) for name in _CALL_SETTINGS},
         )
         heartbeat.due_at = deadline(heartbeat, now)
         await HeartbeatCRUD.save(db, heartbeat)
@@ -180,12 +190,15 @@ class HeartbeatCoreService:
         if data.period_seconds and data.schedule:
             raise ValidationException(_ONE_OF_THEM)
         sent = data.model_dump(exclude_unset=True)
+        of_calls = {name: sent.pop(name) for name in _CALL_SETTINGS if name in sent}
         grace = sent.pop("grace_seconds", None)
         period = sent.pop("period_seconds", None)
         sent.pop("schedule", None)
         check, heartbeat = await HeartbeatCoreService._held_to_write(
             db, check_id, data.depends_on_check_id
         )
+        if of_calls:
+            await HeartbeatCoreService._set_call_settings(db, heartbeat, of_calls)
         was_enabled = check.enabled
         if sent:
             check = await CheckCoreService.update_check(
@@ -219,6 +232,24 @@ class HeartbeatCoreService:
         if schedule is None:
             due = max(due, now + timedelta(seconds=period if down else grace))
         await HeartbeatCRUD.move_deadline(db, check_id, due)
+
+    @staticmethod
+    async def _set_call_settings(
+        db: AsyncSession, heartbeat: Heartbeat, changes: dict[str, Any]
+    ) -> None:
+        """Change what its calls and runs are held to. A run going on is held to a new
+        limit too, but never past it sooner than a whole grace from now."""
+        for name, value in changes.items():
+            setattr(heartbeat, name, value)
+        await HeartbeatCRUD.save(db, heartbeat)
+        if "max_run_seconds" in changes:
+            limit = heartbeat.max_run_seconds
+            await HeartbeatActivityCRUD.hold_to_limit(
+                db,
+                heartbeat.check_id,
+                timedelta(seconds=limit) if limit else None,
+                not_before=utc_now() + timedelta(seconds=heartbeat.grace_seconds),
+            )
 
     @staticmethod
     async def replace_token(db: AsyncSession, check_id: UUID) -> None:
@@ -282,7 +313,10 @@ class HeartbeatCoreService:
         db: AsyncSession, heartbeat: Heartbeat, call: HeartbeatCall
     ) -> bool:
         """Record a job's call, by whichever address it came; False when the heartbeat
-        was deleted meanwhile. A disabled one takes the call and stores no result.
+        was deleted meanwhile. A start and a note change no state. A good end is a
+        failure all the same when its text breaks a keyword rule, or, where that is
+        told, when its run is unlike the others. A disabled heartbeat takes the call
+        and stores no result.
 
         Raises:
             HeartbeatBusyException: See `_hold`; the call was not taken.
@@ -291,18 +325,59 @@ class HeartbeatCoreService:
         held = await HeartbeatCoreService._hold(db, check_id)
         if held is None:
             return False
-        if not call.ends_a_run:
-            return True
         check, heartbeat = held
         now = utc_now()
+        failure = None
+        run = None
+        judged = None
+        if call.kind is HeartbeatCallKind.START:
+            await HeartbeatActivityCoreService.start_run(
+                db, heartbeat, call.run_id, now
+            )
+        elif call.ends_a_run:
+            broken = None
+            has_rules = heartbeat.must_contain or heartbeat.must_not_contain
+            if has_rules and not call.failed:
+                judged = call.read_text()
+                broken = broken_rule(
+                    judged,
+                    heartbeat.must_contain or (),
+                    heartbeat.must_not_contain or (),
+                    whole=call.text_whole,
+                )
+            run = await HeartbeatActivityCoreService.end_run(
+                db, heartbeat, call, now, failed=call.failed or broken is not None
+            )
+            if call.failed:
+                failure = failed_text(
+                    call.exit_status, run.run_seconds if run else None
+                )
+            elif broken is not None:
+                failure = broken
+            elif run and run.unlike_usual is not None and heartbeat.tell_unusual_runs:
+                failure = unusual_text(run.run_seconds, run.unlike_usual)
+        # Past what is stored the call counts, and is told of, without its text. A
+        # failure has a budget of its own, which good runs and notes never spend.
+        may_keep = may_keep_ping_output if failure else may_keep_ping_note
+        text = None
+        sent_text = call.says_something
+        if sent_text and may_keep(heartbeat.token_hash):
+            text = judged or call.read_text()
+            sent_text = text is not None
+        await HeartbeatActivityCoreService.keep_call(
+            db, check_id, call, now, failure=failure, text=text, sent_text=sent_text
+        )
+        if not call.ends_a_run:
+            return True
         await HeartbeatCRUD.move_deadline(db, check_id, deadline(heartbeat, now), now)
         if check.enabled:
             await HeartbeatCoreService._store(
                 db,
                 check,
                 now,
-                error=FAILED_RUN if call.failed else None,
-                output=call.text if call.failed else None,
+                error=failure,
+                output=text if failure else None,
+                run_seconds=run.run_seconds if run else None,
             )
         return True
 
@@ -322,27 +397,69 @@ class HeartbeatCoreService:
         check, heartbeat = held
         if heartbeat.due_at >= now or not check.enabled:
             return False
-        period = HeartbeatCoreService.period(check)
-        grace = timedelta(seconds=heartbeat.grace_seconds)
-        was_due = heartbeat.due_at - grace
-        since = (
-            f"for {span_text((now - heartbeat.last_call_at).total_seconds())}"
+        if await HeartbeatActivityCRUD.waits_for_a_run(db, check_id, now):
+            return False
+        waited = (
+            (now - heartbeat.last_call_at).total_seconds()
             if heartbeat.last_call_at
-            else "since it was made"
+            else None
         )
         schedule = schedule_of(heartbeat)
-        expected, due = f"every {span_text(period)}", next_due(heartbeat, now)
-        if schedule is not None:
-            # Each time of the schedule is missed once, however long its grace is.
-            expected = f"at {schedule.shown(was_due)}"
-            due = deadline(heartbeat, now - grace)
-        await HeartbeatCRUD.move_deadline(db, check_id, due)
+        was_due = heartbeat.due_at - timedelta(seconds=heartbeat.grace_seconds)
+        expected = (
+            f"every {span_text(HeartbeatCoreService.period(check))}"
+            if schedule is None
+            else f"at {schedule.shown(was_due)}"
+        )
+        going_on = await HeartbeatActivityCRUD.newest_going_on(db, [check_id])
+        run = going_on.get(check_id)
+        # When it was due tells a missed call from any other failure, and lets a check
+        # above hold it. A job that began was not kept from it by its host.
+        metrics: str | None = missed_call_metrics(was_due)
+        if run is None or run.started_at < heartbeat.waiting_since:
+            error = missed_text(
+                waited,
+                expected,
+                says_starts=await HeartbeatActivityCRUD.has_runs(db, check_id),
+            )
+        elif run.started_at < server_start.STARTED_AT:
+            # Its end, or the next start, may have come while the server was down.
+            error = missed_text(waited, expected, says_starts=False)
+        else:
+            error, metrics = unfinished_text(run.started_at, now, None), None
+        await HeartbeatCRUD.move_deadline(db, check_id, after_a_miss(heartbeat, now))
+        await HeartbeatCoreService._store(db, check, now, error=error, metrics=metrics)
+        return True
+
+    @staticmethod
+    async def record_overrun(
+        db: AsyncSession, run_id: UUID, check_id: UUID, now: datetime
+    ) -> bool:
+        """Store that a run is past its limit, once, unless it ended meanwhile. Its
+        call, when that is overdue too, is not missed besides."""
+        held = await HeartbeatCoreService._hold(db, check_id)
+        if held is None:
+            return False
+        check, heartbeat = held
+        run = await HeartbeatActivityCRUD.get_run(db, run_id)
+        if (
+            run is None
+            or run.state is not HeartbeatRunState.RUNNING
+            or run.overran_at is not None
+            or run.ends_by is None
+            or run.ends_by >= now
+            or not check.enabled
+        ):
+            return False
+        run.overran_at = now
+        await HeartbeatActivityCRUD.save_run(db, run)
+        if heartbeat.due_at < now:
+            await HeartbeatCRUD.move_deadline(
+                db, check_id, after_a_miss(heartbeat, now)
+            )
+        limit = (run.ends_by - run.started_at).total_seconds()
         await HeartbeatCoreService._store(
-            db,
-            check,
-            now,
-            error=f"No call {since}, expected {expected}",
-            metrics=missed_call_metrics(was_due),
+            db, check, now, error=unfinished_text(run.started_at, now, limit)
         )
         return True
 
@@ -413,14 +530,31 @@ class HeartbeatCoreService:
 
 
 async def check_heartbeats() -> dict[str, int]:
-    """Scheduler job: store each call that did not come, then judge the alerts of
+    """Scheduler job: store each run that is past its limit and each call that did
+    not come, then judge the alerts of
     each heartbeat that is down again, each in its own transaction, so one that
     fails keeps none of the others from being told."""
     now = utc_now()
-    counts = {"missed": 0, "failed": 0}
+    counts = {"missed": 0, "overran": 0, "failed": 0}
+    async with worker_session() as db:
+        overrun = await HeartbeatActivityCRUD.overrun(
+            db, now, started_at=server_start.STARTED_AT
+        )
+    # First, so one whose call is overdue as well is told of as a run that hangs.
+    for run_id, check_id in overrun:
+        try:
+            async with worker_session() as db:
+                if await HeartbeatCoreService.record_overrun(db, run_id, check_id, now):
+                    counts["overran"] += 1
+        except Exception:
+            counts["failed"] += 1
+            logger.exception(
+                "A run past its limit could not be stored",
+                extra={"check_id": str(check_id)},
+            )
     async with worker_session() as db:
         overdue = await HeartbeatCoreService.overdue(
-            db, now, started_at=_SERVER_STARTED
+            db, now, started_at=server_start.STARTED_AT
         )
     for check_id in overdue:
         try:

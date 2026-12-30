@@ -44,8 +44,10 @@ export function init() {
 
         if (timeEl && latencyEl && statusEl) {
             const date = new Date(timestamp);
-            timeEl.textContent = date.toLocaleTimeString();
-            latencyEl.textContent = `${parseFloat(latency).toFixed(1)} ms`;
+            // Runs of a job are days apart, and are spelled out as the server writes them.
+            const { shown } = e.target.dataset;
+            timeEl.textContent = shown ? date.toLocaleString() : date.toLocaleTimeString();
+            latencyEl.textContent = shown || `${parseFloat(latency).toFixed(1)} ms`;
             statusEl.textContent = success ? 'Success' : 'Failed';
             statusEl.setAttribute('fill', success ? '#10b981' : '#ef4444');
         }

@@ -12,15 +12,18 @@ ______________________________________________________________________
 1. Copy the command it shows, and add it to the end of the job.
 1. Run the job once. The check goes from unknown to up.
 
-| Field                     | Default        | Notes                                                                                                     |
-| ------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
-| **Name**                  | —              | One of a kind among heartbeats                                                                            |
-| **When the job runs**     | Every so often | Or by its cron line, or by its systemd timer: [Schedules](#schedules)                                     |
-| **Runs every**            | 1 day          | 1 minute to 31 days, counted from the last call                                                           |
-| **Time zone**             | The server's   | With a schedule: the one of the machine the job runs on                                                   |
-| **May be late by**        | 1 hour         | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
-| **Tags**, **Description** | —              | As any check's                                                                                            |
-| **Depends On**            | None           | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down)                             |
+| Field | Default | Notes |
+| --- | --- | --- |
+| **Name** | — | One of a kind among heartbeats |
+| **When the job runs** | Every so often | Or by its cron line, or by its systemd timer: [Schedules](#schedules) |
+| **Runs every** | 1 day | 1 minute to 31 days, counted from the last call |
+| **Time zone** | The server's | With a schedule: the one of the machine the job runs on |
+| **May be late by** | 1 hour | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
+| **One run may take** | No limit | 1 minute to 7 days. For a job that [says when it starts](#runs): past it the check is down |
+| **Unusual runs are failures** | Off | See [Runs](#runs) |
+| **Its text must have**, **must not have** | — | Up to 10 keywords each, one a line. See [Judge a run by its text](#judge-a-run-by-its-text) |
+| **Tags**, **Description** | — | As any check's |
+| **Depends On** | None | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down) |
 
 An alert that covers every check covers a heartbeat too. Put any other on it when you make the alert, in **Settings → Alerts**. A missed call is stored as a failure, so a **Status Change** alert tells of it and a **No Data** one does not. It is told at the first missed call or failed run, whatever number of failures in a row the alert waits for: the grace is what a late call is allowed. The alert's resend interval says how often an outage is told again while it lasts; a heartbeat has no resend setting of its own.
 
@@ -70,7 +73,17 @@ Its job schedules are calendar lines too, and each one works here as a systemd l
 
 ## Calling it
 
-Send a `POST` to the address when the job ends well, and to the address with `/fail` after it when it does not.
+Send a `POST` to the address when the job ends well, and to the address with `/fail` after it when it does not. That is all a heartbeat needs; the rest says more.
+
+| Address                   | Says                                                                      |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `<address>`               | The job ended well                                                        |
+| `<address>/fail`          | It failed: the check is down at once                                      |
+| `<address>/<exit status>` | It ended with that status, 0 to 255: 0 is a good end, any other a failure |
+| `<address>/start`         | It begins. No success: the check stays as it is until the job ends        |
+| `<address>/log`           | A note, kept with the calls. It changes nothing                           |
+
+Each takes text as its body, and `?rid=<uuid>`, an id for a run whose start and end are to be told apart from another's.
 
 **cron**
 
@@ -78,13 +91,14 @@ Send a `POST` to the address when the job ends well, and to the address with `/f
 0 2 * * * /opt/backup.sh && curl -fsS -m 10 --retry 5 -X POST https://luxswirl.example.com/api/v1/ping/<token>
 ```
 
-**A script that also reports its failures at once**
+**A script that also says when it starts, and reports its failures at once**
 
 ```bash
 #!/bin/sh
 address=https://luxswirl.example.com/api/v1/ping/<token>
-if /opt/backup.sh; then end=""; else end="/fail"; fi
-curl -fsS -m 10 --retry 5 -X POST "$address$end"
+curl -fsS -m 10 --retry 5 -X POST "$address/start"
+/opt/backup.sh
+curl -fsS -m 10 --retry 5 -X POST "$address/$?"
 ```
 
 **systemd**, in the job's service:
@@ -106,44 +120,60 @@ Invoke-RestMethod -Method Post -Uri https://luxswirl.example.com/api/v1/ping/<to
 | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | `200`  | The call is recorded                                                                                                         |
 | `404`  | No heartbeat has this address: it is wrong, or was replaced or deleted                                                       |
+| `422`  | The exit status is over 255, or the `rid` is no UUID                                                                         |
 | `405`  | The call was not a `POST`. Opening the address in a browser does nothing, so a chat's link preview never says that a job ran |
 | `429`  | More than 30 calls in a minute                                                                                               |
 | `503`  | The call was not taken, for one because its check is being changed: send it again, as `curl --retry` does                    |
 
-### Say why it failed
+### Runs
 
-Send the job's log with the `/fail` call, and the alert carries the end of it:
+A job that calls `/start` as it begins has its runs timed. The check's panel shows how long each took, as a list and as a chart, and "Running since" while one goes on.
+
+- **A run that hangs:** set **One run may take**, and a run past it brings the check down, once: "The job started at 02:00 and has not finished, over its limit of 2 h". Its end, when it comes, brings the check up again. The limit can be longer than the grace: a run that began in time is waited for until its limit. Without one, a run that hangs is told of when its call is missed.
+- **Alerts say which:** "The job never started: no call for 26 h, expected every 24 h", "The job started at 02:00 and has not finished" or "The job failed after 14 min".
+- **A run unlike the others:** one that took at least twice as long as the job's runs usually do, or at most half as long, and differs by at least 10 seconds, is marked in the panel. With **Unusual runs are failures** on, it is a failure too: a backup that ends in 3 seconds is a broken one. What is usual is the mean of its last 7 good runs, once there are 5, so a job that changed for good is usual again within about a week of runs.
+- **Runs that overlap:** give each an id, the same on its start and its end: `rid=$(uuidgen)`, then `"$address/start?rid=$rid"` and `"$address/$?rid=$rid"`. Without one the last start counts, and a run whose end never came is kept as "No end heard".
+- **Its run time is no response time:** a latency alert does not read it. It is in each result's `metrics.heartbeat.run_seconds` and in Prometheus.
+
+### Judge a run by its text
+
+A job can end well and still have done nothing. **Its text must have** and **must not have** take keywords, read in what the job sends with a good call: without one it must have, or with one it must not, the call is a failure, and the alert says which rule ("The job's text has "ERROR""). Upper and lower case differ. Only the last 4 KB are read, as they are kept, so a keyword belongs at the end of the log. A good call that sends no text breaks every "must have". A start and a note are not judged.
+
+### Send its log
+
+Send the job's log with the call that ends it. It is kept, and the alert of a failure carries the end of it:
 
 ```bash
 #!/bin/sh
 address=https://luxswirl.example.com/api/v1/ping/<token>
-if /opt/backup.sh > /tmp/backup.log 2>&1; then
-  curl -fsS -m 10 --retry 5 -X POST "$address"
-else
-  tail -n 50 /tmp/backup.log | curl -fsS -m 10 --retry 5 --data-binary @- "$address/fail"
-fi
+/opt/backup.sh > /tmp/backup.log 2>&1
+status=$?
+tail -n 50 /tmp/backup.log | curl -fsS -m 10 --retry 5 --data-binary @- "$address/$status"
 ```
 
-The last 4 KB are kept, from the start of a line where it can be, as plain text: colors and control characters are dropped. Cut a log by its lines, as `tail -n` does, never by its bytes (`tail -c`): half a password is not recognized as one. A short log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. A web server in front also waits for the whole of it, so a call cut off halfway is heard only if it is sent again, as `--retry` does. What is sent with a call that does not end in `/fail` is ignored. An address has the text of 60 failures kept an hour; a failure past that counts and is told of, without its text.
+The last 4 KB are kept, from the start of a line where it can be, as plain text: colors and control characters are dropped. Cut a log by its lines, as `tail -n` does, never by its bytes (`tail -c`): half a password is not recognized as one. A short log needs no `tail`, but a web server in front refuses a body over its limit (10 MB with the nginx LuxSwirl ships), and the call with it. A web server in front also waits for the whole of it, so a call cut off halfway is heard only if it is sent again, as `--retry` does. An address has the text of 60 failures kept an hour, and of 60 other calls; one past that counts and is told of, without its text.
 
-An editor reads it in the check's panel, in the failed result (`response_data`) and, over the [admin API](admin-api.md), in the notification log (`message.job_output`). A viewer does not. Send it as plain text: a compressed one is kept as it came, unreadable.
+**Every call is kept**, the newest 1,000 of a heartbeat, with when it came, what it said, the address it came from and what the client called itself; and the text of the newest, up to 1 MB together. An editor reads all of it in the check's panel, over the [admin API](admin-api.md#heartbeats) and from an AI assistant. A viewer reads when each call came and what it meant, and none of the rest.
 
-**It leaves LuxSwirl with the alert**, by email or to a webhook, and is stored unencrypted for as long as raw results are, so keep secrets out of what the job sends. Credentials LuxSwirl recognizes are hidden: a value after a name such as `password`, `token` or `Authorization`, a password in an address, a private key, and tokens of the well-known issuers. Addresses are cut to their host in the alert. It cannot know every form a secret takes (`mysqldump -pSECRET`, "the password is ...", a password with spaces in the middle of a sentence). Whoever has the job's address can write this text, so the alert shows it as the job's words, never in the subject, and an email breaks up the addresses in it (`https[:]//`, `ops[@]example.com`, `example[.]com/path`) so that they are no links. A bare name (`example.com`) stays as it is, and some mail readers link it.
+A failure's text is also in the failed result (`response_data`) and, over the [admin API](admin-api.md), in the notification log (`message.job_output`). Send it as plain text: a compressed one is kept as it came, unreadable.
+
+**It leaves LuxSwirl with the alert**, by email or to a webhook, and is stored unencrypted, that of a failure for as long as raw results are, so keep secrets out of what the job sends. Credentials LuxSwirl recognizes are hidden: a value after a name such as `password`, `token` or `Authorization`, a password in an address, a private key, and tokens of the well-known issuers. Addresses are cut to their host in the alert. It cannot know every form a secret takes (`mysqldump -pSECRET`, "the password is ...", a password with spaces in the middle of a sentence). Whoever has the job's address can write this text, so the alert shows it as the job's words, never in the subject, and an email breaks up the addresses in it (`https[:]//`, `ops[@]example.com`, `example[.]com/path`) so that they are no links. A bare name (`example.com`) stays as it is, and some mail readers link it.
 
 ## What it shows
 
 - **Up**: the last call came in time.
-- **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or by its schedule's time and grace ("No call for 25 h, expected at 2027-01-05 02:00 Europe/London"), or the job called `/fail`. The next good call brings it up, and sends the recovery.
+- **Late**: up, but its call is due, and still within its grace. It is drawn in amber, as a degraded check is, and changes nothing else: its uptime, its outages and its alerts go on as for a check that is up.
+- **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or by its schedule's time and grace ("No call for 25 h, expected at 2027-01-05 02:00 Europe/London"), the job said that it failed, or a run broke a rule of its own: its time limit, a keyword, an unusual time. The next good call brings it up, and sends the recovery.
 - **Unknown**: it is disabled, or no call has come and none is late yet since it was made or enabled.
 
 A heartbeat's history, uptime, status page entries and notifications work as any check's. Response times stay empty.
 
-- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
-- **Changing the period or the grace** never brings it down by itself: the new deadline is at least a whole grace away. A changed schedule is waited for from its next time on; a new grace with a schedule counts for the run already waited for, so one overdue by it is said within a minute.
+- **Changing the period, the grace or the time limit** never brings it down by itself: the new deadline is at least a whole grace away. A changed schedule is waited for from its next time on; a new grace with a schedule counts for the run already waited for, so one overdue by it is said within a minute.
 - **While it stays down**, one failure is stored for each period, or for each time of its schedule.
 - **A schedule whose last time has passed** (`2027-01-05 10:00`) expects no more calls, and the panel says so.
 - **No check can depend on it.** It cannot be cloned or moved to an agent, and is in no agent's export. The [admin API](admin-api.md#heartbeats) and the MCP tool `export_heartbeat` hand out its settings, to make the same one elsewhere with an address of its own. A backup of the server carries it, address included.
-- **Prometheus** shows it as this page does, and not at all while it is unknown, with `agent="LuxSwirl server"`.
+- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. A run that began before it went down is held to no time limit, since its end may have been lost, and is not judged unusual. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
+- **Prometheus** shows it as this page does, and not at all while it is unknown, with `agent="LuxSwirl server"`. `luxswirl_heartbeat_run_seconds` is how long the last run took of a job that says when it starts.
 
 ## When the job's host is down
 

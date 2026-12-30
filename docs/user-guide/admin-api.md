@@ -307,16 +307,19 @@ A check that would send a secret where it may not go is a `422`. One that refers
 
 A [heartbeat](heartbeats.md) is a check whose job calls the server. It has routes of its own, and the check routes above do not list it, make it or change it: their answers hold the types an agent runs. Its results, history, summary, alerts and status page items are read and set by its `id`, as any check's. Reading needs `checks:read`; the rest needs an editor and `checks:write`.
 
-| Method   | Path                                            | Does                                                                 |
-| -------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| `GET`    | `/api/v1/admin/heartbeats`                      | One page, by name; filters `tag`, `search`, `status`, `enabled_only` |
-| `GET`    | `/api/v1/admin/heartbeats/{id}`                 | One, with its health, `last_call_at` and `due_at`                    |
-| `POST`   | `/api/v1/admin/heartbeats`                      | Make one (`201`)                                                     |
-| `PATCH`  | `/api/v1/admin/heartbeats/{id}`                 | Change the fields sent                                               |
-| `POST`   | `/api/v1/admin/heartbeats/{id}/replace-address` | A new address; the old one is refused at once                        |
+| Method   | Path                                            | Does                                                                                                                     |
+| -------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET`    | `/api/v1/admin/heartbeats`                      | One page, by name; filters `tag`, `search`, `status`, `enabled_only`                                                     |
+| `GET`    | `/api/v1/admin/heartbeats/{id}`                 | One, with its health, `last_call_at` and `due_at`                                                                        |
+| `GET`    | `/api/v1/admin/heartbeats/{id}/calls`           | The calls its job made, the newest first, without their texts; filter `kind` (`start`, `success`, `fail`, `exit`, `log`) |
+| `GET`    | `/api/v1/admin/heartbeats/{id}/calls/{call_id}` | One call, with its text for an editor                                                                                    |
+| `GET`    | `/api/v1/admin/heartbeats/{id}/runs`            | The runs it said it started, the newest first: start, end, `run_seconds`, `state`, `overran_at`, `unusual`               |
+| `POST`   | `/api/v1/admin/heartbeats`                      | Make one (`201`)                                                                                                         |
+| `PATCH`  | `/api/v1/admin/heartbeats/{id}`                 | Change the fields sent                                                                                                   |
+| `POST`   | `/api/v1/admin/heartbeats/{id}/replace-address` | A new address; the old one is refused at once                                                                            |
+| `DELETE` | `/api/v1/admin/heartbeats/{id}`                 | Delete it and its results (`204`)                                                                                        |
 | `GET`    | `/api/v1/admin/heartbeats/{id}/export`          | Its settings as `POST` takes them, never its address                 |
 | `GET`    | `/api/v1/admin/heartbeats/schedule-preview`     | The next five times of a schedule that is not saved                  |
-| `DELETE` | `/api/v1/admin/heartbeats/{id}`                 | Delete it and its results (`204`)                                    |
 
 ```json
 {"display_name": "nightly_backup", "period_seconds": 86400, "grace_seconds": 3600}
@@ -340,6 +343,8 @@ curl -fsSG -H "Authorization: Bearer $TOKEN" https://luxswirl.example.com/api/v1
 ```
 
 `ping_path` in the answer is where on this server the job sends its `POST`; it is a credential, and `null` for a viewer. `last_output`, also `null` for a viewer, is the end of what the job sent as it last failed, while it is down for that. Two heartbeats never share a name (`409`). `depends_on_check_id` names a check of the job's host: a call missed while it was down [tells nobody](heartbeats.md#when-the-jobs-host-is-down); `null` clears it. A check that is not there, another heartbeat, or a chain of more than 8 is a `422`.
+
+`late` is true while its call is due and still within its grace; `latest_status` stays `up`. `max_run_seconds` limits one run (null for none), `tell_unusual_runs` makes one unlike the others a failure, and `must_contain` and `must_not_contain` are the keywords a good call's text is held to; see [Heartbeats](heartbeats.md#runs). `running_since` and `last_run_seconds` are of a job that calls `/start`. Of a call, `text`, `source_address` and `user_agent` are `null` for a viewer.
 
 ## Agents
 

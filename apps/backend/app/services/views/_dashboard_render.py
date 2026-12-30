@@ -85,7 +85,7 @@ def named_check(
 
 def judged_health(check: DashboardCheck) -> JudgedHealth:
     """A row's health, and whether it is degraded."""
-    return JudgedHealth(check.latest_status, slow=check.slow_ms is not None)
+    return JudgedHealth(check.latest_status, slow=check.degraded)
 
 
 def health_counts(judged: Iterable[JudgedHealth]) -> dict[str, int]:
@@ -105,7 +105,7 @@ def overall_health(up: int, down: int, *, slow: int = 0, left_out: bool = False)
 
     `unknown` when none has one, `operational` when none of them is down,
     `outage` when all of them are down, `degraded` in between. With none down and
-    some of those up slower than their own limit (`slow`) it is `slow`. One that
+    some of those up slower than their own limit, or late (`slow`), it is `slow`. One that
     leaves checks out (`left_out`) is `no_known_issues`, never `operational`.
     """
     if up + down == 0:
@@ -457,7 +457,7 @@ class DashboardRender:
             else:
                 judged[check_id] = JudgedHealth(
                     CheckHealthStatus.UP if result.success else CheckHealthStatus.DOWN,
-                    slow=result.slow_ms is not None,
+                    slow=result.slow_ms is not None or result.late,
                 )
         known = judged | {check.id: judged_health(check) for check in rows.values()}
 

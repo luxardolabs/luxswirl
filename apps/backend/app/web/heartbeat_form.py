@@ -38,6 +38,12 @@ class HeartbeatFields:
     description: Annotated[str, Form()] = ""
     enabled: Annotated[bool, Form()] = False
     depends_on_check_id: Annotated[UUID | None, Form()] = None
+    max_run: Annotated[int | None, Form(ge=1, le=100_000)] = None
+    max_run_unit: Annotated[str, Form()] = "hours"
+    tell_unusual_runs: Annotated[bool, Form()] = False
+    # One keyword a line.
+    must_contain: Annotated[str, Form()] = ""
+    must_not_contain: Annotated[str, Form()] = ""
 
     def as_dict(self) -> dict[str, Any]:
         """The mapping the view service takes."""

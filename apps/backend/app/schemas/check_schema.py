@@ -842,14 +842,21 @@ class DashboardCheck:
     uptime_7d: float | None = None
     uptime_30d: float | None = None
     uptime_90d: float | None = None
+    # A heartbeat that is up, whose call is due and still within its grace.
+    late: bool = False
     last_failure_at: datetime | None = None
     minute_bars: list[dict[str, Any]] = field(default_factory=list)
     sparkline_path: str = ""
 
     @property
+    def degraded(self) -> bool:
+        """Whether it is up and drawn as degraded: over its own limit, or late."""
+        return self.slow_ms is not None or self.late
+
+    @property
     def shown_status(self) -> str:
         """The word its status pip says: its health, or that it is up and degraded."""
-        return "degraded" if self.slow_ms is not None else self.latest_status
+        return "degraded" if self.degraded else self.latest_status
 
 
 @dataclass(frozen=True)

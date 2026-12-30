@@ -88,6 +88,14 @@ def deadline(heartbeat: Heartbeat, after: datetime) -> datetime:
     return next_due(heartbeat, after) + timedelta(seconds=heartbeat.grace_seconds)
 
 
+def after_a_miss(heartbeat: Heartbeat, now: datetime) -> datetime:
+    """When the call after one missed by `now` is missed in its turn: a period on, or,
+    by a schedule, each time of it once, however long its grace is."""
+    if heartbeat.schedule is None:
+        return next_due(heartbeat, now)
+    return deadline(heartbeat, now - timedelta(seconds=heartbeat.grace_seconds))
+
+
 async def wait_afresh(
     db: AsyncSession, check_ids: Sequence[UUID], now: datetime
 ) -> None:

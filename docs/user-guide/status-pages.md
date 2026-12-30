@@ -63,14 +63,14 @@ At `/status/{slug}` the page shows an **overall status hero**, then ungrouped ch
 
 **Overall status** is computed from each check's current result. A check with no current result (none yet, disabled, or gone silent) is unknown: it is left out of the verdict and the percentage, since nothing says it is failing. A check several agents run is failing while any of them fails, and a check shown in more than one place on the page counts once.
 
-| Indicator                         | Condition                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------- |
-| 🟢 **All Systems Operational**    | No check with a current result is failing                                        |
-| ⚪ **No Known Issues**            | The same, but some checks are not shown                                          |
-| 🟠 **Degraded Performance**       | None failing, at least one slower than its own [limit](checks.md#latency-limits) |
-| 🟡 **Partial Service Disruption** | Some checks failing, at least one passing                                        |
-| 🔴 **Service Outage**             | Every check with a current result is failing                                     |
-| ⚪ **Status Unknown**             | No check on the page has a current result                                        |
+| Indicator                         | Condition                                                                                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🟢 **All Systems Operational**    | No check with a current result is failing                                                                                                    |
+| ⚪ **No Known Issues**            | The same, but some checks are not shown                                                                                                      |
+| 🟠 **Degraded Performance**       | None failing, at least one slower than its own [limit](checks.md#latency-limits), or a [heartbeat](heartbeats.md#what-it-shows) that is late |
+| 🟡 **Partial Service Disruption** | Some checks failing, at least one passing                                                                                                    |
+| 🔴 **Service Outage**             | Every check with a current result is failing                                                                                                 |
+| ⚪ **Status Unknown**             | No check on the page has a current result                                                                                                    |
 
 An outage is called only when nothing on the page is serving: while any check passes, the page reports a partial disruption and how many services are affected, whatever their share. The percentage beside it is the share of checks with a current result that are passing. A page that leaves checks out (past a [page limit](#page-limits)) says so beside its verdict and is never All Systems Operational; the checks a dynamic group matches past its limit still count in the figures, up to 5,000 of them a page. Each group's header follows the same rules (All Operational, No Known Issues, N Issues, All Down, No Data, or Not Shown for a dynamic group past the page's limit) and names its checks with no recent result. **Each check** displays its name, type, current status (Up/Down/Unknown), most-recent latency (color-coded: green \<100ms, yellow 100–500ms, red >500ms), and 24h uptime % (green ≥99%, yellow 95–99%, red \<95%; "No data" when the check has no results in the last 24 hours; never shown as 100% when a run failed). A bar of its timeline is red when any run in it failed; a run stamped slightly ahead by its agent's clock is in the current bar, and an agent whose clock runs slow has its runs drawn when they ran by the server's clock. **Groups** show a header with check count and a collapse/expand toggle; a collapsed group shows only its header. A group is drawn open unless its `collapsed` is set (by the [admin API](admin-api.md#status-pages) or MCP), and one a visitor opens or closes stays so through the refresh.
 

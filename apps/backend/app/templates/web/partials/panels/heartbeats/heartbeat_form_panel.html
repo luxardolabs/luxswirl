@@ -16,6 +16,8 @@
 
         {% with span = form.spans[1] %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
 
+        {% include 'partials/panels/heartbeats/heartbeat_run_fields.html' %}
+
         <div>
             <label class="label" for="heartbeat-tags">Tags</label>
             {{ input(name='tags', id='heartbeat-tags', placeholder='backup, production', value=form.tags) }}

@@ -471,6 +471,23 @@ class HeartbeatCallKind(StrEnum):
     LOG = "log"
 
 
+class HeartbeatRunState(StrEnum):
+    """One run of a heartbeat's job that said when it started."""
+
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    # Its end was never heard: another began, or the heartbeat was enabled again.
+    LOST = "lost"
+
+
+class UnusualRun(StrEnum):
+    """How a run is unlike the others, by the time it took."""
+
+    LONGER = "longer"
+    SHORTER = "shorter"
+
+
 class PlatformProblemKind(StrEnum):
     """What can be wrong with LuxSwirl itself, in the order it is told."""
 

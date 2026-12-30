@@ -48,6 +48,7 @@
                     fill="transparent"
                     class="latency-chart-hover-zone"
                     data-latency="{{ point.latency }}"
+                    {% if point.shown %}data-shown="{{ point.shown }}"{% endif %}
                     data-timestamp="{{ point.timestamp }}"
                     data-success="{{ 'true' if point.success else 'false' }}"
                     data-point-x="{{ point.x }}"
@@ -85,9 +86,9 @@
         <text x="790" y="{{ chart_data.labels.y_axis.middle.y }}" text-anchor="end" fill="rgba(148, 163, 184, 0.6)" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.middle.text }}</text>
 
         {# Beautiful X-axis time labels - bottom, show first, middle, last #}
-        <text x="{{ chart_data.labels.x_axis.start.x }}" y="195" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.start.time | format_datetime('%I:%M%p') }}</text>
-        <text x="{{ chart_data.labels.x_axis.middle.x }}" y="195" text-anchor="middle" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.middle.time | format_datetime('%I:%M%p') }}</text>
-        <text x="{{ chart_data.labels.x_axis.end.x }}" y="195" text-anchor="end" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.end.time | format_datetime('%I:%M%p') }}</text>
+        <text x="{{ chart_data.labels.x_axis.start.x }}" y="195" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.start.time | format_datetime(chart_data.time_format) }}</text>
+        <text x="{{ chart_data.labels.x_axis.middle.x }}" y="195" text-anchor="middle" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.middle.time | format_datetime(chart_data.time_format) }}</text>
+        <text x="{{ chart_data.labels.x_axis.end.x }}" y="195" text-anchor="end" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.end.time | format_datetime(chart_data.time_format) }}</text>
 
         {# Beautiful floating tooltip (hidden by default, positioned by JS) #}
         <g id="latency-tooltip" class="latency-tooltip">

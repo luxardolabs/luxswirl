@@ -45,7 +45,11 @@ from app.core.exceptions import (
     CheckNameTakenException,
 )
 from app.crud._advisory_locks import hold_each
-from app.crud._check_health import current_result, health_condition
+from app.crud._check_health import (
+    current_result,
+    degraded_condition,
+    health_condition,
+)
 from app.crud._check_search import ids_matching_search
 from app.crud._request_wait import refused_past_request_wait, within_request_wait
 from app.models.agent_model import Agent
@@ -110,6 +114,8 @@ class SeriesName(NamedTuple):
     owner: str | None = None
     last_success: bool | None = None
     last_result_at: datetime | None = None
+    # How long its last run took, for a job that says when it starts.
+    last_run_seconds: float | None = None
     # Whether a latency degrades it.
     has_limit: bool = False
 
@@ -808,7 +814,7 @@ class CheckCRUD:
         if status is not None:
             clauses.append(health_condition(current, status))
         if degraded:
-            clauses.append(current.c.slow_ms.is_not(None))
+            clauses.append(degraded_condition(current))
         total = (
             await db.execute(
                 select(func.count(Check.id)).outerjoin(current, true()).where(*clauses)
@@ -1193,6 +1199,7 @@ class CheckCRUD:
                 Agent.agent_name,
                 Heartbeat.last_success,
                 Heartbeat.last_result_at,
+                Heartbeat.last_run_seconds,
                 Check.latency_warn_ms,
             )
             .outerjoin(
@@ -1212,9 +1219,10 @@ class CheckCRUD:
                 owner,
                 last_success,
                 last_result_at,
+                last_run_seconds,
                 has_limit=limit is not None,
             )
-            for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at, limit in result
+            for check_id, name, kind, mode, agent_id, owner, last_success, last_result_at, last_run_seconds, limit in result
         ]
 
     @staticmethod

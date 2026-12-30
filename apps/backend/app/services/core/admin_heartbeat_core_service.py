@@ -13,9 +13,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNotFoundException
 from app.core.route_urls import route_path
+from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.check_model import Check
-from app.models.enum_model import CheckHealthStatus, CheckType, UserRole
+from app.models.enum_model import (
+    CheckHealthStatus,
+    CheckType,
+    HeartbeatCallKind,
+    UserRole,
+)
+from app.schemas.heartbeat_activity_schema import (
+    HeartbeatCallDetail,
+    HeartbeatCallPage,
+    HeartbeatRunPage,
+)
 from app.schemas.heartbeat_schema import (
     HeartbeatCreate,
     HeartbeatPage,
@@ -29,6 +40,9 @@ from app.schemas.pagination_schema import build_pagination
 from app.services.core._heartbeat_due import next_times, require_schedule
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.heartbeat_activity_core_service import (
+    HeartbeatActivityCoreService,
+)
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.shared.credential_mask import mask_credentials
 
@@ -48,7 +62,15 @@ class AdminHeartbeatCoreService:
         day = await CheckResultCoreService.get_24h_stats_batch(db, ids)
         viewer = role == UserRole.VIEWER
         said = {} if viewer else await HeartbeatCRUD.last_outputs(db, ids)
+        going_on = await HeartbeatActivityCRUD.newest_going_on(db, ids)
         now = utc_now()
+
+        def rules(keywords: list[str] | None) -> list[str]:
+            return [
+                (mask_credentials(word) or "") if viewer else word
+                for word in keywords or []
+            ]
+
         served = []
         for check, success in rows:
             beat = beats.get(check.id)
@@ -88,6 +110,15 @@ class AdminHeartbeatCoreService:
                         if success
                         else CheckHealthStatus.DOWN
                     ),
+                    late=check.enabled and success is True and beat.is_late(now),
+                    max_run_seconds=beat.max_run_seconds,
+                    tell_unusual_runs=beat.tell_unusual_runs,
+                    must_contain=rules(beat.must_contain),
+                    must_not_contain=rules(beat.must_not_contain),
+                    running_since=(
+                        going_on[check.id].started_at if check.id in going_on else None
+                    ),
+                    last_run_seconds=beat.last_run_seconds,
                     success_rate_24h=(
                         stats.successful / stats.total * 100
                         if stats and stats.total
@@ -179,6 +210,45 @@ class AdminHeartbeatCoreService:
         return HeartbeatSchedulePreview(
             next_times=require_schedule(schedule, now).times(now)
         )
+
+    @staticmethod
+    async def list_calls(
+        db: AsyncSession,
+        role: UserRole,
+        check_id: UUID,
+        *,
+        page: int,
+        per_page: int,
+        kind: HeartbeatCallKind | None = None,
+    ) -> HeartbeatCallPage:
+        """One page of its calls (raises CheckNotFoundException)."""
+        await AdminHeartbeatCoreService._require(db, check_id)
+        return await HeartbeatActivityCoreService.list_calls(
+            db, role, check_id, page=page, per_page=per_page, kind=kind
+        )
+
+    @staticmethod
+    async def get_call(
+        db: AsyncSession, role: UserRole, check_id: UUID, call_id: UUID
+    ) -> HeartbeatCallDetail:
+        """One of its calls, with its text for an editor (raises NotFoundException)."""
+        await AdminHeartbeatCoreService._require(db, check_id)
+        return await HeartbeatActivityCoreService.get_call(db, role, check_id, call_id)
+
+    @staticmethod
+    async def list_runs(
+        db: AsyncSession, check_id: UUID, *, page: int, per_page: int
+    ) -> HeartbeatRunPage:
+        """One page of its runs (raises CheckNotFoundException)."""
+        await AdminHeartbeatCoreService._require(db, check_id)
+        return await HeartbeatActivityCoreService.list_runs(
+            db, check_id, page=page, per_page=per_page
+        )
+
+    @staticmethod
+    async def _require(db: AsyncSession, check_id: UUID) -> None:
+        if await HeartbeatCRUD.get(db, check_id) is None:
+            raise CheckNotFoundException("heartbeats", str(check_id))
 
     @staticmethod
     async def create_heartbeat(

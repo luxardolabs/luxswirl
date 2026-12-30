@@ -42,7 +42,9 @@ from app.models.enum_model import (
     SettingCategory,
     UserRole,
 )
+from app.models.heartbeat_call_model import HeartbeatCallRow
 from app.models.heartbeat_model import Heartbeat
+from app.models.heartbeat_run_model import HeartbeatRun
 from app.models.job_model import Job
 from app.models.latest_pass_artifact_model import LatestPassArtifact
 from app.models.maintenance_job_model import MaintenanceJob
@@ -79,6 +81,8 @@ __all__ = [
     "CheckResult",
     "CheckRun",
     "Heartbeat",
+    "HeartbeatCallRow",
+    "HeartbeatRun",
     "AgentMetric",
     "AgentRun",
     "StatusPage",

@@ -89,6 +89,14 @@ check_latency_seconds = Gauge(
     registry=registry,
 )
 
+heartbeat_run_seconds = Gauge(
+    "luxswirl_heartbeat_run_seconds",
+    "How long the last run of a heartbeat's job took, for a job that says when it "
+    "starts",
+    ["agent", "check", "type", "target"],
+    registry=registry,
+)
+
 check_degraded = Gauge(
     "luxswirl_check_degraded",
     "Whether the check passed slower than its own latency_warn_ms (1) or not (0); "
@@ -654,14 +662,17 @@ class MetricsCollectorCoreService:
         if row.last_success is None or row.last_result_at is None:
             if series is not None and written.get(key) is series:
                 _drop_check_series(key)
-        elif series is None or series.at is None or series.at < row.last_result_at:
-            MetricsCollectorCoreService._export_run(
+            return
+        labels = (row.owner, row.name, row.type, target_origin(HEARTBEAT_TARGET))
+        if series is None or series.at is None or series.at < row.last_result_at:
+            series = MetricsCollectorCoreService._export_run(
                 key,
-                (row.owner, row.name, row.type, target_origin(HEARTBEAT_TARGET)),
+                labels,
                 success=row.last_success,
                 latency_ms=None,
                 at=row.last_result_at,
             )
+        series.export(heartbeat_run_seconds, labels, row.last_run_seconds)
 
     @staticmethod
     def update_agent_status(agent: Agent) -> None:

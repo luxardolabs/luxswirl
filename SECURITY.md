@@ -101,7 +101,7 @@ Public status pages take no custom CSS. A page's stored `config` is never writte
 
 - ⚠️ A failed HTTP or JSON check can keep the first 4 KB of the answer, switched on per check by an editor and off by default. It is stored unencrypted for as long as raw results are, and read by editors and admins, never viewers
 
-- ⚠️ The last 4 KB a heartbeat's job sends with a failure are stored too, unencrypted, for the same time, and go out with its alert. Credentials of the forms LuxSwirl knows are masked first; editors and admins read it, never viewers
+- ⚠️ The last 4 KB a heartbeat's job sends with a call are stored too, unencrypted: a failure's for the same time, going out with its alert, and every call's until newer ones have taken its place (1,000 calls and 1 MiB of text for each heartbeat), beside the address it came from. Credentials of the forms LuxSwirl knows are masked first; editors and admins read it, never viewers
 
 - ⚠️ An agent's emergency webhook ([Emergency Alerts](docs/user-guide/emergency-alerts.md)): its address and signing secret come from the agent container's environment, are taken out of it as the agent starts, so no process it starts holds them, and are in no report or log line. The container's configuration still holds them, as it does the registration key, and a synthetic script written to read that could: script validation refuses the plain ways, and is hardening rather than a barrier (§1)
 

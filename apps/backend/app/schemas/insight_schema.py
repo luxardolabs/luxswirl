@@ -176,6 +176,13 @@ class DegradedCheck(BaseModel):
     latency_warn_ms: int = Field(description="The limit it is over")
 
 
+class LateHeartbeat(BaseModel):
+    """A heartbeat that is up, whose call is due and still within its grace."""
+
+    check_id: UUID
+    check_name: str
+
+
 class SilentCheck(BaseModel):
     """An enabled check with no current result."""
 
@@ -209,6 +216,11 @@ class FleetHealth(BaseModel):
     slow: list[SlowCheck]
     degraded: list[DegradedCheck] = Field(
         default_factory=list, description="Up, and over their own latency_warn_ms"
+    )
+    late: list[LateHeartbeat] = Field(
+        default_factory=list,
+        description="Heartbeats that are up, whose call is due and still within its "
+        "grace; `checks_degraded` counts them too",
     )
     silent: list[SilentCheck]
     agents: list[AgentInTrouble]

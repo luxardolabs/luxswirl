@@ -2,11 +2,22 @@
 Heartbeat model - what a heartbeat check has beside its check.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Uuid
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    false,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -91,5 +102,43 @@ class Heartbeat(TimestampMixin, Base):
         comment="When its last result was stored",
     )
 
+    max_run_seconds: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="How long one run may take before the check is down (NULL = no limit)",
+    )
+
+    tell_unusual_runs: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+        comment="Whether a run much longer or shorter than the others is a failure",
+    )
+
+    must_contain: Mapped[list[str] | None] = mapped_column(
+        ARRAY(Text),
+        nullable=True,
+        comment="What the text of a good call must have, each of them",
+    )
+
+    must_not_contain: Mapped[list[str] | None] = mapped_column(
+        ARRAY(Text),
+        nullable=True,
+        comment="What the text of a good call must not have, any of them",
+    )
+
+    last_run_seconds: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+        comment="How long the last run took that said when it started",
+    )
+
     # Whoever holds a heartbeat has read its check: this finds it in the session.
     check: Mapped[Check] = relationship()
+
+    def is_late(self, now: datetime) -> bool:
+        """Whether, up so far, its call is due and still within its grace: the rule
+        `current_result()` reads in SQL."""
+        due = self.due_at - timedelta(seconds=self.grace_seconds)
+        return self.last_success is True and due < now

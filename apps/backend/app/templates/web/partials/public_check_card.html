@@ -2,7 +2,7 @@
 
 <!-- Super Compact Card with sparkle ✨ -->
 <div class="status-card animate-fade-in w-64 flex-shrink-0 rounded-lg border transition-all duration-300 p-3 group
-    {% if check.slow_ms is not none %}
+    {% if check.degraded %}
         bg-gradient-to-br from-dark-bg-secondary to-amber-950/20 border-amber-600/30 hover:border-amber-500/60 hover:shadow-lg hover:shadow-amber-500/20 hover:scale-110 hover:z-50
     {% elif check.latest_success %}
         bg-gradient-to-br from-dark-bg-secondary to-green-950/20 border-green-600/30 hover:border-green-500/60 hover:shadow-lg hover:shadow-green-500/20 hover:scale-110 hover:z-50
@@ -58,7 +58,7 @@
             {% endif %}
             <!-- Status dot with pulse -->
             <div class="flex-shrink-0 relative">
-                {% if check.slow_ms is not none %}
+                {% if check.degraded %}
                 <div class="w-2 h-2 bg-amber-500 rounded-full"></div>
                 <div class="absolute inset-0 w-2 h-2 bg-amber-500 rounded-full animate-ping opacity-75"></div>
                 {% elif check.latest_success %}
@@ -78,8 +78,8 @@
     <div class="text-sm font-medium text-dark-text-primary truncate mb-3 group-hover:text-white transition-colors duration-200">
         {{ check.display_name }}
     </div>
-    {% if check.slow_ms is not none %}
-    <p class="text-xs font-medium text-amber-300 -mt-2 mb-2">Degraded: {{ '{:,}'.format(check.slow_ms|round(0, 'ceil')|int) }} ms</p>
+    {% if check.degraded %}
+    <p class="text-xs font-medium text-amber-300 -mt-2 mb-2">{% if check.late %}Late{% else %}Degraded: {{ '{:,}'.format(check.slow_ms|round(0, 'ceil')|int) }} ms{% endif %}</p>
     {% endif %}
 
     <!-- 30-Minute Bar with 3D effect -->
@@ -110,7 +110,7 @@
             <!-- Define gradient for the line (vertical: light at bottom, dark at top) -->
             <defs>
                 <linearGradient id="sparkline-gradient-{{ check.id }}" x1="0%" y1="100%" x2="0%" y2="0%">
-                    {% if check.slow_ms is not none %}
+                    {% if check.degraded %}
                     <stop offset="0%" stop-color="rgb(252,211,77)" stop-opacity="0.6" />
                     <stop offset="100%" stop-color="rgb(245,158,11)" stop-opacity="1" />
                     {% elif check.latest_success %}

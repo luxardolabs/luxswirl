@@ -1,0 +1,33 @@
+{# What a heartbeat's runs and calls are held to. `form.of_calls`: the view service's dict. #}
+{% set held = form.of_calls %}
+<div class="grid grid-cols-2 gap-4">
+    <div>
+        <label class="label" for="max_run">One run may take</label>
+        <div class="flex gap-2">
+            {{ input(name='max_run', id='max_run', type='number', min=1, placeholder='No limit', value=held.max_run, class='input flex-1') }}
+            {% call select(name='max_run_unit', id='max_run_unit', class='input w-28', attrs={'aria-label': 'One run may take unit'}) %}
+                {% for unit in form.units %}
+                <option value="{{ unit }}" {% if unit == held.max_run_unit %}selected{% endif %}>{{ unit }}</option>
+                {% endfor %}
+            {% endcall %}
+        </div>
+        <p class="text-xs text-dark-text-muted mt-1">Past it the check is down. For a job that calls /start</p>
+    </div>
+    <div>
+        <div class="flex items-center gap-2 mt-7">
+            {{ checkbox(name='tell_unusual_runs', id='tell_unusual_runs', checked=held.tell_unusual_runs, class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
+            <label class="text-sm font-medium text-dark-text-primary" for="tell_unusual_runs">Unusual runs are failures</label>
+        </div>
+        <p class="text-xs text-dark-text-muted mt-1">One that takes over twice as long as the last ones did, or under half</p>
+    </div>
+    <div>
+        <label class="label" for="must_contain">Its text must have</label>
+        {{ textarea(name='must_contain', id='must_contain', rows='2', class='input', value=held.must_contain) }}
+        <p class="text-xs text-dark-text-muted mt-1">One keyword a line, each of them. A good call without it is a failure</p>
+    </div>
+    <div>
+        <label class="label" for="must_not_contain">Its text must not have</label>
+        {{ textarea(name='must_not_contain', id='must_not_contain', rows='2', class='input', value=held.must_not_contain) }}
+        <p class="text-xs text-dark-text-muted mt-1">One keyword a line, any of them</p>
+    </div>
+</div>

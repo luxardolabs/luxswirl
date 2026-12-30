@@ -140,6 +140,10 @@
             <span class="px-2 py-1 text-xs font-medium rounded-md bg-amber-600/20 text-amber-300 border border-amber-600/30" title="{{ row.slow_display }}, over its {{ row.latency_warn_ms }} ms limit">
                 Degraded
             </span>
+            {% elif row.status_class == 'late' %}
+            <span class="px-2 py-1 text-xs font-medium rounded-md bg-amber-600/20 text-amber-300 border border-amber-600/30" title="Its call is due, and still within its grace">
+                Late
+            </span>
             {% elif row.status_class == 'error' %}
             <span class="px-2 py-1 text-xs font-medium rounded-md bg-red-600/20 text-red-400 border border-red-600/30">
                 Down

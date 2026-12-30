@@ -167,7 +167,7 @@ TOOLS: list[Tool] = [
         description=(
             "What needs a look now, in one call: the checks that are down, flapping (3 "
             "or more outages in 6 hours), answering slower than usual (twice the past "
-            "week's mean) or silent, and the agents that are offline, unapproved, on "
+            "week's mean) or silent, the heartbeats whose call is late, and the agents that are offline, unapproved, on "
             "another version than the server, off the clock or losing reports. "
             "platform_problems is what is wrong with LuxSwirl itself, a notification "
             "provider that fails among it. healthy is true when there is none. Start "

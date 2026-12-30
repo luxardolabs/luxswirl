@@ -25,6 +25,7 @@ from app.notifications.providers.base import NotificationContext
 from app.notifications.providers.email import EmailNotificationProvider
 from app.notifications.providers.homeassistant import HomeAssistantNotificationProvider
 from app.notifications.providers.webhook import WebhookNotificationProvider
+from app.services.core import heartbeat_core_service
 from app.services.core.notification_core_service import check_notification
 from fixtures.alert_scene import Wire, open_wire
 from fixtures.envelope import api_body
@@ -341,23 +342,26 @@ async def test_a_flood_costs_no_masking(
 ) -> None:
     """What is not to be stored is not masked, on the event loop, first."""
     check_id, token = await make_heartbeat(db)
-    monkeypatch.setattr(ping_router, "may_keep_ping_output", lambda _: False)
+    monkeypatch.setattr(heartbeat_core_service, "may_keep_ping_output", lambda _: False)
     monkeypatch.setattr(LastBytes, "text", lambda _: pytest.fail("masked"))
     async with web_client_as(db, "viewer") as client:
         await _fail(client, token, b"why")
     assert await _kept(db, check_id) == [(False, None)]
 
 
-async def test_the_panel_shows_it_once_and_as_the_jobs_own(db: AsyncSession) -> None:
-    """The card of a failed answer kept (an http check's) reads the same column."""
+async def test_the_panel_shows_it_as_the_jobs_own(db: AsyncSession) -> None:
+    """While it is down for that, and in the list of its calls from then on. The card of a failed answer kept (an http check's) reads the same column."""
     check_id, token = await make_heartbeat(db)
     async with web_client_as(db, "editor") as client:
         await _fail(client, token, b"the disk is full")
         panel = (await client.get(f"/check/{check_id}")).text
-        assert panel.count("the disk is full") == 1
+        assert panel.count("the disk is full") == 2
+        assert "The end of what the job sent" in panel
         assert "Last Failed Answer" not in panel
         await client.post(f"/api/v1/ping/{token}")
-        assert "the disk is full" not in (await client.get(f"/check/{check_id}")).text
+        panel = (await client.get(f"/check/{check_id}")).text
+        assert panel.count("the disk is full") == 1
+        assert "The end of what the job sent" not in panel
 
 
 async def test_a_kept_answer_goes_out_with_no_alert(db: AsyncSession) -> None:

@@ -10,6 +10,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 
+from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD, within_its_run
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.heartbeat_model import Heartbeat
@@ -117,7 +118,8 @@ class HeartbeatCRUD:
     async def overdue(
         db: AsyncSession, now: datetime, *, started_at: datetime
     ) -> list[UUID]:
-        """The enabled heartbeats whose deadline has passed, the longest first. None is
+        """The enabled heartbeats whose deadline has passed, the longest first, but for
+        one in a run that is still within the limit for one run. None is
         missed before its whole grace has passed since `started_at`: while the
         server was down no call could reach it."""
         excused = started_at + func.make_interval(
@@ -126,7 +128,12 @@ class HeartbeatCRUD:
         result = await db.execute(
             select(Heartbeat.check_id)
             .join(Check, Check.id == Heartbeat.check_id)
-            .where(Heartbeat.due_at < now, excused < now, Check.enabled.is_(True))
+            .where(
+                Heartbeat.due_at < now,
+                excused < now,
+                Check.enabled.is_(True),
+                ~within_its_run(now),
+            )
             .order_by(Heartbeat.due_at)
             .limit(MAX_OVERDUE)
         )
@@ -185,6 +192,7 @@ class HeartbeatCRUD:
         nothing of now. Their checks are held already, as a delete holds them."""
         if not check_ids:
             return
+        await HeartbeatActivityCRUD.lose_of_disabled(db, check_ids)
         await db.execute(
             update(Heartbeat)
             .where(

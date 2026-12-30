@@ -147,7 +147,7 @@ async def test_the_minute_job_stores_a_missed_call(
 
     counts = await SchedulerCoreService().job_functions["check_heartbeats"]()
 
-    assert counts == {"missed": 1, "failed": 0}
+    assert counts == {"missed": 1, "overran": 0, "failed": 0}
     assert await _outcomes(db, check_id) == [False]
 
 

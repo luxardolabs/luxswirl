@@ -47,6 +47,7 @@ from app.core.history_window import MAX_POINTS, bucket_width
 from app.crud._check_health import (
     agent_reporting,
     current_result,
+    degraded_condition,
     health_condition,
     silent_after_seconds,
 )
@@ -721,7 +722,8 @@ class CheckResultCRUD:
         at: datetime | None = None,
     ) -> dict[UUID, AggregateRow]:
         """Each check's current result (`current_result()`), as of `at` (now by
-        default): success, latency_ms, timestamp, slow_ms. A check with none is left out:
+        default): success, latency_ms, timestamp, slow_ms,
+        late. A check with none is left out:
         it is silent."""
         if not check_ids:
             return {}
@@ -733,6 +735,7 @@ class CheckResultCRUD:
                 current.c.latency_ms,
                 current.c.timestamp,
                 current.c.slow_ms,
+                current.c.late,
             )
             .select_from(Check)
             .join(current, true())
@@ -805,9 +808,7 @@ class CheckResultCRUD:
                 select(
                     func.count().filter(current.c.success.is_(True)).label("up"),
                     func.count().filter(current.c.success.is_(False)).label("down"),
-                    func.count()
-                    .filter(current.c.slow_ms.is_not(None))
-                    .label("degraded"),
+                    func.count().filter(degraded_condition(current)).label("degraded"),
                 )
                 .select_from(Check)
                 .join(Agent, Check.agent_id == Agent.id)

@@ -72,6 +72,7 @@ class StatusRow:
         maintenance: CheckMaintenance | None = None,
         slow_ms: float | None = None,
         latency_warn_ms: int | None = None,
+        late: bool = False,
     ):
         self.check_id = check_id
         # Carried so the dashboard can name the agent without a second
@@ -99,6 +100,8 @@ class StatusRow:
         # The latency that degrades a check that is up, and the limit it is over.
         self.slow_ms = slow_ms
         self.latency_warn_ms = latency_warn_ms
+        # A heartbeat that is up, whose call is due and still within its grace.
+        self.late = late
         # Set by attach_row_urls() when these rows are headed for a template.
         # Rows built purely for status lookup (DashboardRender) never render, so
         # they legitimately have no URL — hence the loud property below rather
@@ -125,6 +128,8 @@ class StatusRow:
         """Get CSS class for status badge."""
         if self.success is None:
             return "unknown"
+        if self.late:
+            return "late"
         if self.slow_ms is not None:
             return "degraded"
         return "success" if self.success else "error"
@@ -142,6 +147,8 @@ class StatusRow:
         """Get human-readable status text."""
         if self.success is None:
             return "No data"
+        if self.late:
+            return "Late"
         if self.slow_ms is not None:
             return "Degraded"
         return "Up" if self.success else "Down"
@@ -200,6 +207,7 @@ class StatusRow:
             latency_ms=self.latency_ms,
             slow_ms=self.slow_ms,
             latency_warn_ms=self.latency_warn_ms,
+            late=self.late,
             uptime_24h=self.uptime_24h,
         )
 
@@ -415,6 +423,7 @@ class StatusViewService:
                 maintenance=maintenance.get(check.id),
                 slow_ms=current.slow_ms if current else None,
                 latency_warn_ms=check.latency_warn_ms,
+                late=bool(current and current.late),
             )
 
             status_rows.append(status_row)

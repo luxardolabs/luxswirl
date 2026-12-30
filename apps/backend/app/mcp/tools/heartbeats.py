@@ -46,7 +46,11 @@ _WHEN_IT_RUNS = (
 _HOW_TO_CALL = (
     "`ping_path` is where the job sends its POST on this server, after the server's "
     'own address: `curl -fsS -X POST "https://<server><ping_path>"`, and '
-    "`<ping_path>/fail` when the job failed. It is a credential, and a GET does nothing."
+    "`<ping_path>/fail` when the job failed. The other calls a job can make: "
+    "`<ping_path>/start` as it begins, so its run time is known and a run that hangs "
+    "is told of (`max_run_seconds`); `<ping_path>/$?`, its exit status, in place of "
+    "the first two; `<ping_path>/log` for a note. `?rid=<uuid>` on a start and its "
+    "end keeps runs that overlap apart. What is sent as the body is kept. It is a credential, and a GET does nothing."
 )
 _CHECK_ID = {
     "check_id": {
@@ -64,7 +68,7 @@ TOOLS: list[Tool] = [
         name="list_heartbeats",
         description=(
             f"One page of heartbeats, by name, each with its health, its last call and "
-            f"when the next is missed. list_checks leaves them out. {_WHAT_IT_IS}"
+            f"when the next is missed; `late` is up, due and within its grace. list_checks leaves them out. {_WHAT_IT_IS}"
         ),
         inputSchema={
             "type": "object",
@@ -101,10 +105,10 @@ TOOLS: list[Tool] = [
         name="update_heartbeat",
         description=(
             "Change a heartbeat: only the fields in `changes`. Its address stays. A new "
-            "period, schedule or grace never brings it down by itself. A period ends a "
-            f"schedule, and a schedule a period. {_WHEN_IT_RUNS} `depends_on_check_id` "
-            "names the check it depends on, null for none; no check depends on a "
-            "heartbeat."
+            "period, schedule, grace or run limit never brings it down by itself. A period "
+            f"ends a schedule, and a schedule a period. {_WHEN_IT_RUNS} "
+            "`depends_on_check_id` names the check it depends on, null for none; no check "
+            "depends on a heartbeat."
         ),
         inputSchema=changes_schema(_CHECK_ID, HeartbeatUpdate),
     ),

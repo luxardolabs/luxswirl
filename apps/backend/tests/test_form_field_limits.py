@@ -22,6 +22,7 @@ from app.schemas.alert_trigger_config_schema import (
 )
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_schema import BulkCheckCreateRequest, CheckUpdate
+from app.schemas.heartbeat_schema import HeartbeatUpdate
 from app.schemas.job_schema import JobCreate
 from app.schemas.maintenance_window_schema import MaintenanceWindowCreate
 from app.schemas.notification_provider_schema import NotificationProviderUpdate
@@ -91,6 +92,8 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
         "rate_limit_window_minutes",
     ),
     "interval_minutes": (OutsideWatchUpdate, "interval_minutes"),
+    # Typed in minutes at the least, and 1 minute is what the server takes.
+    "max_run": (HeartbeatUpdate, "max_run_seconds"),
     "bulk_item_name": (BulkCheckCreateRequest, "display_name"),
 }
 _SCAN = "web/partials/job_create_form.html"

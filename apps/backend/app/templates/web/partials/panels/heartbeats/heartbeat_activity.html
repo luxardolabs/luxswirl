@@ -1,0 +1,50 @@
+{# What a heartbeat's job said: its runs, and its calls with their texts. #}
+{% set activity = heartbeat.activity %}
+{% if activity.runs %}
+<div class="card overflow-hidden">
+    <p class="px-4 py-3 text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Runs</p>
+    <div class="max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border">
+        {% call data_table([{'label': 'Started'}, {'label': 'Took'}, {'label': 'Ended'}, {'label': 'Note'}]) %}
+            {% for run in activity.runs %}
+            <tr>
+                <td class="text-sm text-dark-text-muted">{{ run.started_at | format_datetime(include_date=true) }}</td>
+                <td class="font-mono text-sm">{{ run.took }}</td>
+                <td class="text-sm {{ 'text-red-400' if run.failed else 'text-dark-text-secondary' }}">{{ run.ended }}</td>
+                <td class="text-sm text-dark-text-muted">{{ run.note or '-' }}</td>
+            </tr>
+            {% endfor %}
+        {% endcall %}
+    </div>
+</div>
+{% endif %}
+
+{% if activity.calls %}
+<div class="card overflow-hidden">
+    <p class="px-4 py-3 text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Calls</p>
+    {# It scrolls, so the keyboard reaches it. #}
+    <ul tabindex="0" aria-label="Calls" class="max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border divide-y divide-dark-border">
+        {% for call in activity.calls %}
+        <li class="px-4 py-2 space-y-1">
+            <div class="flex items-center justify-between gap-4 text-sm">
+                <span class="{{ 'text-red-400' if call.failure else 'text-dark-text-primary' }}">{{ call.said }}</span>
+                <span class="text-dark-text-muted">{{ call.at | format_datetime(include_date=true, seconds=true) }}</span>
+            </div>
+            {% if call.failure %}
+            <p class="text-xs text-dark-text-secondary">{{ call.failure }}</p>
+            {% endif %}
+            {% if call.came_from %}
+            <p class="text-xs text-dark-text-muted break-all">From {{ call.came_from }}</p>
+            {% endif %}
+            {% if call.text %}
+            <details>
+                <summary class="text-xs text-brand-400 cursor-pointer">What it sent</summary>
+                <pre class="mt-1 max-h-60 overflow-y-auto scrollbar-thin rounded-lg bg-dark-bg-primary p-3 text-xs font-mono whitespace-pre-wrap break-words text-dark-text-secondary">{{ call.text }}</pre>
+            </details>
+            {% elif call.no_longer_kept %}
+            <p class="text-xs text-dark-text-muted">What it sent is no longer kept</p>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}

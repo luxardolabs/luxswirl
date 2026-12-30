@@ -49,6 +49,11 @@ def _seconds(form: dict[str, Any], name: str) -> int:
     return int(form[name]) * unit
 
 
+def _lines(text: str) -> list[str] | None:
+    """The lines typed, blank ones aside; None for none."""
+    return [line.strip() for line in text.splitlines() if line.strip()] or None
+
+
 class HeartbeatsViewService:
     """Context and form handling for heartbeats."""
 
@@ -88,6 +93,7 @@ class HeartbeatsViewService:
                 **schedule_fields(beat),
                 "preview_url": request.url_for("heartbeats.schedule_preview").path,
             },
+            "of_calls": HeartbeatsViewService._of_calls(beat),
             "spans": [
                 {
                     "name": name,
@@ -98,6 +104,19 @@ class HeartbeatsViewService:
                 }
                 for name, label, seconds, text in fields
             ],
+        }
+
+    @staticmethod
+    def _of_calls(beat: HeartbeatResponse | None) -> dict[str, Any]:
+        """What the form shows of the settings of its calls and runs."""
+        limit = beat.max_run_seconds if beat else None
+        value, unit = _typed(limit) if limit else ("", "hours")
+        return {
+            "max_run": value,
+            "max_run_unit": unit,
+            "tell_unusual_runs": beat.tell_unusual_runs if beat else False,
+            "must_contain": "\n".join(beat.must_contain) if beat else "",
+            "must_not_contain": "\n".join(beat.must_not_contain) if beat else "",
         }
 
     @staticmethod
@@ -165,6 +184,10 @@ class HeartbeatsViewService:
             "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],
             "enabled": form["enabled"],
             "depends_on_check_id": form["depends_on_check_id"],
+            "max_run_seconds": _seconds(form, "max_run") if form["max_run"] else None,
+            "tell_unusual_runs": form["tell_unusual_runs"],
+            "must_contain": _lines(form["must_contain"]),
+            "must_not_contain": _lines(form["must_not_contain"]),
         }
 
     @staticmethod
@@ -197,8 +220,9 @@ class HeartbeatsViewService:
             current_user,
             beat,
             "Heartbeat created",
-            "Add the first command to the end of the job, so it runs only when the job "
-            "succeeds. The check stays unknown until its first call.",
+            "Add the second command to the end of the job, so it runs only when the job "
+            "succeeds; the others say more. The check stays unknown until the job first "
+            "ends.",
         )
 
     @staticmethod

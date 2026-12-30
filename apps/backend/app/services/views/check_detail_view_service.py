@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
+from app.core.heartbeat_words import span_text
 from app.core.latency_limits import minute_degraded, over_limit
 from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
@@ -33,13 +34,14 @@ from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
-from app.services.core.heartbeat_core_service import span_text
 from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.views._heartbeat_activity import heartbeat_activity
 from app.services.views._heartbeat_address import address_calls
 from app.services.views._heartbeat_schedule_form import schedule_text
+from app.services.views._line_chart import ChartPoint, line_chart
 
 # The certificate card's classes and label for each ssl_expiry_fields state. An
 # unreadable expiry is grey "Unknown", never the green of a valid certificate.
@@ -464,160 +466,13 @@ class CheckDetailViewService:
 
             history.append(history_item)
 
-        # Prepare chart data (all calculations done server-side)
-        chart_data: dict[str, Any] = {
-            "width": 800,
-            "height": 200,
-            "points": [],
-            "path_length": 0.0,
-            "curve_path": "",
-            "labels": {
-                "y_axis": {
-                    "max": {"value": 0, "text": "0ms", "y": 15},
-                    "middle": {"value": 0, "text": "0ms", "y": 105},
-                    "min": {"value": 0, "text": "0ms", "y": 195},
-                },
-                "x_axis": {
-                    "start": {"time": "", "text": "", "x": 10},
-                    "middle": {"time": "", "text": "", "x": 400},
-                    "end": {"time": "", "text": "", "x": 790},
-                },
-            },
-            "has_data": False,
-        }
-
-        # Only calculate chart data if we have history with latency values
-        # Data is already ordered ASC (oldest first) from database query
-        if history:
-            # Extract latency values
-            latencies = [
-                h["latency_ms"] for h in history if h["latency_ms"] is not None
-            ]
-
-            if latencies:
-                chart_data["has_data"] = True
-
-                # Calculate data bounds
-                max_latency = max(latencies)
-                min_latency = min(latencies)
-                range_latency = (
-                    max_latency - min_latency
-                    if max_latency > min_latency
-                    else max_latency
-                )
-                range_latency = range_latency if range_latency > 0 else 1
-
-                # Build chart points with coordinates
-                points = []
-                num_points = len(history)
-                for i, h in enumerate(history):
-                    if h["latency_ms"] is not None:
-                        x = i * (800 / (num_points - 1)) if num_points > 1 else 400
-                        y = 180 - (
-                            (h["latency_ms"] - min_latency) / range_latency * 160
-                        )
-                        points.append(
-                            {
-                                "x": x,
-                                "y": y,
-                                "success": h["success"],
-                                "latency": h["latency_ms"],
-                                "timestamp": h["timestamp"],
-                            }
-                        )
-
-                chart_data["points"] = points
-
-                # Build smooth Bezier curve path
-                curve_points = []
-                for i, point in enumerate(points):
-                    if i == 0:
-                        curve_points.append(f"M {point['x']},{point['y']}")
-                    else:
-                        prev_point = points[i - 1]
-                        cp1_x = prev_point["x"] + (point["x"] - prev_point["x"]) * 0.5
-                        cp1_y = prev_point["y"]
-                        cp2_x = prev_point["x"] + (point["x"] - prev_point["x"]) * 0.5
-                        cp2_y = point["y"]
-                        curve_points.append(
-                            f"C {cp1_x},{cp1_y} {cp2_x},{cp2_y} {point['x']},{point['y']}"
-                        )
-
-                chart_data["curve_path"] = " ".join(curve_points)
-
-                # Calculate EXACT Bezier curve path length
-                # We need to account for the curve, not just straight lines between points
-                path_length = 0.0
-                for i in range(1, len(points)):
-                    prev_point = points[i - 1]
-                    curr_point = points[i]
-
-                    # Control points for this Bezier segment
-                    cp1_x = prev_point["x"] + (curr_point["x"] - prev_point["x"]) * 0.5
-                    cp1_y = prev_point["y"]
-                    cp2_x = prev_point["x"] + (curr_point["x"] - prev_point["x"]) * 0.5
-                    cp2_y = curr_point["y"]
-
-                    # Approximate Bezier curve length using control polygon method
-                    # Length is approximately the average of the chord and control polygon lengths
-                    # Chord length (straight line from prev to curr)
-                    dx_chord = curr_point["x"] - prev_point["x"]
-                    dy_chord = curr_point["y"] - prev_point["y"]
-                    chord_length = (dx_chord * dx_chord + dy_chord * dy_chord) ** 0.5
-
-                    # Control polygon length (prev -> cp1 -> cp2 -> curr)
-                    dx1 = cp1_x - prev_point["x"]
-                    dy1 = cp1_y - prev_point["y"]
-                    leg1 = (dx1 * dx1 + dy1 * dy1) ** 0.5
-
-                    dx2 = cp2_x - cp1_x
-                    dy2 = cp2_y - cp1_y
-                    leg2 = (dx2 * dx2 + dy2 * dy2) ** 0.5
-
-                    dx3 = curr_point["x"] - cp2_x
-                    dy3 = curr_point["y"] - cp2_y
-                    leg3 = (dx3 * dx3 + dy3 * dy3) ** 0.5
-
-                    polygon_length = leg1 + leg2 + leg3
-
-                    # Approximate curve length as average of chord and polygon
-                    segment_length = (chord_length + polygon_length) / 2.0
-                    path_length += segment_length
-
-                # Add 10% safety margin to ensure animation completes fully
-                chart_data["path_length"] = path_length * 1.1
-
-                # Y-axis labels
-                chart_data["labels"]["y_axis"]["max"] = {
-                    "value": max_latency,
-                    "text": f"{int(max_latency)}ms",
-                    "y": 15,
-                }
-                chart_data["labels"]["y_axis"]["middle"] = {
-                    "value": (max_latency + min_latency) / 2,
-                    "text": f"{int((max_latency + min_latency) / 2)}ms",
-                    "y": 105,
-                }
-                chart_data["labels"]["y_axis"]["min"] = {
-                    "value": min_latency,
-                    "text": f"{int(min_latency)}ms",
-                    "y": 195,
-                }
-
-                # X-axis labels (ISO timestamps - template will format using user settings)
-                if len(history) > 0:
-                    chart_data["labels"]["x_axis"]["start"] = {
-                        "time": history[0]["timestamp"],
-                        "x": 10,
-                    }
-                    chart_data["labels"]["x_axis"]["middle"] = {
-                        "time": history[len(history) // 2]["timestamp"],
-                        "x": 400,
-                    }
-                    chart_data["labels"]["x_axis"]["end"] = {
-                        "time": history[-1]["timestamp"],
-                        "x": 790,
-                    }
+        chart_data = line_chart(
+            [
+                ChartPoint(h["latency_ms"], h["success"], h["timestamp"])
+                for h in history
+            ],
+            lambda ms: f"{int(ms)}ms",
+        )
 
         # Create 30-minute status bar (30 bars, one per minute)
         # Always fetch raw data for last 30 minutes regardless of time range
@@ -797,6 +652,7 @@ class CheckDetailViewService:
                 "replace_url": request.url_for(
                     "heartbeats.replace_address", heartbeat_id=check_id
                 ).path,
+                "activity": await heartbeat_activity(db, role, beat),
             }
 
         return {
