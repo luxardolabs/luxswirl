@@ -1,4 +1,4 @@
-{# luxarch:forms-macros asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit forms-macros`.
+{# luxarch:forms-macros asset v2 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit forms-macros`.
 
    The fleet's form controls. `luxarch --emit forms-macros`. Drop in, whole and alone in its file, at
    app/templates/web/macros/library/forms.html. Your own macros live in other files under macros/
@@ -33,7 +33,7 @@
 {%- set field = {
     "wrap": "space-y-1",
     "label": "block text-sm font-medium text-fg",
-    "required": "text-danger",
+    "required": "text-danger-text",
     "control": "block w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-fg-muted",
     "with_icon": "pl-10",
     "icon": "pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-fg-muted",
@@ -41,7 +41,7 @@
     "choice": "inline-flex items-center gap-2 text-sm text-fg",
     "file": "block w-full text-sm text-fg-muted",
     "help": "text-xs text-fg-muted",
-    "error": "text-sm text-danger",
+    "error": "text-sm text-danger-text",
 } -%}
 
 {%- macro _label(id, name, label, placeholder, required, hidden) -%}

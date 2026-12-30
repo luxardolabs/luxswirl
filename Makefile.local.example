@@ -49,4 +49,5 @@
 #
 # PROD_NODE := prod.example
 # PROD_DIR := /opt/luxswirl
-# PROD_URL := https://luxswirl.example.com
+# The deploy is proved at https://luxswirl.$(PROD_DOMAIN); PROD_URL names another address.
+# PROD_DOMAIN := example.com

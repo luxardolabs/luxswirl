@@ -403,3 +403,12 @@ push = "agent"
 # (profile dev-edge), pinned on the dev host's dev-edge network.
 front = "nginx"
 service = "nginx_dev"
+
+[prod_host]
+# compose.yml's `nginx_proxy` (profile proxy) takes the prod host's edge's request. The
+# network's name and both addresses are each install's own (.env), so the rule judges none.
+front = "nginx"
+service = "nginx_proxy"
+network = "proxy"
+edge = "172.30.1.2"
+address = "172.30.1.39"

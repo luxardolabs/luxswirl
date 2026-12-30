@@ -1,4 +1,4 @@
-# luxarch:telemetry asset v8 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit telemetry`.
+# luxarch:telemetry asset v9 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit telemetry`.
 """The fleet's ONE tracing setup: an OpenTelemetry provider configured from the standard `OTEL_*`
 environment, the span helpers the `obs.*` rules name, redaction at the exporter, and trace ids on log
 lines.
@@ -38,6 +38,13 @@ this module's provider afterwards is refused and logged, so no second exporter s
 The protocol is OTLP over HTTP (`http/protobuf`), the
 specification's default: the gRPC exporter costs 19 MB of grpc and ~0.5 s of import for nothing a
 collector needs. Every collector accepts both on 4318 (HTTP) and 4317 (gRPC); point the endpoint at 4318.
+
+THE COLLECTOR'S ANSWER is its status and `Retry-After`: at most 4 KiB of the body is read, for about a
+second, and no redirect is followed, so a wrong address that answers without end (a log tail, a streaming
+endpoint, a misrouted proxy) costs no memory. An operator's
+`OTEL_PYTHON_EXPORTER_OTLP_HTTP_[TRACES_]CREDENTIAL_PROVIDER` brings a session of its own, which is used as
+it is. A collector that is down, or refuses the spans, is logged once, with the exporter's own reason, and
+`tracing_export_recovered` once when it takes a batch again, with the number of batches lost in between.
 
 FASTAPI EXPORTS BY ITSELF on some versions (`auto_configure` is on by default on 0.142.4, and on any
 version with `FASTAPI_OTEL_AUTO_CONFIGURE=true`). At lifespan start it adds an OTLP span exporter to the
@@ -167,6 +174,7 @@ from __future__ import annotations
 import atexit
 import contextvars
 import functools
+import importlib
 import inspect
 import logging
 import os
@@ -180,6 +188,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
+from time import monotonic
 from typing import Any, ClassVar, Literal, ParamSpec, Protocol, TypeVar, cast, overload
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
@@ -398,6 +407,89 @@ def _service_name_from_env() -> bool:
     return any(k.strip() == "service.name" and v.strip() for k, _, v in pairs)
 
 
+# How much of the body of a collector's answer is read, and for how long: a real one's is a few bytes,
+# and one read to its end leaves the connection open for the next batch.
+_ANSWER_BYTES = 4096
+_ANSWER_SECONDS = 1.0
+# The operator's way to hand the exporter a session of its own, for one signal or for all.
+_CREDENTIAL_PROVIDERS = (
+    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+)
+
+
+def _read_the_start(response: Any) -> None:
+    """Read `response`'s body to its end when it is short, else drop the connection with the rest
+    unread. Its status has arrived, so nothing the body does changes what the export came to."""
+    until = monotonic() + _ANSWER_SECONDS
+    try:
+        for _ in range(_ANSWER_BYTES):
+            if not response.raw.read(1, decode_content=False):
+                return
+            if monotonic() > until:
+                break
+    # a body cut short, or one that stalls past the exporter's timeout
+    except Exception as exc:
+        logger.debug("tracing_answer_unread", extra={"error_type": type(exc).__name__})
+    response.close()
+
+
+def _collector_session() -> Any:
+    """The `requests` session the exporter sends through. Stock `requests` reads the whole answer, a
+    redirect's too where it follows none, and its timeout is for each read, never for the answer.
+    `requests` is the exporter's dependency, not the app's, so it is not imported by name."""
+    session: Any = importlib.import_module("requests").Session()
+    send = session.send
+
+    def send_streamed(request: Any, **kwargs: Any) -> Any:
+        response = send(request, **{**kwargs, "stream": True})
+        _read_the_start(response)
+        return response
+
+    session.send = send_streamed
+    session.get_redirect_target = lambda _response: None
+    return session
+
+
+class _SaidOnce(logging.Filter):
+    """On the exporter's logger, which writes a line for each retry and each lost batch: the first
+    line of an outage passes, the rest do not until a batch is taken again."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._down = False
+        self._lost = 0
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno < logging.WARNING:
+            return True
+        said, self._down = self._down, True
+        return not said
+
+    def exported(self, outcome: SpanExportResult) -> None:
+        if outcome is not SpanExportResult.SUCCESS:
+            self._lost += 1
+        elif self._down:
+            logger.info("tracing_export_recovered", extra={"batches_lost": self._lost})
+            self._down, self._lost = False, 0
+
+
+class _CollectorExporter(OTLPSpanExporter):
+    """The OTLP exporter, reading only the start of an answer and saying once that the collector is
+    down."""
+
+    def __init__(self) -> None:
+        own = any(_env(name) for name in _CREDENTIAL_PROVIDERS)
+        super().__init__(session=None if own else _collector_session())
+        self._said = _SaidOnce()
+        logging.getLogger(OTLPSpanExporter.__module__).addFilter(self._said)
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        outcome = super().export(spans)
+        self._said.exported(outcome)
+        return outcome
+
+
 def configure_tracing(
     service_name: str,
     *,
@@ -468,7 +560,7 @@ def configure_tracing(
             provider.add_span_processor(
                 BatchSpanProcessor(
                     RedactingSpanExporter(
-                        OTLPSpanExporter(), redact, withhold_exception_text=withhold
+                        _CollectorExporter(), redact, withhold_exception_text=withhold
                     )
                 )
             )

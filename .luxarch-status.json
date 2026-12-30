@@ -1,6 +1,6 @@
 {
   "guard": "luxarch",
-  "guard_version": "0.392.0",
+  "guard_version": "0.393.0",
   "repo": "/repo",
   "targets": [
     {
@@ -1799,8 +1799,11 @@
           "deferred": false,
           "inert": false,
           "inert_reason": "",
-          "unjudged": [],
-          "fix": "Call one of [rbac].require_names inside the method, on the user it was handed. A method that takes the user's id is proved by the suite: check the permission on the id first, raise an exception of the app's own, and give the emitted core-mutations asserter a case with a real user who may not act and one who may (--playbook view-seam). The user who acts is the parameter `actor_id` where the method also takes the `user_id` it acts on: rename a `granted_by`, `deleted_by`, `updated_by` or `revoked_by`. If the write is genuinely unguarded \u2014 a system action, or a self-service write where the user IS the scope \u2014 say so in the docstring, on a line that starts `unguarded:` and gives the reason in a few words; each one is listed with the verdict, and it waives nothing where the method takes another id or a row. Do not rely on 'the route checks it': a worker, scheduler or CLI reaching this method has no route.",
+          "unjudged": [
+            "apps/backend/app/services/core/auth_core_service.py:583",
+            "apps/backend/app/services/core/auth_core_service.py:726"
+          ],
+          "fix": "Call the core check inside the method, on the user it was handed, before its first write, and name that check in [rbac].require_names: the route's dependencies listed there are no check a core method can call. A method that takes the user's id is proved by the suite: check the permission on the id first, raise an exception of the app's own, and give the emitted core-mutations asserter a case with a real user who may not act and one who may (--playbook view-seam). The user who acts is the parameter `actor_id` where the method also takes the `user_id` it acts on: rename a `granted_by`, `deleted_by`, `updated_by` or `revoked_by`. If the write is genuinely unguarded \u2014 a system action, or a self-service write where the user IS the scope \u2014 say so in the docstring, on a line that starts `unguarded:` and gives the reason in a few words; each one is listed with the verdict, and it waives nothing where the method takes another id or a row. Do not rely on 'the route checks it': a worker, scheduler or CLI reaching this method has no route.",
           "example": ""
         },
         {
@@ -2540,8 +2543,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:436",
-            "apps/backend/app/main.py:479"
+            "apps/backend/app/main.py:435",
+            "apps/backend/app/main.py:478"
           ],
           "fix": "",
           "example": ""
@@ -2984,7 +2987,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -2997,7 +3000,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3010,7 +3013,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3023,7 +3026,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3036,7 +3039,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3049,7 +3052,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3062,7 +3065,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3075,7 +3078,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3088,7 +3091,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3101,7 +3104,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3114,7 +3117,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3127,7 +3130,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3140,7 +3143,7 @@
           "crashed": false,
           "deferred": false,
           "inert": true,
-          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:680), record_exception_in_span (apps/agent/app/core/telemetry.py:879) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
+          "inert_reason": "[observability] is not enabled, but this target defines create_service_span (apps/agent/app/core/telemetry.py:772), record_exception_in_span (apps/agent/app/core/telemetry.py:971) and 1 more and calls create_service_span at 2 sites \u2014 N/A, this rule did not run. Turn the overlay on ([observability].enabled = true; luxarch --playbook observability), or record that this target ships no traces/metrics with [observability].exempt_reason = \"<why>\"",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -3549,15 +3552,15 @@
       },
       {
         "rule": "repo.emitted_assets_current",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.208.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "re-emit the asset and re-apply it \u2014 `luxarch --emit <slug>` \u2014 KEEPING your EDIT-THIS settings (registry, app import, exemptions). A revision exists because the version before it is wrong in a way that matters (an image block that cannot produce a valid docker tag, so a repo on that text cannot build). Presence is not currency; the marker line is how this is checked, so do not edit it.",
+        "fix": "",
         "example": ""
       },
       {
@@ -4003,6 +4006,21 @@
         "example": ""
       },
       {
+        "rule": "repo.database_backed_up",
+        "status": "INERT",
+        "since": "0.393.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": true,
+        "inert_reason": "judged nothing at 1 site(s) it could not read, and found no violation where it could: compose.yml: NOT JUDGED: production database `timescaledb` has no space off its server: `.luxarch.toml` declares none. Ask infra for one (--doc FLEET-BACKUP-STANDARD, 'What infra makes'), then declare it: `[backup]` `space = \"<app>-prod-backups\"`",
+        "unjudged": [
+          "compose.yml"
+        ],
+        "fix": "",
+        "example": ""
+      },
+      {
         "rule": "repo.compose_no_source_mounts",
         "status": "PASS",
         "since": "0.376.0",
@@ -4096,6 +4114,19 @@
         "example": ""
       },
       {
+        "rule": "repo.browser_smoke_wired",
+        "status": "PASS",
+        "since": "0.393.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": false,
+        "inert_reason": "",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
         "rule": "repo.dev_host_declared",
         "status": "PASS",
         "since": "0.365.0",
@@ -4116,22 +4147,26 @@
         "crashed": false,
         "deferred": false,
         "inert": true,
-        "inert_reason": "no `[prod_host]` declares that this repo's prod stack is a compose stack behind a prod host's edge (a prod on kustomize or a platform of its own is not judged). A compose prod stack on a fleet prod host declares it. Declare how the prod stack is reached, in `.luxarch.toml`: `[prod_host]` with `front` (\"nginx\": its own nginx takes the request, or \"app\": the app itself), `service` (the compose service the prod edge hands requests to), `network` (the prod host's edge network), `edge` (the edge's pinned address on it) and `address` (this front's pinned address, from infra's table). --doc FLEET-BUILD-DEPLOY-STANDARD, \"The prod edge\"",
-        "unjudged": [],
+        "inert_reason": "judged nothing at 3 site(s) it could not read, and found no violation where it could: Makefile: NOT JUDGED: compose.yml gives `proxy` the name ${PROXY_NETWORK:-luxswirl-proxy}, each machine's own, so whether it is the prod host's edge network cannot be read; Makefile: NOT JUDGED: the prod front `nginx_proxy` in compose.yml joins `proxy` at ${PROXY_ADDRESS:-}, each machine's own, so whether that is `172.30.1.39` cannot be read; Makefile: NOT JUDGED: the prod front `nginx_proxy`'s server for `luxswirl.<PROD_DOMAIN>` trusts ${PROXY_FROM}, an address each machine gives, so whether it is the prod edge's alone cannot be read",
+        "unjudged": [
+          "Makefile",
+          "Makefile",
+          "Makefile"
+        ],
         "fix": "",
         "example": ""
       },
       {
         "rule": "repo.test_block_wired",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.271.0",
-        "violations": 2,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "Paste `luxarch --emit test-block` below the build core (`luxarch --emit build-core`; and below the image block when the repo has one) and delete the hand-written `test` (keep `test-db-up`/`test-db-down` only if another target, such as db-verify, calls them); set TEST_SERVICES (the backing services) and TEST_ENV (their URLs) above it, and never commit PYTEST_ARGS. Each test service: a healthcheck that is only the probe (Postgres: `pg_isready -h 127.0.0.1 -U <user> -d <db>`); no `container_name`, fixed host port, `network_mode`, bind-mounted or named volume, or named or shared network. A TEST_ENV value holding a quote, `$`, backslash or backtick goes in an `--env-file` git tracks (`test-suite.env`). LUXLINT is luxlint 0.67.0 or later in every value it can take. A `$(if \u2026)` fallback branch of the luxlint pin is pinned as `luxlint:$(LUXLINT_VERSION)`, never `luxlint:local`: the fleet never runs `:local`, and an offline run uses the one declared offline profile. See --doc FLEET-MAKEFILE-STANDARD \u00a71.",
+        "fix": "",
         "example": ""
       },
       {
@@ -4216,6 +4251,19 @@
         "rule": "repo.migration_notnull_safe",
         "status": "PASS",
         "since": "0.239.0",
+        "violations": 0,
+        "crashed": false,
+        "deferred": false,
+        "inert": false,
+        "inert_reason": "",
+        "unjudged": [],
+        "fix": "",
+        "example": ""
+      },
+      {
+        "rule": "repo.migration_lock_waits_bounded",
+        "status": "PASS",
+        "since": "0.393.0",
         "violations": 0,
         "crashed": false,
         "deferred": false,
@@ -4370,20 +4418,20 @@
       }
     ],
     "summary": {
-      "PASS": 85,
-      "FAIL": 3,
+      "PASS": 89,
+      "FAIL": 1,
       "XFAIL": 0,
       "XPASS": 0,
-      "INERT": 5
+      "INERT": 6
     }
   },
   "summary": {
-    "PASS": 278,
-    "FAIL": 8,
+    "PASS": 282,
+    "FAIL": 6,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 46
+    "INERT": 47
   },
-  "commit": "d1b21fd514d509ef36e529882f1a8afcec42c1b2",
-  "generated_at": "2026-12-30T10:17:46Z"
+  "commit": "39ba4261e6bc4a3d5ca69e6cdc5698b7cb8d69e0",
+  "generated_at": "2026-12-30T14:32:45Z"
 }

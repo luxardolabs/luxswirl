@@ -35,7 +35,6 @@ from urllib.parse import urlsplit
 
 import requests
 import requests.adapters
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
 from .logger import get_logger
 from .otel_settings import LONGEST_TRY_SECONDS
@@ -311,11 +310,12 @@ def quiet_exporters() -> None:
 
 def bound_exporter(telemetry: ModuleType) -> None:
     """Have `telemetry.configure_tracing` send by a `CollectorSession`; call it before
-    that. The module is the fleet's and builds its exporter itself, with no way to be
-    given a session, so the exporter it names is given one here."""
-    vars(telemetry)["OTLPSpanExporter"] = partial(
-        OTLPSpanExporter, session=CollectorSession("traces")
-    )
+    that. The module is the fleet's and makes its exporter's session itself, which reads
+    no more than an answer's start but gives a try no time in all: one whose headers come
+    a byte at a time would hold the exporter's thread, and nothing more be sent or said."""
+    if "_collector_session" not in vars(telemetry):
+        raise AttributeError("app.core.telemetry makes its session by another name")
+    vars(telemetry)["_collector_session"] = partial(CollectorSession, "traces")
     quiet_exporters()
 
 
