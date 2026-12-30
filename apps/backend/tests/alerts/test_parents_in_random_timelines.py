@@ -91,7 +91,7 @@ async def test_random_timelines(
             seen = minute if after_parent > timedelta() else minute - 1
             calm = seen > 0 and all(
                 line[each] == "up"
-                for line, each in ((ups, seen), (ups, seen - 1), (tops, minute))
+                for line, each in ((ups, seen), (ups, seen - 1), (tops, seen))
             )
             if news == ["below down"] and not run.ok:
                 held_by_flaps = sum(each != "up" for each in ups[:minute])
@@ -99,7 +99,7 @@ async def test_random_timelines(
                 over = ups[seen] == "up" or after_parent > RETRY or seen < minute
                 assert (
                     (not over or ups[seen] != "down")
-                    and tops[minute] == "up"
+                    and (seen < 0 or tops[seen] == "up")
                     or held_by_flaps >= RETURNS_HELD
                 ), (minute, ups, tops, belows)
             if calm and fails >= needed:
