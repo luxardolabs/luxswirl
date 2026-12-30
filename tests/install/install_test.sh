@@ -38,7 +38,8 @@ set -euo pipefail
 
 mode=${1:-readme}
 repo=$(git rev-parse --show-toplevel)
-. "$repo/tests/install/leftovers.sh"
+cd "$repo"
+. tests/install/leftovers.sh
 run="it$$$mode"
 # By this what outlives the run is known as its own.
 export LUXSWIRL_INSTALL_TEST=$run
@@ -354,8 +355,8 @@ operators() {
 is_as_held() {
   # Chunks made since are for new rows. The tables of a release whose server is the superuser are the
   # server's own role's once this release has migrated them (restricted).
-  timescale | sed 's/"luxswirl_app"/"luxswirl"/g' > "$work/after"
-  changed=$(diff <(sed 's/"luxswirl_app"/"luxswirl"/g' "$work/held") "$work/after" | grep '^[<>]' | grep -v '^> chunk ' || :)
+  timescale | sed 's/"luxswirl_app"/"luxswirl"/g' | LC_ALL=C sort > "$work/after"
+  changed=$(diff <(sed 's/"luxswirl_app"/"luxswirl"/g' "$work/held" | LC_ALL=C sort) "$work/after" | grep '^[<>]' | grep -v '^> chunk ' || :)
   [ -z "$changed" ] || fail "$1 changed what TimescaleDB holds:
 $(cut -c1-400 <<< "$changed")"
   rows_held > "$work/rows.after"
@@ -1240,21 +1241,14 @@ EOF
   ;;
 
 timescale)
-  # The image of the database, in a registry of this run's own, where a newer one takes the place
-  # of an older under the same name, as latest-pg18 does.
+  # The database's image under a name of this run's own, where a newer one takes the place of an older
+  # as compose pulls it, as latest-pg18 does.
   older=2.23.0
-  registry=$(free_port)
-  database_image="127.0.0.1:$registry/timescaledb:latest-pg18"
+  database_image="luxswirl-install-$run-timescaledb:latest-pg18"
   note_image "$run" "$database_image"
-  mkdir "$work/registry"
-  docker run -d --name "luxswirl-registry-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
-    -p "127.0.0.1:$registry:5000" -v "$work/registry:/var/lib/registry" registry:2 >/dev/null
-  publish() {
-    docker pull -q "$1" >/dev/null
-    docker tag "$1" "$database_image"
-    for _ in 1 2 3 4 5 6 7 8 9 10; do if docker push -q "$database_image" >/dev/null 2>&1; then return; fi; sleep 1; done
-    fail "the registry of this run took no image"
-  }
+  publish() { docker pull -q "$1" >/dev/null; echo "$1" > "$work/published"; docker tag "$1" "$database_image"; }
+  stand_in "$work/pulls" "case \"\$*\" in \"compose pull\"*) docker tag \"\$(cat $work/published)\" $database_image;; esac"
+  export PATH="$work/pulls:$PATH"
   publish "timescale/timescaledb:$older-pg18"
 
   git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
@@ -1337,7 +1331,7 @@ PY
   ./backup.sh "$work/mine" >/dev/null
   ./volume.sh copy "$work/copy" >/dev/null 2>&1 || fail "the volume was not copied"
   drive survives
-  # The install as it was then, on the older image, which the registry has a newer one of.
+  # The install as it was then, on the older image, in whose place a pull puts a newer one.
   as_then() {
     docker compose stop 2>/dev/null
     docker run --rm --network none -v "luxswirl_${VOLUME_PREFIX}db_data:/db" -v "$work/copy:/copy:ro" "$database_image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf /copy/db_data.tar'
@@ -1455,6 +1449,8 @@ PY
     -c "CREATE EVENT TRIGGER slow ON ddl_command_start WHEN TAG IN ('ALTER EXTENSION') EXECUTE FUNCTION public.slow()" </dev/null
   docker compose stop 2>/dev/null
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+  # A database is started on the newer image by whoever wants that, and not by a restore.
+  docker compose up -d --no-deps timescaledb 2>/dev/null
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log" | cut -c1-600; fail "the restore did not wait for the database's own update"; }
   # The trigger costs that update its place as its session's first statement, so it ends in a refusal.
   docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB could not be updated from $older" >/dev/null || fail "the database had nothing to update, so this shows nothing"
@@ -1857,6 +1853,7 @@ SQL
   echo "== the backup that was made on 16 goes back on 18, with the role"
   new ./backup.sh restore "$work"/on16/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the release before, with its role, did not go back on 18"; }
   [ "$(runs_on)" = 18 ] || fail "the restore left the database on another PostgreSQL"
+  as_kept "the move"
   is_as_held "a restore of a backup made on 16"
   restricted "after a restore of a backup made on 16"
   drive survives
@@ -1874,7 +1871,8 @@ pgproxy)
   # shellcheck disable=SC2016  # for the stand-in's shell
   stand_in "$work/init" '[ "$1" != run ] || { shift; set -- run --init "$@"; }'
   export PATH="$work/init:$PATH"
-  printf 'services:\n  timescaledb:\n    init: true\n' > compose.override.yml
+  # And with the memory that a machine of 2 GB gives the database.
+  printf 'services:\n  timescaledb:\n    init: true\n    mem_limit: 1536m\n' > compose.override.yml
   # And an operator who has it ask for the password on the socket too, where no health check looks.
   docker compose exec -T timescaledb sh -c 'sed -i "s/^\(local.*\)trust$/\1scram-sha-256/" "$PGDATA/pg_hba.conf"' </dev/null
   query -c "SELECT pg_reload_conf()" </dev/null >/dev/null
@@ -2072,7 +2070,7 @@ pgstates)
   git clone -q "$work/origin.git" "$work/luxswirl"
   # Two at a time, each with a volume and containers of its own.
   red=0 kids=
-  for groups in "copies gone cut hba" "moved chosen killed behind"; do
+  for groups in "copies gone cut hba" "moved chosen killed behind own"; do
     # shellcheck disable=SC2086  # a list of groups
     STATES_NAME="luxswirl-install-$run-${groups%% *}" "$repo/tests/install/states_test.sh" "$work/luxswirl" $groups > "$work/${groups%% *}.log" 2>&1 & kids+=" ${groups%% *}=$!"
   done
@@ -2100,7 +2098,7 @@ makes)
   # As volume.sh names one, after its own process.
   mkdir "$work/copy"
   docker run -d --name "luxswirl-volume-$$" -v "$work/copy:/copy:ro" -v /unnamed --entrypoint sleep nginx:1.31-alpine 600 >/dev/null
-  for image in "luxswirl-install-$run-backend:9999.$$" "luxswirl-install-$run-agent:9999.$$" "127.0.0.1:$port/timescaledb:latest-pg18"; do
+  for image in "luxswirl-install-$run-backend:9999.$$" "luxswirl-install-$run-agent:9999.$$" "luxswirl-install-$run-timescaledb:latest-pg18"; do
     note_image "$run" "$image"
     docker tag nginx:1.31-alpine "$image"
   done

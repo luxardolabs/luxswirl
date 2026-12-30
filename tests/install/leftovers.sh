@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # What a run of install_test.sh makes on this machine's Docker, and how all of it goes again. Sourced
 # by install_test.sh, run.sh and leftovers_test.sh.
 #
@@ -6,7 +7,6 @@
 # writes down in .install-test/made/<run> who it is, its directory and the images it names, and that
 # file goes once all of it has. So a file whose run has ended is of one that was killed, and the next
 # run in this checkout removes what it names.
-# shellcheck shell=bash
 
 made_in="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.install-test/made"
 

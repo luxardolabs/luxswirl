@@ -10,7 +10,7 @@
 set -euo pipefail
 
 clone=$(cd "${1:?give a clone of the repository}" && pwd); shift
-groups=${*:-copies moved chosen gone cut killed hba behind}
+groups=${*:-copies moved chosen gone cut killed hba behind own}
 name=${STATES_NAME:-luxswirl-states-$$}
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-states.XXXXXX")
 export COMPOSE_PROJECT_NAME=$name STACK_SUFFIX="_$name" VOLUME_PREFIX="${name}_"
@@ -334,6 +334,32 @@ hba)
   printf '#!/bin/sh\nPATH=${PATH#%s:}\ncase "$*" in "exec "*" sh -c"*"SELECT 1"*) echo "FATAL:  the database system is starting up" >&2; exit 2;; esac\nexec docker "$@"\n' "$work/slow" > "$work/slow/docker"
   chmod +x "$work/slow/sleep" "$work/slow/docker"
   refused "a server that never has started" 'does not answer after .*starting up' env PATH="$work/slow:$PATH" timeout 300 ./database.sh start
+  ;;
+
+own)
+  echo "== the server is on a database of the operator's own: this one is not moved by hand, and setup.sh moves it, empty as it is"
+  fresh_volume
+  older
+  printf 'DATABASE__URL=postgresql+asyncpg://mine:x@db.example.com:5432/luxswirl\n' >> .env
+  refused "by hand" "database is one of your own .*moves compose.yml's alone" ./database.sh move
+  runs ./database.sh check || fail "an empty database of 16 cannot be moved"
+  runs ./database.sh move --hold=mine || fail "setup.sh cannot move the database that its containers wait for"
+  runs docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb || fail "the moved database is not ready"
+  [ "$(q 'SHOW server_version_num' | cut -c1-2)" = 18 ] || fail "it is not on PostgreSQL 18"
+  sed -i '/^DATABASE__URL=/d' .env
+
+  echo "== its settings are for the memory it may take, and an operator's own stay"
+  fresh_volume
+  # The release before sets no limit, and the image wrote its settings for all of this machine.
+  sed -i '/mem_limit/d' compose.override.yml
+  older; tables before
+  printf '    mem_limit: 1536m\n    environment: {TS_TUNE_MAX_CONNS: 77}\n' >> compose.override.yml
+  q "ALTER SYSTEM SET random_page_cost = 1.7"; q "SELECT pg_reload_conf()" > /dev/null
+  runs ./database.sh move || fail "a database with a small limit did not move"
+  grep -qx random_page_cost "$work/log" && ! grep -qx shared_buffers "$work/log" || fail "it takes the image's settings for the operator's"
+  serves "within a limit" before
+  has="$(q 'SHOW shared_buffers') $(q 'SHOW max_connections') $(q 'SHOW random_page_cost')"
+  [ "$has" = "384MB 77 1.7" ] || fail "the settings of the new database are for another memory: $has"
   ;;
 
 behind)

@@ -125,8 +125,7 @@ if [ "${1:-}" = restore ]; then
   was=$(role_in DATABASE__APP_URL "$from/env")
   role=$(role_in DATABASE__APP_URL .env); role=${role:-$was}
   server=${role:-$(role_in DATABASE__URL .env)}
-  # With --create, which lists what was set on the database itself too: that is put back below.
-  list=$(db pg_restore -l --create < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
+  list=$(db pg_restore -l < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
   # A new machine may not have the role yet. Its password and rights come with the migrations below;
   # until then it signs in from inside the database's container alone.
   [ -z "$role" ] || {

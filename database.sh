@@ -112,6 +112,10 @@ look_inside() {
   said=$(docker compose run -d --no-deps --name "$look-as-defined" --entrypoint sleep timescaledb 60 2>&1 < /dev/null) || die "$said"
   image=$(docker inspect --format '{{.Config.Image}}' "$look-as-defined")
   run_as=$(docker inspect --format '{{.Config.User}}' "$look-as-defined")
+  # What it may take of this machine's memory, in MB (0: all of it), and what the image is told to
+  # write a new database's settings for.
+  limit=$(($(docker inspect --format '{{.HostConfig.Memory}}' "$look-as-defined") / 1048576))
+  tuned_for=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$look-as-defined" | grep '^TS_TUNE_' || :)
   # Compose lists its own container among the service's, so one with the same mounts takes its place.
   docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$look-as-defined" | grep -E '^(PGDATA|POSTGRES_USER|POSTGRES_PASSWORD)=' | \
     docker run -d --name "$look" --user 0 --network none --volumes-from "$look-as-defined" --env-file /dev/stdin --entrypoint sleep "$image" 86400 > /dev/null
@@ -709,7 +713,10 @@ holds() {
 { PGHOST=127.0.0.1 holds | LC_ALL=C sort > "$work/old"; } & other=$!
 holds | LC_ALL=C sort > "$work/new"
 wait "$other"
-for kind in 'rows of' 'defined: TABLE'; do grep -q ": $kind " "$work/old" || { echo "no table was found to compare" >&2; exit 1; }; done
+# LuxSwirl's tables are there to be found, but where its server is on a database of the operator's own.
+if [ -n "$(PGHOST=127.0.0.1 psql -XqAt -d luxswirl -c "SELECT to_regclass('public.alembic_version')")" ]; then
+  for kind in 'rows of' 'defined: TABLE'; do grep -q ": $kind " "$work/old" || { echo "no table was found to compare" >&2; exit 1; }; done
+fi
 cmp -s "$work/old" "$work/new" || {
   echo "the new database is not as the old one:" >&2
   LC_ALL=C comm -3 "$work/old" "$work/new" | awk -F '\t' '{ new = $1 == ""; what = new ? $2 : $1; seen[what] += new ? 2 : 1; if (!(what in at)) { at[what] = ++n; name[n] = what } }
@@ -732,6 +739,13 @@ read_files() { psql -XAt -v ON_ERROR_STOP=1 -d template1 -c "
   ORDER BY name, seqno DESC"; }
 PGHOST=127.0.0.1 read_files | sort > /tmp/move/theirs
 read_files | sort > /tmp/move/ours
+# The new database is to run within the service's limit, and with what compose.yml tells the image. The
+# image's own step writes that, as for a database made there.
+if [ "$3" != 0 ] || [ -n "$4" ]; then
+  while IFS= read -r told; do [ -z "$told" ] || export "${told?}"; done <<< "$4"
+  [ "$3" = 0 ] || export TS_TUNE_MEMORY="${TS_TUNE_MEMORY:-$3MB}"
+  TMPDIR=/tmp/move PGDATA="$at/$new" bash /docker-entrypoint-initdb.d/*tune*.sh > /dev/null
+fi
 {
   echo "# What was set on the PostgreSQL before this one, and is not what this one chose."
   comm -23 /tmp/move/theirs /tmp/move/ours | while read -r name setting; do
@@ -813,7 +827,7 @@ remove_old_files() {
     pg_hba.conf pg_ident.conf postgresql.conf postgresql.auto.conf postmaster.opts postmaster.pid current_logfiles && sync && rm -f PG_VERSION && sync && cd $home && { [ $old_at = . ] || rmdir $old_at 2> /dev/null || :; } && rm -f $major/removing && sync"
 }
 move() {
-  local users began=$SECONDS said mount owner as_server=()
+  local users began=$SECONDS said mount owner as_server=() memory from_limit=() to_limit=() as_limit=()
   trap failed EXIT
   # `docker exec` cut off by a Ctrl-C can end as one that did its work.
   trap 'exit 130' HUP INT TERM
@@ -830,24 +844,41 @@ move() {
   # The old server runs as the user its files are of, so that none is given to another. The new one
   # runs as the service's own.
   owner=$(in_volume "stat -c %u:%g $old_at/PG_VERSION")
+  # Two servers run here where one does, so each has settings for its share of the memory, and
+  # together they stay within the one's limit: a third for the old, which only reads.
+  memory=$limit
+  [ "$memory" -gt 0 ] || memory=$(($(docker info --format '{{.MemTotal}}') / 1048576))
+  if [ "$limit" -gt 0 ]; then
+    from_limit=(--memory "$((limit / 3))m" --memory-swap "$((limit / 3))m")
+    to_limit=(--memory "$((limit * 2 / 3))m" --memory-swap "$((limit * 2 / 3))m")
+    as_limit=(--memory "${limit}m")
+  fi
   [ -z "$run_as" ] || as_server=(--user "$run_as")
   # The old one, reached by nobody else, changing nothing and running none of its jobs.
   # shellcheck disable=SC2016  # for the container's shell
-  docker run -d --name "$from" --user "$owner" -e "POSTGRES_USER=$user" -e "PGDATA=$home/data/$old_at" --network none --shm-size 1g --mount "$mount$home/data" --entrypoint sh "$old_image" -c '
+  docker run -d --name "$from" ${from_limit[@]+"${from_limit[@]}"} --user "$owner" -e "POSTGRES_USER=$user" -e "PGDATA=$home/data/$old_at" --network none --shm-size 1g --mount "$mount$home/data" --entrypoint sh "$old_image" -c '
     printf "local all all trust\nhost all all 127.0.0.1/32 trust\n" > /tmp/hba && chmod 644 /tmp/hba
     exec docker-entrypoint.sh postgres -c hba_file=/tmp/hba -c listen_addresses=127.0.0.1 -c port=5432 -c ssl=off -c archive_mode=off \
-      -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c shared_buffers=128MB \
+      -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c shared_buffers=128MB -c work_mem=16MB -c max_parallel_workers_per_gather=2 \
       -c autovacuum=off -c default_transaction_read_only=on' > /dev/null
   wait_for "$from" "the database on PostgreSQL $old_major"
   # The new one writes no byte twice and waits for no disk: were it cut off, it would be made again.
   docker run -d --name "$to" ${as_server[@]+"${as_server[@]}"} --network "container:$from" --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" \
     -e "POSTGRES_USER=$user" -e POSTGRES_HOST_AUTH_METHOD=trust "$image" postgres -c listen_addresses= \
     -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c autovacuum=off \
+    -c shared_buffers="$((memory / 8 < 4096 ? memory / 8 : 4096))MB" -c maintenance_work_mem="$((memory / 16 < 2048 ? memory / 16 : 2048))MB" -c work_mem=16MB -c max_parallel_workers_per_gather=2 \
     -c fsync=off -c full_page_writes=off -c synchronous_commit=off -c wal_level=minimal -c max_wal_senders=0 > /dev/null
   wait_for "$to" "a new database on PostgreSQL $major"
+  # Only now: the image wrote the settings of the new one for the memory it saw as it was made, all of
+  # this machine's, as the old one's image did. By that `carry` knows which are the operator's.
+  [ "$limit" = 0 ] || docker update "${to_limit[@]}" "$to" > /dev/null
   say "Copying it to PostgreSQL $major"
   # Neither program's errors are shown before what they quote is masked.
-  { said=$({ load | docker exec -i "$to" bash -s "$user" "$template1"; } 2>&3); } 3> >(masked >&2)
+  { said=$({ load | docker exec -i "$to" bash -s "$user" "$template1"; } 2>&3); } 3> >(masked >&2) || {
+    # A server that a full disk ended says so in its own log alone.
+    docker logs "$to" 2>&1 | grep -F -m 1 'No space left on device' | masked >&2 || :
+    die "the copy was not finished"
+  }
   [ "$(tail -n 1 <<< "$said")" = copied ] || die "the copy was not finished"
   sed '$d' <<< "$said"
   say "Holding the two against each other"
@@ -856,14 +887,14 @@ move() {
     die "so the new database is not taken. What is named above is not something a move may change: if it is your own, and can go, drop it, then run this again. If not, tell us: https://github.com/luxardolabs/luxswirl/issues"
   }
   case "$said" in *' are as they were'*) say "$said";; *) die "the comparison was not finished";; esac
-  said=$(carry | docker exec -i "$to" bash -s "$user" "$part")
+  said=$(carry | docker exec -i "$to" bash -s "$user" "$part" "$limit" "$tuned_for")
   [ -z "$said" ] || say "Settings of your own, taken along:" "$said"
   require_alone
   end "$to"
   end "$from"
   # Every byte on the disk, and started once as LuxSwirl will start it.
   docker run --rm --name "$to" --network none --user "${run_as:-postgres}" --mount "$mount$home" --entrypoint initdb "$image" --sync-only -D "$home/$part" > /dev/null
-  docker run -d --name "$to" ${as_server[@]+"${as_server[@]}"} --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') --network none --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" "$image" \
+  docker run -d --name "$to" ${as_limit[@]+"${as_limit[@]}"} ${as_server[@]+"${as_server[@]}"} --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') --network none --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" "$image" \
     postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 > /dev/null
   wait_for "$to" "the new database, with the settings of the old one,"
   end "$to"
@@ -886,6 +917,16 @@ move() {
   say "The database is on PostgreSQL $major, after $((began / 60)) min $((began % 60)) s." \
     "What it was on PostgreSQL $old_major stays in the volume, $(mb "$size") MB. Once you are sure of the new one: ./database.sh remove-old"
 }
+
+# Whether the server is on compose.yml's own database, the one this moves: .env or a compose.override.yml
+# can give it another. setup.sh moves compose.yml's all the same, which has to start.
+own_database() {
+  case "$(TAG=$(setting TAG) docker compose config luxswirl_server 2> /dev/null 9>&- | sed -n 's/^ *DATABASE__URL: *//p')" in
+    ''|*@timescaledb[:/]*) ;;
+    *) die "the server's database is one of your own (DATABASE__URL), and this moves compose.yml's alone. Move that one by PostgreSQL's own ways (docs/deployment/installation.md, \"Manual Installation Upgrades\"). Nothing was changed";;
+  esac
+}
+[ "$what" != move ] && [ "$what" != move-again ] || [ -n "$hold" ] || own_database
 
 # One that runs and is LuxSwirl's own needs nothing looked at, whatever an override says of the next one.
 # shellcheck disable=SC2016  # for the container's shell
