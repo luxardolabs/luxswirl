@@ -360,7 +360,9 @@ operate)
   prints=$(sed -n 's/^  \(docker compose exec .*\)$/\1/p' "$work/quiet.log")
   [ -n "$prints" ] || { cat "$work/quiet.log"; fail "setup did not say how to get the setup token"; }
   # A container made again has a token of its own: the one the command prints opens /setup.
-  echo "token: $(cd "$work/luxswirl" && bash -c "$prints" </dev/null)" >> "$work/first.log"
+  ( cd "$work/luxswirl" && bash -c "$prints" </dev/null ) > "$work/printed" || fail "the command setup printed shows no token"
+  [ "$(tail -c 1 "$work/printed" | wc -l)" = 1 ] || fail "the setup token is printed with no newline after it, so a shell's prompt follows it on its line"
+  echo "token: $(cat "$work/printed")" >> "$work/first.log"
   sign_up
 
   echo "== a damaged backup is refused, and the install keeps running"

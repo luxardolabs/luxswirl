@@ -739,7 +739,7 @@ if docker compose exec -T luxswirl_server python -I -c 'import sys, urllib.reque
   token=$(docker compose logs --no-log-prefix luxswirl_server 2>/dev/null | sed -n 's/.*enter the token \([A-Za-z0-9_-]*\).*/\1/p' | tail -n 1)
   if [ -n "$token" ]; then say "Open it and create your admin account with this one-time setup token: $token"
   else
-    say "Open it and create your admin account with the one-time setup token. The server's log does not show it: that line is a warning, and the log level in .env leaves warnings out. This prints it:"
-    say "  docker compose exec luxswirl_server cat /tmp/admin-setup-token"
+    say "Open it and create your admin account with the one-time setup token. The server's log does not show it: that line is a warning, and the log levels set in .env leave it out. This prints it:"
+    say "  docker compose exec luxswirl_server sh -c 'cat /tmp/admin-setup-token; echo'"
   fi
 fi

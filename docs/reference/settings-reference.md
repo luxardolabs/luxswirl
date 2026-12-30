@@ -154,7 +154,7 @@ No credential ships. The first admin comes from one of two paths, decided at sta
 | `INITIAL_ADMIN_PASSWORD_FILE` | none    | Read the password from this file (a Docker secret) instead. Set this or `INITIAL_ADMIN_PASSWORD`, not both. |
 
 - **Both set:** the admin is created at first boot.
-- **Unset, or rejected** (too short, a bad username, an unreadable file): startup does not fail. The server logs why, opens `/setup`, and prints a **one-time setup token** in its log (`admin_bootstrap … open /setup and enter the token …`). `/setup` asks for that token, so only someone who can read the server log can claim a fresh install. At `LOG__LEVEL=ERROR` the log leaves it out: `docker compose exec luxswirl_server cat /tmp/admin-setup-token` prints it. `/setup` returns 404 once any user exists.
+- **Unset, or rejected** (too short, a bad username, an unreadable file): startup does not fail. The server logs why, opens `/setup`, and prints a **one-time setup token** in its log (`admin_bootstrap … open /setup and enter the token …`). `/setup` asks for that token, so only someone who can read the server log can claim a fresh install. At `LOG__LEVEL=ERROR` the log leaves it out: `docker compose exec luxswirl_server sh -c 'cat /tmp/admin-setup-token; echo'` prints it. `/setup` returns 404 once any user exists.
 - **Locked out:** `docker compose exec luxswirl_server python -m app.cli reset-password <username>` prints a temporary password once; it must be changed at the next sign-in. No email is involved.
 
 ### Trusted hosts (`ALLOWED_HOSTS`)

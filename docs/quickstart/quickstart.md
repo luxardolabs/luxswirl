@@ -55,7 +55,7 @@ ______________________________________________________________________
 
 There are **no default credentials**. Open the printed address, accept the browser's warning about the self-signed certificate ([use your own](../guides/nginx-ssl.md#your-own-certificate)), paste the setup token, choose a username and password, and sign in.
 
-Lost the token? `docker compose exec luxswirl_server cat /tmp/admin-setup-token` prints it, until the account is created.
+Lost the token? `docker compose exec luxswirl_server sh -c 'cat /tmp/admin-setup-token; echo'` prints it, until the account is created.
 
 ______________________________________________________________________
 

@@ -32,7 +32,7 @@ sudo ./backup.sh &&                        # skip only if you need none of it
 
 Each step runs only if the one before it worked, so nothing is deleted without a backup, or when `.env` cannot be read.
 
-The volume's name is made from this install's own `.env`, so another LuxSwirl on the machine (`--name`) keeps its database. `setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token. With `LOG__LEVEL=ERROR` in `.env` the server's log does not show the token, and `setup.sh` prints the command that does: `docker compose exec luxswirl_server cat /tmp/admin-setup-token`.
+The volume's name is made from this install's own `.env`, so another LuxSwirl on the machine (`--name`) keeps its database. `setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token. With `LOG__LEVEL=ERROR` in `.env` the server's log does not show the token, and `setup.sh` prints the command that does: `docker compose exec luxswirl_server sh -c 'cat /tmp/admin-setup-token; echo'`.
 
 Then, as after a first install:
 

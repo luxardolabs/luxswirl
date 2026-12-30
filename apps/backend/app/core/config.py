@@ -402,7 +402,7 @@ def _default_module_levels() -> dict[str, str]:
 
 class LoggingSettings(BaseSettings):
     """Logging configuration. No value of a level stops the server: one that cannot be
-    read is as if not given. Of a setting's two names, `LOG__` is read first, and one that is
+    read is as if not given. Of the level's two names, `LOG__` is read first, and one that is
     empty, or no level, is passed over."""
 
     level: str = Field(
@@ -419,11 +419,12 @@ class LoggingSettings(BaseSettings):
     max_bytes: int = Field(default=10485760, description="Max log file size (10MB)")
     backup_count: int = Field(default=5, description="Number of backup log files")
 
-    # Levels by logger, as a JSON object: {"luxswirl.services.check": "WARNING"}. The
-    # logging module applies LOG_MODULE_LEVELS once more, over these.
+    # Levels by logger, as a JSON object: {"luxswirl.services.check": "WARNING"}, in place
+    # of the defaults. LOG_MODULE_LEVELS is not read here: the logging module applies it
+    # over these.
     module_levels: Annotated[dict[str, str], NoDecode] = Field(
         default_factory=_default_module_levels,
-        validation_alias=AliasChoices("LOG__MODULE_LEVELS", "LOG_MODULE_LEVELS"),
+        validation_alias="LOG__MODULE_LEVELS",
         description="Module-specific log levels",
     )
 
@@ -448,9 +449,8 @@ class LoggingSettings(BaseSettings):
         levels = {str(name): log_level(level) for name, level in value.items()}
         return {name: level for name, level in levels.items() if level is not None}
 
-    model_config = SettingsConfigDict(
-        env_prefix="LOG_", env_ignore_empty=True, populate_by_name=True
-    )
+    # No `populate_by_name`: it would read `module_levels` from LOG_MODULE_LEVELS too.
+    model_config = SettingsConfigDict(env_prefix="LOG_", env_ignore_empty=True)
 
 
 class Settings(BaseSettings):

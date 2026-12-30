@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import sys
 from pathlib import Path
 
 import pytest
 from app.core.config import LoggingSettings
-from fixtures.server_process import HOST, said, server_process
+from fixtures.server_process import HOST, ROOT, said, server_process
 
 DEFAULT_MODULES = {
     "luxswirl.services.check": "ERROR",
@@ -56,7 +58,6 @@ def test_the_level_is_the_first_name_given(
     assert LoggingSettings().level == level
 
 
-@pytest.mark.parametrize("name", ["LOG__MODULE_LEVELS", "LOG_MODULE_LEVELS"])
 @pytest.mark.parametrize(
     ("value", "levels"),
     [
@@ -72,11 +73,91 @@ def test_the_level_is_the_first_name_given(
     ids=["good", "mixed", "none", "empty", "no json", "a list", "deep", "long number"],
 )
 def test_a_module_level_that_cannot_be_read_is_left_out(
-    environment: pytest.MonkeyPatch, name: str, value: str, levels: dict[str, str]
+    environment: pytest.MonkeyPatch, value: str, levels: dict[str, str]
 ) -> None:
-    environment.setenv(name, value)
+    environment.setenv("LOG__MODULE_LEVELS", value)
 
     assert LoggingSettings().module_levels == levels
+
+
+CHECK, RESULT, ACCESS_LOG = LOGGERS = (
+    "luxswirl.services.check",
+    "luxswirl.services.check_result",
+    "uvicorn.access",
+)
+# Logging set up as the server's entry point does, in a process of its own.
+LEVELS_SET = f"""
+import json, logging
+from app.core.logging_config import configure_logging
+from app.core.logging_options import logging_options
+configure_logging(**logging_options())
+print(json.dumps([
+    logging.getLevelName(logging.getLogger(name).getEffectiveLevel())
+    for name in {LOGGERS!r}
+]))
+"""
+
+
+@pytest.mark.parametrize(
+    ("given", "levels"),
+    [
+        ({}, ["ERROR", "ERROR", "WARNING"]),
+        (
+            {"LOG_MODULE_LEVELS": {ACCESS_LOG: "INFO"}},
+            ["ERROR", "ERROR", "INFO"],
+        ),
+        ({"LOG_MODULE_LEVELS": {CHECK: "DEBUG"}}, ["DEBUG", "ERROR", "WARNING"]),
+        ({"LOG_MODULE_LEVELS": {}}, ["ERROR", "ERROR", "WARNING"]),
+        ({"LOG_MODULE_LEVELS": "a=DEBUG"}, ["ERROR", "ERROR", "WARNING"]),
+        ({"LOG_MODULE_LEVELS": {CHECK: "OFF"}}, ["INFO", "ERROR", "WARNING"]),
+        ({"LOG__MODULE_LEVELS": {ACCESS_LOG: "INFO"}}, ["INFO", "INFO", "INFO"]),
+        (
+            {
+                "LOG__MODULE_LEVELS": {CHECK: "WARNING", ACCESS_LOG: "INFO"},
+                "LOG_MODULE_LEVELS": {CHECK: "DEBUG"},
+            },
+            ["DEBUG", "INFO", "INFO"],
+        ),
+        (
+            {
+                "LOG__MODULE_LEVELS": "a=DEBUG",
+                "LOG_MODULE_LEVELS": {ACCESS_LOG: "INFO"},
+            },
+            ["ERROR", "ERROR", "INFO"],
+        ),
+    ],
+    ids=[
+        "neither",
+        "last alone",
+        "last alone, over a default",
+        "last alone, none",
+        "last alone, unreadable",
+        "last alone, no level",
+        "first alone, in place of the defaults",
+        "both",
+        "first unreadable",
+    ],
+)
+async def test_the_loggers_have_the_levels_the_two_names_give(
+    given: dict[str, str | dict[str, str]], levels: list[str]
+) -> None:
+    env = {name: value for name, value in os.environ.items() if name not in NAMES}
+    env |= {
+        name: value if isinstance(value, str) else json.dumps(value)
+        for name, value in given.items()
+    }
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        LEVELS_SET,
+        cwd=ROOT,
+        env=env,
+        stdout=asyncio.subprocess.PIPE,
+    )
+    out, _ = await process.communicate()
+
+    assert process.returncode == 0
+    assert json.loads(out.splitlines()[-1]) == levels
 
 
 async def _seen(log: Path, **given: str) -> set[str]:
