@@ -179,6 +179,29 @@ async def test_only_a_failed_policy_is_brought_forward(db: AsyncSession) -> None
     assert moved == len(sooner) > 0
 
 
+async def test_a_policy_of_somebody_elses_stops_nothing(db: AsyncSession) -> None:
+    """One on a table that is not LuxSwirl's, in the same database."""
+    await db.execute(
+        text(
+            """
+            INSERT INTO _timescaledb_internal.bgw_job_stat
+            SELECT job_id, now(), now(), now() + interval '4 days', '-infinity',
+                   false, 1, '0', '0', 0, 1, 0, 1, 0
+            FROM timescaledb_information.jobs WHERE job_id >= 1000
+            ON CONFLICT (job_id) DO UPDATE SET last_run_success = false,
+                next_start = excluded.next_start, last_finish = excluded.last_finish
+            """
+        )
+    )
+    await db.execute(text("CREATE ROLE owns_no_policy"))
+    await db.execute(text("GRANT USAGE ON SCHEMA public TO owns_no_policy"))
+    await db.execute(text("SET LOCAL ROLE owns_no_policy"))
+    assert (
+        await TimescaleUpdateCRUD.run_failed_policies_soon(db, timedelta(minutes=5))
+        == 0
+    )
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ("host", "own"),

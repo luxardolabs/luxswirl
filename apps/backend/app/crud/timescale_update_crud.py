@@ -82,7 +82,8 @@ class TimescaleUpdateCRUD:
 
     @staticmethod
     async def run_failed_policies_soon(db: AsyncSession, within: timedelta) -> int:
-        """Have each policy that failed when it last ran run again `within`; how many.
+        """Have each policy of this role's that failed when it last ran run again
+        `within`; how many.
         By itself TimescaleDB waits longer after each failure, for days in the end."""
         moved = await db.scalars(
             text(
@@ -91,6 +92,7 @@ class TimescaleUpdateCRUD:
                 FROM timescaledb_information.jobs j
                 JOIN timescaledb_information.job_stats s ON s.job_id = j.job_id
                 WHERE j.job_id >= 1000 AND j.scheduled
+                  AND pg_has_role(j.owner::oid, 'MEMBER')
                   AND s.last_run_status = 'Failed'
                   AND s.next_start > now() + CAST(:within AS interval)
                 """
