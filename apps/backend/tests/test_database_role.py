@@ -6,20 +6,23 @@ from __future__ import annotations
 
 import asyncio
 import os
+import socket
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
+import asyncpg
 import pytest
 import pytest_asyncio
 from alembic import command
 from alembic.config import Config
 from alembic.util import CommandError
-from app.core.config import settings
+from app.core.config import DatabaseSettings, settings
 from app.crud.database_maintenance_crud import MAINTAINED_TABLES
 from app.crud.statement_stats_crud import StatementStatsCRUD
 from app.db import database as _database
 from app.db.database import init_timescale, one_off_session
-from app.services.core import database_role_core_service as role_service
+from app.models.enum_model import StatementSort
 from app.services.core.database_maintenance_core_service import (
     DatabaseMaintenanceCoreService,
 )
@@ -30,6 +33,7 @@ from app.services.core.database_role_core_service import (
 )
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.statement_stats_core_service import StatementStatsCoreService
+from app.services.core.timescale_update_core_service import TimescaleUpdateCoreService
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import make_url, text
@@ -246,28 +250,94 @@ async def test_the_statement_figures_are_read_and_dropped(
     async with server() as db:
         support = await StatementStatsCRUD.support(db)
         assert support.loaded
-        assert (support.may_reset, support.reads_all, support.may_read_files) == (
-            True,
-            True,
-            True,
-        )
+        assert (support.may_reset, support.may_read_files) == (True, True)
         assert await StatementStatsCRUD.database_made_at(db) is not None
-        said = await db.scalar(
-            text(
-                "SELECT count(*) FROM pg_stat_statements "
-                "WHERE query LIKE '%said_by_the_superuser%'"
-            )
-        )
-        assert said
+        await db.execute(text("SELECT 1 AS said_by_the_server"))
+        page = await StatementStatsCoreService.overview(db, StatementSort.MEAN, 5000)
+        said = " ".join(row.statement for row in page.statements)
+        assert "said_by_the_server" in said
+        assert "said_by_the_superuser" not in said
         await StatementStatsCoreService.start_afresh(db, "admin")
         await db.commit()
         assert not await db.scalar(
             text(
                 "SELECT count(*) FROM pg_stat_statements s JOIN pg_database d "
                 "ON d.oid = s.dbid WHERE d.datname = current_database() "
-                "AND query LIKE 'SELECT $1 AS said%'"
+                "AND query LIKE 'SELECT $1 AS said_by_the_server%'"
             )
         )
+
+
+async def test_a_password_typed_by_the_superuser_is_not_read(role: str) -> None:
+    """PostgreSQL keeps such a statement as it was typed. A role of an earlier step
+    could read every role's."""
+    await _as_owner(
+        f'GRANT pg_read_all_stats TO "{role}"',
+        "CREATE ROLE typed_by_hand PASSWORD 'Pl4nted-by-hand'",
+        "DROP ROLE typed_by_hand",
+    )
+    await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
+    typed = text(
+        "SELECT count(*) FROM pg_stat_statements WHERE query LIKE '%Pl4nted-by-hand%'"
+    )
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        assert await db.scalar(typed)
+    async with one_off_session(APP_URL) as db:
+        assert not await db.scalar(typed)
+
+
+async def test_a_role_that_was_there_is_taken_out_of_every_other(
+    real_commits: None,
+) -> None:
+    """As a member of the superuser it could become that; and one with an end would keep
+    the server out one day."""
+    superuser = make_url(WORKER_DATABASE_URL).username
+    await _as_owner(
+        f"CREATE ROLE \"{ROLE}\" LOGIN VALID UNTIL '2020-01-01' CONNECTION LIMIT 1",
+        "CREATE ROLE role_between CREATEROLE",
+        f'GRANT "{superuser}" TO "{ROLE}"',
+        "GRANT pg_write_server_files TO role_between WITH ADMIN OPTION",
+        f'GRANT pg_write_server_files TO "{ROLE}" WITH ADMIN OPTION '
+        "GRANTED BY role_between",
+        f'GRANT pg_execute_server_program TO "{ROLE}"',
+    )
+    try:
+        await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
+        async with one_off_session(APP_URL) as db:
+            of = await db.scalars(
+                text(
+                    "SELECT rolname FROM pg_roles WHERE rolname <> current_user "
+                    "AND pg_has_role(oid, 'MEMBER')"
+                )
+            )
+            assert of.all() == []
+            ends = await db.scalar(
+                text(
+                    "SELECT concat(rolvaliduntil, ' ', rolconnlimit) FROM pg_roles "
+                    "WHERE rolname = current_user"
+                )
+            )
+        assert ends == "infinity -1"
+    finally:
+        await _as_owner(
+            f'REASSIGN OWNED BY "{ROLE}" TO CURRENT_USER',
+            f'DROP OWNED BY "{ROLE}"',
+            f'DROP ROLE "{ROLE}"',
+            "DROP OWNED BY role_between",
+            "DROP ROLE role_between",
+        )
+
+
+async def test_a_time_zone_of_the_superusers_own_is_no_other_database(
+    real_commits: None, role: str
+) -> None:
+    here = make_url(WORKER_DATABASE_URL)
+    setting = f'ALTER ROLE "{here.username}" IN DATABASE "{here.database}"'
+    await _as_owner(f"{setting} SET timezone = 'Asia/Tokyo'")
+    try:
+        await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
+    finally:
+        await _as_owner(f"{setting} RESET timezone")
 
 
 async def test_an_older_timescaledbs_policies_are_handed_over_too(role: str) -> None:
@@ -340,17 +410,66 @@ async def test_what_the_role_makes_is_never_run_by_the_superuser(role: str) -> N
         )
 
 
-async def test_a_table_in_use_is_waited_for_and_then_named(
-    role: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("signed_in", ["the step", "a file that lost its line"])
+async def test_a_job_is_altered_by_timescaledbs_own_function(
+    role: str, signed_in: str
 ) -> None:
-    monkeypatch.setattr(role_service, "_BETWEEN_TRIES_SECONDS", 0.1)
-    monkeypatch.setattr(role_service, "_TRIES", 1)
+    """The role may make one of that name, in the schema TimescaleDB's own is in, that
+    takes just what a short call gives."""
+    async with one_off_session(APP_URL) as db:
+        for takes in ("j integer", "job_id integer, next_start timestamptz"):
+            await db.execute(
+                text(
+                    f"CREATE FUNCTION public.alter_job({takes}) RETURNS void "
+                    "LANGUAGE sql AS 'CREATE TABLE public.taken (n int)'"
+                )
+            )
+        await db.commit()
+    superusers = (
+        "UPDATE _timescaledb_catalog.bgw_job SET owner = current_user::regrole "
+        "WHERE id >= 1000"
+    )
+    failed = (
+        "INSERT INTO _timescaledb_internal.bgw_job_stat "
+        "SELECT id, now(), now(), now() + interval '4 days', '-infinity', false, 1, "
+        "'0', '0', 0, 1, 0, 1, 0 FROM _timescaledb_catalog.bgw_job WHERE id >= 1000 "
+        "ON CONFLICT (job_id) DO UPDATE SET last_run_success = false, "
+        "next_start = excluded.next_start, last_finish = excluded.last_finish"
+    )
+    try:
+        await _as_owner(superusers, failed)
+        if signed_in == "the step":
+            await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
+        else:
+            await TimescaleUpdateCoreService.run_failed_policies_soon(
+                WORKER_DATABASE_URL
+            )
+        async with one_off_session(WORKER_DATABASE_URL) as db:
+            assert await db.scalar(text("SELECT to_regclass('public.taken')")) is None
+            late = await db.scalar(
+                text(
+                    "SELECT count(*) FROM _timescaledb_internal.bgw_job_stat "
+                    "WHERE job_id >= 1000 AND next_start > now() + interval '1 hour'"
+                )
+            )
+        assert bool(late) is (signed_in == "the step")
+    finally:
+        await _as_owner(
+            "DROP TABLE IF EXISTS public.taken",
+            "DROP FUNCTION public.alter_job(integer)",
+            "DROP FUNCTION public.alter_job(integer, timestamptz)",
+            "DELETE FROM _timescaledb_internal.bgw_job_stat WHERE job_id >= 1000",
+        )
+
+
+async def test_a_table_in_use_is_waited_for_and_then_named(role: str) -> None:
     await _as_owner("ALTER TABLE checks OWNER TO CURRENT_USER")
     async with one_off_session(WORKER_DATABASE_URL) as reader:
         await reader.execute(text("SELECT count(*) FROM checks"))
         with pytest.raises(DatabaseRoleRefusedError, match="checks.*run this again"):
-            await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
-        monkeypatch.setattr(role_service, "_TRIES", 30)
+            await DatabaseRoleCoreService.prepare(
+                WORKER_DATABASE_URL, APP_URL, wait=timedelta(0)
+            )
         again = asyncio.create_task(
             DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
         )
@@ -449,6 +568,37 @@ async def test_an_address_in_another_place_hands_nothing_over(
         await _as_owner(f'DROP SCHEMA "{ROLE}"')
 
 
+@pytest.mark.parametrize(
+    ("error", "why"),
+    [
+        (
+            asyncpg.InvalidCatalogNameError('database "luxswril" does not exist'),
+            'database "luxswril" does not exist',
+        ),
+        (socket.gaierror(-2, "Name or service not known"), "Name or service not known"),
+        (ConnectionRefusedError(111, "Connection refused"), "Connection refused"),
+    ],
+    ids=["no such database", "no such host", "no server there"],
+)
+async def test_an_address_nobody_can_sign_in_at_is_refused_and_says_why(
+    role: str, monkeypatch: pytest.MonkeyPatch, error: Exception, why: str
+) -> None:
+    await _as_owner("ALTER TABLE checks OWNER TO CURRENT_USER")
+    connect = asyncpg.connect
+
+    async def _connect(*args: Any, **options: Any) -> Any:
+        if options.get("user") == role:
+            raise error
+        return await connect(*args, **options)
+
+    monkeypatch.setattr(asyncpg, "connect", _connect)
+    with pytest.raises(DatabaseRoleRefusedError, match=why) as refused:
+        await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
+    assert "Pl4nted" not in str(refused.value)
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        assert dict((await db.execute(OWNERS)).all())["checks"] != role
+
+
 def _upgrade(monkeypatch: pytest.MonkeyPatch, app_url: str) -> None:
     """`alembic upgrade head` as a deploy runs it, with both addresses in the settings."""
     monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
@@ -499,6 +649,52 @@ def test_with_one_address_the_migrations_run_as_before(
     _upgrade(monkeypatch, app_url)
     assert asyncio.run(_role_and_owner()) == before
     assert before[0] is False
+
+
+def test_an_address_an_override_gives_the_server_is_the_one_migrated(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the server's own container, as setup.sh runs it: what the env file names is
+    another database, which is not even asked."""
+    elsewhere = make_url(WORKER_DATABASE_URL).set(host="no-such-host.invalid")
+    before = asyncio.run(_role_and_owner())
+    for name, address in (("superuser_url", elsewhere), ("app_url", APP_URL)):
+        monkeypatch.setattr(settings.database, name, str(address), raising=False)
+    monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
+    command.upgrade(Config("alembic.ini"), "head")
+    assert asyncio.run(_role_and_owner()) == before
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("url", "app_url", "superuser_url", "works_at"),
+    [
+        ("super", "role", "", ("super", "role")),
+        ("super", "", "", ("super", "")),
+        ("role", "role", "super", ("super", "role")),
+        ("super", "", "super", ("super", "")),
+        ("another", "role", "super", ("another", "")),
+        ("another", "", "super", ("another", "")),
+    ],
+    ids=[
+        "luxswirl_migrate",
+        "luxswirl_migrate, no role",
+        "the server's container",
+        "the server's container, no role",
+        "an override's address",
+        "an override's address, no role",
+    ],
+)
+def test_who_migrates_which_database(
+    url: str, app_url: str, superuser_url: str, works_at: tuple[str, str]
+) -> None:
+    def at(name: str) -> str:
+        return name and f"postgresql+asyncpg://{name}:x@timescaledb:5432/luxswirl"
+
+    given = DatabaseSettings(
+        url=at(url), app_url=at(app_url), superuser_url=at(superuser_url)
+    )
+    assert given.migrates_as == tuple(at(name) for name in works_at)
 
 
 def test_a_refused_address_stops_the_migrations_and_says_why(

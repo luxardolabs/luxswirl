@@ -5,7 +5,7 @@ This replaces the old config.py with a more structured approach.
 """
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
@@ -17,6 +17,14 @@ from sqlalchemy.exc import ArgumentError
 from app.core.default_settings import MAX_RETENTION_DAYS, MIN_RETENTION_DAYS
 from app.core.rate_limit_format import check_rate_limit
 from app.core.trusted_host import AllowedHosts
+
+
+class MigrationAddresses(NamedTuple):
+    """The addresses `alembic upgrade` works at."""
+
+    superuser: str
+    # The server's own role, "" where it has none.
+    app: str
 
 
 class DatabaseSettings(BaseSettings):
@@ -32,6 +40,11 @@ class DatabaseSettings(BaseSettings):
         "database's superuser: `alembic upgrade` makes its role. compose.yml "
         "gives the server this one as its DATABASE__URL",
     )
+    superuser_url: str = Field(
+        default="",
+        description="The superuser's address, for `alembic upgrade` in the server's own "
+        "container, whose DATABASE__URL is the server's. setup.sh gives it for that run",
+    )
     echo: bool = Field(default=False, description="Echo SQL statements")
     pool_size: int = Field(default=20, ge=1, le=100, description="Connection pool size")
     max_overflow: int = Field(
@@ -41,19 +54,33 @@ class DatabaseSettings(BaseSettings):
         default=True, description="Verify connections before use"
     )
 
-    @property
-    def is_own(self) -> bool:
+    @staticmethod
+    def is_own(url: str) -> bool:
         """Whether the database is compose.yml's own service, and no operator's."""
-        return make_url(self.url).host == "timescaledb"
+        return make_url(url).host == "timescaledb"
 
-    @field_validator("url", "app_url")
+    @property
+    def migrates_as(self) -> MigrationAddresses:
+        """Who prepares the database, and who migrates it.
+
+        In the server's own container DATABASE__URL is where the server signs in, whatever
+        gave it: one that is neither of the two addresses of the env file is of an
+        override's (compose.override.yml), and that database is the one to migrate.
+        """
+        if not self.superuser_url:
+            return MigrationAddresses(self.url, self.app_url)
+        if self.url != (self.app_url or self.superuser_url):
+            return MigrationAddresses(self.url, "")
+        return MigrationAddresses(self.superuser_url, self.app_url)
+
+    @field_validator("url", "app_url", "superuser_url")
     @classmethod
     def validate_url(cls, v: str, info: ValidationInfo) -> str:
         """Refuse an address that does not parse, or whose password holds an
         unescaped `@` and so reads as part of the host: a connection would fail
         quoting it. The refusal is raised at import, before the log redactor runs,
         so it quotes nothing of the address."""
-        if not v and info.field_name == "app_url":
+        if not v and info.field_name != "url":
             return v
         try:
             address = make_url(v)

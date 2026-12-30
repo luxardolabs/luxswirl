@@ -68,7 +68,7 @@ def database(real_commits: None, monkeypatch: pytest.MonkeyPatch) -> Database:
         "run_failed_policies_soon",
     ):
         monkeypatch.setattr(TimescaleUpdateCRUD, name, getattr(fake, name))
-    monkeypatch.setattr(DatabaseSettings, "is_own", True)
+    monkeypatch.setattr(DatabaseSettings, "is_own", staticmethod(lambda url: True))
     monkeypatch.setattr("asyncio.sleep", AsyncMock())
     monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
     monkeypatch.setattr(settings.database, "app_url", "")
@@ -136,7 +136,7 @@ def test_one_that_is_its_operators_to_update_is_named_and_migrated(
     if ours:
         database.has = database.has._replace(may_update=False)
     else:
-        monkeypatch.setattr(DatabaseSettings, "is_own", False)
+        monkeypatch.setattr(DatabaseSettings, "is_own", staticmethod(lambda url: False))
     _deploy()
     assert database.did == []
     (warning,) = said
@@ -209,7 +209,7 @@ async def test_a_policy_of_somebody_elses_stops_nothing(db: AsyncSession) -> Non
 )
 def test_compose_ymls_own_database_is_known_by_its_name(host: str, own: bool) -> None:
     address = f"postgresql+asyncpg://luxswirl:x@{host}:5432/luxswirl"
-    assert DatabaseSettings(url=address).is_own is own
+    assert DatabaseSettings.is_own(address) is own
 
 
 @pytest.mark.unit

@@ -4,6 +4,10 @@ A newer image holds the older versions too, so a database goes on with the one i
 made with until somebody updates the extension. That can go wrong without a word: on a
 newer PostgreSQL every policy of an older TimescaleDB may fail, the ones that delete and
 compress old results among them.
+
+compose.yml's own database does this as it starts, before the server can meet the older
+one. Here it is done for a database that got an older one while it ran, from a backup, and
+an update that failed at the start is tried again, and stops the upgrade.
 """
 
 import asyncio
@@ -84,9 +88,9 @@ class TimescaleUpdateCoreService:
     @staticmethod
     async def run_failed_policies_soon(url: str) -> None:
         """Have the policies that failed on the older version run in a few minutes. As
-        the server's own role, whose they are, and never as the superuser: that role may
-        make a function of the name this calls."""
+        the server's own role, whose they are, where there is one."""
         async with one_off_transaction(url) as db:
+            await DatabaseRoleCRUD.find_only_postgres_own(db)
             policies = await TimescaleUpdateCRUD.run_failed_policies_soon(
                 db, _POLICIES_RUN_WITHIN
             )

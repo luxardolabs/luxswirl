@@ -13,13 +13,18 @@ import hashlib
 import hmac
 import re
 import secrets
+import time
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import timedelta
 
+import asyncpg
 from sqlalchemy import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.database_role_crud import DatabaseRoleCRUD, Place
-from app.db.database import one_off_session
+from app.db.database import one_off_session, one_off_transaction
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.database_role")
@@ -30,7 +35,6 @@ _SALT_BYTES = 16
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,62}")
 # A lock not free in time, and a deadlock with the server that still runs.
 _TRY_AGAIN = frozenset({"55P03", "40P01"})
-_TRIES = 30
 _BETWEEN_TRIES_SECONDS = 1.0
 
 
@@ -56,20 +60,37 @@ def _sqlstate(error: DBAPIError) -> str | None:
     return state
 
 
+def _why(error: Exception) -> str:
+    """The database's or the machine's own words, which hold no password: the driver's
+    error, of which SQLAlchemy's carries the statement too."""
+    cause = getattr(error, "orig", None) or error
+    return str(cause).splitlines()[0] if str(cause) else type(cause).__name__
+
+
+@asynccontextmanager
+async def _as_superuser(owner_url: str) -> AsyncGenerator[AsyncSession]:
+    async with one_off_transaction(owner_url) as db:
+        await DatabaseRoleCRUD.find_only_postgres_own(db)
+        yield db
+
+
 class DatabaseRoleCoreService:
     """Makes the server's role, and LuxSwirl's tables its own."""
 
     @staticmethod
-    async def prepare(owner_url: str, app_url: str) -> None:
+    async def prepare(
+        owner_url: str, app_url: str, *, wait: timedelta = timedelta(minutes=2)
+    ) -> None:
         """Make the role `app_url` names, as the superuser `owner_url` names. Safe to run
-        again, and beside a running server.
+        again, and beside a running server: a table that is in use is waited for, each
+        `wait` at most.
 
         Raises:
             DatabaseRoleRefusedError: the addresses do not fit each other, or the first is
                 no superuser's.
         """
         role, password = DatabaseRoleCoreService._judge(owner_url, app_url)
-        async with one_off_session(owner_url) as db:
+        async with one_off_transaction(owner_url) as db:
             owner = await DatabaseRoleCRUD.signed_in_as(db)
             if not owner.superuser:
                 raise DatabaseRoleRefusedError(
@@ -87,19 +108,22 @@ class DatabaseRoleCoreService:
             await DatabaseRoleCRUD.write_role(
                 db, role, scram_verifier(password, secrets.token_bytes(_SALT_BYTES))
             )
+            left = await DatabaseRoleCRUD.take_back_memberships(db, role)
             await DatabaseRoleCRUD.create_statement_figures(db, schema)
             await DatabaseRoleCRUD.grant(db, role, schema)
-            await db.commit()
-            # Before the tables change hands: another address would sign in elsewhere.
-            await DatabaseRoleCoreService._require_same_database(
-                app_url, role, owner.place
+        if left:
+            logger.warning(
+                "The server's database role was a member of others, and is no more",
+                extra={"role": role, "member_of": left},
             )
+        # Before the tables change hands: another address would sign in elsewhere.
+        await DatabaseRoleCoreService._require_same_database(app_url, role, owner.place)
+        async with _as_superuser(owner_url) as db:
             statements = await DatabaseRoleCRUD.not_yet_owned(db, role, schema)
-            await db.commit()
-            for statement in statements:
-                await DatabaseRoleCoreService._hand_over(db, statement)
+        for statement in statements:
+            await DatabaseRoleCoreService._hand_over(owner_url, statement, wait)
+        async with _as_superuser(owner_url) as db:
             policies = await DatabaseRoleCRUD.hand_over_policies(db, role)
-            await db.commit()
         logger.info(
             "The server's database role is ready",
             extra={
@@ -132,24 +156,31 @@ class DatabaseRoleCoreService:
 
     @staticmethod
     async def _require_same_database(app_url: str, role: str, place: Place) -> None:
-        async with one_off_session(app_url) as db:
-            if (await DatabaseRoleCRUD.signed_in_as(db)).place != place:
-                raise DatabaseRoleRefusedError(
-                    "DATABASE__APP_URL leads to another database than DATABASE__URL: "
-                    f"they differ in the role and its password alone ({role})"
-                )
+        try:
+            async with one_off_session(app_url) as db:
+                there = await DatabaseRoleCRUD.signed_in_as(db)
+        except (DBAPIError, asyncpg.PostgresError, OSError) as error:
+            raise DatabaseRoleRefusedError(
+                f"nobody can sign in at DATABASE__APP_URL ({_why(error)}). It is "
+                f"DATABASE__URL with another role and password alone ({role})"
+            ) from None
+        if there.place != place:
+            raise DatabaseRoleRefusedError(
+                "DATABASE__APP_URL leads to another database than DATABASE__URL: "
+                f"they differ in the role and its password alone ({role})"
+            )
 
     @staticmethod
-    async def _hand_over(db: AsyncSession, statement: str) -> None:
-        for left in reversed(range(_TRIES)):
+    async def _hand_over(owner_url: str, statement: str, wait: timedelta) -> None:
+        until = time.monotonic() + wait.total_seconds()
+        while True:
             try:
-                await DatabaseRoleCRUD.hand_over(db, statement)
-                await db.commit()
+                async with _as_superuser(owner_url) as db:
+                    await DatabaseRoleCRUD.hand_over(db, statement)
             except DBAPIError as error:
-                await db.rollback()
                 if _sqlstate(error) not in _TRY_AGAIN:
                     raise
-                if not left:
+                if time.monotonic() >= until:
                     raise DatabaseRoleRefusedError(
                         "a table stayed in use, so it could not be handed over "
                         f"({statement}). What was handed over before it is, and the "

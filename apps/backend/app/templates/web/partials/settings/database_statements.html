@@ -59,7 +59,7 @@
         <p>PostgreSQL ran out of room for more statements and dropped those that ran least, so a rare one may be missing.</p>
         {% endif %}
         {% if not stats.reads_all %}
-        <p>LuxSwirl's database role reads its own statements alone. To show the others, grant it <code>pg_read_all_stats</code>.</p>
+        <p>LuxSwirl reads the statements of its own database role alone. Those of another, such as a person's at <code>psql</code>, come without their text.</p>
         {% endif %}
         {% if not stats.may_reset %}
         <p>LuxSwirl's database role may not start these figures afresh. A superuser can grant it <code>EXECUTE</code> on <code>pg_stat_statements_reset</code>.</p>

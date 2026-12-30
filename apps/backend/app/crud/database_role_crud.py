@@ -5,27 +5,39 @@ Statements that name a role or a table take no bind parameter: PostgreSQL writes
 those here itself (`format('%I')`), from values bound to the query that asks for it.
 """
 
+from datetime import datetime
 from typing import NamedTuple
 
-from sqlalchemy import Boolean, Text, cast, column, func, select, table, text
+from sqlalchemy import Boolean, Text, cast, column, func, literal, select, table, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.timescale_update_crud import TimescaleUpdateCRUD
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.crud.database_role")
 
 # What a role may be asked to do on its own tables and nothing else: no superuser, no other
-# databases or roles, no files and no programs of the database's machine.
-_ATTRIBUTES = "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+# databases or roles, no files and no programs of the database's machine. And what would
+# keep the server out: a role made by hand can have an end, or a limit.
+_ATTRIBUTES = (
+    "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS "
+    "CONNECTION LIMIT -1 VALID UNTIL 'infinity'"
+)
 
-_ROLES = table("pg_roles", column("rolname", Text()), column("rolsuper", Boolean()))
+_ROLES = table(
+    "pg_roles", column("oid"), column("rolname", Text()), column("rolsuper", Boolean())
+)
+_MEMBERSHIPS = table(
+    "pg_auth_members", column("roleid"), column("member"), column("grantor")
+)
 
 
 class Place(NamedTuple):
     """Where a session is: two addresses name one database when these agree."""
 
-    server_started: str
+    # The instant: PostgreSQL writes it out in each session's own time zone.
+    server_started: datetime
     database: str
     schema: str
 
@@ -48,7 +60,7 @@ class DatabaseRoleCRUD:
             await db.execute(
                 text(
                     "SELECT current_user::text AS role, r.rolsuper AS superuser, "
-                    "pg_postmaster_start_time()::text AS started, "
+                    "pg_postmaster_start_time() AS started, "
                     "current_database()::text AS database, "
                     "COALESCE(current_schema()::text, '') AS schema "
                     "FROM pg_roles r WHERE r.rolname = current_user"
@@ -106,6 +118,38 @@ class DatabaseRoleCRUD:
         await DatabaseRoleCRUD._run(db, str(statement))
 
     @staticmethod
+    async def take_back_memberships(db: AsyncSession, role: str) -> list[str]:
+        """Take the role out of every other; which. As a member it has that role's
+        rights, a superuser's too, or every statement of the server as it was typed."""
+        of, member, grantor = (_ROLES.alias(name) for name in ("of", "member", "by"))
+        given = _MEMBERSHIPS
+        rows = (
+            await db.execute(
+                select(
+                    of.c.rolname.label("of_role"),
+                    # No server before PostgreSQL 16 is sure to know who gave it.
+                    func.concat(
+                        func.format(
+                            "REVOKE %I FROM %I", of.c.rolname, member.c.rolname
+                        ),
+                        literal(" GRANTED BY ", Text())
+                        + func.quote_ident(grantor.c.rolname, type_=Text()),
+                        " CASCADE",
+                    ).label("statement"),
+                )
+                .select_from(given)
+                .join(of, of.c.oid == given.c.roleid)
+                .join(member, member.c.oid == given.c.member)
+                .outerjoin(grantor, grantor.c.oid == given.c.grantor)
+                .where(member.c.rolname == role)
+                .order_by(of.c.rolname)
+            )
+        ).all()
+        for row in rows:
+            await DatabaseRoleCRUD._run(db, row.statement)
+        return [row.of_role for row in rows]
+
+    @staticmethod
     async def create_statement_figures(db: AsyncSession, schema: str) -> None:
         """The one extension a migration makes that only a superuser may. A server without
         its module goes on without, as the migration does."""
@@ -130,15 +174,14 @@ class DatabaseRoleCRUD:
     @staticmethod
     async def grant(db: AsyncSession, role: str, schema: str) -> None:
         """What the server does besides reading and writing its own tables: it makes tables
-        (migrations, TimescaleDB's), and Database Health reads every statement's figures,
-        drops this database's, and reads when the database was made."""
+        (migrations, TimescaleDB's), and Database Health drops this database's statement
+        figures and reads when the database was made. Of the statements it reads its own
+        alone: PostgreSQL keeps another role's as typed, a new password among them."""
         statements = await db.scalars(
             text(
                 """
                 SELECT format('GRANT USAGE, CREATE ON SCHEMA %I TO %I',
                               CAST(:schema AS text), CAST(:role AS text))
-                UNION ALL
-                SELECT format('GRANT pg_read_all_stats TO %I', CAST(:role AS text))
                 UNION ALL
                 SELECT format('GRANT EXECUTE ON FUNCTION '
                               'pg_catalog.pg_stat_file(text, boolean) TO %I',
@@ -261,14 +304,5 @@ class DatabaseRoleCRUD:
         ).all()
         # Its scheduler reads its list of jobs again when one is altered, and only then.
         for job in jobs:
-            statement = await db.scalar(
-                text(
-                    "SELECT format('SELECT %I.alter_job(%s)', n.nspname, "
-                    "CAST(:job AS integer)) FROM pg_extension e "
-                    "JOIN pg_namespace n ON n.oid = e.extnamespace "
-                    "WHERE e.extname = 'timescaledb'"
-                ),
-                {"job": job},
-            )
-            await DatabaseRoleCRUD._run(db, str(statement))
+            await TimescaleUpdateCRUD.alter_job(db, job)
         return len(jobs)

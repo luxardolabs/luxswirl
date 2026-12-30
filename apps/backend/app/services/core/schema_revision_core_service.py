@@ -23,7 +23,13 @@ logger = get_logger("luxswirl.services.schema_revision")
 # /app/alembic in the image.
 MIGRATIONS = Path(__file__).resolve().parents[3] / "alembic"
 
-MIGRATE_COMMAND = "docker compose --env-file <your env file> run --rm luxswirl_migrate"
+MIGRATE_COMMAND = (
+    "./setup.sh; by hand: docker compose --env-file <your env file> run --rm "
+    "luxswirl_migrate, or, where a compose.override.yml gives luxswirl_server its "
+    "database's address, a host, a network or a key: FRONT_SERVER_ADDRESS='' docker "
+    "compose --env-file <your env file> run --rm luxswirl_server "
+    "alembic -c /app/alembic.ini upgrade head"
+)
 
 
 class SchemaNotCurrentError(RuntimeError):

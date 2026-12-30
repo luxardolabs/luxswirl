@@ -317,7 +317,7 @@ async def test_the_page_says_what_the_figures_leave_out(
 
     monkeypatch.setattr(StatementStatsCRUD, "counted_since", _kept_all)
     whole = (await admin.get(STATEMENTS)).text
-    notes = ("ran out of room", "pg_read_all_stats", "pg_stat_statements_reset</code>")
+    notes = ("ran out of room", "role alone", "pg_stat_statements_reset</code>")
     assert RESET in whole
     assert not any(note in whole for note in notes)
 

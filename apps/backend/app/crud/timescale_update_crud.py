@@ -2,7 +2,7 @@
 Timescale update CRUD - TimescaleDB's own version in a database, and its update.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 import asyncpg
@@ -57,12 +57,59 @@ class TimescaleUpdateCRUD:
         address = make_url(url).set(drivername="postgresql")
         connection = await asyncpg.connect(
             address.render_as_string(hide_password=False),
-            server_settings={"lock_timeout": _LOCK_TIMEOUT},
+            server_settings={
+                "lock_timeout": _LOCK_TIMEOUT,
+                # As DatabaseRoleCRUD.find_only_postgres_own, which would be a statement.
+                "search_path": "pg_catalog, pg_temp",
+            },
         )
         try:
             await connection.execute("ALTER EXTENSION timescaledb UPDATE")
         finally:
             await connection.close()
+
+    @staticmethod
+    async def alter_job(
+        db: AsyncSession, job: int, next_start: datetime | None = None
+    ) -> None:
+        """TimescaleDB's own `alter_job`, which has its scheduler read the job again.
+
+        Called with every argument, each of its type: the server's role may make
+        functions in the schema this one is in, and a call that names fewer finds one of
+        those that takes just these. A superuser would run it with every right.
+        """
+        statement = await db.scalar(
+            text(
+                """
+                SELECT format('SELECT %I.%I(%s)', n.nspname, p.proname, string_agg(
+                    format('CAST(%s AS %s)',
+                           CASE p.proargnames[a.place]
+                               WHEN 'job_id' THEN
+                                   quote_literal(CAST(:job AS integer)::text)
+                               WHEN 'next_start' THEN
+                                   quote_nullable(CAST(:next_start AS timestamptz)::text)
+                               ELSE COALESCE(
+                                   pg_get_function_arg_default(p.oid, a.place::int),
+                                   'NULL')
+                           END,
+                           format_type(a.type, NULL)),
+                    ', ' ORDER BY a.place))
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                JOIN pg_depend d ON d.classid = 'pg_catalog.pg_proc'::regclass
+                                AND d.objid = p.oid AND d.deptype = 'e'
+                JOIN pg_extension e
+                  ON d.refclassid = 'pg_catalog.pg_extension'::regclass
+                 AND e.oid = d.refobjid
+                CROSS JOIN LATERAL unnest(p.proargtypes)
+                    WITH ORDINALITY AS a(type, place)
+                WHERE e.extname = 'timescaledb' AND p.proname = 'alter_job'
+                GROUP BY n.nspname, p.oid, p.proname
+                """
+            ),
+            {"job": job, "next_start": next_start},
+        )
+        await (await db.connection()).exec_driver_sql(str(statement))
 
     @staticmethod
     async def end_other_sessions(db: AsyncSession) -> int:
@@ -85,10 +132,10 @@ class TimescaleUpdateCRUD:
         """Have each policy of this role's that failed when it last ran run again
         `within`; how many.
         By itself TimescaleDB waits longer after each failure, for days in the end."""
-        moved = await db.scalars(
+        jobs = await db.execute(
             text(
                 """
-                SELECT alter_job(j.job_id, next_start => now() + CAST(:within AS interval))
+                SELECT j.job_id, now() + CAST(:within AS interval) AS next_start
                 FROM timescaledb_information.jobs j
                 JOIN timescaledb_information.job_stats s ON s.job_id = j.job_id
                 WHERE j.job_id >= 1000 AND j.scheduled
@@ -99,4 +146,7 @@ class TimescaleUpdateCRUD:
             ),
             {"within": within},
         )
-        return len(moved.all())
+        due = jobs.all()
+        for job in due:
+            await TimescaleUpdateCRUD.alter_job(db, job.job_id, job.next_start)
+        return len(due)

@@ -96,10 +96,9 @@ def get_url() -> str:
     Of the settings, the server's own role comes before the database's superuser:
     what a migration makes is then the server's.
     """
+    addresses = settings.database.migrates_as
     return (
-        config.get_main_option("sqlalchemy.url")
-        or settings.database.app_url
-        or settings.database.url
+        config.get_main_option("sqlalchemy.url") or addresses.app or addresses.superuser
     )
 
 
@@ -109,9 +108,10 @@ async def update_timescaledb() -> bool:
     older."""
     if config.get_main_option("sqlalchemy.url"):
         return False
+    url = settings.database.migrates_as.superuser
     try:
         return await TimescaleUpdateCoreService.bring_up_to_date(
-            settings.database.url, own=settings.database.is_own
+            url, own=settings.database.is_own(url)
         )
     except TimescaleUpdateRefusedError as refused:
         raise CommandError(f"the database was not migrated: {refused}") from refused
@@ -119,8 +119,8 @@ async def update_timescaledb() -> bool:
 
 async def prepare_role() -> None:
     """Make the server's own role, as the database's superuser, where the settings have
-    both addresses and no caller chose one (compose.yml, luxswirl_migrate)."""
-    superuser, app = settings.database.url, settings.database.app_url
+    both addresses and no caller chose one (setup.sh; compose.yml, luxswirl_migrate)."""
+    superuser, app = settings.database.migrates_as
     if config.get_main_option("sqlalchemy.url") or not app or app == superuser:
         return
     try:
