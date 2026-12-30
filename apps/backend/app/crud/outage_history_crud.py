@@ -756,13 +756,15 @@ class OutageHistoryCRUD:
                             CAST(:until AS timestamptz) - :silent,
                             :silent
                         ) AS slice(began)
-                        WHERE NOT EXISTS (
-                            SELECT 1 FROM check_results r
+                        -- One result says enough: as NOT EXISTS, all are read.
+                        WHERE (
+                            SELECT r.timestamp FROM check_results r
                             WHERE r.check_id = w.check_id
                                 AND r.timestamp >= slice.began
                                 AND r.timestamp < slice.began + :silent
                                 AND r.timestamp >= :oldest AND r.timestamp < :until
-                        )
+                            ORDER BY r.timestamp LIMIT 1
+                        ) IS NULL
                     )
                 """
             ).bindparams(

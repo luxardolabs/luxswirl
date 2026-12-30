@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -294,9 +295,7 @@ class OutageCoreService:
             # n-plus-one: a part of the time each, a few for all there is
             read = await in_its_time(
                 db,
-                lambda start=start, until=until: OutageHistoryCRUD.last_successes(
-                    db, left, start, until=until
-                ),
+                partial(OutageHistoryCRUD.last_successes, db, left, start, until=until),
             )
             if read is None:
                 part = until - start

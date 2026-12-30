@@ -11,6 +11,7 @@ from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -384,9 +385,7 @@ class InsightCoreService:
             asked_now = [each[1:] for each in left]
             rows = await in_its_time(
                 db,
-                lambda asked_now=asked_now, most=most: (
-                    OutageHistoryCRUD.before_failures(db, asked_now, most=most)
-                ),
+                partial(OutageHistoryCRUD.before_failures, db, asked_now, most=most),
             )
             if rows is None:
                 break

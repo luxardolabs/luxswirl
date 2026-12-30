@@ -15331,8 +15331,14 @@
             "title": "Notices",
             "type": "array"
           },
+          "start_known": {
+            "default": true,
+            "description": "False when it began before `started_at`, and nothing says when: its first results are no longer kept, or could not be read in time",
+            "title": "Start Known",
+            "type": "boolean"
+          },
           "started_at": {
-            "description": "Its first failure, looked for in the last 14 days, and further back as far as results are kept unless very many failed, or its first notification when that was sent earlier still",
+            "description": "Its first failure, looked for as far back as results are kept; of a replicate check, in the last 14 days, and further back unless very many failed. Or its first notification when that was sent earlier still",
             "format": "date-time",
             "title": "Started At",
             "type": "string"
@@ -19019,7 +19025,7 @@
             "type": "integer"
           },
           "counted_all": {
-            "description": "False when there were too many to read: the counts and the notices are of the newest",
+            "description": "False when there were too many to read, or to read in time: the counts and the notices are of the newest",
             "title": "Counted All",
             "type": "boolean"
           },

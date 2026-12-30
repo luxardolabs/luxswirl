@@ -47,8 +47,7 @@ async def _dead(
     db.add(agent)
     await db.flush()
     checks = [
-        make_check(agent_id=agent.id, interval_seconds=EVERY * 60)
-        for _ in last_up
+        make_check(agent_id=agent.id, interval_seconds=EVERY * 60) for _ in last_up
     ]
     db.add_all(checks)
     await db.flush()
@@ -266,6 +265,21 @@ async def test_the_page_opens_when_nothing_can_be_read_in_time(
     assert "Before" in page.text.split("<tbody>")[1]
     assert "1 going on now" in page.text
     assert "could not be read in time" in page.text
+
+
+async def test_a_page_that_could_read_nothing_never_says_that_nothing_was_down(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept_lists.clear()
+    async with (
+        _cut_off(db, monkeypatch, "failure_runs", timedelta(0)),
+        web_client_as(db, "viewer") as http,
+    ):
+        page = await http.get("/outages")
+    kept_lists.clear()
+    assert page.status_code == 200
+    assert "could not be read in time" in page.text
+    assert "No check was down" not in page.text
 
 
 @pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, AssignmentMode.REPLICATE])

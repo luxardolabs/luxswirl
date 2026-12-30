@@ -591,7 +591,8 @@ async def test_a_start_from_weeks_ago_is_the_one_the_results_hold(
 
     for check in checks:
         assert [
-            (span.started_at, span.ended_at) for span in known.by_check.get(check.id, [])
+            (span.started_at, span.ended_at)
+            for span in known.by_check.get(check.id, [])
         ] == [
             (each.whole.failed[0], each.ended_at)
             for each in _seen(whole[check.id], now - DAY)
