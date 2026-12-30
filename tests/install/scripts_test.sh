@@ -58,4 +58,31 @@ done <<'LINES'
 
  # ours
 LINES
+
+echo "== setup.sh, backup.sh and volume.sh read .env the same way, and as compose does"
+reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }
+[ -n "$(reads setup.sh)" ] || fail "setup.sh has no value()"
+for script in backup.sh volume.sh; do [ "$(reads setup.sh)" = "$(reads "$script")" ] || fail "$script reads .env in another way than setup.sh"; done
+printf 'services:\n  a:\n    image: a\n    environment:\n' > "$work/one.yml"
+: > "$work/lines"
+while IFS= read -r line; do
+  n=$((${n:-0} + 1))
+  printf 'V%s=%s\n' "$n" "$line" >> "$work/lines"
+  printf '      V%s: "|${V%s}|"\n' "$n" "$n" >> "$work/one.yml"
+done <<'LINES'
+plain
+plain # a comment
+plain	# a comment after a tab
+with#a-sign
+"quoted # not a comment" # a comment
+'single # not a comment'
+trailing  
+# only a comment
+LINES
+as_compose=$(docker compose -p luxswirl-scripts-test --env-file "$work/lines" -f "$work/one.yml" config --format json) || fail "compose cannot read the lines"
+for i in $(seq 1 "$n"); do
+  ours=$(bash -c "$(reads setup.sh)"'; value "$1" "$2"' - "V$i" "$work/lines")
+  ours=${ours//$'\t'/\\t}
+  [[ "$as_compose" == *"\"V$i\": \"|$ours|\""* ]] || fail "line $i of .env is read as '$ours', and compose reads another value"
+done
 echo "PASS  backup.sh and volume.sh say what they left, and read .env as compose does"

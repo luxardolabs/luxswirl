@@ -20,12 +20,14 @@ umask 077
 unset ENV
 
 die() { printf 'volume: %s\n' "$*" >&2; exit 1; }
-# NAME's value in an env file, as compose reads it: without the quotes around it, or, with none,
-# without a comment after it and the blanks at its end.
+# NAME's value in an env file (.env), as compose reads it: without the quotes around it, or, with
+# none, without a comment after it and the blanks at its end. The same in setup.sh, backup.sh and
+# volume.sh.
 value() {
-  sed -n "s/^$1=//p" "$2" | tail -n 1 | sed -e 's/\r$//' \
+  [ -f "${2:-.env}" ] || return 0
+  sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/\r$//' \
     -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
-    -e 's/[[:blank:]]#.*$//' -e 's/[[:blank:]]*$//'
+    -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
 }
 files="db_data.tar files.tar env volume.sh"
 sums() { ( cd "$1" && for f in $files; do cksum "$f"; done ); }
@@ -109,12 +111,14 @@ if [ "$what" = try ]; then
   # shellcheck disable=SC2016  # for the container's shell
   docker run -d --name "$helper" --network none --mount "$(bind "$dir" /copy readonly)" "$image" \
     sh -c 'tar -C "$PGDATA" -xpf /copy/db_data.tar && exec docker-entrypoint.sh postgres' > /dev/null
-  ask() { docker exec "$helper" psql -X -U luxswirl -d luxswirl "$@"; }
+  ask() { docker exec -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" "$helper" psql -X -U luxswirl -d luxswirl "$@"; }
   until ask -c 'SELECT 1' > /dev/null 2>&1; do
     [ "$(docker inspect --format '{{.State.Running}}' "$helper")" = true ] || { docker logs --tail 20 "$helper" >&2; die "the database in $dir does not start"; }
     sleep 1
   done
-  ask -c "SELECT max(timestamp) AS newest_result FROM check_results" \
+  # As the role whose tables they are: one of them can be a view, and run what that role made.
+  owner=$(ask -tAc "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'alembic_version'")
+  docker exec "$helper" psql -X -U "${owner:-luxswirl}" -d luxswirl -c "SELECT max(timestamp) AS newest_result FROM check_results" \
     -c "SELECT hypertable_name, num_chunks FROM timescaledb_information.hypertables ORDER BY 1"
   docker rm -fv "$helper" > /dev/null
   trap - EXIT

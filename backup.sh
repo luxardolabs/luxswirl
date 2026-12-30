@@ -23,14 +23,18 @@ unset ENV
 
 why="a command failed"
 die() { why=$*; printf 'backup: %s\n' "$*" >&2; exit 1; }
-# NAME's value in an env file, as compose reads it: without the quotes around it, or, with none,
-# without a comment after it and the blanks at its end.
+# NAME's value in an env file (.env), as compose reads it: without the quotes around it, or, with
+# none, without a comment after it and the blanks at its end. The same in setup.sh, backup.sh and
+# volume.sh.
 value() {
+  [ -f "${2:-.env}" ] || return 0
   sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/\r$//' \
     -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
-    -e 's/[[:blank:]]#.*$//' -e 's/[[:blank:]]*$//'
+    -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
 }
-db() { docker compose exec -T timescaledb "$@"; }
+# As the database's superuser, which finds PostgreSQL's own functions alone: the server's role may
+# make others in the same database, and one of those would run with every right.
+db() { docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb "$@"; }
 sql() { db psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d "$1" -tAc "$2" < /dev/null; }
 # The agent's directory belongs to the agent's user, so a container reads and writes it: the
 # database's image, which is here whenever the database runs, whatever release is being installed.
@@ -102,20 +106,54 @@ if [ "${1:-}" = restore ]; then
   trap failed EXIT
   docker compose stop luxswirl_server "$agent"
   new=luxswirl_restoring
-  # What the backup holds belongs to the server's role, which a new machine may not have yet. Its
-  # password and rights come with the migrations below.
-  for env in "$from/env" .env; do
-    role=$(value DATABASE__APP_URL "$env" | sed -nE 's#^[^:]*://([A-Za-z0-9_-]+):.*#\1#p')
-    [ -z "$role" ] || [ -n "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" ] || sql postgres "CREATE ROLE \"$role\""
-  done
+  # Restored is what each role had, as that role. The server's could have been told to make a
+  # function, and to have it run by a constraint, an index or a trigger of its tables: restored by
+  # the superuser, it would run a program on this machine.
+  role_in() { value DATABASE__APP_URL "$1" | sed -nE 's#^[^:]*://([A-Za-z0-9_-]+):.*#\1#p' | grep -vx luxswirl || :; }
+  list=$(db pg_restore -l < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
+  # The last word of a line is whose it is. Whoever had LuxSwirl's own table is the server's role.
+  had=$(printf '%s\n' "$list" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ TABLE public alembic_version ([A-Za-z0-9_-]+)$/\1/p' | grep -vx luxswirl || :)
+  role=$(role_in .env); role=${role:-$(role_in "$from/env")}; role=${role:-$had}
+  servers=$(printf '%s\n' luxswirl_app "$role" "$(role_in "$from/env")" "$had" | sort -u | tr '\n' ' ')
+  # What belongs to nobody is an extension, the superuser's, or a cast, which the role can make.
+  whose() {
+    printf '%s\n' "$list" | awk -v servers=" $servers" -v want="$1" '
+      { owner = $0; sub(/.* /, "", owner); its = owner != "" ? index(servers, " " owner " ") > 0 : $0 !~ /^[0-9]+; [0-9]+ [0-9]+ (EXTENSION|COMMENT) - / }
+      its == (want == "role")'
+  }
+  restore() {
+    local as=luxswirl own=
+    [ "$1" != role ] || { as=$role own=--no-owner; }
+    whose "$1" | db sh -c 'cat > /tmp/luxswirl-restore.list'
+    # shellcheck disable=SC2086  # an option, or none
+    docker compose exec -T timescaledb pg_restore -U "$as" -d "$new" $own --exit-on-error -L /tmp/luxswirl-restore.list "${@:2}" < "$from/database.dump"
+  }
+  # A new machine may not have the role yet. Its password and rights come with the migrations below;
+  # until then it signs in from inside the database's container alone.
+  [ -z "$role" ] || {
+    [ -n "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" ] || sql postgres "CREATE ROLE \"$role\" LOGIN"
+    [ "$(sql postgres "SELECT rolsuper FROM pg_roles WHERE rolname = '$role'")" = f ] || die "DATABASE__APP_URL names $role, which is a superuser. Name a role of LuxSwirl's own (luxswirl_app), then run this again"
+  }
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
   sql "$new" "DROP EXTENSION IF EXISTS timescaledb"
   # TimescaleDB restores into the version the dump was made with.
-  sql "$new" "CREATE EXTENSION timescaledb VERSION '$(cat "$from/timescaledb-version")'"
-  sql "$new" "SELECT timescaledb_pre_restore()" > /dev/null
-  db pg_restore -U luxswirl -d "$new" --exit-on-error < "$from/database.dump"
-  sql "$new" "SELECT timescaledb_post_restore()" > /dev/null
+  sql "$new" "CREATE EXTENSION timescaledb SCHEMA public VERSION '$(cat "$from/timescaledb-version")'"
+  sql "$new" "SELECT public.timescaledb_pre_restore()" > /dev/null
+  if [ -z "$role" ] || [ -z "$(whose role | grep -v ' $')" ]; then
+    # Of a release whose server was the superuser: all of it is luxswirl's.
+    db pg_restore -U luxswirl -d "$new" --exit-on-error < "$from/database.dump"
+  else
+    # TimescaleDB makes the parts of the role's tables there itself, and a restore makes them again.
+    sql "$new" "GRANT USAGE, CREATE ON SCHEMA public, _timescaledb_internal TO \"$role\""
+    for section in pre-data data post-data; do
+      for who in role luxswirl; do restore "$who" "--section=$section"; done
+    done
+    sql "$new" "REVOKE CREATE ON SCHEMA _timescaledb_internal FROM \"$role\""
+    found=$(sql "$new" "SELECT string_agg(name, ', ') FROM (SELECT oid::regprocedure::text AS name, pronamespace AS place, proowner AS owner FROM pg_proc UNION ALL SELECT oid::regoperator::text, oprnamespace, oprowner FROM pg_operator) AS made WHERE place = '_timescaledb_internal'::regnamespace AND owner = '\"$role\"'::regrole")
+    [ -z "$found" ] || die "code in the backup made functions among TimescaleDB's own as it was restored ($found): somebody has been in the server. Restore an older backup"
+  fi
+  sql "$new" "SELECT public.timescaledb_post_restore()" > /dev/null || die "TimescaleDB could not end the restore, for the reason above. Where that is a function of its own name that is not its own, somebody has been in the server: restore an older backup"
   # A database in use cannot be renamed, and TimescaleDB's own workers use it.
   sql postgres "ALTER DATABASE $new ALLOW_CONNECTIONS false"
   sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$new'" > /dev/null
@@ -141,7 +179,9 @@ if [ "${1:-}" = restore ]; then
   done
   # Nothing to do where the backup is of this release's own schema.
   trap 'echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
-  message=$(docker compose run --rm --no-deps luxswirl_migrate 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
+  # In the server's own container, as setup.sh does (migrate).
+  message=$(FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$(value DATABASE__APP_URL) docker compose run --rm --no-deps \
+    -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || { printf '%s\n' "$message" | tail -n 20 >&2; exit 1; }
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps "$agent"
   # nginx looks the server's address up once, when it starts.
@@ -165,6 +205,8 @@ if [ "${1:-}" = restore ]; then
   done
   trap - EXIT
   echo "Restored $from. nginx's files from before it are in $kept"
+  made=$(whose role | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ (FUNCTION|PROCEDURE|AGGREGATE) (.*) [^ ]+$/\2/p' | tr '\n' ';')
+  [ -z "$made" ] || echo "The server's database role made functions in it, and LuxSwirl makes none: ${made%;}. If you did not, somebody has been in the server"
   ! sed 's/#.*//' nginx/conf.d/luxswirl.conf | tr ';{}' '\n\n\n' | grep -E '^[[:space:]]*set_real_ip_from' >/dev/null || echo "Its nginx site trusts a proxy by address (set_real_ip_from). Run ./setup.sh: it says when a proxy on this machine arrives from another one here"
   exit 0
 fi

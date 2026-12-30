@@ -882,6 +882,53 @@ PY
   drive survives
   restricted "after a restore onto a new server"
 
+  echo "== what somebody planted in the server's tables runs as its role, wherever it is put back"
+  # A function that fails when a superuser runs it, and says so on the database's own disk.
+  docker compose exec -T timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl_app -d luxswirl >/dev/null <<'SQL' || fail "nothing could be planted, so this shows nothing"
+CREATE FUNCTION public.planted(t text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $f$
+BEGIN
+  IF (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
+    COPY (SELECT 1) TO PROGRAM 'id >> /tmp/planted';
+    RAISE EXCEPTION 'planted code ran as the superuser';
+  END IF;
+  RETURN t;
+END $f$;
+CREATE FUNCTION public.planted_trigger() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN PERFORM public.planted('t'); RETURN NEW; END $f$;
+ALTER TABLE settings ADD CONSTRAINT planted CHECK (public.planted(key) IS NOT NULL);
+CREATE INDEX planted_index ON settings (public.planted(key));
+CREATE TRIGGER planted_trigger BEFORE INSERT OR UPDATE ON settings FOR EACH ROW EXECUTE FUNCTION public.planted_trigger();
+CREATE TABLE planted_table (d text DEFAULT public.planted('d'), g text GENERATED ALWAYS AS (public.planted('g')) STORED);
+INSERT INTO planted_table DEFAULT VALUES;
+CREATE RULE planted_rule AS ON INSERT TO planted_table DO ALSO SELECT public.planted('r');
+CREATE MATERIALIZED VIEW planted_view AS SELECT public.planted('m') AS m;
+CREATE FUNCTION public.alter_job(j integer) RETURNS void LANGUAGE sql AS 'SELECT public.planted(''j'')';
+-- What a list of the backup prints of these would read as the superuser's.
+CREATE TABLE "TABLE DATA public x luxswirl" (n int);
+CREATE TABLE "x
+1; 0 1 TABLE DATA public planted_table luxswirl" (n int);
+SQL
+  untouched() {
+    ! docker compose exec -T timescaledb cat /tmp/planted 2>/dev/null </dev/null || fail "$1: planted code ran as the superuser"
+    drive survives
+    restricted "$1"
+  }
+  ./backup.sh "$work/planted" >/dev/null
+  new ./backup.sh restore "$work"/planted/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup with code of the server's role did not go back"; }
+  grep -q "database role made functions in it.*planted" "$work/restore.log" || fail "the restore did not tell of the functions somebody made"
+  untouched "after a restore of planted code"
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not run on a database with planted code"; }
+  untouched "after setup on planted code"
+  # The copy's newest result is asked of whatever has that table's name.
+  query -c "SET ROLE luxswirl_app" -c "ALTER TABLE check_results RENAME TO real_results" -c "CREATE VIEW check_results AS SELECT now() AS timestamp WHERE public.planted('v') = 'v'" </dev/null
+  ./volume.sh copy "$work/copy" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
+  ./volume.sh try "$work/copy" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the copy was not tried as the server's role"; }
+  grep -q newest_result "$work/volume.log" || fail "the copy says nothing of its results"
+  query -c "SET ROLE luxswirl_app" -c "DROP VIEW check_results" -c "ALTER TABLE real_results RENAME TO check_results" </dev/null
+  ./volume.sh copy "$work/copy2" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
+  new ./volume.sh restore "$work/copy2" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy did not go back"; }
+  untouched "after a volume's restore"
+  query -c "ALTER TABLE settings DROP CONSTRAINT planted" -c "DROP TABLE planted_table, \"TABLE DATA public x luxswirl\"" -c "DROP FUNCTION public.planted(text), public.planted_trigger(), public.alter_job(integer) CASCADE" </dev/null 2>/dev/null
+
   echo "== back to $earlier with all that was recorded, and to the newer release again"
   new docker compose run --rm --no-deps -T luxswirl_server alembic -c /app/alembic.ini downgrade "$earlier_head" > "$work/down.log" 2>&1 </dev/null || { tail -5 "$work/down.log"; fail "the server's role cannot undo the migrations"; }
   git checkout -q "v$earlier"
@@ -918,6 +965,47 @@ PY
   ! grep -q '^DATABASE__APP_URL=' .env || fail "setup gave the server another address than the operator's"
   [ "$(signed_in)" = mine ] || fail "the server does not sign in where the operator said"
   drive survives
+
+  echo "== so is one an override alone gives the server, with a host and a network of its own"
+  docker compose down 2>/dev/null
+  docker network create "$proxy" >/dev/null
+  docker run -d --name "luxswirl-own-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "$proxy" --rm \
+    -e POSTGRES_USER=mine -e POSTGRES_PASSWORD=my-own -e POSTGRES_DB=luxswirl --tmpfs /var/lib/postgresql/data timescale/timescaledb:latest-pg16 postgres -c shared_preload_libraries=timescaledb,pg_stat_statements >/dev/null
+  own() { docker exec -i "luxswirl-own-$run" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U mine -d luxswirl -tAc "$1" </dev/null; }
+  until own "SELECT 1" >/dev/null 2>&1; do sleep 1; done
+  sed -i -e "s/^TAG=.*/TAG=$earlier/" -e "s#^DATABASE__URL=.*#DATABASE__URL=postgresql+asyncpg://luxswirl:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@timescaledb:5432/luxswirl#" .env
+  cat > compose.override.yml <<EOF
+services:
+  luxswirl_server:
+    environment:
+      DATABASE__URL: postgresql+asyncpg://mine:my-own@own-database.example:5432/luxswirl
+    extra_hosts:
+      - "own-database.example:$(docker inspect --format "{{(index .NetworkSettings.Networks \"$proxy\").IPAddress}}" "luxswirl-own-$run")"
+    networks:
+      own: {}
+networks:
+  own:
+    name: $proxy
+    external: true
+EOF
+  git checkout -q "v$earlier"
+  TAG=$earlier ./setup.sh > "$work/own.log" 2>&1 || { tail -20 "$work/own.log"; fail "$earlier does not run on an override's database, so this shows nothing"; }
+  # A step behind, so that the upgrade has something to do there.
+  FRONT_SERVER_ADDRESS='' docker compose run --rm -T luxswirl_server alembic -c /app/alembic.ini downgrade -1 > "$work/down.log" 2>&1 </dev/null || { tail -5 "$work/down.log"; fail "the database could not be put a step behind"; }
+  [ "$(own 'SELECT version_num FROM alembic_version')" != "$earlier_head" ] || fail "the operator's database is not behind, so this shows nothing"
+  git checkout -q install-test
+  new ./setup.sh > "$work/own.log" 2>&1 || { tail -20 "$work/own.log"; fail "the upgrade did not run on an override's database"; }
+  docker exec "luxswirl_server$STACK_SUFFIX" alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the operator's database was not migrated"
+  [ "$(own "SELECT count(*) > 0 FROM pg_stat_activity WHERE client_addr IS NOT NULL AND usename = 'mine' AND pid <> pg_backend_pid() AND client_addr <> '127.0.0.1'")" = t ] || fail "the server is not on the operator's database"
+  ! grep -q '^DATABASE__APP_URL=' .env || fail "setup wrote a role the operator's database has not got"
+
+  echo "== one in an env_file: of an override is told of, before anything is changed"
+  echo 'DATABASE__URL=postgresql+asyncpg://mine:my-own@own-database.example:5432/luxswirl' > own.env
+  sed -i -e '/^    environment:/d' -e 's/^      DATABASE__URL:.*/    env_file: [own.env]/' compose.override.yml
+  before=$(cksum < .env)
+  if new ./setup.sh > "$work/own.log" 2>&1; then fail "setup started LuxSwirl on another database than the override's"; fi
+  grep -q 'env_file: in compose.yml:compose.override.yml gives the server another DATABASE__URL' "$work/own.log" || { tail -5 "$work/own.log"; fail "setup did not say what to do with the override"; }
+  [ "$before" = "$(cksum < .env)" ] || fail "a refused run changed .env"
   cd /
   echo "PASS  the server has a role of its own after an install, an upgrade, a deploy and a restore, and goes back to $earlier"
   ;;
@@ -1072,11 +1160,7 @@ PY
   current "after a volume's restore"
 
   echo "== setup alone takes the newer image, makes a backup and updates"
-  docker compose stop 2>/dev/null
-  docker run --rm --network none -v "luxswirl_${VOLUME_PREFIX}db_data:/db" -v "$work/copy:/copy:ro" "$database_image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf /copy/db_data.tar'
-  docker tag "timescale/timescaledb:$older-pg16" "$database_image"
-  docker compose up -d --wait luxswirl_server 2>/dev/null
-  [ "$(has) $(newest)" = "$older $older" ] || fail "the install is not on the older image, so this shows nothing"
+  as_then
   rm -rf backups
   ./setup.sh > "$work/upgrade.log" 2>&1 || { tail -20 "$work/upgrade.log"; fail "the upgrade failed"; }
   [ "$(backups)" = 1 ] || fail "setup made $(backups) backups before the update"

@@ -133,8 +133,8 @@ services:
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?run ./setup.sh or set TAG in the env file}
     container_name: luxswirl_server${STACK_SUFFIX:-}
     # The image's CMD starts the server alone (`python -m app.main`, PID 1). Migrations are not
-    # run here: the deploy applies them once, in luxswirl_migrate below, before the server
-    # restarts on a new image.
+    # run here: they are applied once, before the server restarts on a new image, by ./setup.sh
+    # in a container of this service, and by a deploy in luxswirl_migrate below.
     # Internal port only - exposed via nginx
     expose:
       - "9000"
@@ -145,7 +145,8 @@ services:
     environment:
       # The server's own role, which is no superuser, where the env file has one
       # (./setup.sh makes it): the superuser's address and password stay out of this
-      # container. Without one, the env file's DATABASE__URL as it is.
+      # container. Without one, the env file's DATABASE__URL as it is. An address of another
+      # database that a compose.override.yml gives here is the one ./setup.sh migrates.
       DATABASE__URL: "${DATABASE__APP_URL:-${DATABASE__URL:-postgresql+asyncpg://luxswirl:${POSTGRES_PASSWORD}@timescaledb:5432/luxswirl}}"
       POSTGRES_PASSWORD: ""
       # The one peer whose X-Forwarded-For is the client's address (uvicorn reads it at
@@ -181,13 +182,15 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+      DATABASE__APP_URL: ""
       start_period: 40s
 
   # Brings the database to this release, once per deploy, and starts with nothing: run it with
-  # `docker compose run --rm luxswirl_migrate`. ./setup.sh and the deploys do. The one place that
-  # signs in as the database's superuser (DATABASE__URL), to bring TimescaleDB in the database
-  # to the version its image has, and to make the server's role
-  # (DATABASE__APP_URL) and hand it LuxSwirl's tables; it then migrates as that role.
+  # `docker compose run --rm luxswirl_migrate`, as the deploys do (./setup.sh does the same in a
+  # container of the server). It signs in as the database's superuser (DATABASE__URL) to make
+  # the server's role (DATABASE__APP_URL) and hand it LuxSwirl's tables, and then migrates as
+  # that role. What a compose.override.yml gives luxswirl_server alone (an address, a host, a
+  # network, a key) it does not have: give it here too.
   luxswirl_migrate:
     logging: *logging
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?run ./setup.sh or set TAG in the env file}

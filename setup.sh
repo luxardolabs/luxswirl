@@ -28,10 +28,14 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
 
-# A value of .env, "" when it is not there, without the quotes compose allows around it.
+# NAME's value in an env file (.env), as compose reads it: without the quotes around it, or, with
+# none, without a comment after it and the blanks at its end. The same in setup.sh, backup.sh and
+# volume.sh.
 value() {
-  [ -f .env ] || return 0
-  sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+  [ -f "${2:-.env}" ] || return 0
+  sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/\r$//' \
+    -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
+    -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
 }
 # Adds NAME=VALUE to .env unless .env already gives NAME a value.
 keep() {
@@ -301,8 +305,34 @@ if [ -z "$start" ]; then
   exit 0
 fi
 
-# ── the new version's images, and a backup before an upgrade ─────────────────
+# ── a database address of an override's ──────────────────────────────────────
 version=${TAG:-$(cat VERSION)}
+# The compose files, as compose finds them.
+compose_files() {
+  local files=${COMPOSE_FILE:-$(value COMPOSE_FILE)} file
+  if [ -z "$files" ]; then
+    files=compose.yml
+    for file in compose.override.yml compose.override.yaml; do [ ! -f "$file" ] || files+=":$file"; done
+  fi
+  printf '%s' "$files"
+}
+# DATABASE__URL as the server's container gets it.
+server_url() { TAG=$version docker compose config luxswirl_server 2>/dev/null | sed -n 's/^ *DATABASE__URL: *//p'; }
+# Whether an override gives the server its own, which then comes before .env's (compose.yml). That
+# database is the one to migrate, and .env's is not.
+own_database=
+case "$(DATABASE__APP_URL=postgresql://of-the-env-file server_url)" in ''|*//of-the-env-file*) ;; *) own_database=1;; esac
+# One in an env_file: was the server's until compose.yml gave it one. It would start on .env's now.
+if [ -z "$own_database" ] && [ "$(compose_files)" != compose.yml ]; then
+  trial=$(mktemp .env.trial.XXXXXX)
+  printf 'services:\n  luxswirl_server:\n    environment:\n      DATABASE__URL: !reset null\n' > "$trial"
+  by_env=$(COMPOSE_FILE="compose.yml:$trial" COMPOSE_PATH_SEPARATOR=: server_url)
+  by_override=$(COMPOSE_FILE="$(compose_files):$trial" COMPOSE_PATH_SEPARATOR=: server_url)
+  rm -f "$trial"
+  [ "$by_env" = "$by_override" ] || die "an env_file: in $(compose_files) gives the server another DATABASE__URL than .env, and compose.yml's now comes before it, so LuxSwirl would start on another database. Move that line to environment: of luxswirl_server there, or to .env. Nothing was changed"
+fi
+
+# ── the new version's images, and a backup before an upgrade ─────────────────
 if [ -n "$was" ] && [ "$was" != "$version" ]; then
   say "Upgrading from $was to $version. First, a backup:"
   ./backup.sh
@@ -482,12 +512,7 @@ make_network() {
 # and an override of the operator's define it, on the network as it is, at any address. The
 # server's name is given one, since the server may be down. Only nginx's own refusal counts.
 try_front() {
-  local out trial files
-  files=${COMPOSE_FILE:-$(value COMPOSE_FILE)}
-  if [ -z "$files" ]; then
-    files=compose.yml
-    for out in compose.override.yml compose.override.yaml; do [ ! -f "$out" ] || files+=":$out"; done
-  fi
+  local out trial
   trial=$(mktemp .env.trial.XXXXXX)
   cat > "$trial" <<EOF
 services:
@@ -501,7 +526,7 @@ networks:
     name: $network
     external: true
 EOF
-  out=$(COMPOSE_FILE="$files:$trial" COMPOSE_PATH_SEPARATOR=: PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || :
+  out=$(COMPOSE_FILE="$(compose_files):$trial" COMPOSE_PATH_SEPARATOR=: PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || :
   rm -f "$trial"
   case "$out" in *'[emerg]'*) ;; *) return 0;; esac
   printf '%s\n' "$out" | grep emerg
@@ -582,9 +607,9 @@ start_front() {
 
 # ── the role the server signs in to the database as ──────────────────────────
 # DATABASE__URL is the database's superuser, who makes the server a role that is none and hands it
-# LuxSwirl's tables (compose.yml, luxswirl_migrate). An address of the operator's own is left as it is.
+# LuxSwirl's tables (alembic/env.py). An address of the operator's own is left as it is.
 app_url=$(value DATABASE__APP_URL)
-if [ -z "$app_url" ]; then
+if [ -z "$app_url" ] && [ -z "$own_database" ]; then
   superuser=$(value DATABASE__URL)
   case "${superuser%%\?*}" in
     postgresql+asyncpg://luxswirl:*@timescaledb:5432/luxswirl|postgresql+asyncpg://luxswirl:*@timescaledb/luxswirl)
@@ -597,10 +622,17 @@ keep_role() { [ -z "$app_url" ] || put DATABASE__APP_URL "$app_url"; }
 
 # ── migrate, then start ──────────────────────────────────────────────────────
 say "Preparing the database"
-if ! message=$(docker compose run --rm luxswirl_migrate 2>&1); then
+if ! message=$(migrate); then
   # The version that ran is still there, unless its network was made again.
   if [ -n "$replaced" ] && [ -n "$was" ]; then
     [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
+# In the server's own container, so with all an override gives it: an address, a host, a network, a
+# certificate, a key. The superuser's address is this one run's. With no fixed address of its own:
+# the running server has it, on an upgrade.
+migrate() {
+  FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$app_url docker compose run --rm \
+    -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1
+}
     TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
   fi
   die "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:
