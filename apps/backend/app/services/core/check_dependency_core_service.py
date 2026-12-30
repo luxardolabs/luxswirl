@@ -368,27 +368,54 @@ class CheckDependencyCoreService:
         Raises:
             CheckBusyException: See `move_dependents_up`.
         """
-        gone = set(deleted)
-        agents = await AgentCRUD.parents_among(db, gone)
-        moving = agents.keys() - set(leaving)
-        if not moving:
-            return
-        links = await CheckDependencyCRUD.links(db)
-
-        async def move(session: AsyncSession, agent_ids: Collection[UUID]) -> None:
-            depend = await AgentCRUD.hold_parents_among(session, gone, agent_ids)
-            if depend is None:
-                raise CheckBusyException()
-            to = links.agents_moved_up(depend, gone)
-            if not {parent for parent in to.values() if parent} <= set(held):
-                raise CheckBusyException()
-            await AgentCRUD.move_parents(session, to)
-
+        moving = (await AgentCRUD.parents_among(db, deleted)).keys() - set(leaving)
         if own := moving & set(locked):
-            await move(db, own)
+            await CheckDependencyCoreService._move_agents(db, deleted, held, own)
         if others := moving - set(locked):
             async with session_held_to(conditions_of(db)) as beside:
-                await move(beside, others)
+                await CheckDependencyCoreService._move_agents(
+                    beside, deleted, held, others
+                )
+
+    @staticmethod
+    async def move_agents_with(
+        db: AsyncSession,
+        deleted: Collection[UUID],
+        held: Collection[UUID],
+        *,
+        stamped: UUID,
+    ) -> None:
+        """`move_agents_up` for the delete a request makes, in its own transaction: a
+        request holds one connection, and its statement timeout bounds how long an agent
+        waits to heartbeat. `stamped` is the agent the delete writes besides: held with
+        them, in id order, so that two deletes whose agents depend on each other's checks
+        never cross.
+
+        Raises:
+            CheckBusyException: See `move_dependents_up`.
+        """
+        moving = (await AgentCRUD.parents_among(db, deleted)).keys()
+        if moving:
+            await CheckDependencyCoreService._move_agents(
+                db, deleted, held, moving, also=[stamped]
+            )
+
+    @staticmethod
+    async def _move_agents(
+        db: AsyncSession,
+        deleted: Collection[UUID],
+        held: Collection[UUID],
+        agent_ids: Collection[UUID],
+        also: Collection[UUID] = (),
+    ) -> None:
+        depend = await AgentCRUD.hold_parents_among(db, deleted, agent_ids, also)
+        if depend is None:
+            raise CheckBusyException()
+        links = await CheckDependencyCRUD.links(db)
+        to = links.agents_moved_up(depend, set(deleted))
+        if not {parent for parent in to.values() if parent} <= set(held):
+            raise CheckBusyException()
+        await AgentCRUD.move_parents(db, to)
 
     @staticmethod
     async def lock_agents_checks(

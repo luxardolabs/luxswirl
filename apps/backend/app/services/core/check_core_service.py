@@ -65,6 +65,7 @@ from app.schemas.check_schema import (
 from app.schemas.check_tag_edit_schema import NO_TAG_EDIT, TagEdit
 from app.schemas.secret_use_schema import CheckUse
 from app.services.core._agent_features import judging, require_judged
+from app.services.core._check_bulk_delete import LastStep, delete_all, touch_agents_of
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
 from app.services.core._check_bulk_permitted import bulk_permitted
 from app.services.core._check_bulk_request import bulk_check_create, classify_bulk_url
@@ -969,7 +970,9 @@ class CheckCoreService:
         await CheckCRUD.load_agent(db, check)
         agent = check.agent
 
-        await CheckDependencyCoreService.move_agents_up(db, [check_id], moves_to)
+        await CheckDependencyCoreService.move_agents_with(
+            db, [check_id], moves_to, stamped=agent.id
+        )
         await CheckCRUD.delete_check(db, check)
 
         # Update agent's checks_updated_at timestamp to trigger config reload
@@ -980,17 +983,6 @@ class CheckCoreService:
             "Deleted check",
             extra={"check_name": check.fully_qualified_name, "check_id": str(check.id)},
         )
-
-    @staticmethod
-    async def _touch_agents_of(db: AsyncSession, check_ids: list[UUID]) -> int:
-        """Bump checks_updated_at on every agent owning one of `check_ids`, so
-        each reloads its config on its next heartbeat. Returns how many."""
-        checks = await CheckCRUD.get_with_agent_by_ids(db, check_ids)
-        affected_agents = {check.agent for check in checks}
-        for agent in affected_agents:
-            agent.checks_updated_at = utc_now()
-            attributes.flag_modified(agent, "checks_updated_at")
-        return len(affected_agents)
 
     @staticmethod
     async def bulk_set_enabled(
@@ -1014,7 +1006,7 @@ class CheckCoreService:
                     beats = await CheckCRUD.hold_disabled_heartbeats(db, check_ids)
                     await HeartbeatCRUD.wait_afresh(db, beats, utc_now())
                 success_count = await CheckCRUD.bulk_set_enabled(db, check_ids, enabled)
-                await CheckCoreService._touch_agents_of(db, check_ids)
+                await touch_agents_of(db, check_ids)
         except SQLAlchemyError as e:
             DryRunCRUD.end_if_busy(db, e)
             logger.exception("Failed to bulk-toggle checks", extra={"enabled": enabled})
@@ -1031,7 +1023,7 @@ class CheckCoreService:
         check_ids: list[UUID],
         *,
         actor_is_admin: bool,
-        dry_run: bool = False,
+        delete: LastStep = delete_all,
     ) -> dict[str, Any]:
         """Delete `check_ids`, cascading through their results.
 
@@ -1040,8 +1032,7 @@ class CheckCoreService:
         synthetic checks are left alone and counted as failures.
 
         The checks that depend on one of them move up to the nearest check above it
-        that stays (`moved_up` of them). A `dry_run`, which its caller rolls back,
-        stops short of the cascade alone.
+        that stays (`moved_up` of them). A dry run's `delete` is `delete_none`.
 
         Returns:
             {"success_count", "failure_count", "errors", "moved_up", "changed_ids"}
@@ -1112,23 +1103,12 @@ class CheckCoreService:
                 moved_up = await CheckDependencyCoreService.move_dependents_up(
                     db, check_ids, held
                 )
-                if not dry_run:
-                    await CheckDependencyCoreService.move_agents_up(db, check_ids, held)
-                # After the agents moved in another session, which waits for each row.
-                affected = await CheckCoreService._touch_agents_of(db, check_ids)
-                success_count = (
-                    len(await CheckCRUD.get_checks_by_ids(db, check_ids))
-                    if dry_run
-                    else await CheckCRUD.bulk_delete_by_ids(db, check_ids)
-                )
+                success_count = await delete(db, check_ids, held)
         except SQLAlchemyError as e:
             DryRunCRUD.end_if_busy(db, e)
             logger.exception("Failed to bulk-delete checks")
             return bulk_failed(asked, e)
-        logger.info(
-            "Bulk deleted checks",
-            extra={"success_count": success_count, "affected_agent_count": affected},
-        )
+        logger.info("Bulk deleted checks", extra={"success_count": success_count})
         return with_refused(bulk_outcome(check_ids, success_count), refused) | {
             "moved_up": moved_up
         }

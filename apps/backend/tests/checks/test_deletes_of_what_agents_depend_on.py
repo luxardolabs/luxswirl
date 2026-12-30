@@ -1,5 +1,7 @@
-"""A delete of a check that agents depend on goes through all of its results, which can
-take minutes: it holds no other agent's row meanwhile, so each goes on heartbeating."""
+"""A job that deletes checks agents depend on goes through all of their results, which
+can take minutes: it holds no other agent's row meanwhile, so each goes on heartbeating.
+The delete of one check is a request's, which its statement timeout bounds: it moves the
+agents in its own transaction."""
 
 from __future__ import annotations
 
@@ -99,6 +101,10 @@ PATHS: dict[str, tuple[Deletes, type, str]] = {
 }
 
 
+# What runs as a job, for as long as it takes.
+JOBS = [path for path in PATHS if path != "single"]
+
+
 async def _parents(maker: Maker, site: Site) -> list[UUID | None]:
     async with maker() as db:
         return [
@@ -107,7 +113,7 @@ async def _parents(maker: Maker, site: Site) -> list[UUID | None]:
         ]
 
 
-@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("path", JOBS)
 async def test_the_agents_heartbeat_while_the_results_go(
     worker_db: Maker, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
@@ -155,7 +161,7 @@ async def test_a_delete_that_fails_leaves_them_right_and_a_repeat_completes_it(
     async with worker_db() as db:
         assert await db.get(Check, site.link) is not None
     link, alone = await _parents(worker_db, site)
-    assert link == site.router
+    assert link == (site.link if path == "single" else site.router)
     assert alone in (None, site.alone)
 
     async with worker_db() as db:
@@ -170,7 +176,7 @@ async def _refused(_db: AsyncSession) -> None:
     raise SessionEndedException
 
 
-@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("path", JOBS)
 async def test_a_delete_whose_sign_in_has_ended_moves_no_agent(
     worker_db: Maker, path: str
 ) -> None:

@@ -103,9 +103,9 @@ async def retry_room(
             request,
             current_user,
             interval=interval,
-            timeout=timeout_seconds,
-            retries=retry_attempts,
-            retry_interval=retry_interval_seconds,
+            timeout_seconds=timeout_seconds,
+            retry_attempts=retry_attempts,
+            retry_interval_seconds=retry_interval_seconds,
         ),
     )
 

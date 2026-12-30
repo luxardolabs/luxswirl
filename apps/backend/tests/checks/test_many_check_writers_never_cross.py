@@ -145,20 +145,22 @@ async def test_a_check_moved_away_as_its_agents_delete_begins_is_kept(
     leaving, staying = await _agent(worker_db), await _agent(worker_db)
     await _check(worker_db, leaving, LOW)
     await _check(worker_db, leaving, MID)
-    real = CheckDependencyCoreService.lock_agents_checks_for_delete
+    real = CheckDependencyCoreService.lock_agents_checks
 
-    async def moved_first(db: AsyncSession, agent_id: UUID) -> None:
+    async def moved_first(
+        db: AsyncSession, agent_id: UUID
+    ) -> tuple[set[UUID], set[UUID]]:
         async with worker_db() as s:
             told = await CheckCoreService.bulk_modify(
                 s, [MID], CheckUpdate(), new_agent_id=staying, actor_is_admin=True
             )
             await s.commit()
         assert told["success_count"] == 1, told
-        await real(db, agent_id)
+        return await real(db, agent_id)
 
     monkeypatch.setattr(
         CheckDependencyCoreService,
-        "lock_agents_checks_for_delete",
+        "lock_agents_checks",
         staticmethod(moved_first),
     )
     async with worker_db() as s:

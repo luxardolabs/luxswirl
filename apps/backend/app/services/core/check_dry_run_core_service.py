@@ -34,6 +34,7 @@ from app.schemas.admin_check_schema import (
     DryRunCheck,
     DryRunOutcome,
 )
+from app.services.core._check_bulk_delete import delete_none
 from app.services.core.admin_check_core_service import AdminCheckCoreService
 from app.services.core.check_bulk_run_core_service import CheckBulkRunCoreService
 from app.services.core.check_core_service import CheckCoreService
@@ -165,7 +166,7 @@ class CheckDryRunCoreService:
                 db, data, actor_is_admin=actor_is_admin
             )
             result = await CheckCoreService.bulk_delete(
-                db, ids, actor_is_admin=actor_is_admin, dry_run=True
+                db, ids, actor_is_admin=actor_is_admin, delete=delete_none
             )
         checks = await CheckDryRunCoreService._changed(
             db, result["changed_ids"], "delete"

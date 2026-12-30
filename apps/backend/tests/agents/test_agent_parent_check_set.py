@@ -6,7 +6,7 @@ import re
 
 import pytest
 from agents.test_agent_edit_form_blanks import HX, _agent, _EditForm, editor
-from api.test_admin_api_agents import _as, client
+from api.test_admin_api_agents import client
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from fixtures.envelope import api_body
@@ -66,7 +66,8 @@ async def test_the_admin_api_sets_shows_and_clears_it(
     db: AsyncSession, client: AsyncClient
 ) -> None:
     site, own, link = await _two(db)
-    client.headers.update(await _as(db, "editor"))
+    token = await _token(db, "editor", ["*"])
+    client.headers["Authorization"] = f"Bearer {token}"
     path = f"/api/v1/admin/agents/{site.id}"
     changed = await client.patch(path, json={"depends_on_check_id": str(link.id)})
     assert changed.status_code == 200, changed.text

@@ -7,7 +7,6 @@ import re
 
 import pytest
 from agents.test_agent_edit_form_blanks import HX, editor
-from app.services.views._retry_room import MOST
 from app.shared.check_retry import (
     last_attempt_began_by,
     retries_with_room,
@@ -89,7 +88,12 @@ async def test_an_edit_form_opens_with_it(
     db.add(check)
     await db.flush()
     page = (await editor.get(f"/checks/{check.id}/edit-form", headers=HX)).text
-    for field, most in MOST.items():
+    for field, most in {
+        "interval": 86400,
+        "timeout_seconds": 300,
+        "retry_attempts": 10,
+        "retry_interval_seconds": 300,
+    }.items():
         (shown,) = re.findall(rf'<input[^>]*name="{field}"[^>]*>', page)
         assert f'max="{most}"' in shown
     assert "There is room for none of 2 retries" in page

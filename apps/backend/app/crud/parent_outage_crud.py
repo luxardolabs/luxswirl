@@ -106,7 +106,7 @@ def _seconds(value: ColumnElement[Any]) -> ColumnElement[timedelta]:
     return func.make_interval(0, 0, 0, 0, 0, 0, value)
 
 
-def _attempts(metrics: SQLColumnExpression[str | None]) -> ColumnElement[int | None]:
+def attempts_in(metrics: SQLColumnExpression[str | None]) -> ColumnElement[int | None]:
     """How many attempts the run took, as the agent says last in its metrics: read as
     text, since stored metrics may be no JSON the database takes. Most took one, which
     is seen without the pattern, a tenth of its cost: a check's runs of days are read."""
@@ -189,7 +189,7 @@ class ParentOutageCRUD:
                     CheckResult.latency_ms,
                     # Asked of a run that passed alone: it is what a retry changes.
                     case(
-                        (CheckResult.success, _attempts(CheckResult.metrics)),
+                        (CheckResult.success, attempts_in(CheckResult.metrics)),
                         else_=null(),
                     ).label("attempts"),
                 )
@@ -272,7 +272,7 @@ class ParentOutageCRUD:
                 case(
                     (
                         _RUN.timestamp > hop.c.retries_since,
-                        func.coalesce(_attempts(_RUN.metrics), 1),
+                        func.coalesce(attempts_in(_RUN.metrics), 1),
                     ),
                     else_=1,
                 ).label("attempts"),

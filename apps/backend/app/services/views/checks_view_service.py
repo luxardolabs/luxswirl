@@ -170,15 +170,17 @@ class ChecksViewService:
         current_user: AuthedUser,
         *,
         interval: str,
-        timeout: str,
-        retries: str,
-        retry_interval: str,
+        timeout_seconds: str,
+        retry_attempts: str,
+        retry_interval_seconds: str,
     ) -> dict[str, Any]:
         """How many retries the values in the form leave room for, as they change."""
         return {
             "request": request,
             "current_user": current_user,
-            "retry_room": retry_room(interval, timeout, retries, retry_interval),
+            "retry_room": retry_room(
+                interval, timeout_seconds, retry_attempts, retry_interval_seconds
+            ),
         }
 
     @staticmethod

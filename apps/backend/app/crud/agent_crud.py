@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import (
     ARRAY,
     Uuid,
+    and_,
     any_,
     case,
     delete,
@@ -325,25 +326,37 @@ class AgentCRUD:
 
     @staticmethod
     async def hold_parents_among(
-        db: AsyncSession, check_ids: Collection[UUID], agent_ids: Collection[UUID]
+        db: AsyncSession,
+        check_ids: Collection[UUID],
+        agent_ids: Collection[UUID],
+        also: Collection[UUID] = (),
     ) -> dict[UUID, UUID] | None:
-        """`parents_among` of these agents, each held in id order FOR NO KEY UPDATE. A
-        transaction with a statement timeout waits at most part of it; None when that
-        wait ran out."""
+        """`parents_among` of these agents, each held in id order FOR NO KEY UPDATE, and
+        the agents `also` held with them. A transaction with a statement timeout waits at
+        most part of it; None when that wait ran out."""
+
+        gone = set(check_ids)
 
         async def take() -> dict[UUID, UUID]:
             # unbounded-reads: a delete moves every agent that depends on what it removes
             rows = await db.execute(
                 select(Agent.id, Agent.depends_on_check_id)
                 .where(
-                    Agent.id == any_(literal(list(agent_ids), ARRAY(Uuid))),
-                    Agent.depends_on_check_id
-                    == any_(literal(list(check_ids), ARRAY(Uuid))),
+                    or_(
+                        Agent.id == any_(literal(list(also), ARRAY(Uuid))),
+                        and_(
+                            Agent.id == any_(literal(list(agent_ids), ARRAY(Uuid))),
+                            Agent.depends_on_check_id
+                            == any_(literal(list(check_ids), ARRAY(Uuid))),
+                        ),
+                    )
                 )
                 .order_by(Agent.id)
                 .with_for_update(key_share=True)
             )
-            return {agent_id: check_id for agent_id, check_id in rows if check_id}
+            return {
+                agent_id: check_id for agent_id, check_id in rows if check_id in gone
+            }
 
         return await within_request_wait(db, take)
 
