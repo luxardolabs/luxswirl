@@ -16,12 +16,13 @@ from alerts.test_a_held_outage_beside_the_other_rules import _measured
 from alerts.test_parent_down_during_the_failures import Played, _played, family
 from alerts.test_silence_alerts import _agent, _alert, _check, _evaluate
 from app.core.datetime_utils import utc_now
-from app.crud.parent_outage_crud import Failing, ParentOutageCRUD
+from app.crud.parent_outage_crud import Failing, ParentOutageCRUD, _attempts
 from app.models.check_result_model import CheckResult
+from app.schemas.check_result_schema import metrics_json
 from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from fixtures.alert_scene import Wire, open_wire
 from fixtures.factories import make_check, make_check_result
-from sqlalchemy import select, text
+from sqlalchemy import Text, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -109,6 +110,25 @@ async def test_a_return_before_the_first_failure_is_not_counted(
         await played.run("parent", minute, False)
         said.append(await played.run("child", minute + 0.2, False))
     assert said == [[], [], [], ["child down"], []]
+
+
+@pytest.mark.parametrize(
+    ("metrics", "attempts"),
+    [
+        (metrics_json({"response": {"x": "y" * 3000}, "attempts": 1}), 1),
+        (metrics_json({"attempts": 11}), 11),
+        (metrics_json({"synthetic": {"attempts": 1}, "attempts": 2}), 2),
+        ('{"attempts": 1}', 1),
+        ('{"attempts": 3}', 3),
+        ('{"response": {}}', None),
+        (None, None),
+    ],
+)
+async def test_the_attempts_of_a_run_are_read_from_the_end_of_its_metrics(
+    db: AsyncSession, metrics: str | None, attempts: int | None
+) -> None:
+    """As the server stores them, and as an earlier release did."""
+    assert await db.scalar(select(_attempts(literal(metrics, Text)))) == attempts
 
 
 @pytest.mark.parametrize("above", [1, 3])

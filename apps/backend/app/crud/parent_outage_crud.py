@@ -23,6 +23,7 @@ from sqlalchemy import (
     column,
     func,
     literal,
+    literal_column,
     null,
     or_,
     select,
@@ -107,12 +108,16 @@ def _seconds(value: ColumnElement[Any]) -> ColumnElement[timedelta]:
 
 def _attempts(metrics: SQLColumnExpression[str | None]) -> ColumnElement[int | None]:
     """How many attempts the run took, as the agent says last in its metrics: read as
-    text, since stored metrics may be no JSON the database takes."""
-    return cast(
-        func.substring(
-            func.right(metrics, _METRICS_END), r'.*"attempts": ?([0-9]{1,4})'
+    text, since stored metrics may be no JSON the database takes. Most took one, which
+    is seen without the pattern, a tenth of its cost: a check's runs of days are read."""
+    return case(
+        (metrics.like('%"attempts":1}'), 1),
+        else_=cast(
+            func.substring(
+                func.right(metrics, _METRICS_END), r'.*"attempts": ?([0-9]{1,4})'
+            ),
+            Integer,
         ),
-        Integer,
     )
 
 
@@ -259,15 +264,18 @@ class ParentOutageCRUD:
         begun_since = min(
             each.oldest - timedelta(seconds=each.run_seconds) for each in failing
         )
-        runs = (
+        read = (
             select(
                 _RUN.timestamp.label("ran_at"),
                 _RUN.success,
                 _RUN.latency_ms,
-                _RUN.metrics,
-                func.lead(_RUN.success)
-                .over(order_by=_RUN.timestamp.desc())
-                .label("passed_before"),
+                case(
+                    (
+                        _RUN.timestamp > hop.c.retries_since,
+                        func.coalesce(_attempts(_RUN.metrics), 1),
+                    ),
+                    else_=1,
+                ).label("attempts"),
             )
             .where(
                 _RUN.check_id == hop.c.check_id,
@@ -276,6 +284,19 @@ class ParentOutageCRUD:
                 _RUN.timestamp > hop.c.oldest - _seconds(hop.c.run_seconds),
                 _RUN.timestamp <= newest,
                 _RUN.timestamp > begun_since,
+            )
+            .order_by(_RUN.timestamp.desc())
+            # Apart from what follows, which would carry the metrics of every run along.
+            .offset(literal_column("0"))
+            .correlate(hop)
+            .subquery("read")
+        )
+        runs = (
+            select(
+                read,
+                func.lead(read.c.success)
+                .over(order_by=read.c.ran_at.desc())
+                .label("passed_before"),
             )
             .correlate(hop)
             .lateral("runs")
@@ -302,13 +323,7 @@ class ParentOutageCRUD:
             .correlate(hop, runs)
             .scalar_subquery(),
         )
-        attempts = case(
-            (
-                runs.c.ran_at > hop.c.retries_since,
-                func.coalesce(_attempts(runs.c.metrics), 1),
-            ),
-            else_=1,
-        )
+        attempts = runs.c.attempts
         # As `check_retry.last_attempt_began_by` has it.
         back_at = (
             runs.c.ran_at
