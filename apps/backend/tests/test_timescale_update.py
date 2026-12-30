@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -22,7 +24,9 @@ from app.crud.timescale_update_crud import (
     TimescaleUpdateCRUD,
     TimescaleVersions,
 )
+from app.db import migration_locks
 from app.db.database import engine, one_off_connection, one_off_session
+from app.db.migration_locks import upgrade_with_short_locks
 from app.services.core import timescale_update_core_service as update_service
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
@@ -107,31 +111,60 @@ def test_a_command_that_only_reads_updates_nothing(database: Database) -> None:
     assert database.did == []
 
 
+@contextmanager
+def _another_run() -> Iterator[Callable[[], None]]:
+    """Another run is at its revisions, until what this gives is called."""
+    held, let_go = threading.Event(), threading.Event()
+
+    def revisions() -> None:
+        held.set()
+        let_go.wait(30)
+
+    async def migrates() -> None:
+        async with one_off_connection(WORKER_DATABASE_URL) as connection:
+            await connection.run_sync(upgrade_with_short_locks, revisions)
+
+    other_run = threading.Thread(target=lambda: asyncio.run(migrates()))
+
+    def ends() -> None:
+        let_go.set()
+        other_run.join(30)
+
+    other_run.start()
+    try:
+        assert held.wait(30)
+        yield ends
+    finally:
+        ends()
+
+
 def test_an_update_waits_for_another_run_to_end(
     database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """It ends every other session, and one that migrates would be cut off."""
-    held, let_go = threading.Event(), threading.Event()
     waited: list[list[str]] = []
+    with _another_run() as ends:
 
-    async def migrates() -> None:
-        async with one_off_connection(WORKER_DATABASE_URL) as connection:
-            await connection.execute(text("SELECT pg_advisory_lock(1826301600, 0)"))
-            held.set()
-            await asyncio.to_thread(let_go.wait, 30)
+        async def between_tries(seconds: float) -> None:
+            waited.append(list(database.did))
+            ends()
 
-    async def between_tries(seconds: float) -> None:
-        waited.append(list(database.did))
-        let_go.set()
-        other_run.join(30)
-
-    other_run = threading.Thread(target=lambda: asyncio.run(migrates()))
-    other_run.start()
-    assert held.wait(30)
-    monkeypatch.setattr("asyncio.sleep", between_tries)
-    _deploy()
+        monkeypatch.setattr("asyncio.sleep", between_tries)
+        _deploy()
     assert waited == [[]]
     assert database.did == ["update", "end sessions", "policies soon"]
+
+
+def test_a_run_that_never_ends_is_not_waited_for_for_ever(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(migration_locks, "PATIENCE_SECONDS", 0)
+    with (
+        _another_run(),
+        pytest.raises(CommandError, match="another run still migrates it"),
+    ):
+        _deploy()
+    assert database.did == []
 
 
 async def test_the_updates_own_turn_outlives_the_sessions_it_ends(

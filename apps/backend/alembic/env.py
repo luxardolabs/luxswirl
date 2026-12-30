@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import re
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -14,6 +15,7 @@ from app.core.logging_options import logging_options
 from app.db.database import one_off_connection
 from app.db.migration_locks import (
     _UPGRADE_LOCK,
+    PATIENCE_SECONDS,
     PAUSE_SECONDS,
     upgrade_with_short_locks,
 )
@@ -150,9 +152,12 @@ async def prepare_database() -> None:
 
 @asynccontextmanager
 async def _turn(url: str) -> AsyncGenerator[int]:
-    """`_take_turn`, asked in a session of its own each time: one that waited through
+    """This run's turn, by the lock that `upgrade_with_short_locks` holds through the
+    revisions, and waited for as long: so no run's update ends the session of another at
+    its revisions. Asked in a session of its own each time, since one that waited through
     another run's update has the version before it loaded, and gets nothing but errors.
-    The session's process id."""
+    The process id of the session that holds it."""
+    give_up_at = time.monotonic() + PATIENCE_SECONDS
     is_told = False
     while True:
         async with one_off_connection(url) as connection:
@@ -167,14 +172,15 @@ async def _turn(url: str) -> AsyncGenerator[int]:
             if taken:
                 yield pid
                 return
+        if time.monotonic() >= give_up_at:
+            raise CommandError(
+                "the database was not migrated: another run still migrates it. Nothing "
+                "was changed. Once that one has ended, run this again"
+            )
         if not is_told:
-            _tell_of_another_run()
+            logger.warning("Another run migrates this database: waiting for its end")
             is_told = True
         await asyncio.sleep(PAUSE_SECONDS)
-
-
-def _tell_of_another_run() -> None:
-    logger.warning("Another run migrates this database: waiting for its end")
 
 
 def run_migrations_offline() -> None:

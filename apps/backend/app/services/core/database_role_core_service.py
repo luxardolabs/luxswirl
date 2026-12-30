@@ -38,9 +38,9 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,62}")
 # A lock not free in time, and a deadlock with the server that still runs.
 _TRY_AGAIN = frozenset({"55P03", "40P01"})
 _BETWEEN_TRIES_SECONDS = 1.0
-# As a migration waits (alembic/env.py): less than PostgreSQL's deadlock_timeout (1 s), so
-# that in a crossing this gives way and no request does; and every third time longer, since
-# an autovacuum gives way to nothing shorter.
+# Less than PostgreSQL's deadlock_timeout (1 s), and than a migration waits
+# (db/migration_locks.py), so that in a crossing this gives way and no request does; and
+# every third time longer, since an autovacuum gives way to nothing shorter.
 _LOCK_WAIT, _PAST_DEADLOCK_TIMEOUT = timedelta(seconds=0.5), timedelta(seconds=1.5)
 
 
