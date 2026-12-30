@@ -42,8 +42,8 @@ from app.models.enum_model import CheckType, DnsRecordType, JobStatus, JobType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.check_schema import BulkCheckCreateSummary, CheckCreate
 from app.services.core._check_endpoints import create_endpoints
-from app.services.core._check_lookups import create_endpoints_of, look_up
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_lookup_core_service import CheckLookupCoreService
 from app.services.core.job_core_service import JobCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
 from app.shared.logger import get_logger
@@ -272,11 +272,11 @@ class JobToCheckCoreService:
         )
         # More than a request makes are refused below, and never looked up.
         endpoints = await asyncio.to_thread(
-            create_endpoints_of,
+            CheckLookupCoreService.create_endpoints_of,
             planned if len(planned) <= BULK_MAX else (),
             lambda each: build(each.name, each.target),
         )
-        vetted = await look_up(db, endpoints, in_request=True)
+        vetted = await CheckLookupCoreService.look_up(db, endpoints, in_request=True)
         await CheckCoreService.hold_check_names(db, params.agent_id)
         planned, skipped_count = _new_among(
             candidates, await CheckCRUD.display_names_for_agent(db, params.agent_id)
@@ -539,7 +539,9 @@ class JobToCheckCoreService:
             record_type=DnsRecordType.A if params.check_type == "dns" else None,
             tags=params.tags,
         )
-        vetted = await look_up(db, create_endpoints(check_data), in_request=True)
+        vetted = await CheckLookupCoreService.look_up(
+            db, create_endpoints(check_data), in_request=True
+        )
         await CheckCoreService.hold_check_names(db, params.agent_id)
         if not {params.display_name, *params.also}.isdisjoint(
             await CheckCRUD.display_names_for_agent(db, params.agent_id)

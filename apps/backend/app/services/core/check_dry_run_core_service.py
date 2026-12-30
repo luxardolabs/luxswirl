@@ -34,8 +34,8 @@ from app.schemas.admin_check_schema import (
     DryRunCheck,
     DryRunOutcome,
 )
-from app.services.core._check_bulk_run import run_create, run_modify
 from app.services.core.admin_check_core_service import AdminCheckCoreService
+from app.services.core.check_bulk_run_core_service import CheckBulkRunCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
@@ -190,7 +190,9 @@ class CheckDryRunCoreService:
                 db, data, actor_is_admin=actor_is_admin
             )
             _require_judged_in_time(len(params["check_ids"]))
-            result = await run_modify(db, params, actor_is_admin=actor_is_admin)
+            result = await CheckBulkRunCoreService.run_modify(
+                db, params, actor_is_admin=actor_is_admin
+            )
         refused = dict(result["refused"])
         names = await CheckDependencyCRUD.names_of(db, list(refused))
         checks = [
@@ -215,7 +217,7 @@ class CheckDryRunCoreService:
         """
         _require_judged_in_time(len(data.items))
         async with CheckDryRunCoreService._undone(db, "create"):
-            result = await run_create(
+            result = await CheckBulkRunCoreService.run_create(
                 db,
                 await CheckTransferCoreService.judge_bulk_create(
                     db, data.agent_id, data.items, data.alert_ids

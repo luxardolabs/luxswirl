@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -14,10 +15,9 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
 from app.models.status_page_model import StatusPage
-from app.schemas.admin_status_page_schema import PageFilter
+from app.schemas.admin_status_page_schema import MAX_GROUP_CHECKS
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.status_page_core_service import StatusPageCoreService
-from app.services.views._dashboard_render import DashboardRender
 from fixtures.factories import make_agent, make_check, make_user
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from httpx import ASGITransport, AsyncClient
@@ -43,60 +43,6 @@ async def _fleet(db: AsyncSession) -> None:
     await db.flush()
 
 
-@pytest.mark.parametrize(
-    ("group", "shown"),
-    [
-        ({"tags": ["web"]}, {"home web", "home dev", "store web"}),
-        ({"tags": ["web"], "exclude_tags": ["dev"]}, {"home web", "store web"}),
-        ({"tags": ["web"], "exclude_tags": ["dev", "store"]}, {"home web"}),
-        ({"exclude_tags": ["web"]}, {"home bare"}),
-        ({"tags": ["dev"], "exclude_tags": ["dev"]}, set()),
-        ({"search": "home", "exclude_tags": ["dev"]}, {"home web", "home bare"}),
-        ({"tags": ["web"], "exclude_tags": []}, {"home web", "home dev", "store web"}),
-    ],
-)
-async def test_what_a_group_shows(
-    db: AsyncSession, group: dict[str, Any], shown: set[str]
-) -> None:
-    await _fleet(db)
-    match = await DashboardRender.get_checks_matching_filter(db, group)
-    assert {check.display_name for check in match.checks} == shown
-    assert match.more == 0
-
-
-async def test_past_the_cut_the_count_leaves_them_out_too(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _fleet(db)
-    monkeypatch.setattr("app.services.views._dashboard_render.MAX_GROUP_CHECKS", 1)
-    match = await DashboardRender.get_checks_matching_filter(
-        db, {"tags": ["web"], "exclude_tags": ["dev"]}
-    )
-    assert (len(match.checks), match.more) == (1, 1)
-
-
-@pytest.mark.parametrize("most", [1_000, 1])
-async def test_the_whole_pages_filter_holds_beside_it(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, most: int
-) -> None:
-    """A check must have one of the page's tags, and none that the group leaves out."""
-    await _fleet(db)
-    monkeypatch.setattr("app.services.views._dashboard_render.MAX_GROUP_CHECKS", most)
-    match = await DashboardRender.get_checks_matching_filter(
-        db, {"exclude_tags": ["dev"]}, page=PageFilter(tags=["web"])
-    )
-    names = {check.display_name for check in match.checks}
-    assert names <= {"home web", "store web"}
-    assert len(names) + match.more == 2
-
-
-async def _stored(db: AsyncSession) -> list[dict[str, Any]]:
-    db.expire_all()
-    page = await db.scalar(select(StatusPage))
-    assert page is not None
-    return page.items
-
-
 @pytest_asyncio.fixture
 async def client(db: AsyncSession) -> AsyncIterator[AsyncClient]:
     """Signed in to the web UI as an editor."""
@@ -112,6 +58,86 @@ async def client(db: AsyncSession) -> AsyncIterator[AsyncClient]:
         c.cookies.set(settings.security.session_cookie_name, token)
         yield c
     limiter.reset()
+
+
+FLEET = ("home web", "home dev", "home bare", "store web")
+
+
+async def _drawn(
+    db: AsyncSession,
+    client: AsyncClient,
+    group: dict[str, Any],
+    page_tags: list[str] | None = None,
+) -> str:
+    """A public page of one filter group, with a filter of its own or none, drawn."""
+    page = StatusPage(
+        name="Drawn",
+        slug=f"drawn-{uuid4().hex[:8]}",
+        is_public=True,
+        items=[{"type": "group", "name": "All", "filter": group}],
+        config={"filter": {"tags": page_tags}} if page_tags else None,
+    )
+    db.add(page)
+    await db.flush()
+    drawn = await client.get(f"/status/{page.slug}/partial")
+    assert drawn.status_code == 200, drawn.text[:300]
+    return drawn.text
+
+
+@pytest.mark.parametrize(
+    ("group", "page_tags", "shown"),
+    [
+        ({"tags": ["web"]}, None, {"home web", "home dev", "store web"}),
+        ({"tags": ["web"], "exclude_tags": ["dev"]}, None, {"home web", "store web"}),
+        ({"tags": ["web"], "exclude_tags": ["dev", "store"]}, None, {"home web"}),
+        ({"exclude_tags": ["web"]}, None, {"home bare"}),
+        ({"tags": ["dev"], "exclude_tags": ["dev"]}, None, set()),
+        ({"search": "home", "exclude_tags": ["dev"]}, None, {"home web", "home bare"}),
+        (
+            {"tags": ["web"], "exclude_tags": []},
+            None,
+            {"home web", "home dev", "store web"},
+        ),
+        # The whole page's filter holds beside it.
+        ({"exclude_tags": ["dev"]}, ["web"], {"home web", "store web"}),
+        ({"exclude_tags": ["dev"]}, ["store"], {"store web"}),
+    ],
+)
+async def test_what_a_group_shows(
+    db: AsyncSession,
+    client: AsyncClient,
+    group: dict[str, Any],
+    page_tags: list[str] | None,
+    shown: set[str],
+) -> None:
+    await _fleet(db)
+    drawn = await _drawn(db, client, group, page_tags)
+    assert {name for name in FLEET if name in drawn} == shown
+
+
+@pytest.mark.parametrize("page_tags", [None, ["web"]])
+async def test_past_the_cut_the_count_leaves_them_out_too(
+    db: AsyncSession, client: AsyncClient, page_tags: list[str] | None
+) -> None:
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    db.add_all(
+        make_check(agent_id=agent.id, tags=["web", *more])
+        for more in [[]] * (MAX_GROUP_CHECKS + 1) + [["dev"]] * 3
+    )
+    await db.flush()
+    group = {"tags": ["web"], "exclude_tags": ["dev"]}
+    drawn = await _drawn(db, client, group, page_tags)
+    assert len(re.findall(r'class="status-card ', drawn)) == MAX_GROUP_CHECKS
+    assert 'data-more-checks="1"' in drawn
+
+
+async def _stored(db: AsyncSession) -> list[dict[str, Any]]:
+    db.expire_all()
+    page = await db.scalar(select(StatusPage))
+    assert page is not None
+    return page.items
 
 
 async def test_an_assistant_sets_it_and_a_visitor_sees_none_of_them(

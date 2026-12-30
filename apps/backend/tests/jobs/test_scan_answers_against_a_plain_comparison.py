@@ -11,13 +11,31 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from app.core.check_reach import HostNames, one_host, reach_of
+from app.core.check_reach import one_host, reach_of
+from app.core.datetime_utils import utc_now
+from app.models.enum_model import JobStatus, JobType, UserRole
+from app.schemas.job_schema import JobResponse
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
-from app.services.core.scan_coverage_core_service import _Judged, _Watched, _watcher
+from app.services.core.scan_coverage_core_service import ScanCoverageCoreService
 
 pytestmark = pytest.mark.unit
+
+
+def _scan(agent: UUID, hosts: list[dict[str, Any]]) -> JobResponse:
+    """A completed scan of the agent's that found `hosts`."""
+    now = utc_now()
+    return JobResponse(
+        id=uuid4(),
+        job_type=JobType.NETWORK_SCAN,
+        agent_id=agent,
+        params={},
+        status=JobStatus.COMPLETED,
+        created_at=now,
+        updated_at=now,
+        result={"discovered_hosts": hosts},
+    )
 
 
 def test_a_coverage_agrees() -> None:
@@ -66,8 +84,11 @@ def test_a_coverage_agrees() -> None:
             }
             for ip in rng.sample(ips, rng.randint(1, 5))
         ]
-        watched = _Watched(filter(None, (_watcher(c, here) for c in checks)))
-        trust = HostNames(hosts)
+        coverage = ScanCoverageCoreService.covered(
+            _scan(agent, hosts), UserRole.EDITOR, checks, here, len(hosts)
+        )
+        gaps = {each.ip: each for each in coverage.hosts}
+        unwatched = 0
         given: dict[str, int] = {}
         for h in hosts:
             if h["hostname"]:
@@ -84,14 +105,21 @@ def test_a_coverage_agrees() -> None:
                 for c in checks
                 if c.enabled and c.id in here and reach[c.id].host in known
             ]
-            told = _Judged.of(host, trust, watched)
             counted_total += len(hit)
-            assert told.watched == bool(hit)
-            assert told.has_ping == any(c.check_type == "ping" for c in hit)
-            assert told.watched_ports == sorted(
-                p for p in host["open_ports"] if p in {reach[c.id].port for c in hit}
-            )
-            gap = told.gap(watched)
+            unwatched += not hit
+            ports_hit = {reach[c.id].port for c in hit}
+            seen = sorted(p for p in host["open_ports"] if p in ports_hit)
+            gap = gaps.pop(host["ip"], None)
+            # A host is left out only when a check reaches it and each of its ports.
+            assert (gap is None) == (bool(hit) and len(seen) == len(host["open_ports"]))
+            if gap is None:
+                continue
+            assert gap.watched == bool(hit)
+            assert gap.has_ping_check == any(c.check_type == "ping" for c in hit)
+            assert gap.watched_ports == seen
+            assert {p.port for p in gap.unwatched_ports} == {*host["open_ports"]} - {
+                *seen
+            }
             for port in gap.unwatched_ports:
                 plain = set()
                 for c in checks:
@@ -108,6 +136,8 @@ def test_a_coverage_agrees() -> None:
                         plain.add(c.id)
                 near_total += len(plain)
                 assert {n.check_id for n in port.near} == plain
+        assert gaps == {}
+        assert coverage.hosts_unwatched == unwatched
     assert counted_total > 500 and near_total > 300
 
 
@@ -175,7 +205,7 @@ def test_suggested_parents_agree() -> None:
             agent: {"discovered_hosts": hosts} for agent, hosts in scans.items()
         }
         asked = rng.choice([None, agents[0]])
-        told = ParentSuggestionCoreService._suggested(checks, results, asked)
+        told = ParentSuggestionCoreService.suggested(checks, results, asked)
 
         host = {c.id: reach.host for c in checks if (reach := reach_of(c))}
         machine = {c.id: _plain_machine(scans[c.agent_id], host[c.id]) for c in checks}

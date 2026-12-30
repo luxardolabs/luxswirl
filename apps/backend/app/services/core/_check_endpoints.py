@@ -28,7 +28,7 @@ from app.shared.request_settings import ConnectTo
 DEFAULT_RECORD_TYPE = DnsRecordType.A
 # An address a check connects to, and whether a database driver reads it.
 Endpoint = tuple[str, bool]
-# Addresses looked up before a lock was taken (`_check_lookups`), each with why no check
+# Addresses looked up before a lock was taken (`CheckLookupCoreService`), each with why no check
 # may connect to it, or None.
 Vetted = Mapping[Endpoint, str | None]
 

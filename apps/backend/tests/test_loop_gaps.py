@@ -61,7 +61,6 @@ async def test_a_collection_that_falls_due_waits_until_it_is_over(
 
 async def test_work_on_the_event_loop_is_measured() -> None:
     async with loop_gaps() as gaps:
-        await asyncio.sleep(0.02)
-        time.sleep(0.15)
+        asyncio.get_running_loop().call_soon(time.sleep, 0.15)
         await asyncio.sleep(0.02)
     assert max(gaps) >= 0.15

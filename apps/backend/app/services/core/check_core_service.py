@@ -323,7 +323,7 @@ class CheckCoreService:
             agent_id: Agent UUID or ID
             data: Check creation data
             skip_config_update: If True, don't update agent.checks_updated_at (for internal/system checks)
-            vetted: What the caller looked up before it held anything (`_check_lookups`)
+            vetted: What the caller looked up before it held anything (`CheckLookupCoreService`)
         """
         # A TCP check's port put in its target, and SSRF protection: every address
         # the check connects to, looked up before anything is held.
@@ -622,7 +622,7 @@ class CheckCoreService:
         `agent_id` (with `guarded=False`) is the agent whose guard or names the
         caller holds: the check's row is locked and judged as stored, and the
         check must still be that agent's. `vetted` is what the caller looked up before
-        it held anything (`_check_lookups`).
+        it held anything (`CheckLookupCoreService`).
 
         Raises:
             CheckBusyException: The check moved to another agent, or its
@@ -1373,7 +1373,7 @@ class CheckCoreService:
     ) -> BulkCheckCreateResponse:
         """Create a check on the agent for each URL in `requests`, each in its
         own savepoint, named so no two of the agent's checks share a name. `vetted` is
-        what the caller looked up of them (`_check_lookups`).
+        what the caller looked up of them (`CheckLookupCoreService`).
 
         Returns: the counts, and each URL's outcome (its check, or its error).
         """

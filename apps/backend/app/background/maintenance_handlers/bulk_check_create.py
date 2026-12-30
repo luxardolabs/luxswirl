@@ -17,7 +17,7 @@ from app.background.maintenance_handlers._bulk_outcome import finish
 from app.background.maintenance_handlers._job_owner import require_owner_may_edit
 from app.core.exceptions import NothingCreatedException
 from app.models.maintenance_job_model import MaintenanceJob
-from app.services.core._check_bulk_run import run_create
+from app.services.core.check_bulk_run_core_service import CheckBulkRunCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.maintenance.bulk_check_create")
@@ -43,7 +43,7 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
         },
     )
     try:
-        result = await run_create(db, job.params)
+        result = await CheckBulkRunCoreService.run_create(db, job.params)
     except NothingCreatedException as e:
         # The agent is gone or takes no checks: every entry failed.
         result = {

@@ -153,25 +153,6 @@ class _Judged:
     watched_ports: list[int]
     unwatched_ports: list[int]
 
-    @staticmethod
-    def of(host: Mapping[str, Any], names: HostNames, checks: _Watched) -> _Judged:
-        address, name = one_host(host["ip"]), one_host(host["hostname"])
-        # The name alone is all there is to know a host with no address by.
-        own = name is not None and (address is None or names.trusted(name))
-        known_by = tuple(each for each in (address, name if own else None) if each)
-        counted = checks.counted(known_by)
-        ports, has_ping = counted or (set[int | None](), False)
-        found = sorted(set(host["open_ports"]))
-        return _Judged(
-            host,
-            known_by,
-            name,
-            counted is not None,
-            has_ping,
-            [port for port in found if port in ports],
-            [port for port in found if port not in ports],
-        )
-
     def order(self) -> tuple[bool, int, int, str]:
         """Hosts no check reaches first, then by address."""
         if self.host["ip"] is None:
@@ -201,6 +182,25 @@ class _Judged:
         )
 
 
+def _judge(host: Mapping[str, Any], names: HostNames, checks: _Watched) -> _Judged:
+    address, name = one_host(host["ip"]), one_host(host["hostname"])
+    # The name alone is all there is to know a host with no address by.
+    own = name is not None and (address is None or names.trusted(name))
+    known_by = tuple(each for each in (address, name if own else None) if each)
+    counted = checks.counted(known_by)
+    ports, has_ping = counted or (set[int | None](), False)
+    found = sorted(set(host["open_ports"]))
+    return _Judged(
+        host,
+        known_by,
+        name,
+        counted is not None,
+        has_ping,
+        [port for port in found if port in ports],
+        [port for port in found if port not in ports],
+    )
+
+
 def _watcher(check: Check, here: Collection[UUID]) -> tuple[str, _Watcher] | None:
     """`check` by the host it connects to; None when its settings name none. It counts
     when it is one of `here`."""
@@ -222,48 +222,48 @@ def _watcher(check: Check, here: Collection[UUID]) -> tuple[str, _Watcher] | Non
     )
 
 
-def _covered(
-    stored: JobResponse,
-    role: UserRole,
-    checks: Sequence[Check],
-    here: Collection[UUID],
-    limit: int,
-) -> ScanCoverage:
-    """The answer, from what was read: a scan of 65,536 hosts takes seconds, so it is
-    worked out in a thread, and reads nothing more."""
-    job = JobCoreService.read_by(stored, role)
-    result = read_result(JobType.NETWORK_SCAN, job.result or {})
-    hosts = NetworkScanCoreService.scan_hosts(result)
-    watched = _Watched(filter(None, (_watcher(check, here) for check in checks)))
-    names = HostNames(hosts)
-    judged = [
-        _Judged.of(host, names, watched)
-        for host in hosts
-        if host["ip"] or host["hostname"]
-    ]
-    gaps = sorted(
-        (each for each in judged if not each.watched or each.unwatched_ports),
-        key=_Judged.order,
-    )
-    return ScanCoverage(
-        job_id=job.id,
-        agent_id=job.agent_id,
-        completed_at=job.completed_at,
-        hosts_found=len(judged),
-        hosts_unwatched=sum(not each.watched for each in judged),
-        ports_found=sum(
-            len(each.watched_ports) + len(each.unwatched_ports) for each in judged
-        ),
-        ports_unwatched=sum(len(each.unwatched_ports) for each in judged),
-        hosts=[each.gap(watched) for each in gaps[:limit]],
-        hosts_not_listed=max(0, len(gaps) - limit),
-        **NetworkScanCoreService.not_tried_counts(result, hosts),
-        compared=_COMPARED,
-    )
-
-
 class ScanCoverageCoreService:
     """Hold a scan's result against the checks there are."""
+
+    @staticmethod
+    def covered(
+        stored: JobResponse,
+        role: UserRole,
+        checks: Sequence[Check],
+        here: Collection[UUID],
+        limit: int,
+    ) -> ScanCoverage:
+        """The answer, from what was read: a scan of 65,536 hosts takes seconds, so it is
+        worked out in a thread, and reads nothing more."""
+        job = JobCoreService.read_by(stored, role)
+        result = read_result(JobType.NETWORK_SCAN, job.result or {})
+        hosts = NetworkScanCoreService.scan_hosts(result)
+        watched = _Watched(filter(None, (_watcher(check, here) for check in checks)))
+        names = HostNames(hosts)
+        judged = [
+            _judge(host, names, watched)
+            for host in hosts
+            if host["ip"] or host["hostname"]
+        ]
+        gaps = sorted(
+            (each for each in judged if not each.watched or each.unwatched_ports),
+            key=_Judged.order,
+        )
+        return ScanCoverage(
+            job_id=job.id,
+            agent_id=job.agent_id,
+            completed_at=job.completed_at,
+            hosts_found=len(judged),
+            hosts_unwatched=sum(not each.watched for each in judged),
+            ports_found=sum(
+                len(each.watched_ports) + len(each.unwatched_ports) for each in judged
+            ),
+            ports_unwatched=sum(len(each.unwatched_ports) for each in judged),
+            hosts=[each.gap(watched) for each in gaps[:limit]],
+            hosts_not_listed=max(0, len(gaps) - limit),
+            **NetworkScanCoreService.not_tried_counts(result, hosts),
+            compared=_COMPARED,
+        )
 
     @staticmethod
     async def coverage(
@@ -298,4 +298,6 @@ class ScanCoverageCoreService:
                 )
             }
         checks = await CheckCRUD.list_run_by_agents(db)
-        return await asyncio.to_thread(_covered, job, role, checks, here, limit)
+        return await asyncio.to_thread(
+            ScanCoverageCoreService.covered, job, role, checks, here, limit
+        )

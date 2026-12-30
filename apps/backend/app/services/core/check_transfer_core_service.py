@@ -46,10 +46,10 @@ from app.schemas.import_export_schema import (
 )
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
 from app.services.core._check_endpoints import Vetted
-from app.services.core._check_lookups import import_endpoints, look_up
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_lookup_core_service import CheckLookupCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.shared.logger import get_logger
 from app.shared.secret_reference import refers_alone
@@ -443,12 +443,14 @@ class CheckTransferCoreService:
         are read as they are now, and again once the import holds them."""
         stored = await CheckCRUD.list_for_agent(db, agent_id)
         endpoints = await asyncio.to_thread(
-            import_endpoints,
+            CheckLookupCoreService.import_endpoints,
             checks,
             {check.display_name: check for check in stored},
             overwrite=overwrite,
         )
-        return await look_up(db, endpoints, in_request=in_request)
+        return await CheckLookupCoreService.look_up(
+            db, endpoints, in_request=in_request
+        )
 
     @staticmethod
     async def bulk_import_checks(
@@ -542,9 +544,9 @@ class CheckTransferCoreService:
         # guard from its start, before any entry's row is written.
         if makes_synthetic and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
             raise CheckBusyException()
-        # As they are now that they are held, whatever `_looked_up` read. Their ids
-        # alone: an entry refused in its savepoint expires every row read.
-        existing_map = await CheckCRUD.ids_by_name(db, agent_id)
+        existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
+        # Their ids alone: an entry refused in its savepoint expires every row read.
+        existing_map = {c.display_name: c.id for c in existing}
         # Before any entry's row: the dependency lock on every parent its
         # entries name, as a single delete of one takes it before its row,
         # so the link pass never waits for a parent's lock while holding an

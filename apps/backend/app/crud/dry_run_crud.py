@@ -17,7 +17,7 @@ from app.crud._request_wait import every_wait_bounded, lost_a_lock, waited_out
 # How long a run that will be undone may take, for a request a proxy gives about a
 # minute, and how often it looks whether it is in a write's way.
 UNDONE_SECONDS = 45
-_LOOK_EVERY = 0.5
+LOOK_EVERY = 0.5
 _UNDONE = "undone_run"
 # Another transaction waits for a row this one holds. A wait for an advisory lock is of
 # a write that judges many checks, which waits its turn or is told that it is busy.
@@ -54,7 +54,7 @@ class DryRunCRUD:
         """
         savepoint = await db.begin_nested()
         now = time.monotonic()
-        db.info[_UNDONE] = _Undone(ends=now + UNDONE_SECONDS, looks=now + _LOOK_EVERY)
+        db.info[_UNDONE] = _Undone(ends=now + UNDONE_SECONDS, looks=now + LOOK_EVERY)
         try:
             async with every_wait_bounded(db):
                 yield
@@ -85,7 +85,7 @@ class DryRunCRUD:
                 f"This dry run took over {UNDONE_SECONDS} seconds, and was ended. Send "
                 "it in parts, or without dry_run"
             )
-        run.looks = now + _LOOK_EVERY
+        run.looks = now + LOOK_EVERY
         if await db.scalar(_A_ROW_IS_WAITED_FOR):
             raise CheckBusyException()
 

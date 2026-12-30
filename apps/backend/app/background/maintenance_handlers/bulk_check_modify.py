@@ -19,7 +19,7 @@ from app.background.maintenance_handlers._job_owner import (
 )
 from app.background.maintenance_worker import JobFailed
 from app.models.maintenance_job_model import MaintenanceJob
-from app.services.core._check_bulk_run import run_modify
+from app.services.core.check_bulk_run_core_service import CheckBulkRunCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.maintenance.bulk_check_modify")
@@ -36,7 +36,7 @@ async def handle(db: AsyncSession, job: MaintenanceJob) -> None:
         "Bulk modifying checks",
         extra={"count": len(check_ids), "job_id": str(job.id)},
     )
-    result = await run_modify(
+    result = await CheckBulkRunCoreService.run_modify(
         db, job.params, actor_is_admin=await acts_as_admin(db, job)
     )
     # An alert deleted since the job was queued is reported beside the changes made;

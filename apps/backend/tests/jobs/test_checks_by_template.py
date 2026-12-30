@@ -20,7 +20,7 @@ from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.admin_job_schema import AdminJobChecks
-from app.services.core import _check_lookups
+from app.services.core import check_lookup_core_service
 from app.services.core.admin_job_core_service import AdminJobCoreService
 from app.services.core.agent_core_service import AgentCoreService
 from fixtures.factories import make_agent, make_check
@@ -460,7 +460,7 @@ async def test_names_that_take_too_long_make_no_check(
         return lookup(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", never)
-    monkeypatch.setattr(_check_lookups, "LOOKUPS_SECONDS", 0.3)
+    monkeypatch.setattr(check_lookup_core_service, "LOOKUPS_SECONDS", 0.3)
     hosts = {"rules": [{"category": "host"}]}
     try:
         said = await _make(db, job, agent, refused=True, template=hosts)

@@ -33,9 +33,9 @@ from app.schemas.admin_job_schema import AdminJobChecks, JobChecksCreated
 from app.schemas.scan_template_schema import ScanRule, ScanTemplate
 from app.schemas.setting_schema import CheckDefaults
 from app.services.core._check_endpoints import Endpoint
-from app.services.core._check_lookups import look_up
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.check_lookup_core_service import CheckLookupCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.network_scan_core_service import NetworkScanCoreService
@@ -264,7 +264,7 @@ class ScanTemplateCoreService:
             )
         # Looked up before the import takes the lock that every other waits for.
         try:
-            judged = await look_up(
+            judged = await CheckLookupCoreService.look_up(
                 db, [ask for asks in plan.asks for ask in asks], in_request=True
             )
         except SlowNamesException:

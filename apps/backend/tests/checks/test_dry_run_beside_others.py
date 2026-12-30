@@ -31,7 +31,6 @@ from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import event, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
 pytestmark = pytest.mark.integration
 
@@ -204,7 +203,7 @@ async def test_a_dry_run_ends_within_a_requests_time(
     agent_id, ids, job, token = await _site(worker_db, 2)
     path, body = _dry_call("replace", agent_id, ids, job)
     monkeypatch.setattr(dry_run_crud, "UNDONE_SECONDS", -1)
-    monkeypatch.setattr(dry_run_crud, "_LOOK_EVERY", 0)
+    monkeypatch.setattr(dry_run_crud, "LOOK_EVERY", 0)
     ended = await _post(token, path, body)
     assert ended.status_code == 422, ended.text
     assert "in parts" in ended.json()["message"]
@@ -242,9 +241,9 @@ async def test_a_write_that_connects_later_is_given_way_to(
     worker_db: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """PostgreSQL shows a transaction the sessions there were at its first look."""
-    monkeypatch.setattr(dry_run_crud, "_LOOK_EVERY", 0)
+    monkeypatch.setattr(dry_run_crud, "LOOK_EVERY", 0)
     agent_id, _, _, _ = await _site(worker_db, 0)
-    later = create_async_engine(get_engine().url, poolclass=NullPool)
+    later = create_async_engine(get_engine().url, pool_size=1)
     held = select(Agent.id).where(Agent.id == agent_id)
 
     async def pause() -> None:
@@ -262,6 +261,7 @@ async def test_a_write_that_connects_later_is_given_way_to(
                         await asyncio.sleep(0.05)
                         await DryRunCRUD.give_way(s)
         await waiting
+    await later.dispose()
 
 
 async def test_a_dry_run_beside_a_real_import_on_another_agent(worker_db: Any) -> None:

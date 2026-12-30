@@ -74,11 +74,11 @@ class ParentSuggestionCoreService:
         scans = await JobCRUD.last_completed_results(db, JobType.NETWORK_SCAN)
         # Over every check and every host scanned: off the event loop, reading no more.
         return await asyncio.to_thread(
-            ParentSuggestionCoreService._suggested, checks, scans, agent_id
+            ParentSuggestionCoreService.suggested, checks, scans, agent_id
         )
 
     @staticmethod
-    def _suggested(
+    def suggested(
         checks: Sequence[Check],
         scans: Mapping[UUID, Mapping[str, Any]],
         agent_id: UUID | None,

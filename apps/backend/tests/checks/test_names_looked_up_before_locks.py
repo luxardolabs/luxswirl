@@ -17,10 +17,10 @@ from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
 from app.schemas.admin_check_schema import AdminBulkCreate, AdminCheckImport
 from app.schemas.admin_job_schema import AdminJobChecks
-from app.services.core import _check_lookups
-from app.services.core._check_bulk_run import run_create
+from app.services.core import check_lookup_core_service
 from app.services.core.admin_job_core_service import AdminJobCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.check_bulk_run_core_service import CheckBulkRunCoreService
 from app.services.core.check_dry_run_core_service import CheckDryRunCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from app.services.core.job_to_check_core_service import (
@@ -47,7 +47,7 @@ def _create(*, dry_run: bool) -> _Write:
             )
             return await CheckDryRunCoreService.create(db, asked)
         params = {"agent_id": str(agent_id), "requests": items}
-        return await run_create(db, params)
+        return await CheckBulkRunCoreService.run_create(db, params)
 
     return write
 
@@ -202,7 +202,7 @@ async def test_a_request_waits_for_names_only_so_long(
 ) -> None:
     agent_id, job_id = await _site(worker_db)
     names = _SlowNames(monkeypatch)
-    monkeypatch.setattr(_check_lookups, "LOOKUPS_SECONDS", 0.3)
+    monkeypatch.setattr(check_lookup_core_service, "LOOKUPS_SECONDS", 0.3)
     try:
         async with worker_db() as s:
             with pytest.raises(ValidationException, match="too long to look up"):
@@ -272,14 +272,14 @@ async def test_slow_names_given_up_on_hold_up_no_other_call(
     names = _SlowNames(monkeypatch)
     items = [{"url": f"tcp://{SLOW}:{n + 1}"} for n in range(64)]
     asked = {"agent_id": agent_id, "dry_run": True}
-    monkeypatch.setattr(_check_lookups, "LOOKUPS_SECONDS", 0.5)
+    monkeypatch.setattr(check_lookup_core_service, "LOOKUPS_SECONDS", 0.5)
     try:
         async with worker_db() as s:
             with pytest.raises(ValidationException, match="too long to look up"):
                 await CheckDryRunCoreService.create(
                     s, AdminBulkCreate.model_validate({**asked, "items": items})
                 )
-        monkeypatch.setattr(_check_lookups, "LOOKUPS_SECONDS", 15)
+        monkeypatch.setattr(check_lookup_core_service, "LOOKUPS_SECONDS", 15)
         async with worker_db() as s:
             quick = {**asked, "items": [{"url": "tcp://127.0.0.1:1"}]}
             told = await CheckDryRunCoreService.create(
