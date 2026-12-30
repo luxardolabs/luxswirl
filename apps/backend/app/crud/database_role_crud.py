@@ -72,6 +72,16 @@ class DatabaseRoleCRUD:
         )
 
     @staticmethod
+    async def schema_of(db: AsyncSession) -> str:
+        """The schema a session makes its tables in, which one that finds PostgreSQL's
+        own alone cannot say. With no operator, and a function named with its schema, so
+        safe for a superuser whose session finds the role's own too."""
+        found = await (await db.connection()).exec_driver_sql(
+            "SELECT pg_catalog.current_schema()"
+        )
+        return str(found.scalar() or "")
+
+    @staticmethod
     async def find_only_postgres_own(db: AsyncSession) -> None:
         """Look up functions, operators and types among PostgreSQL's own alone. The role
         may make some in LuxSwirl's schema, and a superuser who found one of those in

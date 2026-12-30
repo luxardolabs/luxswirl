@@ -115,8 +115,15 @@ did_none=$(sed -n 's/^_EXIT_NO_MIGRATION_DONE = //p' "$env_py")
 [ -n "$did_none" ] || fail "alembic/env.py names no exit status for a run that did no migration"
 left=$(bash -c "$functions; left_by $did_none")
 [[ "$left" == *"This run did no migration"* && "$left" != *"steps that were done"* ]] || fail "setup.sh says of a run that did nothing: $left"
-left=$(bash -c "$functions; left_by 1")
+did_some=$(sed -n 's/^_EXIT_CUT_OFF = //p' "$env_py")
+[ -n "$did_some" ] || fail "alembic/env.py names no exit status for a run that ended part of the way"
+left=$(bash -c "$functions; left_by $did_some")
 [[ "$left" == *"steps that were done stay"* && "$left" != *"did no migration"* ]] || fail "setup.sh says of a run that ended part of the way: $left"
+# Of a setting refused before env.py is read, of a container that did not start, of one that was killed.
+for status in 1 125 137; do
+  left=$(bash -c "$functions; left_by $status")
+  [[ "$left" == *"it cannot be told from here"* && "$left" == *"docker compose ps"* && "$left" != *"steps that were done stay"* && "$left" != *"did no migration"* ]] || fail "setup.sh says of a run that never said what it did ($status): $left"
+done
 waits=$(sed -n 's/^_WAITS = "\(.*\)"$/\1/p' "$env_py")
 waits_later=$(sed -n 's/.*logger\.warning("\(another migration of this database.*\)")$/\1/p' "$clone/apps/backend/app/db/migration_locks.py")
 for line in "$waits" "$waits_later"; do

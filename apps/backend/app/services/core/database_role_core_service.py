@@ -75,7 +75,7 @@ def _why(error: Exception) -> str:
 
 @asynccontextmanager
 async def _as_superuser(owner_url: str) -> AsyncGenerator[AsyncSession]:
-    async with one_off_transaction(owner_url) as db:
+    async with one_off_transaction(owner_url, as_superuser=True) as db:
         await DatabaseRoleCRUD.find_only_postgres_own(db)
         yield db
 
@@ -96,7 +96,9 @@ class DatabaseRoleCoreService:
                 no superuser's.
         """
         role, password = DatabaseRoleCoreService._judge(owner_url, app_url)
-        async with one_off_transaction(owner_url) as db:
+        async with one_off_session(owner_url) as db:
+            schema = await DatabaseRoleCRUD.schema_of(db)
+        async with _as_superuser(owner_url) as db:
             owner = await DatabaseRoleCRUD.signed_in_as(db)
             if not owner.superuser:
                 raise DatabaseRoleRefusedError(
@@ -109,8 +111,6 @@ class DatabaseRoleCoreService:
                     f"DATABASE__APP_URL names {role}, which is a superuser. Name a role of "
                     "LuxSwirl's own: it is made when there is none"
                 )
-            schema = owner.place.schema
-            await DatabaseRoleCRUD.find_only_postgres_own(db)
             await DatabaseRoleCRUD.write_role(
                 db, role, scram_verifier(password, secrets.token_bytes(_SALT_BYTES))
             )
@@ -123,7 +123,8 @@ class DatabaseRoleCoreService:
                 extra={"role": role, "member_of": left},
             )
         # Before the tables change hands: another address would sign in elsewhere.
-        await DatabaseRoleCoreService._require_same_database(app_url, role, owner.place)
+        place = owner.place._replace(schema=schema)
+        await DatabaseRoleCoreService._require_same_database(app_url, role, place)
         async with _as_superuser(owner_url) as db:
             relations = await DatabaseRoleCRUD.not_yet_owned(db, role, schema)
         for relation in relations:

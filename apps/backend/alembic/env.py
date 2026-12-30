@@ -28,7 +28,10 @@ from app.services.core.database_role_core_service import (
     DatabaseRoleCoreService,
     DatabaseRoleRefusedError,
 )
-from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
+from app.services.core.field_encryption_core_service import (
+    FieldEncryptionCoreService,
+    KeyNotJudgedError,
+)
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     TimescaleUpdateRefusedError,
@@ -69,8 +72,10 @@ _NO_MIGRATION_DONE = (
     "named above (a lock timeout is a table that was in use, and passes), then run the "
     "same command again."
 )
-# The exit status of a typed command that did no migration, which setup.sh knows it by.
+# The exit statuses of a typed command that failed, which setup.sh knows it by. One that
+# ended before it could say, or with a setting refused as this file is read, has another.
 _EXIT_NO_MIGRATION_DONE = 3
+_EXIT_CUT_OFF = 4
 
 _WAITS = "Another run migrates this database: waiting for its end"
 # PostgreSQL's words for a password it refuses, and for a role that may not sign in.
@@ -184,7 +189,12 @@ async def prepare_database() -> None:
     superuser = settings.database.migrates_as.superuser
     async with _turn(superuser) as turn:
         # A key that is not this database's stops the run before it writes anything.
-        await FieldEncryptionCoreService.require_readable_before_preparing(superuser)
+        try:
+            await FieldEncryptionCoreService.require_readable_before_preparing(
+                superuser
+            )
+        except KeyNotJudgedError as unread:
+            raise CommandError(f"the database was not migrated: {unread}") from unread
         updated = await update_timescaledb(turn)
         await prepare_role()
     if updated:
@@ -201,7 +211,7 @@ async def _turn(url: str) -> AsyncGenerator[int]:
     give_up_at = time.monotonic() + PATIENCE_SECONDS
     is_told = False
     while True:
-        async with one_off_connection(url) as connection:
+        async with one_off_connection(url, as_superuser=True) as connection:
             taken, pid = (
                 await connection.execute(
                     select(
@@ -297,7 +307,7 @@ def _refuse_several_steps() -> None:
     asked = str(getattr(config.cmd_opts, "revision", ""))
     if re.fullmatch(r"[+-]\d+", asked) and abs(int(asked)) > 1:
         raise CommandError(
-            f"{asked} counts from where the database is, which is not safe to run again "
+            f"nothing was done: {asked} counts from where the database is, which is not safe to run again "
             "after a lock it did not get. Name the revision to end at, or go one step "
             "at a time"
         )
@@ -334,9 +344,12 @@ async def run_async_migrations() -> None:
         # that only reads (which revision is this database at?) needs no key.
         if not only_reads():
             async with AsyncSession(bind=connection) as session:
-                await FieldEncryptionCoreService.require_readable_before_migrating(
-                    session
-                )
+                try:
+                    await FieldEncryptionCoreService.require_readable_before_migrating(
+                        session
+                    )
+                except KeyNotJudgedError as unread:
+                    raise CommandError(f"no migration was done: {unread}") from unread
         await connection.commit()
         try:
             await connection.run_sync(do_run_migrations)
@@ -349,8 +362,8 @@ async def run_async_migrations() -> None:
 
 
 def run_migrations_online() -> None:
-    """Online migrations always run via a fresh async engine. A typed command that did
-    no migration says why as alembic does, and ends with a status of its own."""
+    """Online migrations always run via a fresh async engine. A typed command that failed
+    says why as alembic does, and by its status whether a migration was done."""
     try:
         try:
             asyncio.run(run_async_migrations())
@@ -362,24 +375,33 @@ def run_migrations_online() -> None:
             asyncio.run(run_async_migrations())
     except Exception as error:
         if only_reads():
-            if getattr(getattr(error, "orig", None), "sqlstate", "") in _NOBODY_THERE:
-                raise CommandError(_nobody_signs_in()) from None
+            refused = getattr(error, "orig", None)
+            if getattr(refused, "sqlstate", "") in _NOBODY_THERE:
+                raise CommandError(_nobody_signs_in(refused)) from None
             raise
-        if _typed() is None or _progress.migrated:
+        if _typed() is None:
             raise
         if isinstance(error, CommandError):
+            said = [str(error), *getattr(error, "__notes__", ())]
             with suppress(SystemExit):
-                messaging.err(str(error))
+                messaging.err(". ".join(said))
         else:
             traceback.print_exc()
-        raise SystemExit(_EXIT_NO_MIGRATION_DONE) from None
+        raise SystemExit(
+            _EXIT_CUT_OFF if _progress.migrated else _EXIT_NO_MIGRATION_DONE
+        ) from None
 
 
-def _nobody_signs_in() -> str:
+def _nobody_signs_in(refused: object) -> str:
+    """PostgreSQL's own words, which name the role and no password; and of the server's
+    role, what makes it."""
+    said = f"the database lets nobody sign in there: {refused}"
+    addresses = settings.database.migrates_as
+    if get_url() != addresses.app or addresses.app == addresses.superuser:
+        return said
     return (
-        "the database lets nobody sign in at the address this command reads it at. "
-        "Where that is DATABASE__APP_URL, `alembic upgrade head` makes its role, with "
-        "its password"
+        f"{said}. It is the role of DATABASE__APP_URL, which `alembic upgrade head` "
+        "makes, with its password"
     )
 
 

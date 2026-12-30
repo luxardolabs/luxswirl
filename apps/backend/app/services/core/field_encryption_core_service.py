@@ -15,10 +15,20 @@ configured one (and encrypts any value still stored in plaintext), refusing,
 with nothing written, while some value decrypts under none of them.
 """
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Sequence,
+)
+from contextlib import asynccontextmanager
+from datetime import timedelta
 from functools import partial
 from uuid import UUID
 
+import asyncpg
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -174,6 +184,33 @@ def _refuse_unreadable(tally: _Tally) -> None:
     raise UnreadableEncryptedValuesException(message)
 
 
+class KeyNotJudgedError(RuntimeError):
+    """The stored values could not be read, so nobody knows whether the key is this
+    database's. Says why."""
+
+
+# As long as the server's role waits for a table to be handed over.
+_LOCK_WAIT = timedelta(minutes=2)
+_LOCK_NOT_AVAILABLE = "55P03"
+
+
+@asynccontextmanager
+async def _waiting_at_most(db: AsyncSession, wait: timedelta) -> AsyncGenerator[None]:
+    """Say in words that a table with encrypted values stayed locked for `wait`."""
+    await EncryptedValueCRUD.wait_at_most(db, wait)
+    try:
+        yield
+    except (DBAPIError, asyncpg.PostgresError) as error:
+        cause = getattr(error, "orig", None) or error
+        if getattr(cause, "sqlstate", None) != _LOCK_NOT_AVAILABLE:
+            raise
+        raise KeyNotJudgedError(
+            "a table whose stored values the encryption key is judged on stayed locked "
+            f"for {wait.total_seconds():g} seconds. Once what holds it has ended (a "
+            "VACUUM FULL, a restore), run this again"
+        ) from None
+
+
 _Page = Callable[..., Awaitable[Sequence[StoredRow]]]
 
 
@@ -222,19 +259,25 @@ class FieldEncryptionCoreService:
         _refuse_unreadable(tally)
 
     @staticmethod
-    async def require_readable_before_migrating(db: AsyncSession) -> None:
+    async def require_readable_before_migrating(
+        db: AsyncSession, *, wait: timedelta = _LOCK_WAIT
+    ) -> None:
         """``require_readable``, for a migration run: a database without the
         encrypted columns yet (empty, or at an old revision) holds nothing to
         judge.
 
         Raises:
             UnreadableEncryptedValuesException: As ``require_readable``.
+            KeyNotJudgedError: A table stayed locked for ``wait``.
         """
-        if await EncryptedValueCRUD.columns_exist(db):
-            await FieldEncryptionCoreService.require_readable(db)
+        async with _waiting_at_most(db, wait):
+            if await EncryptedValueCRUD.columns_exist(db):
+                await FieldEncryptionCoreService.require_readable(db)
 
     @staticmethod
-    async def require_readable_before_preparing(url: str) -> None:
+    async def require_readable_before_preparing(
+        url: str, *, wait: timedelta = _LOCK_WAIT
+    ) -> None:
         """``require_readable_before_migrating``, before the database's superuser, whose
         address ``url`` is, updates TimescaleDB and makes the server's role: nobody else
         can read the tables whoever has them, and whatever password that role has now.
@@ -244,25 +287,46 @@ class FieldEncryptionCoreService:
 
         Raises:
             UnreadableEncryptedValuesException: As ``require_readable``.
+            KeyNotJudgedError: A table stayed locked for ``wait``, or is not as
+                LuxSwirl made it.
         """
         async with one_off_session(url) as db:
-            signed_in = await DatabaseRoleCRUD.signed_in_as(db)
-            if not signed_in.superuser:
-                return
+            schema = await DatabaseRoleCRUD.schema_of(db)
+        async with one_off_session(url, as_superuser=True) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
-            schema = signed_in.place.schema
-            if not await EncryptedValueCRUD.columns_exist(db, schema):
+            if not (await DatabaseRoleCRUD.signed_in_as(db)).superuser:
                 return
-            # The two that `columns_exist` found, one of which may still be typed json.
-            present = {"checks", "maintenance_jobs"}
-            present |= {t for t, _ in await EncryptedValueCRUD.text_columns(db, schema)}
             tally = _Tally()
-            for table, columns in ENCRYPTED_TABLES.items():
-                if table in present:
-                    await EncryptedValueCRUD.copy_rows(
-                        db, schema, table, partial(tally.judge, table, columns)
+            async with _waiting_at_most(db, wait):
+                for table in await FieldEncryptionCoreService._tables_in(db, schema):
+                    await FieldEncryptionCoreService._judge_table(
+                        db, schema, table, tally
                     )
         _refuse_unreadable(tally)
+
+    @staticmethod
+    async def _tables_in(db: AsyncSession, schema: str) -> list[str]:
+        """The tables with encrypted values that are there; none in a database older
+        than the encryption."""
+        if not await EncryptedValueCRUD.columns_exist(db, schema):
+            return []
+        # The two that this found, one of which may still be typed json.
+        found = {"checks", "maintenance_jobs"}
+        found |= {t for t, _ in await EncryptedValueCRUD.text_columns(db, schema)}
+        return [table for table in ENCRYPTED_TABLES if table in found]
+
+    @staticmethod
+    async def _judge_table(
+        db: AsyncSession, schema: str, table: str, tally: _Tally
+    ) -> None:
+        judge = partial(tally.judge, table, ENCRYPTED_TABLES[table])
+        try:
+            await EncryptedValueCRUD.copy_rows(db, schema, table, judge)
+        except ValueError:
+            raise KeyNotJudgedError(
+                f"a row of {schema}.{table} has an id that is no UUID, so that table is "
+                "not the one LuxSwirl made"
+            ) from None
 
     @staticmethod
     async def reencrypt_from(

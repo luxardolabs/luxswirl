@@ -9,6 +9,8 @@ import asyncpg
 from sqlalchemy import func, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.database import ONLY_POSTGRES_OWN
+
 # A running server's statements queue behind one that waits for a lock, and end after 5.
 _LOCK_TIMEOUT = "4s"
 
@@ -135,8 +137,7 @@ class TimescaleUpdateCRUD:
             address.render_as_string(hide_password=False),
             server_settings={
                 "lock_timeout": _LOCK_TIMEOUT,
-                # As DatabaseRoleCRUD.find_only_postgres_own, which would be a statement.
-                "search_path": "pg_catalog, pg_temp",
+                "search_path": ONLY_POSTGRES_OWN,
             },
         )
         try:

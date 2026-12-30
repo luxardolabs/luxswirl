@@ -17,6 +17,7 @@ import pytest_asyncio
 from alembic import command
 from alembic.config import CommandLine, Config
 from app.db.database import engine
+from cryptography.fernet import Fernet
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.another_run import another_run
 from sqlalchemy import make_url, text
@@ -196,7 +197,7 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
     kept = await _at(small)
     again, _ = await _run(tmp_path)
 
-    assert code == 1
+    assert code == 4
     assert said.count(TRIED_AGAIN) >= 2
     # The last a deploy shows of it.
     last = "\n".join(said.splitlines()[-3:])
@@ -220,8 +221,8 @@ IN_PARTS = (
         (("upgrade", "head"), "", 3, "No migration was done"),
         (("upgrade", "+1"), "", 3, "No migration was done"),
         (("downgrade", "-1"), "", 3, "No migration was done"),
-        (("upgrade", "+1"), IN_PARTS, 1, "not wholly migrated"),
-        (("downgrade", "-1"), IN_PARTS, 1, "step back that finished is kept"),
+        (("upgrade", "+1"), IN_PARTS, 4, "not wholly migrated"),
+        (("downgrade", "-1"), IN_PARTS, 4, "step back that finished is kept"),
     ],
     ids=["on", "one-on", "one-back", "part-of-one-on", "part-of-one-back"],
 )
@@ -254,7 +255,42 @@ async def test_a_run_that_did_nothing_says_so_and_ends_with_a_status_of_its_own(
     ended = "\n".join(said.splitlines()[-3:])
     assert last in ended
     assert "run the same command again" in ended
-    assert ("may not start" in ended) is (ends_with == 1 and typed[0] == "upgrade")
+    assert ("may not start" in ended) is (ends_with == 4 and typed[0] == "upgrade")
+
+
+async def test_a_revision_that_is_not_there_is_said_to_change_nothing(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    _chain(small, tmp_path, ["SELECT 1"])
+    code, said = await _run(tmp_path, "upgrade", "nosuch")
+    assert code == 3
+    assert "Can't locate revision" in said.splitlines()[-1]
+    assert "No migration was done" in said.splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("SECURITY__FIELD_ENCRYPTION_KEY", Fernet.generate_key().decode()[:-4]),
+        ("DATABASE__URL", "postgresql+asyncpg://luxswirl:pl4nted@b@timescaledb/x"),
+    ],
+    ids=["a-key-cut-short", "a-raw-at-sign"],
+)
+async def test_a_setting_that_is_refused_ends_with_neither_status(
+    small: AsyncEngine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    value: str,
+) -> None:
+    """env.py is not read by then, so nothing says what the run did: setup.sh takes any
+    status but its two for that."""
+    _chain(small, tmp_path, ["SELECT 1"])
+    monkeypatch.setenv(setting, value)
+    code, said = await _run(tmp_path)
+    assert code not in (0, 3, 4)
+    assert value not in said
+    assert await _at(small) is None
 
 
 async def test_a_run_that_gives_up_on_another_says_that_it_waits(

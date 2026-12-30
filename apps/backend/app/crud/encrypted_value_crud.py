@@ -9,6 +9,7 @@ text too): the caller sees the stored ciphertext and judges it row by row.
 
 import re
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -19,6 +20,7 @@ from sqlalchemy import (
     Uuid,
     cast,
     column,
+    func,
     inspect,
     select,
     table,
@@ -188,13 +190,12 @@ class EncryptedValueCRUD:
         would run with every right. COPY of a table, as pg_dump reads one, runs none of
         them, and refuses a view.
         """
-        begun = b""
+        # Read once the copy has ended: asyncpg never comes back from one whose reader
+        # raises.
+        copied: list[bytes] = []
 
-        async def rows(chunk: bytes) -> None:
-            nonlocal begun
-            *lines, begun = (begun + chunk).split(b"\n")
-            for line in lines:
-                take(_copied_row(line))
+        async def keep(chunk: bytes) -> None:
+            copied.append(chunk)
 
         raw = await (await db.connection()).get_raw_connection()
         driver = raw.driver_connection
@@ -204,8 +205,17 @@ class EncryptedValueCRUD:
             table_name,
             schema_name=schema,
             columns=[_ROW_KEY[table_name], *ENCRYPTED_TABLES[table_name]],
-            output=rows,
+            output=keep,
         )
+        # Each row ends in a newline, the last one too.
+        for line in b"".join(copied).split(b"\n")[:-1]:
+            take(_copied_row(line))
+
+    @staticmethod
+    async def wait_at_most(db: AsyncSession, wait: timedelta) -> None:
+        """Have each statement of this transaction wait for a table's lock no longer."""
+        milliseconds = f"{wait // timedelta(milliseconds=1)}ms"
+        await db.execute(select(func.set_config("lock_timeout", milliseconds, True)))
 
     @staticmethod
     async def check_page(

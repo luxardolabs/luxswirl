@@ -170,11 +170,29 @@ async def session_held_to(conditions: Conditions) -> AsyncGenerator[AsyncSession
         yield db
 
 
+# Where a superuser's session looks up a name that no schema is given with: PostgreSQL's
+# own functions, operators and types alone. The server's role may make others in
+# LuxSwirl's schema, and one that fits a statement better would run with every right.
+ONLY_POSTGRES_OWN = "pg_catalog, pg_temp"
+
+
 @asynccontextmanager
-async def one_off_connection(url: str) -> AsyncGenerator[AsyncConnection]:
+async def one_off_connection(
+    url: str, *, as_superuser: bool = False
+) -> AsyncGenerator[AsyncConnection]:
     """A connection to an address of its own, for a command that signs in as somebody
-    else than the server. One and the same until the caller is done with it."""
-    own = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+    else than the server. One and the same until the caller is done with it.
+
+    `as_superuser` is for an address that may be the database's superuser's: from its
+    first statement on, the session finds what is PostgreSQL's own alone.
+    """
+    options = {"search_path": ONLY_POSTGRES_OWN} if as_superuser else {}
+    own = create_async_engine(
+        url,
+        poolclass=NullPool,
+        hide_parameters=True,
+        connect_args={"server_settings": options},
+    )
     try:
         async with own.connect() as connection:
             yield connection
@@ -183,19 +201,23 @@ async def one_off_connection(url: str) -> AsyncGenerator[AsyncConnection]:
 
 
 @asynccontextmanager
-async def one_off_session(url: str) -> AsyncGenerator[AsyncSession]:
+async def one_off_session(
+    url: str, *, as_superuser: bool = False
+) -> AsyncGenerator[AsyncSession]:
     """A session on a connection of its own (`one_off_connection`). The caller commits."""
     async with (
-        one_off_connection(url) as connection,
+        one_off_connection(url, as_superuser=as_superuser) as connection,
         AsyncSession(connection, expire_on_commit=False) as session,
     ):
         yield session
 
 
 @asynccontextmanager
-async def one_off_transaction(url: str) -> AsyncGenerator[AsyncSession]:
+async def one_off_transaction(
+    url: str, *, as_superuser: bool = False
+) -> AsyncGenerator[AsyncSession]:
     """`one_off_session` for one piece of work, committed as it ends well."""
-    async with one_off_session(url) as session:
+    async with one_off_session(url, as_superuser=as_superuser) as session:
         yield session
         await session.commit()
 

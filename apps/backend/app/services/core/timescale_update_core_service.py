@@ -66,7 +66,7 @@ class TimescaleUpdateCoreService:
         Raises:
             TimescaleUpdateRefusedError: the update failed, and undid itself.
         """
-        async with one_off_session(url) as db:
+        async with one_off_session(url, as_superuser=True) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
             has = await TimescaleUpdateCRUD.versions(db)
         if has is None or not is_older(has.installed, has.available):
@@ -79,11 +79,11 @@ class TimescaleUpdateCoreService:
                 extra={"installed": has.installed, "available": has.available},
             )
             return False
-        async with one_off_session(url) as db:
+        async with one_off_session(url, as_superuser=True) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
             in_the_way = await TimescaleUpdateCRUD.in_the_way(db, has)
         await TimescaleUpdateCoreService._update(url, has, in_the_way)
-        async with one_off_session(url) as db:
+        async with one_off_session(url, as_superuser=True) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
             ended = await TimescaleUpdateCRUD.end_other_sessions(db, keep)
         logger.info(
@@ -100,7 +100,7 @@ class TimescaleUpdateCoreService:
     async def run_failed_policies_soon(url: str) -> None:
         """Have the policies that failed on the older version run in a few minutes. As
         the server's own role, whose they are, where there is one."""
-        async with one_off_transaction(url) as db:
+        async with one_off_transaction(url, as_superuser=True) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
             policies = await TimescaleUpdateCRUD.run_failed_policies_soon(
                 db, _POLICIES_RUN_WITHIN

@@ -645,13 +645,14 @@ tell_of_a_wait() {
     esac
   done
 }
-# What a run that failed left, by its exit status: 3 is of one that did no migration (alembic/env.py).
+# What a run that failed left, by its exit status: 3 is of one that did no migration, 4 of one that
+# did some (alembic/env.py). Any other is of a run that ended before it could say, or never began.
 left_by() {
-  if [ "$1" = 3 ]; then
-    say "the database was not migrated. This run did no migration, and the version that ran before is still the one in .env. Correct this, then run setup again:"
-  else
-    say "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:"
-  fi
+  case "$1" in
+    3) say "the database was not migrated. This run did no migration, and the version that ran before is still the one in .env. Correct this, then run setup again:";;
+    4) say "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:";;
+    *) say "the database was not migrated, and it cannot be told from here whether a step of it was done: the run ended before it could say so. The version that ran before is still the one in .env. See whether it still runs (docker compose ps) and what ended the run, below. Correct that, then run setup again, which does what is left:";;
+  esac
 }
 say "Preparing the database"
 status=0

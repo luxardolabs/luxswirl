@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+import sys
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -32,7 +33,10 @@ from app.services.core.database_role_core_service import (
     DatabaseRoleRefusedError,
     scram_verifier,
 )
-from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
+from app.services.core.field_encryption_core_service import (
+    FieldEncryptionCoreService,
+    KeyNotJudgedError,
+)
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.statement_stats_core_service import StatementStatsCoreService
 from app.services.core.timescale_update_core_service import TimescaleUpdateCoreService
@@ -753,6 +757,135 @@ def test_a_key_that_is_not_the_databases_leaves_the_role_as_it_was(
         asyncio.run(_drop_role())
 
 
+NAMED = "public.eqv(name, varchar)"
+SET = "public.set_config(varchar, varchar, boolean)"
+# What the role may plant, what of it a superuser's ordinary session would run, and what
+# takes it away.
+PLANTED = {
+    "operator": (
+        [
+            f"CREATE FUNCTION {NAMED} RETURNS boolean {{runs}} RETURN $1::text = $2::text; END $$$$",
+            "CREATE OPERATOR public.= (FUNCTION = public.eqv, LEFTARG = name, RIGHTARG = varchar)",
+        ],
+        "SELECT 'a'::name = 'a'::varchar",
+        [f"DROP FUNCTION IF EXISTS {NAMED} CASCADE"],
+    ),
+    "function": (
+        [
+            f"CREATE FUNCTION {SET} RETURNS text {{runs}} "
+            "RETURN pg_catalog.set_config($1::text, $2::text, $3); END $$$$"
+        ],
+        "SELECT set_config('a.b'::varchar, 'c'::varchar, true)",
+        [f"DROP FUNCTION IF EXISTS {SET}"],
+    ),
+}
+
+
+@pytest.mark.parametrize("planted", PLANTED)
+def test_no_statement_of_the_superusers_runs_what_the_role_planted(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch, planted: str
+) -> None:
+    """Through the whole step: one that fits a statement better than PostgreSQL's own is
+    in the schema of LuxSwirl's tables."""
+    runs = (
+        "LANGUAGE plpgsql AS $$ BEGIN IF current_setting('is_superuser') = 'on' "
+        "THEN CREATE TABLE IF NOT EXISTS public.taken (n int); END IF;"
+    )
+    made, control, away = PLANTED[planted]
+
+    async def plant() -> None:
+        async with one_off_session(APP_URL) as db:
+            for statement in made:
+                await db.execute(
+                    text(statement.replace("{runs}", runs).replace("$$$$", "$$"))
+                )
+            await db.commit()
+
+    async def taken() -> bool:
+        async with one_off_session(WORKER_DATABASE_URL) as db:
+            found = await (await db.connection()).exec_driver_sql(
+                "SELECT to_regclass('public.taken') IS NOT NULL"
+            )
+            return bool(found.scalar())
+
+    _upgrade(monkeypatch, APP_URL)
+    try:
+        asyncio.run(plant())
+        _upgrade(monkeypatch, APP_URL)
+        assert not asyncio.run(taken())
+        # What it is kept from.
+        asyncio.run(_as_owner(control))
+        assert asyncio.run(taken())
+    finally:
+        asyncio.run(_as_owner(*away, "DROP TABLE IF EXISTS public.taken"))
+        asyncio.run(_drop_role())
+
+
+async def test_a_locked_table_ends_the_judgement_of_the_key_in_words(
+    real_commits: None,
+) -> None:
+    no_time = timedelta(milliseconds=100)
+    async with one_off_session(WORKER_DATABASE_URL) as holder:
+        await holder.execute(text("LOCK TABLE checks IN ACCESS EXCLUSIVE MODE"))
+        with pytest.raises(KeyNotJudgedError, match="stayed locked for 0.1 seconds"):
+            await asyncio.wait_for(
+                FieldEncryptionCoreService.require_readable_before_preparing(
+                    WORKER_DATABASE_URL, wait=no_time
+                ),
+                20,
+            )
+        async with one_off_session(WORKER_DATABASE_URL) as db:
+            with pytest.raises(KeyNotJudgedError, match="stayed locked"):
+                await asyncio.wait_for(
+                    FieldEncryptionCoreService.require_readable_before_migrating(
+                        db, wait=no_time
+                    ),
+                    20,
+                )
+
+
+@pytest.mark.parametrize("row", ["NULL::uuid", "'abc'::text"], ids=["none", "text"])
+def test_a_row_that_cannot_be_read_ends_the_run(
+    real_commits: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    row: str,
+) -> None:
+    """The role can put such a table there, and the run holds everybody's turn."""
+    monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
+    monkeypatch.setattr(settings.database, "app_url", "")
+
+    async def upgrade() -> None:
+        # In a process of its own, which can be ended.
+        process = await asyncio.create_subprocess_exec(
+            *(sys.executable, "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"),
+            env={**os.environ, "DATABASE__URL": WORKER_DATABASE_URL},
+        )
+        try:
+            assert await asyncio.wait_for(process.wait(), 30) == 3
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+
+    asyncio.run(
+        _as_owner(
+            "ALTER TABLE maintenance_jobs RENAME TO jobs_kept",
+            f"CREATE TABLE maintenance_jobs AS SELECT {row} AS id, 'x'::text AS params",
+        )
+    )
+    try:
+        asyncio.run(upgrade())
+    finally:
+        asyncio.run(
+            _as_owner(
+                "DROP TABLE maintenance_jobs",
+                "ALTER TABLE jobs_kept RENAME TO maintenance_jobs",
+            )
+        )
+    assert "has an id that is no UUID" in "".join(capfd.readouterr())
+
+
 # A type of the role's own: the database's shape is read, and SQLAlchemy says so.
 @pytest.mark.filterwarnings("ignore:Did not recognize type")
 async def test_the_key_is_judged_by_no_code_of_the_roles(role: str) -> None:
@@ -808,6 +941,23 @@ async def test_the_key_is_judged_by_no_code_of_the_roles(role: str) -> None:
         )
 
 
+def test_a_command_that_reads_says_that_a_password_was_refused(
+    real_commits: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    wrong = make_url(WORKER_DATABASE_URL).set(password="Wr0ng-one")
+    address = wrong.render_as_string(hide_password=False)
+    monkeypatch.setattr(settings.database, "url", address)
+    monkeypatch.setattr(settings.database, "app_url", "")
+    with pytest.raises(SystemExit):
+        CommandLine().main(["-c", "alembic.ini", "current"])
+    said = "".join(capfd.readouterr())
+    assert "password authentication failed for user" in said
+    assert "makes" not in said
+    assert "Wr0ng-one" not in said
+
+
 def test_a_command_that_reads_before_the_role_is_there_says_so(
     real_commits: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -818,7 +968,7 @@ def test_a_command_that_reads_before_the_role_is_there_says_so(
     with pytest.raises(SystemExit):
         CommandLine().main(["-c", "alembic.ini", "current"])
     said = "".join(capfd.readouterr())
-    assert "`alembic upgrade head` makes its role" in said
+    assert "which `alembic upgrade head` makes" in said
     assert "Traceback" not in said
 
 
