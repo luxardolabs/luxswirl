@@ -1967,6 +1967,7 @@ pgdeploy)
   ./database.sh move > "$work/moved.log" 2>&1 || { tail "$work/moved.log"; fail "the database did not move"; }
   till=$(query -c 'SELECT now()' </dev/null)
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "the server does not run after the move"
   drive survives
   [ "$agent" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$host")" ] || fail "the move started the agent again"
   # What it measured while the database was copied comes after it.

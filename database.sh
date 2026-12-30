@@ -26,6 +26,8 @@
 #     and the one it was moved from, as it was  current   the same, and "remove-old" deletes that one, never a copy
 #     and that one, used again since            both      the operator chooses: "move-again", or "remove-old" with the
 #                                                         word it prints. Until then the one that ran last runs
+#     and LuxSwirl not started on it yet        current   "move" starts it. The run of setup.sh that moved it can still
+#                                                         go back; until then "remove-old" deletes nothing
 #   16, and nothing in 18/docker                old       it is moved. A copy beside it is named, and stays
 #     and an empty database in 18/docker        old       the same: the empty one is set aside in the volume
 #   16 more than once, LuxSwirl's own unknown   refused   it says how to show which it is

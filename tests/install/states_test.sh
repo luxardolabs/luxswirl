@@ -321,7 +321,7 @@ hba)
   echo "== a server that never has started: there is an end to the wait, with its own words"
   mkdir "$work/slow"
   printf '#!/bin/sh\n' > "$work/slow/sleep"
-  printf '#!/bin/sh\nPATH=${PATH#%s:}\ncase "$*" in "exec %s sh -c"*"SELECT 1"*) echo "FATAL:  the database system is starting up" >&2; exit 2;; esac\nexec docker "$@"\n' "$work/slow" "$db" > "$work/slow/docker"
+  printf '#!/bin/sh\nPATH=${PATH#%s:}\ncase "$*" in "exec "*" sh -c"*"SELECT 1"*) echo "FATAL:  the database system is starting up" >&2; exit 2;; esac\nexec docker "$@"\n' "$work/slow" > "$work/slow/docker"
   chmod +x "$work/slow/sleep" "$work/slow/docker"
   refused "a server that never has started" 'does not answer after .*starting up' env PATH="$work/slow:$PATH" timeout 300 ./database.sh start
   ;;
