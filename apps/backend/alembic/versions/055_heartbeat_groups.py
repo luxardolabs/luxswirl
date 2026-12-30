@@ -6,7 +6,7 @@ ordinary ones there, called at their own addresses, and a call by the group's ke
 answered 404. The downgrade drops both and keeps the heartbeats.
 
 Revision ID: e4a91d6c0b57
-Revises: 3b8f20c6d9e1
+Revises: d4e91b7c2a58
 Create Date: 2026-12-30
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "e4a91d6c0b57"
-down_revision = "3b8f20c6d9e1"
+down_revision = "d4e91b7c2a58"
 branch_labels = None
 depends_on = None
 

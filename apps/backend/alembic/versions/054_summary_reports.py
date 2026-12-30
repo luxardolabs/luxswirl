@@ -7,7 +7,7 @@ An earlier release knows neither, nor the scheduler job that sends them, which w
 there at every run: the downgrade deletes the job with the tables.
 
 Revision ID: d4e91b7c2a58
-Revises: 3b8f20c6d9e1
+Revises: 9e4b1c7a52d8
 Create Date: 2026-12-30
 
 """
@@ -20,7 +20,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "d4e91b7c2a58"
-down_revision = "3b8f20c6d9e1"
+down_revision = "9e4b1c7a52d8"
 branch_labels = None
 depends_on = None
 

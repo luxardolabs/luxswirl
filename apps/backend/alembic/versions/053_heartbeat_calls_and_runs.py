@@ -5,7 +5,7 @@ all of them off, and the time the last run took. An earlier release ignores all 
 The downgrade drops the tables and the columns.
 
 Revision ID: 9e4b1c7a52d8
-Revises: 3b8f20c6d9e1
+Revises: 6e1f4a9b7c25
 Create Date: 2026-12-30
 
 """
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "9e4b1c7a52d8"
-down_revision = "3b8f20c6d9e1"
+down_revision = "6e1f4a9b7c25"
 branch_labels = None
 depends_on = None
 

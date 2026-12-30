@@ -59,7 +59,11 @@ pytestmark = pytest.mark.integration
 
 VERSIONS = Path(__file__).resolve().parents[2] / "alembic/versions"
 # The one that made the table, then each that added to it, in their order.
-MIGRATIONS = ("034_heartbeats.py", "053_heartbeat_calls_and_runs.py")
+MIGRATIONS = (
+    "034_heartbeats.py",
+    "052_heartbeat_schedule.py",
+    "053_heartbeat_calls_and_runs.py",
+)
 
 FORM = {
     "display_name": "nightly",
