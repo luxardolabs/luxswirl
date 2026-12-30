@@ -17,7 +17,8 @@ declared = [
   "ArtifactContentType", "AuditOutcome", "AuditSurface", "AssignmentMode", "BulkCheckOutcome",
   "AlertNews", "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckRunStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
-  "HeartbeatScheduleType",
+  "HeartbeatCallKind", "HeartbeatScheduleType",
+  "ReportFrequency", "ReportScope", "ReportedState",
   "MaintenanceJobStatus", "MaintenanceWindowKind", "MaintenanceWindowState",
   "NotificationProviderType", "NotificationStatus", "OutageState", "PlatformProblemKind", "ShownStatus", "UptimeGroupBy",
   "RegistrationKeyStatus", "ScanCheckKind", "SchedulerExecutionStatus", "SchedulerJobCategory",
@@ -80,8 +81,10 @@ deps = [
   "require_api_user",
   "require_api_editor",
   "require_api_admin",
-  # A heartbeat's job: the token in the address it calls (app/api/deps.py).
+  # A heartbeat's job: the token in the address it calls, or the key of its group
+  # (app/api/deps.py).
   "require_heartbeat_token",
+  "require_group_key",
   # An agent's own key, checked in a session closed before the route waits
   # (app/api/deps.py).
   "require_agent_in_own_session",
