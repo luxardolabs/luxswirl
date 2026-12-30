@@ -873,7 +873,8 @@ PY
   drive survives
   restricted "after a restore"
   # As on a new machine, whose database never had the role.
-  docker compose down 2>/dev/null
+  # Its networks stay: another part of this test would be given their ranges.
+  docker compose rm -sf >/dev/null 2>&1
   docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
   cp .env "$work/env"; sed -i '/^DATABASE__APP_URL=/d' .env
   docker compose up -d --wait timescaledb 2>/dev/null
@@ -920,10 +921,15 @@ SQL
   untouched "after setup on planted code"
   # The copy's newest result is asked of whatever has that table's name.
   query -c "SET ROLE luxswirl_app" -c "ALTER TABLE check_results RENAME TO real_results" -c "CREATE VIEW check_results AS SELECT now() AS timestamp WHERE public.planted('v') = 'v'" </dev/null
-  ./volume.sh copy "$work/copy" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
+  # The server does not start on that, which this copy says and is whole all the same.
+  ./volume.sh copy "$work/copy" > "$work/volume.log" 2>&1 || :
+  grep -q "^Copied " "$work/volume.log" || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
   ./volume.sh try "$work/copy" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the copy was not tried as the server's role"; }
   grep -q newest_result "$work/volume.log" || fail "the copy says nothing of its results"
   query -c "SET ROLE luxswirl_app" -c "DROP VIEW check_results" -c "ALTER TABLE real_results RENAME TO check_results" </dev/null
+  # Made again, so that its log holds nothing of that.
+  new docker compose up -d --wait --force-recreate luxswirl_server 2>/dev/null || fail "the server does not start on its own table again"
+  docker compose restart nginx 2>/dev/null
   ./volume.sh copy "$work/copy2" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
   new ./volume.sh restore "$work/copy2" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy did not go back"; }
   untouched "after a volume's restore"
@@ -957,6 +963,17 @@ SQL
   before=$(cksum < .env)
   new ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not run again"; }
   [ "$before" = "$(cksum < .env)" ] || fail "a second run changed .env"
+
+  echo "== this release's script puts back a backup of $earlier, on $earlier's images, and setup goes on from it"
+  cp .env "$work/env"
+  sed -i -e '/^DATABASE__APP_URL=/d' -e "s/^TAG=.*/TAG=$earlier/" .env
+  ./backup.sh restore "$work"/earlier/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of $earlier did not go back"; }
+  [ "$(signed_in)" = luxswirl ] || fail "the server of $earlier signs in as another role"
+  drive survives
+  cp "$work/env" .env
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not go on from a backup of $earlier"; }
+  drive survives
+  restricted "after an older backup and an upgrade"
 
   echo "== an address of the operator's own is left as it is"
   query -c "CREATE ROLE mine SUPERUSER LOGIN PASSWORD 'my-own'" </dev/null
@@ -1175,15 +1192,17 @@ PY
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go back"; }
   current "after a restore"
   echo "== and onto a new machine"
-  docker compose down 2>/dev/null
+  # Its networks stay: another part of this test would be given their ranges.
+  docker compose rm -sf >/dev/null 2>&1
   docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
   docker compose up -d --wait timescaledb 2>/dev/null
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go onto a new machine"; }
   current "after a restore onto a new machine"
 
   echo "== the older copy of the volume goes back, and setup updates it with no second backup"
+  began=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   ./volume.sh restore "$work/copy" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy did not go back"; }
-  grep -q "Updating TimescaleDB from $older to $(newest)" "$work/volume.log" || fail "the copy was of a TimescaleDB that needed nothing"
+  [ "$(docker compose logs --since "$began" timescaledb 2>&1 | grep -c "luxswirl: TimescaleDB is updated from $older to $(newest)")" = 1 ] || fail "the copy was of a TimescaleDB that needed nothing"
   [ "$(backups)" = 1 ] || fail "a restored copy was backed up again"
   current "after a volume's restore"
 

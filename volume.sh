@@ -58,7 +58,8 @@ ended() {
 helper="luxswirl-volume-$$"
 # And once more later: Docker goes on making one whose client was stopped before it was there.
 remove_helper() { docker rm -fv "$helper"; { sleep 30; docker rm -fv "$helper"; } & }
-run() { docker run --rm --name "$helper" --network none --log-driver none "$@"; }
+# What each `docker run` below has.
+once=(--rm --name "$helper" --network none --log-driver none)
 # A tar as a container's first process would not hear a Ctrl-C.
 # shellcheck disable=SC2016  # for the container's shell
 tar_out='trap "exit 130" HUP INT TERM; tar -cf - "$@" & wait "$!"'
@@ -107,7 +108,7 @@ if [ "$what" = try ]; then
   trap 'ended "" remove_helper' EXIT
   # In a volume with no name, which goes with the container, and on no network.
   # shellcheck disable=SC2016  # for the container's shell
-  fits "$(wc -c < "$dir/db_data.tar")" "$(run "$image" sh -c 'df -Pk "$PGDATA"' | awk 'END { print $4 }')" "where Docker keeps its volumes, to unpack the copy beside the database"
+  fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" "$image" sh -c 'df -Pk "$PGDATA"' | awk 'END { print $4 }')" "where Docker keeps its volumes, to unpack the copy beside the database"
   # shellcheck disable=SC2016  # for the container's shell
   docker run -d --name "$helper" --network none --mount "$(bind "$dir" /copy readonly)" "$image" \
     sh -c 'tar -C "$PGDATA" -xpf /copy/db_data.tar && exec docker-entrypoint.sh postgres' > /dev/null
@@ -148,7 +149,7 @@ undo() { remove_helper; [ -z "$part" ] || rm -rf "$part"; start_again; }
 # Room is looked for while LuxSwirl still runs.
 if [ "$what" = copy ]; then
   mkdir -p "$(dirname "$dir")"
-  bytes=$(run -v "$volume:/from/db:ro" --mount "$(bind "$PWD/data" /from/data readonly)" --mount "$(bind "$PWD/nginx" /from/nginx readonly)" "$image" \
+  bytes=$(docker run "${once[@]}" -v "$volume:/from/db:ro" --mount "$(bind "$PWD/data" /from/data readonly)" --mount "$(bind "$PWD/nginx" /from/nginx readonly)" "$image" \
     sh -c 'find /from -type f -exec stat -c %s {} + 2> /dev/null || :' | awk '{ all += $1 + 1024 } END { printf "%.0f", all }')
   fits "$bytes" "$(df -Pk "$(dirname "$dir")" | awk 'END { print $4 }')" "in $(dirname "$dir")"
   # Under another name until it is whole, so a copy that failed is never taken for one.
@@ -156,7 +157,7 @@ if [ "$what" = copy ]; then
   part="$dir.partial"
 else
   # What is there now goes first, so its room counts as free.
-  fits "$(wc -c < "$dir/db_data.tar")" "$(run -v "$volume:/db:ro" "$image" sh -c 'df -Pk /db | tail -n 1; du -sk /db' | awk 'NR == 1 { free = $4 } NR == 2 { free += $1 } END { printf "%.0f", free }')" "where Docker keeps its volumes, once the database there is gone"
+  fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c 'df -Pk /db | tail -n 1; du -sk /db' | awk 'NR == 1 { free = $4 } NR == 2 { free += $1 } END { printf "%.0f", free }')" "where Docker keeps its volumes, once the database there is gone"
 fi
 trap 'ended "stopped, with the database as it was.${ran:+ Starting LuxSwirl again}" undo || echo "volume: LuxSwirl did not start again. Run ./setup.sh" >&2' EXIT
 # A large database takes longer to shut down than the ten seconds Docker gives it by itself.
@@ -170,8 +171,8 @@ state=$(docker run --rm --network none --user postgres -v "$volume:/db:ro" "$ima
 
 if [ "$what" = copy ]; then
   [ "$state" = "shut down" ] || die "the database in $volume was not shut down cleanly (${state:-there is none}). Run this again once LuxSwirl is up"
-  run -v "$volume:/db:ro" "$image" sh -c "$tar_out" sh -C /db . > "$part/db_data.tar"
-  run --mount "$(bind "$PWD/data" /install/data readonly)" --mount "$(bind "$PWD/nginx" /install/nginx readonly)" "$image" \
+  docker run "${once[@]}" -v "$volume:/db:ro" "$image" sh -c "$tar_out" sh -C /db . > "$part/db_data.tar"
+  docker run "${once[@]}" --mount "$(bind "$PWD/data" /install/data readonly)" --mount "$(bind "$PWD/nginx" /install/nginx readonly)" "$image" \
     sh -c "$tar_out" sh -C /install data nginx > "$part/files.tar"
   cat .env > "$part/env"
   cat "$script" > "$part/volume.sh"; chmod 700 "$part/volume.sh"
@@ -191,7 +192,7 @@ fi
 
 [ "${state:-shut down}" = "shut down" ] || die "the database in $volume was not shut down cleanly ($state). Run this again once LuxSwirl is up. If that database cannot start any more, remove it (docker compose down, then docker volume rm $volume) and run this again"
 trap 'ended "stopped while replacing the database, which is not whole now. Run the same restore again.${ran:+ These ran before it: $ran}" remove_helper' EXIT
-run -i -v "$volume:/db" "$image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf -' < "$dir/db_data.tar"
+docker run "${once[@]}" -i -v "$volume:/db" "$image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf -' < "$dir/db_data.tar"
 # nginx's files that it replaces are kept. A certificate of the operator's own stays in place: only
 # one that setup.sh made goes.
 kept="nginx/before-restore-$(date +%Y%m%d-%H%M%S)"
@@ -201,7 +202,7 @@ for f in nginx/*; do
 done
 leave=--exclude=nginx/ssl
 [ "$(head -n 1 nginx/ssl/self-signed 2>/dev/null)" != "$(cksum < nginx/ssl/fullchain.pem 2>/dev/null)" ] || leave=
-run -i --mount "$(bind "$PWD/data" /install/data)" --mount "$(bind "$PWD/nginx" /install/nginx)" "$image" tar -C /install -xpf - $leave < "$dir/files.tar"
+docker run "${once[@]}" -i --mount "$(bind "$PWD/data" /install/data)" --mount "$(bind "$PWD/nginx" /install/nginx)" "$image" tar -C /install -xpf - $leave < "$dir/files.tar"
 trap 'ended "the copy is back, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right.${ran:+ These ran before it: $ran}" :' EXIT
 # Not `docker compose up`: setup.sh starts the agent only where there is one, and takes another
 # network range when .env's is in use on this machine.
