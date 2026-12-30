@@ -12,10 +12,10 @@ from app.core.datetime_utils import utc_now
 from app.models.enum_model import UptimeGroupBy
 from app.models.status_page_model import StatusPage
 from app.models.summary_report_model import SummaryReport
+from app.notifications.summary_report_mail import written
 from app.schemas.summary_report_schema import ReportContent
 from app.schemas.uptime_report_schema import UptimeReportQuery
 from app.services.core import summary_report_content_core_service as content_service
-from app.services.core._summary_report_mail import written
 from app.services.core.aggregate_refresh_core_service import (
     AggregateRefreshCoreService,
 )

@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, load_only
 
 from app.core.datetime_utils import utc_now
 from app.crud._heartbeat_run import GOING_ON, is_late, within_its_run
@@ -62,17 +62,16 @@ class HeartbeatActivityCRUD:
             .where(of_check, HeartbeatCallRow.text.is_not(None))
             .subquery("sizes")
         )
-        await db.execute(
-            update(HeartbeatCallRow)
-            .where(
-                HeartbeatCallRow.id.in_(
-                    select(sizes.c.id).where(sizes.c.up_to_here > text_bytes)
-                ),
-                HeartbeatCallRow.text.is_not(None),
-            )
-            .values(text=None)
-            .execution_options(synchronize_session=False)
+        past = await db.scalars(
+            select(HeartbeatCallRow)
+            .options(load_only(HeartbeatCallRow.id))
+            .join(sizes, sizes.c.id == HeartbeatCallRow.id)
+            .where(sizes.c.up_to_here > text_bytes)
+            .with_for_update(of=HeartbeatCallRow)
         )
+        for older in past:
+            older.text = None
+        await db.flush()
 
     @staticmethod
     async def list_calls(

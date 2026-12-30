@@ -36,6 +36,7 @@ from app.models.enum_model import NotificationStatus
 from app.models.notification_provider_model import NotificationProvider
 from app.models.summary_report_model import SummaryReport, SummaryReportSend
 from app.notifications.ready_mail import ReadyMail
+from app.notifications.summary_report_mail import written
 from app.schemas.notification_delivery_schema import DeliveryOutcome
 from app.schemas.setting_schema import NetworkProtection
 from app.schemas.summary_report_schema import (
@@ -45,7 +46,6 @@ from app.schemas.summary_report_schema import (
     SummaryReportSendResponse,
     SummaryReportText,
 )
-from app.services.core._summary_report_mail import written
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_delivery_core_service import (
     ATTEMPT_TIMEOUT_SECONDS,

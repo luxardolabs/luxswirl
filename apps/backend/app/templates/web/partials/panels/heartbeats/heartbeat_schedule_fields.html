@@ -25,7 +25,7 @@
      hx-include="[data-heartbeat-settings] input[name='runs'], #heartbeat-schedule"
      hx-target="#heartbeat-next-times"
      hx-swap="innerHTML"
-     hx-sync="this:replace">
+     hx-sync="this:queue last">
     <fieldset data-heartbeat-runs="cron"{% if schedule.runs != 'cron' %} class="hidden" disabled{% endif %}>
         <legend class="sr-only">Cron line</legend>
         <label class="label" for="heartbeat-cron-line">Cron line</label>
