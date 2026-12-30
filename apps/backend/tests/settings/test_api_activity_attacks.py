@@ -297,6 +297,9 @@ async def test_a_call_cancelled_during_its_audit_write_is_still_recorded(
 
 
 async def test_mcp_user_agent_is_cut_like_the_api_rows(db: AsyncSession) -> None:
+    # Of words, as a client's is: one word past the cut is kept by its length alone
+    # (test_audit_masks_user_agent.py).
+    long = "agent/1.0 " * 1_000
     await MCPAuditCoreService.log_call(
         db,
         principal=None,
@@ -308,11 +311,11 @@ async def test_mcp_user_agent_is_cut_like_the_api_rows(db: AsyncSession) -> None
         duration_ms=1,
         denial_code=None,
         ip_address=None,
-        user_agent="A" * 10_000,
+        user_agent=long,
     )
     await db.flush()
     row = await db.scalar(
         select(MCPToolCall).where(MCPToolCall.tool_name == "long-ua-probe")
     )
     assert row is not None
-    assert row.user_agent == "A" * USER_AGENT_LENGTH
+    assert row.user_agent == long[:USER_AGENT_LENGTH]
