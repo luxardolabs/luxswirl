@@ -84,19 +84,19 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 
 **Heartbeats** (checks whose job calls the server; see [Heartbeats](heartbeats.md))
 
-| Tool                                                                | Scope          | Role   | Does                                                                                                                                                |
-| ------------------------------------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_heartbeats`, `get_heartbeat`                                  | `checks:read`  | any    | Each heartbeat, its health, its last call and when the next is missed; the address its job calls for an editor alone. `list_checks` leaves them out |
-| `list_heartbeat_calls`, `get_heartbeat_call`, `list_heartbeat_runs` | `checks:read`  | any    | Each call its job made and what one of them sent (the text for an editor alone), and its runs: when each began, how long it took and how it ended   |
-| `create_heartbeat`, `update_heartbeat`                              | `checks:write` | editor | Make one, with the address its job is to call, or change it                                                                                         |
-| `replace_heartbeat_address` ⚠                                       | `checks:write` | editor | A new address, for one that leaked; the old one is refused at once                                                                                  |
-| `delete_heartbeat` ⚠                                                | `checks:write` | editor | Delete one and its history                                                                                                                          |
-| `preview_heartbeat_schedule`           | `checks:read`  | any    | The next five times of a cron line or a timer's `OnCalendar` lines before they are saved, or why they cannot be read                                |
-| `export_heartbeat`                     | `checks:read`  | any    | A heartbeat's settings as `create_heartbeat` takes them, without its address                                                                        |
-| `list_heartbeat_groups`, `get_heartbeat_group` | `checks:read` | any | [Groups](heartbeats.md#the-same-job-on-many-hosts): one key for the jobs of many hosts, with their defaults and the heartbeats each made; the key for an editor alone |
-| `create_heartbeat_group`, `update_heartbeat_group` | `checks:write` | editor | Make one, with its key, or change it |
-| `replace_heartbeat_group_key` ⚠, `revoke_heartbeat_group_key` ⚠ | `checks:write` | editor | A new key, or none: every job that calls with the old one is refused at once |
-| `delete_heartbeat_group` ⚠ | `checks:write` | editor | Delete one and its key; its heartbeats stay, each at an address of its own |
+| Tool                                                                | Scope          | Role   | Does                                                                                                                                                                  |
+| ------------------------------------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_heartbeats`, `get_heartbeat`                                  | `checks:read`  | any    | Each heartbeat, its health, its last call and when the next is missed; the address its job calls for an editor alone. `list_checks` leaves them out                   |
+| `list_heartbeat_calls`, `get_heartbeat_call`, `list_heartbeat_runs` | `checks:read`  | any    | Each call its job made and what one of them sent (the text for an editor alone), and its runs: when each began, how long it took and how it ended                     |
+| `create_heartbeat`, `update_heartbeat`                              | `checks:write` | editor | Make one, with the address its job is to call, or change it                                                                                                           |
+| `replace_heartbeat_address` ⚠                                       | `checks:write` | editor | A new address, for one that leaked; the old one is refused at once                                                                                                    |
+| `delete_heartbeat` ⚠                                                | `checks:write` | editor | Delete one and its history                                                                                                                                            |
+| `preview_heartbeat_schedule`                                        | `checks:read`  | any    | The next five times of a cron line or a timer's `OnCalendar` lines before they are saved, or why they cannot be read                                                  |
+| `export_heartbeat`                                                  | `checks:read`  | any    | A heartbeat's settings as `create_heartbeat` takes them, without its address                                                                                          |
+| `list_heartbeat_groups`, `get_heartbeat_group`                      | `checks:read`  | any    | [Groups](heartbeats.md#the-same-job-on-many-hosts): one key for the jobs of many hosts, with their defaults and the heartbeats each made; the key for an editor alone |
+| `create_heartbeat_group`, `update_heartbeat_group`                  | `checks:write` | editor | Make one, with its key, or change it                                                                                                                                  |
+| `replace_heartbeat_group_key` ⚠, `revoke_heartbeat_group_key` ⚠     | `checks:write` | editor | A new key, or none: every job that calls with the old one is refused at once                                                                                          |
+| `delete_heartbeat_group` ⚠                                          | `checks:write` | editor | Delete one and its key; its heartbeats stay, each at an address of its own                                                                                            |
 
 **Alerts and notifications**
 

@@ -318,8 +318,8 @@ A [heartbeat](heartbeats.md) is a check whose job calls the server. It has route
 | `PATCH`  | `/api/v1/admin/heartbeats/{id}`                 | Change the fields sent                                                                                                   |
 | `POST`   | `/api/v1/admin/heartbeats/{id}/replace-address` | A new address; the old one is refused at once                                                                            |
 | `DELETE` | `/api/v1/admin/heartbeats/{id}`                 | Delete it and its results (`204`)                                                                                        |
-| `GET`    | `/api/v1/admin/heartbeats/{id}/export`          | Its settings as `POST` takes them, never its address                 |
-| `GET`    | `/api/v1/admin/heartbeats/schedule-preview`     | The next five times of a schedule that is not saved                  |
+| `GET`    | `/api/v1/admin/heartbeats/{id}/export`          | Its settings as `POST` takes them, never its address                                                                     |
+| `GET`    | `/api/v1/admin/heartbeats/schedule-preview`     | The next five times of a schedule that is not saved                                                                      |
 
 ```json
 {"display_name": "nightly_backup", "period_seconds": 86400, "grace_seconds": 3600}

@@ -26,6 +26,7 @@ from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.check_model import Check
 from app.models.enum_model import (
     AlertingFinding,
+    CheckType,
     ReportedState,
     ReportScope,
     UserRole,
