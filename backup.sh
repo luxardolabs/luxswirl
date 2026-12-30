@@ -115,7 +115,15 @@ if [ "${1:-}" = restore ]; then
   list=$(db pg_restore -l < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
   # The last word of a line is whose it is. Whoever had LuxSwirl's own table is the server's role.
   had=$(printf '%s\n' "$list" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ TABLE public alembic_version ([A-Za-z0-9_-]+)$/\1/p' | grep -vx luxswirl || :)
-  role=$(role_in .env); role=${role:-$(role_in "$from/env")}; role=${role:-$had}
+  role=$(role_in .env); role=${role:-$(role_in "$from/env")}
+  # The operator's own, where no DATABASE__APP_URL names one. A superuser's is restored as luxswirl's
+  # is, and one that is not here could not sign in to what is restored.
+  if [ -z "$role" ] && [ -n "$had" ]; then
+    case "$(sql postgres "SELECT rolsuper FROM pg_roles WHERE rolname = '$had'")" in
+      f) role=$had;;
+      '') die "the backup's tables belong to the role $had, and this database has none of that name. Make it first (docker compose exec timescaledb psql -U luxswirl -c 'CREATE ROLE ...'), then run this again";;
+    esac
+  fi
   servers=$(printf '%s\n' luxswirl_app "$role" "$(role_in "$from/env")" "$had" | sort -u | tr '\n' ' ')
   # What belongs to nobody is an extension, the superuser's, or a cast, which the role can make.
   whose() {

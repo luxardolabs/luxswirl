@@ -984,6 +984,17 @@ SQL
   ! grep -q '^DATABASE__APP_URL=' .env || fail "setup gave the server another address than the operator's"
   [ "$(signed_in)" = mine ] || fail "the server does not sign in where the operator said"
   drive survives
+  [ "$(query -c "SELECT tableowner FROM pg_tables WHERE tablename = 'alembic_version'" </dev/null)" = luxswirl_app ] || fail "the tables are another role's than before"
+  # As an install whose tables were always that role's.
+  query -c "REASSIGN OWNED BY luxswirl_app TO mine" </dev/null
+  ./backup.sh "$work/own" >/dev/null
+  query -c "ALTER ROLE mine RENAME TO away" </dev/null
+  if new ./backup.sh restore "$work"/own/luxswirl-* > "$work/restore.log" 2>&1; then fail "a backup went back whose role is not there to sign in"; fi
+  grep -q "tables belong to the role mine, and this database has none" "$work/restore.log" || { tail -5 "$work/restore.log"; fail "the restore did not say which role is missing"; }
+  query -c "ALTER ROLE away RENAME TO mine" </dev/null
+  new ./backup.sh restore "$work"/own/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the operator's own role did not go back"; }
+  [ "$(signed_in)" = mine ] || fail "after a restore the server does not sign in where the operator said"
+  drive survives
 
   echo "== so is one an override alone gives the server, with a host and a network of its own"
   docker compose down 2>/dev/null
