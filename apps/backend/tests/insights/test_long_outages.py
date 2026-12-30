@@ -337,7 +337,7 @@ async def test_the_search_for_starts_ends_in_its_time(
     now = utc_now()
     known = await OutageCoreService.begun_since(db, now - HOUR, now)
     (span,) = known.by_check[down]
-    monkeypatch.setattr(outage_core_service, "_STARTS_SECONDS", 0)
+    monkeypatch.setattr(outage_core_service, "STARTS_SECONDS", 0)
     assert await OutageCoreService.find_starts(db, known, [span], now) == [span]
     assert span.started_at > began and not span.dated
 

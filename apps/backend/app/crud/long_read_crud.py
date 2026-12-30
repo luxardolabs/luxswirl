@@ -35,22 +35,26 @@ _AS_A_LONG_READ = select(
 _QUERY_CANCELED = "57014"
 
 
-async def in_its_time[T](
-    db: AsyncSession, read: Callable[[], Awaitable[T]]
-) -> T | None:
-    """What `read` gives, which only reads and gives rows, never objects of the session;
-    None when it was cut off, the transaction then as it was before.
+class LongReadCRUD:
+    """Holds a read to a time of its own."""
 
-    Its savepoint is always rolled back, which puts both settings back; it is on the
-    connection, so nothing pending is flushed ahead of it."""
-    connection = await db.connection()
-    try:
-        async with connection.begin_nested() as reading:
-            await db.execute(_AS_A_LONG_READ)
-            found = await read()
-            await reading.rollback()
-    except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) != _QUERY_CANCELED:
-            raise
-        return None
-    return found
+    @staticmethod
+    async def in_its_time[T](
+        db: AsyncSession, read: Callable[[], Awaitable[T]]
+    ) -> T | None:
+        """What `read` gives, which only reads and gives rows, never objects of the session;
+        None when it was cut off, the transaction then as it was before.
+
+        Its savepoint is always rolled back, which puts both settings back; it is on the
+        connection, so nothing pending is flushed ahead of it."""
+        connection = await db.connection()
+        try:
+            async with connection.begin_nested() as reading:
+                await db.execute(_AS_A_LONG_READ)
+                found = await read()
+                await reading.rollback()
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != _QUERY_CANCELED:
+                raise
+            return None
+        return found

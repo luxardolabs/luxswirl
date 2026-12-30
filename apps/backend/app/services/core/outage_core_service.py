@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, going_on_before, outage_spans
-from app.crud._long_read import in_its_time
+from app.crud.long_read_crud import LongReadCRUD
 from app.crud.outage_history_crud import AggregateRow, OutageHistoryCRUD
 from app.crud.timescale_crud import TimescaleCRUD
 from app.models.enum_model import AssignmentMode, CheckHealthStatus, OutageState
@@ -46,13 +46,13 @@ _FEW_PIECES = 15_000
 # The shortest part of any period worth reading again in place of one that held more than
 # a statement gives, or took longer than one may.
 _READ_LEAST = timedelta(hours=1)
-# How long a statement is meant to take, in seconds: half of what one may (`in_its_time`).
+# How long a statement is meant to take, in seconds: half of what one may (`LongReadCRUD.in_its_time`).
 # A part of a period is made as long as that allows, by how long the last one took: what
 # one costs goes by how many results there are, and by what else the database does.
 _READ_SECONDS = 1.5
 # How long the starts of listed outages are looked for, in seconds, before what is left
 # is said to have begun earlier.
-_STARTS_SECONDS = 10
+STARTS_SECONDS = 10
 _NEXT = timedelta(microseconds=1)
 # How much of a window the first statement reads, and any other at most: each reads up to
 # twice as much as the one before it while it finds fewer than this many runs.
@@ -152,7 +152,7 @@ class OutageCoreService:
     ) -> tuple[list[AggregateRow], bool] | None:
         """`OutageHistoryCRUD.failure_runs` of a part of a period; None when it was cut
         off."""
-        return await in_its_time(
+        return await LongReadCRUD.in_its_time(
             db,
             lambda: OutageHistoryCRUD.failure_runs(
                 db,
@@ -259,7 +259,7 @@ class OutageCoreService:
         """Whether each outage is known to have begun after a moment before the start it
         is dated from: what went on at that moment was another. It is not where no
         result of then is kept. In the order asked."""
-        told = await in_its_time(
+        told = await LongReadCRUD.in_its_time(
             db,
             lambda: OutageHistoryCRUD.passed_between(
                 db,
@@ -293,7 +293,7 @@ class OutageCoreService:
             start = max(since, until - part)
             began = time.monotonic()
             # n-plus-one: a part of the time each, a few for all there is
-            read = await in_its_time(
+            read = await LongReadCRUD.in_its_time(
                 db,
                 partial(OutageHistoryCRUD.last_successes, db, left, start, until=until),
             )
@@ -335,7 +335,7 @@ class OutageCoreService:
         ]
         if not since:
             return [], []
-        first = await in_its_time(
+        first = await LongReadCRUD.in_its_time(
             db, lambda: OutageHistoryCRUD.failing_since(db, since, until)
         )
         dated = []
@@ -365,7 +365,7 @@ class OutageCoreService:
         oldest = await TimescaleCRUD.get_oldest_results_chunk_start(db)
         if not asked or oldest is None:
             return asked
-        stop = time.monotonic() + _STARTS_SECONDS
+        stop = time.monotonic() + STARTS_SECONDS
         dated, never_up = await OutageCoreService._date_by_last_success(
             db, asked, known.runs_from, oldest
         )
@@ -429,7 +429,7 @@ class OutageCoreService:
                 if not same.began_earlier:
                     del left[each]
         found = [span for span in asked if id(span) not in left]
-        told = await in_its_time(
+        told = await LongReadCRUD.in_its_time(
             db,
             lambda: OutageHistoryCRUD.passed_between(
                 db,

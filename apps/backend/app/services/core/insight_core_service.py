@@ -30,11 +30,11 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, stopped_at
 from app.core.outage_span import OutageSpan
-from app.crud._long_read import in_its_time
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.long_read_crud import LongReadCRUD
 from app.crud.outage_history_crud import (
     MAX_PIECES,
     AggregateRow,
@@ -383,7 +383,7 @@ class InsightCoreService:
                 break
             most = max(1, MAX_PIECES // len(left))
             asked_now = [each[1:] for each in left]
-            rows = await in_its_time(
+            rows = await LongReadCRUD.in_its_time(
                 db,
                 partial(OutageHistoryCRUD.before_failures, db, asked_now, most=most),
             )
