@@ -24,6 +24,7 @@ from limits.strategies import FixedWindowRateLimiter, RateLimiter
 from slowapi import Limiter
 from starlette.requests import Request
 
+from app.core.api_credential import bearer_value
 from app.core.config import settings
 from app.core.rate_limit_format import check_rate_limit
 from app.core.request_helpers import client_ip_from_request
@@ -61,12 +62,13 @@ def api_token_rate_limit_key(request: Request) -> str:
     """slowapi key function for the admin API: the calling token, by its hash.
 
     The route's dependency has already authenticated the token when the limit
-    is checked, so every bucket is one real token. The limiter's storage and
+    is checked, so every bucket is one real token, read from the header as the
+    sign-in reads it, so that no other way of writing it opens another. The limiter's storage and
     its log lines keep a digest of the token under this key's own label: never
     the token, nor the hash the database stores.
     """
-    _, _, token = request.headers.get("authorization", "").partition(" ")
-    digest = hashlib.sha256(b"rate-limit:" + token.strip().encode("utf-8"))
+    token = bearer_value(request.headers.get("authorization"))
+    digest = hashlib.sha256(b"rate-limit:" + token.encode("utf-8"))
     return "api-token:" + digest.hexdigest()
 
 
@@ -277,10 +279,11 @@ def _reserve_refusal_count(keys: tuple[str, ...]) -> CredentialAttempt | int:
 # that is let through, or leaves, wakes the next.
 _waiting: dict[tuple[str, ...], deque[asyncio.Future[None]]] = {}
 
-# How long a request waits for that room, or for its token's turn: longer than a check
-# waits for a database connection (30 s) and runs its statements, each cut at 5 s, and
-# shorter than nginx waits for an answer (60 s). A database slower than that for several rounds of checks
-# can still make it run out.
+# How long a request waits for that room, and in all for an API token's turn, the room
+# and the lookup (`TokenGate`): longer than a check waits for a database connection
+# (30 s) and runs its statements, each cut at 5 s, and shorter than nginx waits for an
+# answer (60 s). A database slower than that for several rounds of checks can still
+# make it run out.
 CREDENTIAL_WAIT_SECONDS = 45.0
 
 
@@ -450,11 +453,11 @@ class KeyedLimiter:
 
 @dataclass
 class _Turn:
-    """The uses of one credential, one at a time in the order they came, and how many
-    share it: the one whose turn it is and those that wait."""
+    """The uses of one credential, one at a time in the order they came: the one whose
+    turn it is and those that wait."""
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    sharing: int = 0
+    uses: set[object] = field(default_factory=set)
 
 
 class KnownCredentials:
@@ -483,32 +486,20 @@ class KnownCredentials:
         return self._known.get(self._digest(credential))
 
     @asynccontextmanager
-    async def turn(self, credential: str) -> AsyncIterator[bool]:
+    async def turn(self, credential: str) -> AsyncIterator[None]:
         """Wait until the uses of `credential` before this one are over, known or not;
-        those after wait until this one is. False when that took longer than
-        CREDENTIAL_WAIT_SECONDS: then there is no turn."""
+        those after wait until this one is."""
         digest = self._digest(credential)
         turn = self._turns.setdefault(digest, _Turn())
-        turn.sharing += 1
+        use = object()
+        turn.uses.add(use)
         try:
-            reached = await self._reach(turn.lock)
-            try:
-                yield reached
-            finally:
-                if reached:
-                    turn.lock.release()
+            async with turn.lock:
+                yield
         finally:
-            turn.sharing -= 1
-            if not turn.sharing:
+            turn.uses.discard(use)
+            if not turn.uses:
                 del self._turns[digest]
-
-    @staticmethod
-    async def _reach(lock: asyncio.Lock) -> bool:
-        try:
-            async with asyncio.timeout(CREDENTIAL_WAIT_SECONDS):
-                return await lock.acquire()
-        except TimeoutError:
-            return False
 
     def add(self, credential: str, holder: UUID, token_id: UUID) -> None:
         digest = self._digest(credential)

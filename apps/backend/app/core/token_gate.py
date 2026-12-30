@@ -10,15 +10,14 @@ Only a token that was let through before has a budget to ask: what is not known 
 token is looked up first, so wrong ones are never counted and leave nothing behind.
 """
 
-from collections.abc import Awaitable, Callable
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.core.rate_limit import (
-    BUSY_RETRY_AFTER_SECONDS,
-    KeyedLimiter,
-    KnownCredentials,
-)
+from app.core import rate_limit
+from app.core.rate_limit import KeyedLimiter, KnownCredentials
 from app.schemas.api_token_schema import ApiPrincipal
 
 
@@ -68,15 +67,11 @@ class TokenGate:
         else once it is let through.
 
         Raises:
-            TooManyCalls: the token's budget is spent, or its turn did not come in time
+            TooManyCalls: the token's budget is spent, or it was not let in in time
             TooManyGuesses: the token is not known, and `client` is at its limit
         """
         counted = self._count_known(token)
-        async with self.known.turn(token) as reached:
-            if not reached:
-                raise TooManyCalls(
-                    BUSY_RETRY_AFTER_SECONDS, self.known.token_id_of(token)
-                )
+        async with self._turn(token):
             # A request before this one may have made the token known.
             counted = counted or self._count_known(token)
             principal = await self._judged(token, client, look_up)
@@ -87,7 +82,43 @@ class TokenGate:
                 self._count(principal.token_id)
             return principal
 
-    def refuse_known(self, token: str, client: str) -> None:
+    async def judge_again(
+        self,
+        token: str,
+        client: str,
+        look_up: Callable[[str], Awaitable[ApiPrincipal | None]],
+    ) -> ApiPrincipal | None:
+        """Who the `token` of a request let in already acts as now, or None when it no
+        longer authenticates. Counts nothing against the token's budget.
+
+        Raises:
+            TooManyCalls: the token's turn did not come in time
+        """
+        async with self._turn(token):
+            principal = await look_up(token)
+            if principal is None:
+                self._refuse_known(token, client)
+            return principal
+
+    @asynccontextmanager
+    async def _turn(self, token: str) -> AsyncIterator[None]:
+        """The token's turn. The wait for it and all that is done in it, the wait for
+        room or for a database connection included, end together at
+        CREDENTIAL_WAIT_SECONDS: nobody would be left to read a later answer."""
+        try:
+            async with (
+                asyncio.timeout(rate_limit.CREDENTIAL_WAIT_SECONDS) as limit,
+                self.known.turn(token),
+            ):
+                yield
+        except TimeoutError as exc:
+            if not limit.expired():
+                raise
+            raise TooManyCalls(
+                rate_limit.BUSY_RETRY_AFTER_SECONDS, self.known.token_id_of(token)
+            ) from exc
+
+    def _refuse_known(self, token: str, client: str) -> None:
         """Count the refusal of a token let through before, which held no room in the
         limit on wrong ones, and treat its next use as any other token's."""
         self.known.forget(token)
@@ -107,7 +138,7 @@ class TokenGate:
         if token in self.known:
             principal = await look_up(token)
             if principal is None:
-                self.refuse_known(token, client)
+                self._refuse_known(token, client)
             return principal
         if self.guesses is None:
             return await look_up(token)

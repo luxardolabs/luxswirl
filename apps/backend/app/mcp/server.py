@@ -582,6 +582,18 @@ def _unauthorized(request: Request) -> JSONResponse:
     )
 
 
+def _too_many(exc: TooManyCalls | TooManyGuesses) -> JSONResponse:
+    """The 429 of a request the gate held back."""
+    if isinstance(exc, TooManyCalls):
+        logger.info(
+            "MCP request refused: too many requests for its token",
+            extra={"token_id": exc.token_id and str(exc.token_id)},
+        )
+    return JSONResponse(
+        {"error": str(exc)}, status_code=429, headers={"Retry-After": str(exc.wait)}
+    )
+
+
 class MCPAuthMiddleware:
     """ASGI middleware authenticating MCP requests by the user's `lsw_` API token.
 
@@ -634,17 +646,7 @@ class MCPAuthMiddleware:
         try:
             principal = await _gate.admit(token, client_ip, self._looked_up)
         except (TooManyCalls, TooManyGuesses) as exc:
-            if isinstance(exc, TooManyCalls):
-                logger.info(
-                    "MCP request refused: token over its call limit",
-                    extra={"token_id": exc.token_id and str(exc.token_id)},
-                )
-            response = JSONResponse(
-                {"error": str(exc)},
-                status_code=429,
-                headers={"Retry-After": str(exc.wait)},
-            )
-            await response(scope, receive, send)
+            await _too_many(exc)(scope, receive, send)
             return
         if principal is None:
             # Deliberately indistinguishable across unknown/revoked/expired/inactive
@@ -711,9 +713,12 @@ class MCPAuthMiddleware:
 
         # Judged again now that the body is in: the token may have been revoked, or
         # its user demoted or disabled, while the client held it back.
-        principal = await self._looked_up(token)
+        try:
+            principal = await _gate.judge_again(token, client_ip, self._looked_up)
+        except TooManyCalls as exc:
+            await _too_many(exc)(scope, receive, send)
+            return
         if principal is None:
-            _gate.refuse_known(token, client_ip)
             await _unauthorized(request)(scope, receive, send)
             return
 

@@ -202,11 +202,15 @@ async def test_resets_share_one_budget_whatever_user_id_they_name(
             f"{USERS}/{uuid4()}/reset-password", json=body, headers=admin
         )
         assert resp.status_code == 404, resp.text
-    resp = await client.post(
-        f"{USERS}/{uuid4()}/reset-password", json=body, headers=admin
-    )
-
-    assert resp.status_code == 429, resp.text
+    # Nor does the header written another way that signs the same token in.
+    token = admin["Authorization"].removeprefix("Bearer ").encode()
+    for written in (b"Bearer ", b"bearer    ", b"\xa0 Bearer ", b"\xa0 Bearer  "):
+        resp = await client.post(
+            f"{USERS}/{uuid4()}/reset-password",
+            json=body,
+            headers=[(b"authorization", written + token)],
+        )
+        assert resp.status_code == 429, (written, resp.text)
 
 
 # ── Create ──────────────────────────────────────────────────────────────────

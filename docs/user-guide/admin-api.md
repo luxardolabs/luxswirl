@@ -625,6 +625,6 @@ Every request a valid token makes is recorded, whatever its answer: the user and
 
 Each token may make `security.admin_api_rate_limit` requests (default `300/minute`, env `SECURITY__ADMIN_API_RATE_LIMIT`). The budget is one for the whole API: every request a token authenticates spends it, whatever route it names and whatever the answer (a `403` or a `422` counts as a `200` does). It is per token, not per address, so several scripts behind one address do not share it. Past it, a request gets `429` with `Retry-After`, and is not listed in API Activity.
 
-The budget is asked before the token is looked up, so a revoked token whose budget is spent gets `429` until it has room again, then `401`. The requests of one token are looked up one after another, however many are sent at once, so one script's burst does not hold up other users, pages or agents. One that has waited 45 seconds for its turn gets `429` with `Retry-After: 2`.
+The budget is asked before the token is looked up, so a revoked token whose budget is spent gets `429` until it has room again, then `401`. The requests of one token are looked up one after another, however many are sent at once, so one script's burst does not hold up other users, pages or agents. One that cannot be let in within 45 seconds gets `429` with `Retry-After: 2`; it has spent one request of the budget all the same.
 
 A password reset also has a stricter limit of its own.

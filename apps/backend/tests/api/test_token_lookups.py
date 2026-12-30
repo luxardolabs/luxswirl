@@ -9,6 +9,7 @@ looked up, and what is no token leaves nothing behind.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import KnownCredentials
 from app.main import app
+from app.mcp.server import in_flight
 from app.models.api_call_model import ApiCall
 from app.models.api_token_model import ApiToken
 from app.models.user_model import User
@@ -41,6 +43,21 @@ pytestmark = pytest.mark.integration
 SURFACES = ("admin", "mcp")
 BUDGET = 3
 OVER = "Too many requests for this API token"
+KNOWN = {
+    "admin": rate_limit.admin_known_tokens,
+    "mcp": rate_limit.mcp_known_tokens,
+}
+LIST = json.dumps(
+    {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+).encode()
+
+
+def _mcp_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
 
 
 @dataclass
@@ -51,14 +68,10 @@ class Wire:
     mcp: AsyncClient
 
     async def send(self, surface: str, token: str) -> Response:
-        bearer = {"Authorization": f"Bearer {token}"}
+        headers = _mcp_headers(token)
         if surface == "admin":
-            return await self.web.get("/api/v1/admin/me", headers=bearer)
-        return await self.mcp.post(
-            "/mcp/",
-            headers=bearer | {"Accept": "application/json, text/event-stream"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
-        )
+            return await self.web.get("/api/v1/admin/me", headers=headers)
+        return await self.mcp.post("/mcp/", headers=headers, content=LIST)
 
 
 @asynccontextmanager
@@ -125,6 +138,12 @@ async def _until(true: Callable[[], bool]) -> None:
     async with asyncio.timeout(10):
         while not true():
             await asyncio.sleep(0.01)
+
+
+def _is_busy(answer: Response) -> None:
+    assert answer.status_code == 429
+    assert answer.headers["retry-after"] == str(rate_limit.BUSY_RETRY_AFTER_SECONDS)
+    assert OVER in answer.text
 
 
 def _codes(answers: list[Response]) -> list[int]:
@@ -378,11 +397,7 @@ async def test_a_request_cut_off_leaves_its_turn_to_the_next(
     """The one being looked up is cut off, and so is one that waits: the next is served.
     A server that stops cuts them all off, and nothing is held after."""
     _, token = await _token(worker_db)
-    known = (
-        rate_limit.admin_known_tokens
-        if surface == "admin"
-        else rate_limit.mcp_known_tokens
-    )
+    known = KNOWN[surface]
     never = asyncio.Event()
     stuck: list[str] = []
 
@@ -448,28 +463,157 @@ async def test_a_request_waits_for_its_turn_only_so_long(
     worker_db: Any, monkeypatch: pytest.MonkeyPatch, surface: str
 ) -> None:
     _, token = await _token(worker_db)
-    released = asyncio.Event()
-    looked_up: list[str] = []
+    monkeypatch.setattr(rate_limit, "CREDENTIAL_WAIT_SECONDS", 0.05)
+    async with _wire() as wire, KNOWN[surface].turn(token):
+        late = await asyncio.wait_for(wire.send(surface, token), 5)
+    _is_busy(late)
+
+
+@pytest.mark.parametrize("surface", SURFACES)
+async def test_a_lookup_that_never_ends_is_cut_off_and_leaves_its_turn(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch, surface: str
+) -> None:
+    """As one that waits for a connection of a pool that is all in use does."""
+    _, token = await _token(worker_db)
+
+    def made(real: LookUp) -> LookUp:
+        async def never(db: Any, sent: str) -> ApiPrincipal | None:
+            await asyncio.Event().wait()
+            return None
+
+        return never
+
+    async with _wire() as wire:
+        with monkeypatch.context() as patched:
+            patched.setattr(rate_limit, "CREDENTIAL_WAIT_SECONDS", 0.05)
+            _look_up_by(patched, made)
+            _is_busy(await asyncio.wait_for(wire.send(surface, token), 5))
+        assert KNOWN[surface].held() == (0, 0)
+        assert (await wire.send(surface, token)).status_code == 200
+
+
+async def test_a_token_not_known_yet_waits_once_for_its_turn_and_for_room(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wrong tokens hold all the room there is. The first request waits for room, the
+    second for its turn and then for room: no longer than the first does."""
+    _, token = await _token(worker_db)
+    monkeypatch.setattr(rate_limit, "CREDENTIAL_WAIT_SECONDS", 1.0)
+    clock = asyncio.get_running_loop().time
+    wrong: list[str] = []
 
     def made(real: LookUp) -> LookUp:
         async def lookup(db: Any, sent: str) -> ApiPrincipal | None:
-            looked_up.append(sent)
-            await released.wait()
+            if "wrong" in sent:
+                wrong.append(sent)
+                await asyncio.Event().wait()
             return await real(db, sent)
 
         return lookup
 
-    monkeypatch.setattr(rate_limit, "CREDENTIAL_WAIT_SECONDS", 0.05)
     async with _wire() as wire:
+
+        async def timed() -> tuple[Response, float]:
+            began = clock()
+            return await wire.send("mcp", token), clock() - began
+
         _look_up_by(monkeypatch, made)
-        first = asyncio.create_task(wire.send(surface, token))
-        await _until(lambda: bool(looked_up))
-        late = await asyncio.wait_for(wire.send(surface, token), 5)
-        released.set()
-        assert (await first).status_code == 200
-    assert late.status_code == 429
-    assert late.headers["retry-after"] == str(rate_limit.BUSY_RETRY_AFTER_SECONDS)
-    assert OVER in late.text
+        # The guesses are cut off by the test alone, long after both requests.
+        with monkeypatch.context() as patched:
+            patched.setattr(rate_limit, "CREDENTIAL_WAIT_SECONDS", 60.0)
+            guesses = [
+                asyncio.create_task(wire.send("mcp", f"lsw_wrong{i}"))
+                for i in range(10)
+            ]
+            await _until(lambda: len(wrong) == 10)
+        first = asyncio.create_task(timed())
+        await asyncio.sleep(0.5)
+        second = asyncio.create_task(timed())
+        for answer, took in await asyncio.gather(first, second):
+            assert answer.status_code == 429
+            assert took < 1.4
+        for guess in guesses:
+            guess.cancel()
+        await asyncio.gather(*guesses, return_exceptions=True)
+
+
+# ── /mcp looks the token up again once the body is in ───────────────────────
+
+
+@asynccontextmanager
+async def _bodies_held(
+    wire: Wire, token: str, count: int
+) -> AsyncIterator[tuple[asyncio.Event, list[asyncio.Task[Response]]]]:
+    """Requests to /mcp let in, whose bodies come once the event is set."""
+    go = asyncio.Event()
+
+    async def body() -> AsyncIterator[bytes]:
+        yield LIST[:5]
+        await go.wait()
+        yield LIST[5:]
+
+    sent = [
+        asyncio.create_task(
+            wire.mcp.post("/mcp/", headers=_mcp_headers(token), content=body())
+        )
+        for _ in range(count)
+    ]
+    await _until(lambda: in_flight.total() == count)
+    yield go, sent
+
+
+@pytest.mark.parametrize("surface", SURFACES)
+async def test_one_tokens_lookups_hold_one_connection_while_its_row_is_held(
+    worker_db: Any, surface: str
+) -> None:
+    """The row is held by another transaction, as a revoke holds it until it commits."""
+    user_id, token = await _token(worker_db)
+    _, other = await _token(worker_db)
+    async with (
+        _wire() as wire,
+        pool_of(5) as in_use,
+        _bodies_held(wire, token, 4 if surface == "mcp" else 0) as (go, sent),
+    ):
+        async with worker_db() as s:
+            await s.execute(
+                update(ApiToken).where(ApiToken.user_id == user_id).values(name="held")
+            )
+            if surface == "admin":
+                sent = [
+                    asyncio.create_task(wire.send("admin", token)) for _ in range(4)
+                ]
+            go.set()
+            await asyncio.sleep(0.5)
+            held = in_use() - 1  # this test's own, which holds the row
+            beside = await asyncio.wait_for(wire.send("admin", other), 3)
+            await s.rollback()
+        codes = _codes(await asyncio.gather(*sent))
+    assert held == 1
+    assert beside.status_code == 200
+    assert codes == [200] * 4
+
+
+async def test_a_body_held_back_holds_no_turn(worker_db: Any) -> None:
+    _, token = await _token(worker_db)
+    async with _wire() as wire, _bodies_held(wire, token, 2) as (go, sent):
+        assert rate_limit.mcp_known_tokens.held() == (1, 0)
+        assert (await wire.send("mcp", token)).status_code == 200
+        go.set()
+        assert _codes(await asyncio.gather(*sent)) == [200, 200]
+
+
+async def test_a_request_whose_second_turn_does_not_come_is_refused(
+    worker_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, token = await _token(worker_db)
+    known = rate_limit.mcp_known_tokens
+    async with _wire() as wire, _bodies_held(wire, token, 1) as (go, (sent,)):
+        monkeypatch.setattr(rate_limit, "CREDENTIAL_WAIT_SECONDS", 0.05)
+        async with known.turn(token):
+            go.set()
+            _is_busy(await asyncio.wait_for(sent, 5))
+        assert known.held() == (1, 0)
+        assert in_flight.total() == 0
 
 
 async def test_a_credentials_turns_are_taken_in_the_order_asked_for() -> None:
@@ -477,8 +621,7 @@ async def test_a_credentials_turns_are_taken_in_the_order_asked_for() -> None:
     order: list[int] = []
 
     async def use(number: int) -> None:
-        async with known.turn("a") as reached:
-            assert reached
+        async with known.turn("a"):
             order.append(number)
             await asyncio.sleep(0)
 

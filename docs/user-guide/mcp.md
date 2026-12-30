@@ -236,6 +236,8 @@ A message that is no call the server can read is refused with a JSON-RPC error t
 
 If the server stops while a call's audit row is still waiting to be written, the row is written anyway, with its arguments counted (`arguments_not_kept`) rather than kept.
 
+The requests of one token are let in one after another, and one that cannot be let in within 45 seconds gets `429` with `Retry-After: 2`; it has spent one of the token's calls all the same.
+
 The token is checked again once the whole request has arrived, so a token revoked, or a user demoted or disabled, while a client holds its request open does not act with the rights it had. It is checked once more as the call's changes are saved: a call that was still waiting then (for another change to the same agent, say) changes nothing and fails with `The API token was revoked or its user changed while the call ran, so nothing was changed`.
 
 A call with no accepted token gets `401` with a `WWW-Authenticate: Bearer` challenge. It says whether no token was sent or the one sent is not accepted; an unknown, a revoked and an expired token read the same. A registration key is told it is one.

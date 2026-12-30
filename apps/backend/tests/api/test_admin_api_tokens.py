@@ -15,6 +15,7 @@ from uuid import UUID
 import pytest
 import pytest_asyncio
 from app.api.deps import require_api_admin, require_api_editor
+from app.core.api_credential import bearer_value
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
@@ -336,7 +337,10 @@ def test_a_token_name_with_a_control_character_is_refused(name: str) -> None:
 
 def _request(authorization: str) -> Request:
     return Request(
-        {"type": "http", "headers": [(b"authorization", authorization.encode())]}
+        {
+            "type": "http",
+            "headers": [(b"authorization", authorization.encode("latin-1"))],
+        }
     )
 
 
@@ -345,3 +349,21 @@ def test_the_rate_limit_key_is_not_the_stored_token_hash() -> None:
     key = api_token_rate_limit_key(_request("Bearer lsw_abc"))
     assert AuthCoreService.hash_token("lsw_abc") not in key
     assert key == api_token_rate_limit_key(_request("Bearer  lsw_abc "))
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "bearer lsw_abc",
+        "BEARER   lsw_abc  ",
+        " Bearer lsw_abc",
+        "\xa0 Bearer lsw_abc",
+        "\xa0 Bearer    lsw_abc",
+        "\x85Bearer \xa0lsw_abc\xa0",
+    ],
+)
+def test_every_form_that_signs_a_token_in_has_its_one_key(form: str) -> None:
+    assert bearer_value(form) == "lsw_abc"
+    plain = api_token_rate_limit_key(_request("Bearer lsw_abc"))
+    assert api_token_rate_limit_key(_request(form)) == plain
+    assert api_token_rate_limit_key(_request("Bearer lsw_abd")) != plain
