@@ -283,8 +283,9 @@ class CheckDependencyCoreService:
     ) -> set[UUID]:
         """Hold, FOR KEY SHARE, the checks that a delete of `deleted` moves its
         dependents (`move_dependents_up`) and the agents that depend on one of them
-        (`move_agents_up`) to; returns them. It comes before the delete holds any row: a delete holds what is above a check before the check,
-        so two that meet in one chain wait for each other in one direction.
+        (`move_agents_up`) to; returns them. It comes before the delete holds any row: a
+        delete holds what is above a check before the check, so two that meet in one
+        chain wait for each other in one direction.
 
         One that removes checks both above and below another's cannot keep that
         direction, as it holds its rows in id order. So the dependency lock is taken
