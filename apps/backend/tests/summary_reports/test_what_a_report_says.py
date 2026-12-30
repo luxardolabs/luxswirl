@@ -15,6 +15,7 @@ from app.models.summary_report_model import SummaryReport
 from app.schemas.summary_report_schema import ReportContent
 from app.schemas.uptime_report_schema import UptimeReportQuery
 from app.services.core import summary_report_content_core_service as content_service
+from app.services.core._summary_report_mail import written
 from app.services.core.aggregate_refresh_core_service import (
     AggregateRefreshCoreService,
 )
@@ -164,7 +165,7 @@ async def test_an_outage_over_both_weeks_is_split_where_they_meet(
 
 async def test_it_is_written_as_a_viewer_reads(db: AsyncSession) -> None:
     await make_fleet(db)
-    mail = SummaryReportContentCoreService.written(await _made(db))
+    mail = written(await _made(db))
     for part in (mail.subject, mail.text, mail.html):
         assert "hunter2" not in part
         assert "root" not in part
@@ -205,7 +206,7 @@ async def test_a_quiet_week_says_so(db: AsyncSession) -> None:
     )
     await db.flush()
     said = await _made(db, await make_report(db, provider))
-    mail = SummaryReportContentCoreService.written(said)
+    mail = written(said)
     assert mail.subject == "Weekly report: All of it - it is up"
     assert "NEEDS A LOOK\nNothing.\n" in mail.text
     assert "100% up, no outage" in mail.text
@@ -252,7 +253,7 @@ async def test_a_long_list_is_cut_and_says_how_much_it_leaves_out(
     await make_fleet(db)
     said = await _made(db)
     assert [each.name for each in said.checks] == ["db", "idle"]
-    mail = SummaryReportContentCoreService.written(said)
+    mail = written(said)
     for part in (mail.text, mail.html):
         assert "4 more checks did better and are left out" in part
         assert "and 4 more" in part
@@ -269,7 +270,7 @@ async def test_the_time_before_is_left_out_where_it_is_not_known(
     said = await _made(db)
     assert said.overall_before is None
     assert all(each.before is None for each in said.checks)
-    text = SummaryReportContentCoreService.written(said).text
+    text = written(said).text
     assert "Outages and time down are counted since" in text
     assert "The time before is not compared" in text
 
@@ -280,7 +281,7 @@ async def test_the_mail_loads_nothing_and_escapes_what_it_quotes(
     fleet = await make_fleet(db)
     fleet["db"].display_name = '<img src="https://evil.test/x.png">'
     await db.flush()
-    html = SummaryReportContentCoreService.written(await _made(db)).html
+    html = written(await _made(db)).html
     assert "&lt;img" in html
     assert re.findall(r"<(?:img|link|script|a|iframe)\b", html) == []
     assert re.findall(r"url\(|@import|src=\"", html) == []
@@ -291,6 +292,6 @@ async def test_times_are_in_the_reports_own_zone(db: AsyncSession) -> None:
     report = await make_report(db, time_zone="Asia/Tokyo")
     now = datetime.fromisoformat("2026-12-28T20:00:00+00:00")
     said = await SummaryReportContentCoreService.make(db, report, now, 168)
-    text = SummaryReportContentCoreService.written(said).text
+    text = written(said).text
     assert "to Tue 29 Dec 2026 05:00 (Asia/Tokyo)" in text
     assert "It is about no check at all." in text

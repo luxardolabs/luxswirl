@@ -6,13 +6,13 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import DateTime, and_, delete, func, literal, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
-from sqlalchemy.sql import ColumnElement
+from sqlalchemy.orm import defer
 
 from app.core.datetime_utils import utc_now
+from app.crud._heartbeat_run import GOING_ON, is_late, within_its_run
 from app.models.check_model import Check
 from app.models.enum_model import HeartbeatCallKind, HeartbeatRunState
 from app.models.heartbeat_call_model import HeartbeatCallRow
@@ -21,48 +21,6 @@ from app.models.heartbeat_run_model import HeartbeatRun
 
 # The most runs past their limit that one pass takes; the next takes the rest.
 _MAX_OVERRUN = 500
-
-_GOING_ON = HeartbeatRun.state == HeartbeatRunState.RUNNING
-
-
-def within_its_run(now: datetime) -> ColumnElement[bool]:
-    """Whether a heartbeat's call is waited for past its deadline: a run that began
-    before that is still within the limit for one run."""
-    return (
-        select(HeartbeatRun.id)
-        .where(
-            HeartbeatRun.check_id == Heartbeat.check_id,
-            _GOING_ON,
-            HeartbeatRun.overran_at.is_(None),
-            HeartbeatRun.ends_by >= now,
-            HeartbeatRun.started_at <= Heartbeat.due_at,
-        )
-        .correlate(Heartbeat)
-        .exists()
-    )
-
-
-def is_late(now: datetime) -> ColumnElement[bool]:
-    """Whether a heartbeat, up so far, is late: its call is due, still within its grace,
-    and no run is going on that began since its last one. A job that is started by a
-    schedule is due as it starts, and is late only when it has not. `Heartbeat.is_late`
-    is the same of a row that is read."""
-    running = (
-        select(HeartbeatRun.id)
-        .where(
-            HeartbeatRun.check_id == Heartbeat.check_id,
-            _GOING_ON,
-            HeartbeatRun.started_at >= Heartbeat.waiting_since,
-        )
-        .correlate(Heartbeat)
-        .exists()
-    )
-    grace = func.make_interval(0, 0, 0, 0, 0, 0, Heartbeat.grace_seconds)
-    return and_(
-        Heartbeat.last_success.is_(True),
-        Heartbeat.due_at - grace < literal(now, DateTime(timezone=True)),
-        ~running,
-    )
 
 
 class HeartbeatActivityCRUD:
@@ -109,7 +67,8 @@ class HeartbeatActivityCRUD:
             .where(
                 HeartbeatCallRow.id.in_(
                     select(sizes.c.id).where(sizes.c.up_to_here > text_bytes)
-                )
+                ),
+                HeartbeatCallRow.text.is_not(None),
             )
             .values(text=None)
             .execution_options(synchronize_session=False)
@@ -132,15 +91,7 @@ class HeartbeatActivityCRUD:
         total = await db.scalar(select(func.count(HeartbeatCallRow.id)).where(*clauses))
         rows = await db.execute(
             select(HeartbeatCallRow, HeartbeatCallRow.text.is_not(None))
-            .options(
-                load_only(
-                    *(
-                        getattr(HeartbeatCallRow, column.key)
-                        for column in HeartbeatCallRow.__table__.columns
-                        if column.key != "text"
-                    )
-                )
-            )
+            .options(defer(HeartbeatCallRow.text))
             .where(*clauses)
             .order_by(HeartbeatCallRow.called_at.desc(), HeartbeatCallRow.id)
             .offset(skip)
@@ -202,25 +153,30 @@ class HeartbeatActivityCRUD:
 
     @staticmethod
     async def get_run(db: AsyncSession, run_id: UUID) -> HeartbeatRun | None:
-        """One run as stored now."""
-        return await db.get(HeartbeatRun, run_id, populate_existing=True)
+        """One run as stored now, held until the transaction ends."""
+        return await db.get(
+            HeartbeatRun, run_id, populate_existing=True, with_for_update=True
+        )
 
     @staticmethod
     async def going_on(
         db: AsyncSession, check_id: UUID, run_id: UUID | None
     ) -> HeartbeatRun | None:
-        """The newest run going on with that id of the job's, or with none."""
+        """The newest run going on with that id of the job's, or with none, held until
+        the transaction ends."""
         return await db.scalar(
             select(HeartbeatRun)
             .where(
                 HeartbeatRun.check_id == check_id,
-                _GOING_ON,
+                GOING_ON,
                 HeartbeatRun.run_id == run_id
                 if run_id is not None
                 else HeartbeatRun.run_id.is_(None),
             )
             .order_by(HeartbeatRun.started_at.desc())
             .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
 
     @staticmethod
@@ -233,7 +189,7 @@ class HeartbeatActivityCRUD:
         rows = await db.scalars(
             select(HeartbeatRun)
             .ext(distinct_on(HeartbeatRun.check_id))
-            .where(HeartbeatRun.check_id.in_(check_ids), _GOING_ON)
+            .where(HeartbeatRun.check_id.in_(check_ids), GOING_ON)
             .order_by(HeartbeatRun.check_id, HeartbeatRun.started_at.desc())
             .execution_options(populate_existing=True)
         )
@@ -291,7 +247,7 @@ class HeartbeatActivityCRUD:
             gone |= HeartbeatRun.run_id.is_(None)
         await db.execute(
             update(HeartbeatRun)
-            .where(HeartbeatRun.check_id == check_id, _GOING_ON, gone)
+            .where(HeartbeatRun.check_id == check_id, GOING_ON, gone)
             .values(state=HeartbeatRunState.LOST)
             .execution_options(synchronize_session=False)
         )
@@ -306,7 +262,7 @@ class HeartbeatActivityCRUD:
             update(HeartbeatRun)
             .where(
                 HeartbeatRun.check_id.in_(check_ids),
-                _GOING_ON,
+                GOING_ON,
                 HeartbeatRun.check_id == Check.id,
                 Check.enabled.is_(False),
             )
@@ -333,7 +289,7 @@ class HeartbeatActivityCRUD:
             update(HeartbeatRun)
             .where(
                 HeartbeatRun.check_id == check_id,
-                _GOING_ON,
+                GOING_ON,
                 HeartbeatRun.overran_at.is_(None),
             )
             .values(ends_by=ends_by)
@@ -353,7 +309,7 @@ class HeartbeatActivityCRUD:
                 Check, and_(Check.id == HeartbeatRun.check_id, Check.enabled.is_(True))
             )
             .where(
-                _GOING_ON,
+                GOING_ON,
                 HeartbeatRun.overran_at.is_(None),
                 HeartbeatRun.ends_by < now,
                 HeartbeatRun.started_at >= started_at,

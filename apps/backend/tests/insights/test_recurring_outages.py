@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from app.core.datetime_utils import utc_now
+from app.core.display_settings import current_display_settings
 from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode
@@ -103,7 +104,8 @@ async def test_times_are_by_the_clock_asked_for(db: AsyncSession) -> None:
     assert (found["times"], found["time_zone"]) == (["04:00"], "Asia/Tokyo")
     async with admin_api(db) as api:
         # The server's own, when none is asked for.
-        assert (await api.get(PATH))["time_zone"] == "America/Chicago"
+        shown = current_display_settings().timezone
+        assert (await api.get(PATH))["time_zone"] == shown
 
 
 @pytest.mark.parametrize(

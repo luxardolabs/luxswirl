@@ -13,6 +13,7 @@ import pytest_asyncio
 from app.core import rate_limit
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.core.heartbeat_token import heartbeat_digest
 from app.core.rate_limit import limiter
 from app.main import app
 from app.models.enum_model import HeartbeatCallKind, UserRole
@@ -209,13 +210,13 @@ async def test_what_is_kept_has_a_bound(
 
 
 async def test_notes_never_spend_what_a_failure_may_say(
-    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, client: AsyncClient
 ) -> None:
-    monkeypatch.setattr(
-        rate_limit, "_ping_calls", rate_limit.KeyedLimiter("999/minute")
-    )
     check_id, token = await make_heartbeat(db)
-    for _ in range(rate_limit.PING_NOTES + 1):
+    # All but one of the hour's texts, which a minute's calls would not spend.
+    for _ in range(rate_limit.PING_NOTES - 1):
+        assert rate_limit.may_keep_ping_note(heartbeat_digest(token))
+    for _ in range(2):
         await _post(client, token, "/log", b"note")
     await _post(client, token, "/fail", b"the reason")
 

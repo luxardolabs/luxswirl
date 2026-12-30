@@ -140,7 +140,7 @@ class Heartbeat(TimestampMixin, Base):
     def is_late(self, now: datetime, running_since: datetime | None) -> bool:
         """Whether, up so far, its call is due and still within its grace, with no run
         going on that began since its last one: the rule that `is_late` in
-        heartbeat_activity_crud reads in SQL."""
+        crud/_heartbeat_run.py is in SQL."""
         due = self.due_at - timedelta(seconds=self.grace_seconds)
         running = running_since is not None and running_since >= self.waiting_since
         return self.last_success is True and due < now and not running

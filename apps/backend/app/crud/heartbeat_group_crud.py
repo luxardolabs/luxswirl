@@ -17,8 +17,8 @@ from app.core.exceptions import (
     DuplicateResourceException,
     HeartbeatBusyException,
 )
+from app.crud._heartbeat_run import is_late
 from app.crud._request_wait import refused_past_request_wait
-from app.crud.heartbeat_activity_crud import is_late
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.models.heartbeat_group_model import HeartbeatGroup, HeartbeatGroupMember

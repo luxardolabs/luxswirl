@@ -9,7 +9,7 @@ of them differs from what those say. Each text is written as a viewer reads it.
 
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -32,7 +32,6 @@ from app.models.enum_model import (
     UserRole,
 )
 from app.models.summary_report_model import SummaryReport
-from app.notifications.email_templates import render_email
 from app.notifications.news import one_line
 from app.schemas.summary_report_schema import (
     MAX_LISTED,
@@ -42,7 +41,6 @@ from app.schemas.summary_report_schema import (
     ReportContent,
     ReportedCheck,
     ReportedPeriod,
-    SummaryReportText,
 )
 from app.schemas.uptime_report_schema import CheckFigures, ComparedUptime
 from app.services.core._result_error import error_as_read, shortened
@@ -160,9 +158,8 @@ class SummaryReportContentCoreService:
             if each.check.check_type == CheckType.HEARTBEAT
         ]
         for check_id in await HeartbeatActivityCRUD.late_of(db, jobs):
-            check, state, says = found[check_id]
-            if state == ReportedState.UP:
-                found[check_id] = _Standing(check, ReportedState.LATE, says)
+            if found[check_id].state == ReportedState.UP:
+                found[check_id] = replace(found[check_id], state=ReportedState.LATE)
         found |= await SummaryReportContentCoreService._unheard(db, unknown, time_zone)
         return found
 
@@ -426,43 +423,4 @@ class SummaryReportContentCoreService:
                 for each in sorted(standings.values(), key=worst_first)[:MAX_LISTED]
             ],
             outages_known_since=known.known_since if known else compared.since,
-        )
-
-    @staticmethod
-    def written(content: ReportContent) -> SummaryReportText:
-        """The mail that says it."""
-        zone = content.time_zone
-        return SummaryReportText(
-            subject=words.subject(content),
-            text=words.as_text(content),
-            html=render_email(
-                "summary_report.html",
-                content=content,
-                since=words.moment(content.since, zone),
-                made_at=words.moment(content.made_at, zone),
-                states=words.state_line(content),
-                overall=words.did(content.overall),
-                overall_before=(
-                    words.did(content.overall_before)
-                    if content.overall_before is not None
-                    else None
-                ),
-                checks=[
-                    {
-                        "name": check.name,
-                        "state": words.STATE_WORDS[check.state],
-                        "colour": words.STATE_COLOURS[check.state],
-                        "period": words.did(check.period),
-                        "before": (
-                            words.did(check.before)
-                            if check.before is not None and check.before != check.period
-                            else None
-                        ),
-                    }
-                    for check in content.checks
-                ],
-                left_out=words.left_out(content),
-                not_known=words.not_known(content),
-            ),
-            content=content,
         )

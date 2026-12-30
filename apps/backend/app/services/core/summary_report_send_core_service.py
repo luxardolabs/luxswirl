@@ -45,6 +45,7 @@ from app.schemas.summary_report_schema import (
     SummaryReportSendResponse,
     SummaryReportText,
 )
+from app.services.core._summary_report_mail import written
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.notification_delivery_core_service import (
     ATTEMPT_TIMEOUT_SECONDS,
@@ -84,7 +85,7 @@ class SummaryReportSendCoreService:
     async def preview(db: AsyncSession, report_id: UUID) -> SummaryReportText:
         """What the report would say now. Nothing is stored or sent."""
         report = await SummaryReportCoreService.find(db, report_id)
-        return SummaryReportContentCoreService.written(
+        return written(
             await SummaryReportContentCoreService.make(
                 db, report, utc_now(), usual_hours(report.frequency)
             )
@@ -144,7 +145,7 @@ class SummaryReportSendCoreService:
             )
         return SummaryReportRead(
             send=shown_send(send),
-            report=SummaryReportContentCoreService.written(content),
+            report=written(content),
         )
 
     @staticmethod
@@ -251,7 +252,7 @@ class SummaryReportSendCoreService:
                 send.status = NotificationStatus.FAILED
                 send.error_message = trouble or "It cannot be read by this release"
             else:
-                mail = SummaryReportContentCoreService.written(content)
+                mail = written(content)
                 send.status = NotificationStatus.SENDING
                 send.attempts += 1
                 send.lease_expires_at = now + CLAIM_LEASE

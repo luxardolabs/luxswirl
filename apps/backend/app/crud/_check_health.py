@@ -50,7 +50,7 @@ from app.core.liveness import (
     DEFAULT_MISSED_INTERVALS,
     GRACE_SECONDS,
 )
-from app.crud.heartbeat_activity_crud import is_late
+from app.crud._heartbeat_run import is_late
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult

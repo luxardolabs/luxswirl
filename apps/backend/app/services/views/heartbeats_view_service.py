@@ -47,7 +47,7 @@ class HeartbeatsViewService:
                 db,
                 request,
                 beat,
-                check_id=beat.id if beat else None,
+                exclude_check_id=beat.id if beat else None,
                 depends_on_help=_DEPENDS_ON_HELP,
             ),
         }

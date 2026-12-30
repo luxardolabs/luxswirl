@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationException
 from app.core.heartbeat_schedule import JobSchedule
+from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
 from app.crud.heartbeat_crud import DEFAULT_PERIOD_SECONDS, HeartbeatCRUD
 from app.models.check_model import Check
 from app.models.enum_model import HeartbeatScheduleType
@@ -115,7 +116,9 @@ async def wait_afresh(
     db: AsyncSession, check_ids: Sequence[UUID], now: datetime
 ) -> None:
     """Wait from `now` for those of `check_ids` that are disabled heartbeats, about to
-    be enabled (`HeartbeatCRUD.wait_afresh`), a scheduled one for its next time."""
+    be enabled (`HeartbeatCRUD.wait_afresh`), a scheduled one for its next time, and give
+    up on the runs they had going on."""
+    await HeartbeatActivityCRUD.lose_of_disabled(db, check_ids)
     await HeartbeatCRUD.wait_afresh(db, check_ids, now)
     for heartbeat in await HeartbeatCRUD.disabled_on_a_schedule(db, check_ids):
         await HeartbeatCRUD.move_deadline(

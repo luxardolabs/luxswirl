@@ -15,8 +15,8 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.convertors import StringConvertor, register_url_convertor
 
-from app.api._job_call import SENDS_TEXT, RunId, read_call
 from app.api.deps import HeartbeatGroupKey, SaidByCall, unknown_group_key
+from app.api.job_call import SENDS_TEXT, RunId, read_call
 from app.core.heartbeat_group_key import KEY_IN_PATH
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind

@@ -11,7 +11,6 @@ than usual (`core/usual_time.py`).
 import json
 from datetime import datetime, timedelta
 from statistics import fmean
-from typing import NamedTuple
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +33,7 @@ from app.schemas.heartbeat_activity_schema import (
     CALLS_KEPT,
     RUNS_KEPT,
     TEXT_KEPT_BYTES,
+    EndedRun,
     HeartbeatCallDetail,
     HeartbeatCallPage,
     HeartbeatCallResponse,
@@ -56,14 +56,6 @@ ENOUGH_RUNS = 5
 UNLIKE_BY_SECONDS = 10.0
 # A run is given up once it began this long ago: as long as the longest period.
 _GIVEN_UP_AFTER = timedelta(days=31)
-
-
-class EndedRun(NamedTuple):
-    """The run a call ended."""
-
-    run_seconds: float
-    # What its others usually take, when it is unlike them.
-    unlike_usual: float | None = None
 
 
 def run_metrics(run_seconds: float) -> str:

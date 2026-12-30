@@ -9,11 +9,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import ApiUser, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
+from app.core.query_params import empty_to_none
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind
@@ -49,7 +51,9 @@ async def admin_list_heartbeat_calls(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
-    kind: HeartbeatCallKind | None = None,
+    kind: Annotated[
+        HeartbeatCallKind | None, BeforeValidator(empty_to_none), Query()
+    ] = None,
 ) -> DataResponse[HeartbeatCallPage]:
     """One page of the calls its job made, the newest first, without their texts. The
     newest 1,000 are kept."""

@@ -10,7 +10,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 
-from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD, within_its_run
+from app.crud._heartbeat_run import within_its_run
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.heartbeat_model import Heartbeat
@@ -192,7 +192,6 @@ class HeartbeatCRUD:
         nothing of now. Their checks are held already, as a delete holds them."""
         if not check_ids:
             return
-        await HeartbeatActivityCRUD.lose_of_disabled(db, check_ids)
         await db.execute(
             update(Heartbeat)
             .where(

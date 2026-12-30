@@ -13,8 +13,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api._job_call import SENDS_TEXT, RunId, read_call
 from app.api.deps import HeartbeatToken, unknown_heartbeat
+from app.api.job_call import SENDS_TEXT, RunId, read_call
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind
 from app.schemas.envelope_schema import DataResponse, ErrorResponse

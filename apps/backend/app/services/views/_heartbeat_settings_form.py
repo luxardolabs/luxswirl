@@ -40,11 +40,11 @@ async def settings_fields(
     request: Request,
     beat: HeartbeatResponse | HeartbeatCreate | None,
     *,
-    check_id: UUID | None = None,
+    exclude_check_id: UUID | None = None,
     depends_on_help: str,
 ) -> dict[str, Any]:
     """What `heartbeat_settings_fields.html` draws: the settings of `beat`, or those a
-    new heartbeat starts with. `check_id` is its own, which it cannot depend on."""
+    new heartbeat starts with. `exclude_check_id` is its own, which it cannot depend on."""
     limit = beat.max_run_seconds if beat else None
     max_run, max_run_unit = typed_span(limit) if limit else ("", "hours")
     return {
@@ -79,7 +79,7 @@ async def settings_fields(
         "depends_on_help": depends_on_help,
         "eligible_parent_checks": (
             await CheckDependencyCoreService.list_eligible_parent_rows(
-                db, exclude_check_id=check_id
+                db, exclude_check_id=exclude_check_id
             )
         ),
     }

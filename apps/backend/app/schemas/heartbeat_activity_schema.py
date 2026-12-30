@@ -3,7 +3,7 @@ Heartbeat activity schemas - the calls a heartbeat's job made, and its runs.
 """
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, NamedTuple
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,6 +41,14 @@ Keywords = Annotated[
     list[Annotated[PlainText, Field(min_length=1, max_length=200)]],
     Field(max_length=MAX_KEYWORDS),
 ]
+
+
+class EndedRun(NamedTuple):
+    """The run a call ended."""
+
+    run_seconds: float
+    # What its others usually take, when it is unlike them.
+    unlike_usual: float | None = None
 
 
 class HeartbeatCallResponse(BaseModel):
