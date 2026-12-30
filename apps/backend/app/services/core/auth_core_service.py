@@ -586,6 +586,9 @@ class AuthCoreService:
         """
         Change user password.
 
+        unguarded: a user changes their own password, and proves it is theirs with the
+        current one.
+
         Args:
             db: Database session
             user_id: Id of the user whose password is changing
