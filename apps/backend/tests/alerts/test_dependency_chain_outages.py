@@ -289,4 +289,4 @@ async def test_a_long_chain_is_read_in_as_many_statements_as_a_short_one(
     finally:
         event.remove(connection.sync_connection, "before_cursor_execute", count)
     assert short == long, counted
-    assert long <= 7, counted
+    assert long <= 9, counted

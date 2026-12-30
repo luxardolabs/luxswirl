@@ -9,7 +9,7 @@ import pytest
 from app.models.check_model import Check
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_dependency_core_service import CheckDependencyCoreService
-from app.services.core.check_outage_core_service import CheckOutageCoreService
+from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import delete, select, text, update
 
@@ -82,14 +82,14 @@ async def test_the_outage_rule_on_a_parent_deleted_since(worker_db: Any) -> None
         await s.commit()
     async with worker_db() as s:
         low = await s.get_one(Check, ids[2])
-        result = await CheckOutageCoreService.down_above(
+        result = await ParentOutageCoreService.of_result(
             s, low, await _latest(s, ids[2])
         )
         assert result is not None and result.check.id == ids[0]
         async with worker_db() as other:
             await CheckCoreService.delete_check(other, ids[1])
             await other.commit()
-        result = await CheckOutageCoreService.down_above(
+        result = await ParentOutageCoreService.of_result(
             s, low, await _latest(s, ids[2])
         )
         assert result is not None and result.told() == "parent check 'l0' is down"
@@ -97,7 +97,7 @@ async def test_the_outage_rule_on_a_parent_deleted_since(worker_db: Any) -> None
             await other.execute(delete(Check).where(Check.id == ids[0]))
             await other.commit()
         assert (
-            await CheckOutageCoreService.down_above(s, low, await _latest(s, ids[2]))
+            await ParentOutageCoreService.of_result(s, low, await _latest(s, ids[2]))
             is None
         )
 

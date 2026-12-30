@@ -10,11 +10,12 @@ since the check it depends on came back.
 
 A check above that keeps coming back and failing again holds nothing for ever. Once it has
 come back before `RETURNS_HELD` results of one run of failures (of an agent, within as many
-heartbeats missed), it holds that run no longer.
+heartbeats missed), it holds that run no longer, however far apart the runs of either are.
+Of a longer run of failures the newest `_FAILURES_READ` are looked at.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -27,10 +28,17 @@ from app.core.liveness import (
     DEFAULT_CHECK_INTERVAL_SECONDS,
     GRACE_SECONDS,
     heartbeat_interval,
+    silent_after,
 )
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
-from app.crud.parent_outage_crud import ParentOutageCRUD, Runner, Standing
+from app.crud.parent_outage_crud import (
+    Failing,
+    ParentOutageCRUD,
+    Results,
+    Runner,
+    Standing,
+)
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -41,8 +49,13 @@ from app.shared.check_retry import last_attempt_began_by
 
 # In how many of a run's results a check above may have come back since the one before.
 RETURNS_HELD = 3
-# How far back a run of failures, and what came back during it, is read.
-_LOOK_BACK = timedelta(days=1)
+# How many failures of one run are looked at: enough for a check above that is down for
+# many of them at a time.
+_FAILURES_READ = 200
+# Of them, those since which a run of a check above is asked whether it took a retry: that
+# is read from its metrics, which can be long. One that holds by its retries alone does
+# so at each failure.
+_RETRIES_READ = 10
 
 # Whether a run (passed, latency in ms) ends the run of failures an alert goes by.
 type EndsRun = Callable[[bool, float | None], bool]
@@ -62,26 +75,51 @@ def _passed(passed: bool, _latency_ms: float | None) -> bool:
     return passed
 
 
+def _interval(check: Check) -> int:
+    return check.interval_seconds or DEFAULT_CHECK_INTERVAL_SECONDS
+
+
+def _timeout(check: Check) -> int:
+    return check.timeout_seconds or int(UNSET_RUNS_AS["timeout_seconds"])
+
+
 def _up_from(
     check: Check, ran_at: datetime, latency_ms: float | None, attempts: int | None
 ) -> datetime:
     """When a run of `check` that passed did so, at the latest."""
-    timeout = check.timeout_seconds or int(UNSET_RUNS_AS["timeout_seconds"])
     began = last_attempt_began_by(
-        check.interval_seconds or DEFAULT_CHECK_INTERVAL_SECONDS,
-        timeout,
+        _interval(check),
+        _timeout(check),
         check.retry_interval_seconds,
         attempts or 1,
     )
     return ran_at + timedelta(seconds=began, milliseconds=latency_ms or 0)
 
 
-def _returned_in(moments: Sequence[datetime], returns: Iterable[datetime]) -> int:
-    """In how many of the spans between `moments`, newest first, one of `returns` is."""
-    returned = list(returns)
-    return sum(
-        any(older < at <= newer for at in returned)
-        for newer, older in zip(moments, moments[1:], strict=False)
+def _key(holder: _Holder) -> tuple[UUID, UUID]:
+    return holder.check.id, holder.standing.agent_id
+
+
+def _failing(
+    holder: _Holder,
+    newest: datetime,
+    oldest: datetime,
+    retries_since: datetime,
+    stood_at: datetime,
+) -> Failing:
+    """A run of failures from `oldest` to `newest`, as `holder`, which stood as it did
+    at `stood_at`, is asked about it."""
+    ahead = holder.standing.at - stood_at
+    lasts = timedelta(seconds=_interval(holder.check))
+    return Failing(
+        *_key(holder),
+        newest=newest + ahead,
+        oldest=oldest + ahead,
+        # A run that was going on by then began before.
+        retries_since=retries_since + ahead - lasts,
+        ahead=ahead,
+        attempt_seconds=_timeout(holder.check) + holder.check.retry_interval_seconds,
+        run_seconds=_interval(holder.check),
     )
 
 
@@ -97,7 +135,8 @@ class ParentOutageCoreService:
 
         One that is disabled, or has no result recent enough to `result`, holds nothing,
         and hides none above it. `ends_run` says which runs of `check` end the run of
-        failures the alert goes by. At most eight statements, however long the chain.
+        failures the alert goes by. At most ten statements, however long the chain, but for a check
+        with fewer results than are asked for: then two more.
         """
         if check.depends_on_check_id is None:
             return None
@@ -120,29 +159,90 @@ class ParentOutageCoreService:
             or ParentOutageCoreService._down(standing)
         ]
 
-        async def moments() -> list[timedelta]:
-            ages = [timedelta()]
-            for at, passed, latency_ms in await ParentOutageCRUD.runs_before(
-                db, check.id, result.agent_id, result.timestamp, _LOOK_BACK
-            ):
-                if ends_run(passed, latency_ms):
-                    break
-                ages.append(result.timestamp - at)
-            return ages
+        return ParentOutageCoreService._furthest(
+            above,
+            await ParentOutageCoreService._without_returned(
+                db, holders, check, result, ends_run
+            ),
+        )
 
-        returns = await ParentOutageCoreService._returns(db, holders)
-        ages: list[timedelta] | None = None
-        kept: list[_Holder] = []
-        for holder in holders:
-            at = holder.standing.at
-            back = [when for when in returns[_key(holder)] if when <= at]
-            # post-db-filter: when each passed is worked out from its attempts
-            if len(back) >= RETURNS_HELD:
-                ages = ages or await moments()
-                if _returned_in([at - age for age in ages], back) >= RETURNS_HELD:
-                    continue
-            kept.append(holder)
-        return ParentOutageCoreService._furthest(above, kept)
+    @staticmethod
+    async def _without_returned(
+        db: AsyncSession,
+        holders: list[_Holder],
+        check: Check,
+        result: CheckResult,
+        ends_run: EndsRun,
+    ) -> list[_Holder]:
+        """`holders` but those that came back before `RETURNS_HELD` results of the run
+        of failures `result` is the newest of. A run too short for that, as most that a
+        parent holds are, costs one small read."""
+        if not holders:
+            return []
+        results = Results(check.id, result.agent_id)
+        failed: list[datetime] = []
+        for most in (RETURNS_HELD, _FAILURES_READ):
+            failed = await ParentOutageCoreService._failures(
+                db, results, result.timestamp, ends_run, most, _interval(check)
+            )
+            if len(failed) <= RETURNS_HELD:
+                return holders
+        return await ParentOutageCoreService._not_returned(
+            db,
+            holders,
+            results,
+            newest=result.timestamp,
+            oldest=failed[-1],
+            retries_since=failed[min(_RETRIES_READ, len(failed)) - 1],
+        )
+
+    @staticmethod
+    async def _failures(
+        db: AsyncSession,
+        results: Results,
+        at: datetime,
+        ends_run: EndsRun,
+        most: int,
+        interval_seconds: int,
+    ) -> list[datetime]:
+        """When the check failed in the run of failures the one at `at` is the newest of,
+        newest first: that one and `most` before it at most."""
+        failed = [at]
+        # First where they are if it ran on time, then wherever they are.
+        for within in (timedelta(seconds=2 * interval_seconds * (most + 1)), None):
+            failed = [at]
+            read = await ParentOutageCRUD.results_before(
+                db, results, at, most, within=within
+            )
+            for ran_at, passed, latency_ms in read:
+                if ends_run(passed, latency_ms):
+                    return failed
+                failed.append(ran_at)
+            if len(failed) > most:
+                break
+        return failed
+
+    @staticmethod
+    async def _not_returned(
+        db: AsyncSession,
+        holders: list[_Holder],
+        moments: Results | timedelta,
+        *,
+        newest: datetime,
+        oldest: datetime,
+        retries_since: datetime,
+        now: datetime | None = None,
+    ) -> list[_Holder]:
+        """`holders` but those that came back between `RETURNS_HELD` of the `moments`
+        from `oldest` to `newest`; each stood as it is said to at `now`, or `newest`."""
+        failing = [
+            _failing(holder, newest, oldest, retries_since, now or newest)
+            for holder in holders
+        ]
+        returns = await ParentOutageCRUD.returns_counted(
+            db, failing, moments, RETURNS_HELD
+        )
+        return [holder for holder in holders if returns[_key(holder)] < RETURNS_HELD]
 
     @staticmethod
     async def of_silence(
@@ -157,31 +257,42 @@ class ParentOutageCoreService:
         standings = await ParentOutageCoreService._standings(
             db, above, now, leave_out=agent.id
         )
-        asked = [
+        beat = timedelta(seconds=heartbeat_interval(agent) + GRACE_SECONDS)
+        holders = [
             _Holder(each, standing, is_back=not ParentOutageCoreService._down(standing))
             for each in above
             for standing in standings.get(each.id, ())
         ]
-        returns = await ParentOutageCoreService._returns(db, asked)
-        silent_for = now - agent.last_seen
-        beat = timedelta(seconds=heartbeat_interval(agent) + GRACE_SECONDS)
-        # When each heartbeat missed was due, newest first, back to the last one had.
-        due = [
-            silent_for - beat * n
-            for n in range(silent_for // beat, -1, -1)
-            if silent_for - beat * n <= _LOOK_BACK
+        since = max(now - beat, agent.last_seen)
+        just_back = await ParentOutageCRUD.returns_counted(
+            db,
+            [
+                _failing(holder, now, since, since, now)
+                for holder in holders
+                if holder.is_back
+            ],
+            now - since,
+            1,
+        )
+        holders = [
+            holder
+            for holder in holders
+            if not holder.is_back or just_back[_key(holder)]
         ]
-        kept: list[_Holder] = []
-        for holder in asked:
-            at = holder.standing.at
-            back = [
-                when for when in returns[_key(holder)] if at - silent_for < when <= at
-            ]
-            if holder.is_back and not any(when + beat > at for when in back):
-                continue
-            if _returned_in([at - age for age in due], back) < RETURNS_HELD:
-                kept.append(holder)
-        return ParentOutageCoreService._furthest(above, kept)
+        # When each heartbeat missed was due, from the last one had.
+        missed = (now - agent.last_seen) // beat
+        if holders and missed >= RETURNS_HELD:
+            newest = agent.last_seen + beat * missed
+            holders = await ParentOutageCoreService._not_returned(
+                db,
+                holders,
+                beat,
+                newest=newest,
+                oldest=newest - beat * min(missed, _FAILURES_READ),
+                retries_since=newest - beat * min(missed, _RETRIES_READ),
+                now=now,
+            )
+        return ParentOutageCoreService._furthest(above, holders)
 
     @staticmethod
     def _down(standing: Standing) -> bool:
@@ -240,18 +351,31 @@ class ParentOutageCoreService:
             for check in above
             if check.check_type != CheckType.HEARTBEAT
         }
+        asked = [
+            (check, who)
+            for check in above
+            if check.enabled and check.id in running
+            for who in [*running[check.id], *placement.stand_ins.get(check.id, ())]
+            if who != leave_out
+        ]
+        own_agent, own_at = own or (None, now)
+        ahead = await ParentOutageCRUD.clocks_ahead(
+            db, {who for _, who in asked if who != own_agent}
+        )
         found: dict[UUID, list[Standing]] = defaultdict(list)
         for standing in await ParentOutageCRUD.standings(
             db,
             [
-                Runner(check_id, who, own[1], own_clock=True, is_now=False)
-                if own is not None and who == own[0]
-                else Runner(
-                    check_id, who, min(at, now), own_clock=False, is_now=at >= now
+                Runner(
+                    check.id,
+                    who,
+                    own_at
+                    if who == own_agent
+                    else min(at, now) + ahead.get(who, timedelta()),
+                    silent=silent_after(check.interval_seconds),
+                    is_now=who != own_agent and at >= now,
                 )
-                for check_id, agents in running.items()
-                for who in [*agents, *placement.stand_ins.get(check_id, ())]
-                if who != leave_out
+                for check, who in asked
             ],
         ):
             found[standing.check_id].append(standing)
@@ -286,38 +410,6 @@ class ParentOutageCoreService:
                 speaking = sorted(said, key=lambda each: each.at - _ran_at(each))[:1]
             found[check_id] = speaking
         return found
-
-    @staticmethod
-    async def _returns(
-        db: AsyncSession, holders: Sequence[_Holder]
-    ) -> dict[tuple[UUID, UUID], list[datetime]]:
-        """When each of `holders` came back in the last day, by its agent's clock."""
-        checks = {holder.check.id: holder.check for holder in holders}
-        came_back: dict[tuple[UUID, UUID], list[datetime]] = defaultdict(list)
-        for each in await ParentOutageCRUD.returns(
-            db,
-            [
-                Runner(
-                    holder.check.id,
-                    holder.standing.agent_id,
-                    holder.standing.at,
-                    own_clock=True,
-                    is_now=False,
-                )
-                for holder in holders
-            ],
-            _LOOK_BACK,
-        ):
-            came_back[each.check_id, each.agent_id].append(
-                _up_from(
-                    checks[each.check_id], each.ran_at, each.latency_ms, each.attempts
-                )
-            )
-        return came_back
-
-
-def _key(holder: _Holder) -> tuple[UUID, UUID]:
-    return holder.check.id, holder.standing.agent_id
 
 
 def _ran_at(standing: Standing) -> datetime:
