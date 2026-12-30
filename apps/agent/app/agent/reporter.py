@@ -873,8 +873,8 @@ class Reporter:
         *,
         unreachable: bool,
     ) -> None:
-        """Hand a live batch to the agent's own alerts: one the server answered,
-        whatever it said, or could not be reached with."""
+        """Hand a live batch to the agent's own alerts: one the server itself was found
+        with, whatever it said, or could not be reached with (`server_found`)."""
         if self.emergency is not None and stored is None:
             self.emergency.note(batch, unreachable=unreachable)
 

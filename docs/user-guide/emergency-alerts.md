@@ -20,12 +20,14 @@ Choose a webhook that does not need the server's network: if both are behind the
 
 ## When it is sent
 
-- **The server cannot be reached.** Every attempt to send a report failed (three, over about ten seconds, or longer where connections time out rather than being refused), and the last could make no connection. A server that answers, whatever it answers (a 401, a 429, a 502), is one that can be reached, and nothing is sent.
+- **The server cannot be reached.** Every attempt to send a report failed (three, two seconds apart, so about six seconds in all, or longer where each has to time out), and at the last one no connection could be made, or a proxy in front of the server answered `502`, `503` or `504` in its place. When LuxSwirl itself answered any of them, whatever it answered (a `401`, a `429`, its own `503` while it is busy), it can be reached, and nothing is sent.
 - **And a listed check's newest result is a failure.** Its retries have been used up, as for any result.
 
 A check is told of at most once every 15 minutes while both last. When it passes again, one more message says so, whether or not the server is back by then. A message the webhook refuses, or that cannot be delivered, is tried again with the check's next result at least a minute later.
 
-> **Behind a proxy, a stopped server still answers.** The front that `setup.sh` installs answers 502 for a server that is down, and so do most proxies. An agent that connects through it sends no emergency alert for that: it sends one when the machine, the proxy or the network between is gone. The bundled agent connects to the server itself, and does notice it stop.
+**Behind a proxy,** a stopped server is noticed as well: the front that `setup.sh` installs answers `502` for it, and so do most proxies. The agent tells such an answer from LuxSwirl's own by its body, so a proxy that replaces LuxSwirl's error pages with its own makes a busy server look like one that is down. A proxy that keeps the agent waiting for more than 30 seconds and answers nothing says neither, and nothing is sent.
+
+**A restart or an upgrade of the server** is an outage like any other to the agent, behind a proxy or not. One over before a report has used up its attempts sends nothing. A longer one, as an upgrade can be, sends a message for each listed check that is failing just then, and one more when that check passes again; while every listed check passes, it sends nothing.
 
 What the agent does not know: a [snooze or a maintenance window](maintenance.md), what a check [depends on](alerts.md#dependency-suppression), and how many failures in a row an alert waits for are all the server's. Each agent of a check that several run sends its own. An agent restarted in between has forgotten what it told.
 

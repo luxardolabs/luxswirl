@@ -91,21 +91,37 @@ async def webhook() -> AsyncIterator[Webhook]:
     server.close()
 
 
-class Server:
-    """The LuxSwirl server: each status it answers in turn, the last one again and
-    again; an exception is raised as a client's is."""
+type Answer = int | tuple[int, str] | Exception
 
-    def __init__(self, *answers: int | Exception) -> None:
+
+class Server:
+    """What answers a report: each status in turn, the last one again and again; one
+    with a body answers with it, and an exception is raised as a client's is."""
+
+    def __init__(self, *answers: Answer) -> None:
         self.answers = list(answers)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(answer, Exception):
             raise answer
-        return httpx.Response(answer, text="")
+        status, body = answer if isinstance(answer, tuple) else (answer, "")
+        return httpx.Response(status, text=body)
 
 
 DOWN = httpx.ConnectError("refused")
+# LuxSwirl's own answer while it is busy, as its error handler builds it.
+BUSY = json.dumps(
+    {
+        "error": "SERVICE_UNAVAILABLE",
+        "message": "Busy, send it again",
+        "errors": [],
+        "request_id": "0197f6a0",
+    }
+)
+# nginx's own page, and a gateway's that answers in JSON.
+PAGE = "<html><head><title>502 Bad Gateway</title></head></html>"
+GATEWAY = json.dumps({"error": "no healthy upstream", "status": 503})
 Make = Callable[..., Any]
 
 
@@ -199,21 +215,65 @@ async def test_a_listed_failure_is_told_once_across_two_batches(
     [
         (401,),
         (429,),
-        (502,),
-        (503,),
+        (500,),
         (200,),
         (400,),
-        # One attempt was answered: the server is there.
-        (503, DOWN),
+        # LuxSwirl's own word that it is busy, whatever came before or after it.
+        ((502, BUSY),),
+        ((503, BUSY),),
+        ((504, BUSY),),
+        ((503, BUSY), DOWN),
+        ((503, BUSY), (502, PAGE)),
+        ((502, PAGE), (503, BUSY)),
+        (DOWN, (503, BUSY)),
+        # The proxy found it again.
+        ((502, PAGE), 401),
         # Connected, and never answered.
         (httpx.ReadTimeout("slow"),),
         (httpx.RemoteProtocolError("closed"),),
+        ((502, PAGE), httpx.ReadTimeout("slow")),
     ],
 )
 async def test_a_server_that_was_reached_leaves_it_to_the_server(
-    make: Make, webhook: Webhook, answers: tuple[int | Exception, ...]
+    make: Make, webhook: Webhook, answers: tuple[Answer, ...]
 ) -> None:
     reporter = await make(Server(*answers))
+    await send(reporter, result("Shop", False))
+    assert webhook.got == []
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        ((502, PAGE),),
+        ((503, PAGE),),
+        ((504, PAGE),),
+        (502,),
+        ((503, GATEWAY),),
+        # The proxy itself was away for a moment, or went after it had answered.
+        (DOWN, (502, PAGE)),
+        ((502, PAGE), DOWN),
+        (httpx.ReadTimeout("slow"), (504, PAGE)),
+    ],
+)
+async def test_a_proxy_that_finds_no_server_says_it_is_down(
+    make: Make, webhook: Webhook, answers: tuple[Answer, ...]
+) -> None:
+    server = Server(*answers)
+    reporter = await make(server)
+    await send(reporter, result("Shop", False), result("Mail", True))
+    assert webhook.told() == [("Shop", "down")]
+    assert webhook.got[0]["server_unreachable_since"]
+    server.answers = [200]
+    await send(reporter, result("Shop", True))
+    assert webhook.told() == [("Shop", "down"), ("Shop", "up")]
+    assert webhook.got[1]["server_unreachable_since"] is None
+
+
+async def test_a_restart_behind_a_proxy_that_a_retry_outlasts_tells_nothing(
+    make: Make, webhook: Webhook
+) -> None:
+    reporter = await make(Server((502, PAGE), 200))
     await send(reporter, result("Shop", False))
     assert webhook.got == []
 
@@ -466,10 +526,10 @@ async def test_one_sent_whole_and_never_answered_is_not_sent_twice(
 
 
 async def test_a_replayed_batch_tells_nothing(make: Make, webhook: Webhook) -> None:
-    server = Server(503)
+    server = Server((503, BUSY))
     reporter = await make(server)
     await send(reporter, result("Shop", False))
-    server.answers = [DOWN]
+    server.answers = [DOWN, (502, PAGE)]
     await reporter._replay_pending(
         await reporter._in_storage(reporter._process_stored_reports_sync)
     )

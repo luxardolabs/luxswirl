@@ -3,8 +3,8 @@
 While the server is down nobody hears of anything else, since alerts are the server's
 to send. So an agent told of a webhook in its environment posts there when a check it
 was told to watch fails and the server cannot be reached: a report whose every attempt
-failed, the last for want of a connection, never one that was answered, whatever the
-answer. A check is told of at most once in `ALERT_AGAIN_SECONDS`, and once more when it
+failed, the last for want of a connection or with a proxy's word that it finds no server
+behind it, and none answered by the server (`server_found`). A check is told of at most once in `ALERT_AGAIN_SECONDS`, and once more when it
 passes again, whether or not the server is back by then.
 
 What was told is kept in memory alone. The address and the secret are credentials: they
@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.agent.http_client import is_servers_error
 from app.checks._lookups import TARGET_LOOKUPS
 from app.shared import ssrf
 from app.shared.check_error import CheckFailureKind, shown_kind
@@ -56,6 +57,8 @@ POST_SECONDS = 10.0
 _LONGEST_ERROR = 1000
 # A path or query as short as this is a word log lines hold for other reasons.
 _SHORTEST_HIDDEN_PATH = 16
+# What a proxy answers for a server it cannot reach, or that does not answer it.
+_NO_SERVER_BEHIND = frozenset({502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -397,11 +400,18 @@ def _hosts(result: dict[str, Any]) -> str | None:
 
 
 def server_found(outcome: httpx.Response | Exception) -> bool | None:
-    """What one attempt to report says of the server: True when it was there, as any
-    answer says whatever it answers; False when no connection could be made; None when
-    one was made and lost, which says neither."""
+    """What one attempt to report says of the server: True when it was there, as an
+    answer says, whatever it answers; False when no connection could be made, or a proxy
+    answered in its place that it is not there; None when a connection was made and lost,
+    which says neither.
+
+    A 502, 503 or 504 is a proxy's unless it is in the server's own error envelope: the
+    server that says it is busy is there. Of a report's attempts, one True is the last
+    word, wherever it came: the server was there a moment ago and has its own alerts.
+    With none, the last attempt decides, so a 502 and then a connection refused, or the
+    other way round, are both a server out of reach."""
     if isinstance(outcome, httpx.Response):
-        return True
+        return outcome.status_code not in _NO_SERVER_BEHIND or is_servers_error(outcome)
     if isinstance(outcome, httpx.ConnectError | httpx.ConnectTimeout):
         return False
     return None

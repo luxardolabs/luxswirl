@@ -11,7 +11,7 @@ ______________________________________________________________________
 - ❌ **NO high availability**
 - ❌ **NO redundancy**
 - ❌ **NO automatic failover**
-- ❌ **If server goes down, NO alerts are sent**
+- ❌ **If server goes down, it sends NO alerts**
 
 **What happens when server fails**:
 
@@ -38,9 +38,7 @@ Monitor LuxSwirl itself with external tool:
 
 Or have LuxSwirl call an address outside every few minutes, which tells you when the calls stop: [Outside watch](../user-guide/alerting.md#knowing-that-luxswirl-is-down).
 
-**Alternative approach** (under consideration):
-
-- Agent-side emergency alerting: Agents could detect server unavailability and send alerts directly via configured notification providers
+And have an agent tell a webhook of its own of the checks you name that fail while the server is away: [Emergency Alerts](../user-guide/emergency-alerts.md).
 
 ______________________________________________________________________
 
