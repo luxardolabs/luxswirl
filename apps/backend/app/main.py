@@ -639,9 +639,15 @@ if __name__ == "__main__":
         app,
         host=settings.server.host,
         port=settings.server.port,
-        log_level=settings.logging.level.lower(),
+        # log_level=None as well: uvicorn would set its loggers to the one level, its
+        # access log included, which the levels above keep off: it writes each request's
+        # path and query whole. LOG_MODULE_LEVELS turns it on.
+        log_level=None,
         log_config=None,
         timeout_graceful_shutdown=STOP_REQUESTS_SECONDS,
+        # No page or API here is a websocket, and the library that speaks it logs each
+        # handshake's address with its query, at DEBUG its headers and cookies too.
+        ws="none",
         # A request that follows another on its connection begins inside that one's
         # context, and would be filed as a step of its trace.
         reset_contextvars=tracer_provider is not None,

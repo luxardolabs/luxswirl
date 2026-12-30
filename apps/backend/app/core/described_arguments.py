@@ -10,6 +10,8 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
+from app.shared.own_credential import mask_own_credentials
+
 _TYPES: tuple[tuple[str, type | tuple[type, ...]], ...] = (
     ("string", str),
     ("object", dict),
@@ -19,6 +21,8 @@ _SIZE_ALONE = re.compile(r"<not an argument of the tool: \d+ (?:characters|entri
 _OF_ONE = "<not an argument of the tool: a number or flag>"
 # What an argument's name looks like. Anything else in its place is a value.
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,99}")
+# How much of a longer unknown tool's name is shown.
+_NAME_SHOWN = 100
 
 type Schema = Mapping[str, Any]
 
@@ -34,6 +38,16 @@ def shown_name(name: str) -> str:
     """A name the tool does not have, as a refusal and the audit log show it: whole when
     it is one, by its length alone when it is a value put in a name's place."""
     return name if _NAME.fullmatch(name) else f"<a name of {len(name)} characters>"
+
+
+def unknown_name(name: str) -> str:
+    """A tool or prompt this server does not have, as its refusal and the audit log name
+    it: cut to `_NAME_SHOWN`, and by its length alone when it is no name or holds one of
+    LuxSwirl's own credentials."""
+    kept = name[:_NAME_SHOWN]
+    if not _NAME.fullmatch(kept) or mask_own_credentials(name) != name:
+        return f"<a name of {len(name)} characters>"
+    return kept if kept == name else f"{kept}... <{len(name)} characters>"
 
 
 def _by_name(described: Iterable[tuple[str, bool, object]]) -> dict[str, object]:

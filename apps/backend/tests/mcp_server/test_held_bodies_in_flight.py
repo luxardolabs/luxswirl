@@ -91,7 +91,11 @@ async def _token(worker_db: Any) -> str:
     return token
 
 
-WHOLE: Message = {"type": "http.request", "body": b"{}", "more_body": False}
+WHOLE: Message = {
+    "type": "http.request",
+    "body": b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}',
+    "more_body": False,
+}
 
 
 async def test_a_request_past_the_limit_is_refused_with_its_body_unread(

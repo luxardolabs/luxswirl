@@ -29,6 +29,9 @@ Ported from LuxWX's app/mcp/server.py (itself LuxPM's), with these adaptations:
    call is: gated by the tools they stand on, within the same budget, and audited as
    `prompt:<name>` and `resource:<name>`. The protocol has no failed result for them,
    so a refusal is a JSON-RPC error.
+8. A message the SDK could not read is refused before it sees it (message_check.py): in
+   words the client can read, and with an audit row. The SDK's own log lines are held to
+   their place and the kind of error (app/core/library_log.py).
 
 TRANSACTION OWNERSHIP: no session is held across a request. Authentication, before
 the body is read and again after it, stamps the token's `last_used_at` in its own
@@ -38,7 +41,6 @@ never commit. The streamable-HTTP GET (a server-to-client event stream) and DELE
 (ending a session) have no use in this stateless, JSON-only server and are refused.
 """
 
-import logging
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -51,7 +53,6 @@ from mcp.server import Server
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-from mcp.shared import session as sdk_session
 from mcp.types import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -68,16 +69,23 @@ from mcp.types import (
 )
 from pydantic import AnyUrl
 from starlette.requests import Request
-from starlette.responses import JSONResponse
-from starlette.status import HTTP_404_NOT_FOUND, WS_1008_POLICY_VIOLATION
+from starlette.responses import JSONResponse, Response
+from starlette.status import (
+    HTTP_202_ACCEPTED,
+    HTTP_400_BAD_REQUEST,
+    HTTP_404_NOT_FOUND,
+    HTTP_500_INTERNAL_SERVER_ERROR,
+    WS_1008_POLICY_VIOLATION,
+)
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from app.core import rate_limit
 from app.core.admin_openapi import ADMIN_API_PREFIX
 from app.core.api_credential import bearer_value, refusal
-from app.core.described_arguments import shown_name
+from app.core.described_arguments import shown_name, unknown_name
 from app.core.exceptions import LuxSwirlException, TokenScopeException
+from app.core.library_log import hold_library_lines
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
 from app.db import worker_session
 from app.mcp.authorization import (
@@ -98,6 +106,7 @@ from app.mcp.context import (
     set_origin,
     set_principal,
 )
+from app.mcp.message_check import Judged, judge
 from app.mcp.prompts import ALL_PROMPTS, WRITERS
 from app.mcp.resources import RESOURCES, TEMPLATES, reading
 from app.mcp.tools import ALL_TOOLS, HANDLERS, ToolAnswer, ToolError, ToolHandler
@@ -111,26 +120,8 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.mcp.server")
 
 
-class _NoRequestText(logging.Filter):
-    """Keeps what a request carried out of the MCP SDK's own log lines.
-
-    The SDK logs a message it cannot read (arguments sent as text, no tool named) with
-    the message in it, passwords included, on the root logger, where no logger's level
-    holds it back.
-    """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if record.pathname == sdk_session.__file__:
-            error = record.exc_info[0] if record.exc_info else None
-            record.msg = "The MCP SDK could not handle a message" + (
-                f": {error.__name__}" if error else ""
-            )
-            record.args = ()
-            record.exc_info = None
-        return True
-
-
-logging.getLogger().addFilter(_NoRequestText())
+# Before the library handles anything: none of its lines holds what a caller sent.
+hold_library_lines()
 
 # What an agent reads when a tool fails in a way it cannot correct: the error's own
 # text stays in the server log.
@@ -172,6 +163,17 @@ _PROMPT_SCHEMAS: dict[str, dict[str, Any]] = {
     }
     for prompt in ALL_PROMPTS
 }
+# Everything a call is audited as that this server has. A name it does not have is the
+# caller's own word: a log line says `_UNKNOWN_NAME` in its place, and the answer and the
+# audit row show it cut and masked (`unknown_name`).
+_HAD = frozenset(
+    {
+        *INPUT_SCHEMAS,
+        *(f"prompt:{name}" for name in _PROMPT_SCHEMAS),
+        *(f"resource:{name}" for name in (*RESOURCES, *TEMPLATES)),
+    }
+)
+_UNKNOWN_NAME = "unknown"
 # The protocol's own code for a resource that is not there.
 _RESOURCE_NOT_FOUND = -32002
 
@@ -242,7 +244,8 @@ async def call_tool(
         return await _run(handler, arguments)
 
     try:
-        return await _answered(name, arguments, input_schema, run)
+        shown = name if name in INPUT_SCHEMAS else unknown_name(name)
+        return await _answered(shown, arguments, input_schema, run)
     except _ToolFailed as exc:
         return _error_result(exc.reply)
 
@@ -259,6 +262,7 @@ async def _answered[T](
     `_ToolFailed`, so none carries its own text to the agent.
     """
     start = time.monotonic()
+    logged_name = tool_name if tool_name in _HAD else _UNKNOWN_NAME
     success = True
     error_message: str | None = None
     denial_code: MCPDenialCode | None = None
@@ -275,7 +279,7 @@ async def _answered[T](
         logger.info(
             "MCP authorization denied",
             extra={
-                "tool": tool_name,
+                "tool": logged_name,
                 "code": str(exc.code),
                 "required": exc.required_scope,
             },
@@ -290,7 +294,7 @@ async def _answered[T](
     except Exception as exc:
         success = False
         error_message = type(exc).__name__
-        logger.exception("MCP tool error", extra={"tool": tool_name})
+        logger.exception("MCP tool error", extra={"tool": logged_name})
         raise _ToolFailed(_INTERNAL_ERROR, error_message, INTERNAL_ERROR) from exc
     except anyio.get_cancelled_exc_class():
         # The server stopping: what the call had not committed is rolled back.
@@ -338,7 +342,8 @@ async def get_prompt(name: str, arguments: dict[str, str] | None) -> GetPromptRe
         )
 
     try:
-        return await _answered(f"prompt:{name}", given, input_schema, run)
+        shown = name if name in _PROMPT_SCHEMAS else unknown_name(name)
+        return await _answered(f"prompt:{shown}", given, input_schema, run)
     except _ToolFailed as exc:
         raise McpError(ErrorData(code=exc.code, message=exc.reply)) from exc
 
@@ -462,6 +467,7 @@ async def _audit(
     """
     ip_address, user_agent = get_origin()
     principal = get_principal()
+    logged_name = tool_name if tool_name in _HAD else _UNKNOWN_NAME
     try:
         async with worker_session() as audit_db:
             await MCPAuditCoreService.log_call(
@@ -496,11 +502,17 @@ async def _audit(
             except Exception:
                 logger.exception(
                     "Failed to log an interrupted MCP tool call",
-                    extra={"tool": tool_name},
+                    extra={"tool": logged_name},
                 )
         raise
     except Exception:
-        logger.exception("Failed to log MCP tool call", extra={"tool": tool_name})
+        logger.exception("Failed to log MCP tool call", extra={"tool": logged_name})
+
+
+async def _audit_refused(judged: Judged, reason: str, start: float) -> None:
+    """The row of a message that called nothing: what it named and why it was refused,
+    none of what it held."""
+    await _audit(judged.audited_as, {}, {}, False, f"Not read: {reason}", None, start)
 
 
 async def _read_body(receive: Receive) -> tuple[list[Message], bool]:
@@ -705,7 +717,44 @@ class MCPAuthMiddleware:
         # honored when the peer is a trusted proxy, so a caller cannot forge it.
         set_origin(client_ip, request.headers.get("user-agent"))
         set_base_url(site_url_from_request(request))
-        await self.app(scope, _replaying(messages, receive), send)
+        if messages[-1]["type"] != "http.request":
+            # The client is gone: there is no message, and nobody to answer.
+            await self.app(scope, _replaying(messages, receive), send)
+            return
+        await self._hand_on(scope, messages, receive, send)
+
+    async def _hand_on(
+        self, scope: Scope, messages: list[Message], receive: Receive, send: Send
+    ) -> None:
+        """Answer a message the library could not read, and hand it any other. One
+        refused, here or by the library's transport (a content type it does not take),
+        leaves an audit row as a refused call does: one a request, so within the
+        token's budget."""
+        start = time.monotonic()
+        judged = judge(b"".join(message.get("body", b"") for message in messages))
+        refusal = judged.refusal
+        if refusal is not None:
+            await _audit_refused(judged, refusal.reason, start)
+            response = (
+                Response(status_code=refusal.status)
+                if refusal.status == HTTP_202_ACCEPTED
+                else JSONResponse(refusal.answer(), status_code=refusal.status)
+            )
+            await response(scope, receive, send)
+            return
+
+        answered = HTTP_202_ACCEPTED
+
+        async def watched(message: Message) -> None:
+            nonlocal answered
+            if message["type"] == "http.response.start":
+                answered = message["status"]
+            await send(message)
+
+        await self.app(scope, _replaying(messages, receive), watched)
+        # A 500 is no refusal: the server stopped under a call, which left its own row.
+        if HTTP_400_BAD_REQUEST <= answered < HTTP_500_INTERNAL_SERVER_ERROR:
+            await _audit_refused(judged, f"HTTP {answered}", start)
 
     @staticmethod
     async def _authenticated(token: str, client_ip: str) -> ApiPrincipal | int | None:

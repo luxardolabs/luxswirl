@@ -111,6 +111,8 @@ SERVER__CORS_ORIGINS: '["https://server.example.com:9000", "https://monitoring.e
 LOG__MODULE_LEVELS: '{"luxswirl.services.check": "WARNING", "sqlalchemy": "WARNING"}'
 ```
 
+The server writes no line for each request: the nginx in front keeps the access log. `"uvicorn.access": "INFO"` turns the server's own on. It writes each request's path and query as they were sent.
+
 ## Trusted Proxies
 
 The server reads the client's address from `X-Forwarded-For` only when the request comes from a trusted proxy. Without one it would see every client as the proxy, so they would share one rate-limit bucket and audit logs would record the proxy's address for every event.

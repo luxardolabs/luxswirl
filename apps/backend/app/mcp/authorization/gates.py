@@ -13,6 +13,7 @@ A prompt and a resource pass the same gate, once for every tool they stand on.
 """
 
 from app.core.authorization import scope_grants
+from app.core.described_arguments import unknown_name
 from app.mcp.authorization.errors import AuthorizationError
 from app.mcp.authorization.registry import (
     PROMPT_TOOLS,
@@ -47,7 +48,7 @@ def authorize_tool_call(*, principal: ApiPrincipal, tool_name: str) -> None:
         # true by construction rather than by review.
         raise AuthorizationError(
             MCPDenialCode.UNKNOWN_TOOL,
-            f"Unknown tool: {tool_name}",
+            f"Unknown tool: {unknown_name(tool_name)}",
         )
 
     # 1. Role.
@@ -77,7 +78,9 @@ def _authorize_tools(
 ) -> None:
     if not tools:
         # Unregistered == denied, as for a tool.
-        raise AuthorizationError(MCPDenialCode.UNKNOWN_TOOL, f"Unknown {kind}: {name}")
+        raise AuthorizationError(
+            MCPDenialCode.UNKNOWN_TOOL, f"Unknown {kind}: {unknown_name(name)}"
+        )
     for tool_name in tools:
         authorize_tool_call(principal=principal, tool_name=tool_name)
 
