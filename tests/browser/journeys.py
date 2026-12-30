@@ -1074,14 +1074,16 @@ def test_a_name_lost_to_a_list_drawn_again_is_told_of(
 
 
 def _drag(page: Page, handle: Locator, to: Locator, below: int = 0) -> None:
-    """Take `handle` to the middle of `to`, or to `below` pixels under it."""
-    to.scroll_into_view_if_needed()
+    """Take `handle` to the middle of what is in sight of `to`, or to `below` pixels under
+    it: a group that lists every check of a large install is many screens tall."""
     # It scrolls to the handle where that is out of sight, so what is where is asked after it.
     handle.hover()
-    box = to.bounding_box()
+    box, view = to.bounding_box(), page.viewport_size
     assert box
+    assert view
     page.mouse.down()
-    x, y = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2 + below
+    in_sight = min(box["height"], view["height"] - box["y"])
+    x, y = box["x"] + box["width"] / 4, box["y"] + in_sight / 2 + below
     page.mouse.move(x, y - 4, steps=8)
     page.mouse.move(x, y, steps=4)
     page.mouse.up()
