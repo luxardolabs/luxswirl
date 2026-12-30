@@ -239,7 +239,7 @@ class CheckDependencyCoreService:
     @staticmethod
     async def hold_for_long_change(
         db: AsyncSession, check_ids: Collection[UUID]
-    ) -> None:
+    ) -> Sequence[Check]:
         """`hold_for_change` for a write that goes on for long: it gives the
         dependency locks back once it holds every row. It waits for no check from
         there, so a delete that waits for one of them crosses with nothing, and
@@ -250,7 +250,7 @@ class CheckDependencyCoreService:
         """
         linked = (await CheckDependencyCRUD.links(db)).linked(check_ids)
         async with CheckDependencyCRUD.dependency_held_for(db, linked):
-            await CheckCRUD.get_locked_by_ids(db, check_ids)
+            return await CheckCRUD.get_locked_by_ids(db, check_ids)
 
     @staticmethod
     async def hold_where_dependents_go(

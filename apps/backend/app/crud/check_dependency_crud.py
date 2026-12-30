@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy import Integer, cast, func, literal, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.selectable import CTE
@@ -17,7 +18,7 @@ from sqlalchemy.sql.selectable import CTE
 from app.core.dependency_chain import MAX_DEPENDENCY_CHAIN, DependencyLinks
 from app.core.exceptions import CheckBusyException
 from app.crud._advisory_locks import lock_each
-from app.crud._request_wait import within_request_wait
+from app.crud._request_wait import lost_a_lock, within_request_wait
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 
@@ -254,23 +255,34 @@ class CheckDependencyCRUD:
         """The dependency lock on `check_ids` for the block alone, for a long write
         that needs it only until it holds its rows: a transaction gives a lock of its
         own back at its end alone, so these are the connection's. One whose block
-        fails is closed, which gives them back.
+        fails is closed, which gives them back; one that lost a wait for a lock
+        (`lost_a_lock`) goes on, for a caller that undoes its own savepoint.
 
         Raises:
             CheckBusyException: Another write holds one past a request's wait.
         """
         connection = await db.connection()
+        is_held = False
+        lost: SQLAlchemyError | None = None
         try:
-            is_held = await CheckDependencyCRUD.hold_dependency(
-                db, check_ids, of_session=True
-            )
-            if is_held:
-                yield
+            try:
+                async with db.begin_nested():
+                    is_held = await CheckDependencyCRUD.hold_dependency(
+                        db, check_ids, of_session=True
+                    )
+                    if is_held:
+                        yield
+            except SQLAlchemyError as exc:
+                if not lost_a_lock(exc):
+                    raise
+                lost = exc
             # A wait that ran out keeps those it got before.
             await db.execute(select(func.pg_advisory_unlock_all()))
         except BaseException:
             await connection.invalidate()
             raise
+        if lost is not None:
+            raise lost
         if not is_held:
             raise CheckBusyException()
 

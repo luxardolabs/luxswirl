@@ -14,6 +14,7 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthorizationException, CheckBusyException
 from app.core.rate_limit import limiter
 from app.crud import dry_run_crud
+from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.dry_run_crud import DryRunCRUD
 from app.db.database import get_engine
 from app.main import app
@@ -21,19 +22,27 @@ from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import JobStatus, JobType
 from app.models.job_model import Job
+from app.schemas.check_schema import CheckUpdate
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_transfer_core_service import CheckTransferCoreService
 from fixtures.agent_reports import agent_report, check_result, send_report
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_client import make_mcp_token
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import event, select
+from sqlalchemy import event, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 pytestmark = pytest.mark.integration
 
+# Those on a check and on a slot of checks, as `CheckDependencyCRUD` takes them.
+_DEPENDENCY_LOCKS = text(
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
+    " AND classid::bigint IN (1826301561, 1826301575) AND database ="
+    " (SELECT oid FROM pg_database WHERE datname = current_database())"
+)
 PING = {"check_type": "ping", "target": "127.0.0.1"}
 
 
@@ -135,6 +144,70 @@ async def test_a_held_check_makes_a_dry_run_busy(worker_db: Any, action: str) ->
     assert (told["success_count"], told["failure_count"]) == (2, 0)
 
 
+async def _linked(maker: Any, ids: list[UUID]) -> None:
+    """Have each check but the first depend on the first."""
+    async with maker() as s:
+        await s.execute(
+            update(Check)
+            .where(Check.id.in_(ids[1:]))
+            .values(depends_on_check_id=ids[0])
+        )
+        await s.commit()
+
+
+@pytest.mark.parametrize("held", ["row", "dependency"])
+@pytest.mark.parametrize("action", ["enable", "disable", "delete", "modify", "replace"])
+async def test_a_held_check_in_a_chain_makes_a_dry_run_busy(
+    worker_db: Any, action: str, held: str
+) -> None:
+    """Whichever of its locks the other write holds, and none of its own is left."""
+    agent_id, ids, job, token = await _site(worker_db, 3)
+    await _linked(worker_db, ids)
+    path, body = _dry_call(action, agent_id, ids, job)
+    async with worker_db() as other:
+        if held == "row":
+            await other.execute(
+                select(Check.id).where(Check.id == ids[1]).with_for_update()
+            )
+        else:
+            assert await CheckDependencyCRUD.hold_dependency(other, [ids[1]])
+        busy = await _post(token, path, body)
+    assert (busy.status_code, busy.json()["error"]) == (409, "CHECK_BUSY"), busy.text
+
+    async with worker_db() as s:
+        assert await s.scalar(_DEPENDENCY_LOCKS) == 0
+    free = await _post(token, path, body)
+    assert free.status_code == 200, free.text
+    told = free.json()["data"]
+    assert (told["success_count"], told["failure_count"]) == (3, 0)
+
+
+async def test_a_dry_run_whose_waits_together_pass_its_time_is_busy(
+    worker_db: Any,
+) -> None:
+    """Each lock is given within a request's wait, 0.6 s here, and all of them are not."""
+    _, ids, _, _ = await _site(worker_db, 2)
+    await _linked(worker_db, ids)
+    async with worker_db() as first, worker_db() as second, worker_db() as s:
+        assert await CheckDependencyCRUD.hold_dependency(first, [ids[0]])
+        assert await CheckDependencyCRUD.hold_dependency(second, [ids[1]])
+        await s.execute(text("SET LOCAL statement_timeout = 1000"))
+
+        async def modify() -> None:
+            async with DryRunCRUD.undone(s):
+                await CheckCoreService.bulk_modify(
+                    s, ids, CheckUpdate(interval_seconds=90), actor_is_admin=True
+                )
+
+        running = asyncio.create_task(modify())
+        await asyncio.sleep(0.45)
+        await first.rollback()
+        with pytest.raises(CheckBusyException):
+            await running
+        assert await s.scalar(select(1)) == 1
+        await second.rollback()
+
+
 @pytest.mark.parametrize("action", ["create", "replace", "template"])
 async def test_a_held_agent_makes_a_dry_run_busy(worker_db: Any, action: str) -> None:
     agent_id, ids, job, token = await _site(worker_db, 1)
@@ -181,7 +254,7 @@ async def test_a_dry_run_of_a_thousand_keeps_nobody_out(
             if asked == "pause":
                 await AgentCoreService.pause_agent(s, agent_id)
             else:
-                await AgentCoreService.revoke_agent_key(s, agent_id)
+                await AgentKeyCoreService.revoke_agent_key(s, agent_id)
             await s.commit()
         return time.perf_counter() - began
 

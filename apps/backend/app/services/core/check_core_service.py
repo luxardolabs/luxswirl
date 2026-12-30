@@ -1200,14 +1200,15 @@ class CheckCoreService:
             guarded = {new_agent_id}
         if not await CheckCRUD.hold_synthetic_guard(db, guarded):
             raise CheckBusyException()
-        await CheckDependencyCoreService.hold_for_long_change(
-            db,
-            [
-                check.id
-                for check in checks_by_id.values()
-                if actor_is_admin or check.check_type != SYNTHETIC
-            ],
-        )
+        changing = [
+            check.id
+            for check in checks_by_id.values()
+            if actor_is_admin or check.check_type != SYNTHETIC
+        ]
+        held = await CheckDependencyCoreService.hold_for_long_change(db, changing)
+        # One deleted since the read is not found, as one that never was.
+        for gone in set(changing) - {check.id for check in held}:
+            del checks_by_id[gone]
         # get_admitted_agent RAISES when the agent is gone or takes no checks
         # (pending, rejected, archived), so resolve it here and keep the refusal
         # as a per-check failure — the loop records one failure per check for a
