@@ -744,7 +744,7 @@ read_files | sort > /tmp/move/ours
 if [ "$3" != 0 ] || [ -n "$4" ]; then
   while IFS= read -r told; do [ -z "$told" ] || export "${told?}"; done <<< "$4"
   [ "$3" = 0 ] || export TS_TUNE_MEMORY="${TS_TUNE_MEMORY:-$3MB}"
-  TMPDIR=/tmp/move PGDATA="$at/$new" bash /docker-entrypoint-initdb.d/*tune*.sh > /dev/null
+  TMPDIR=/tmp/move PGDATA="$at/$new" bash /docker-entrypoint-initdb.d/*tune*.sh > /tmp/move/tuned 2>&1 || { cat /tmp/move/tuned >&2; exit 1; }
 fi
 {
   echo "# What was set on the PostgreSQL before this one, and is not what this one chose."

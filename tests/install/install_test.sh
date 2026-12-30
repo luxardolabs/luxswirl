@@ -39,14 +39,14 @@ set -euo pipefail
 mode=${1:-readme}
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
-. tests/install/leftovers.sh
 run="it$$$mode"
+leftovers() { "$repo/tests/install/leftovers.sh" "$@"; }
 # By this what outlives the run is known as its own.
 export LUXSWIRL_INSTALL_TEST=$run
 second="${run}b"
 proxy="luxswirl-install-$run"
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-install.XXXXXX")
-note_run "$run" "$work"
+leftovers note "$run" "$$" "$work"
 server_image="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:-$(cat "$repo/VERSION")}"
 agent_image="${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:-$(cat "$repo/VERSION")}"
 domain= via=host
@@ -74,11 +74,11 @@ cleanup() {
   fi
   if [ -n "${KEEP:-}" ]; then
     echo "kept: $work (project $COMPOSE_PROJECT_NAME)"
-    rm -f "$made_in/$run"
+    leftovers keep "$run"
     exit "$status"
   fi
   # By this run's own names, so a failed or half-made stack goes too. A part that leaves something is red.
-  remove_run "$run" || { [ "$status" != 0 ] || status=1; }
+  leftovers remove "$run" || { [ "$status" != 0 ] || status=1; }
   exit "$status"
 }
 trap cleanup EXIT
@@ -305,7 +305,7 @@ earlier=2026.12.7 earlier_head=9b27e4d1a6c3
 on_sixteen() {
   newer="9999.$$"
   newer_server="luxswirl-install-$run-backend:$newer" newer_agent="luxswirl-install-$run-agent:$newer"
-  for image in "$newer_server" "$newer_agent"; do note_image "$run" "$image"; done
+  for image in "$newer_server" "$newer_agent"; do leftovers image "$run" "$image"; done
   docker tag "$server_image" "$newer_server"
   docker tag "$agent_image" "$newer_agent"
   as_new=(SERVER_IMAGE="luxswirl-install-$run-backend" AGENT_IMAGE="luxswirl-install-$run-agent" TAG="$newer")
@@ -1245,7 +1245,7 @@ timescale)
   # as compose pulls it, as latest-pg18 does.
   older=2.23.0
   database_image="luxswirl-install-$run-timescaledb:latest-pg18"
-  note_image "$run" "$database_image"
+  leftovers image "$run" "$database_image"
   publish() { docker pull -q "$1" >/dev/null; echo "$1" > "$work/published"; docker tag "$1" "$database_image"; }
   stand_in "$work/pulls" "case \"\$*\" in \"compose pull\"*) docker tag \"\$(cat $work/published)\" $database_image;; esac"
   export PATH="$work/pulls:$PATH"
@@ -1608,7 +1608,7 @@ CUTS
   sed -i '/^FRONT_/d' .env
   FRONT_NGINX_ADDRESS=192.0.2.10 FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
   # As where one name holds every version's image.
-  note_image "$run" "luxswirl-install-$run-backend:$earlier"
+  leftovers image "$run" "luxswirl-install-$run-backend:$earlier"
   docker tag "ghcr.io/luxardolabs/luxswirl-backend:$earlier" "luxswirl-install-$run-backend:$earlier"
   CUT_AT="Copying it" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
   docker rmi "luxswirl-install-$run-backend:$earlier" >/dev/null 2>&1 || :
@@ -2090,7 +2090,7 @@ makes)
   proxy_network
   docker network create --label "luxswirl.project=$COMPOSE_PROJECT_NAME" "luxswirl-front-range-$run" >/dev/null
   docker network create --label "com.docker.compose.project=luxswirl-$second" "luxswirl-${second}_luxswirl-front" >/dev/null
-  for project in $(projects_of "$run"); do
+  for project in $(leftovers projects "$run"); do
     sleeper "luxswirl-made-$project" --label "com.docker.compose.project=$project" -v "luxswirl_${project}_db_data:/v" -v /unnamed
     sleeper "luxswirl-move-$project-from" -v "luxswirl_${project}_kept:/v"
   done
@@ -2099,7 +2099,7 @@ makes)
   mkdir "$work/copy"
   docker run -d --name "luxswirl-volume-$$" -v "$work/copy:/copy:ro" -v /unnamed --entrypoint sleep nginx:1.31-alpine 600 >/dev/null
   for image in "luxswirl-install-$run-backend:9999.$$" "luxswirl-install-$run-agent:9999.$$" "luxswirl-install-$run-timescaledb:latest-pg18"; do
-    note_image "$run" "$image"
+    leftovers image "$run" "$image"
     docker tag nginx:1.31-alpine "$image"
   done
   # What a script does to put things right goes on by itself, whatever ends the script.

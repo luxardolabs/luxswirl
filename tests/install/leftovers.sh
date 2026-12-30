@@ -1,22 +1,26 @@
 #!/usr/bin/env bash
-# What a run of install_test.sh makes on this machine's Docker, and how all of it goes again. Sourced
-# by install_test.sh, run.sh and leftovers_test.sh.
+# What a run of install_test.sh makes on this machine's Docker, and how all of it goes again.
+#
+#   leftovers.sh note RUN PID DIR   write down a run: its process, and the directory it works in
+#   leftovers.sh image RUN NAME     and an image, before the run makes it
+#   leftovers.sh projects RUN       the compose projects it may have
+#   leftovers.sh left RUN           what there is of it now
+#   leftovers.sh remove RUN         remove all of it; fails, and names what stays, when something does
+#   leftovers.sh keep RUN           forget it, and leave what it made
+#   leftovers.sh killed             remove what killed runs of this checkout left
 #
 # A part's containers, volumes, networks and images carry the name of its run (it<pid><part>), and are
 # removed by exact name or label alone: no prune, and nothing found by what it looks like. Each run
 # writes down in .install-test/made/<run> who it is, its directory and the images it names, and that
 # file goes once all of it has. So a file whose run has ended is of one that was killed, and the next
 # run in this checkout removes what it names.
+set -euo pipefail
 
 made_in="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.install-test/made"
 
 # When a process began, which tells it from a later one of the same number. (Its name can hold a blank.)
-began_at() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
-# Begins the record of a run: this shell's.
-note_run() { mkdir -p "$made_in"; printf 'by %s %s\nwork %s\n' "$$" "$(began_at "$$")" "$2" > "$made_in/$1"; }
-# Before it is made.
-note_image() { printf 'image %s\n' "$2" >> "$made_in/$1"; }
-noted() { sed -n "s/^$2 //p" "$made_in/$1" 2>/dev/null; }
+began_at() { { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null || :; } | cut -d' ' -f20; }
+noted() { sed -n "s/^$2 //p" "$made_in/$1" 2>/dev/null || :; }
 goes_on() {
   local pid start
   read -r pid start <<< "$(noted "$1" by)"
@@ -40,10 +44,12 @@ left_of() {
 # Programs of a run that outlive it: what puts things right after a Ctrl-C does so in a process group
 # of its own, and would start again what is being removed. They have the run's name in their environment.
 end_programs() {
-  local file pid
-  for file in $(grep -lsaz "^LUXSWIRL_INSTALL_TEST=$1\$" /proc/[0-9]*/environ); do
+  local file pid by
+  by=$(noted "$1" by); by=${by%% *}
+  # Not the run itself, which waits for this, nor this.
+  for file in $(grep -lsaz "^LUXSWIRL_INSTALL_TEST=$1\$" /proc/[0-9]*/environ || :); do
     pid=${file#/proc/}; pid=${pid%/environ}
-    [ "$pid" = "$$" ] || [ "$pid" = "$BASHPID" ] || kill -KILL "$pid" 2>/dev/null || :
+    [ "$pid" = "$$" ] || [ "$pid" = "$by" ] || kill -KILL "$pid" 2>/dev/null || :
   done
 }
 # Removes all that a run made. It fails, and names what is left, when something stays.
@@ -97,3 +103,18 @@ remove_killed() {
     remove_run "$run" || :
   done
 }
+
+run=${2:-}
+case "${1:-}" in
+  killed) remove_killed; exit 0;;
+  note|image|projects|left|remove|keep) case "$run" in it[0-9]*) ;; *) echo "leftovers: that is no run: '$run'" >&2; exit 1;; esac;;
+  *) sed -n '3,/^#$/p' "${BASH_SOURCE[0]}" | sed 's/^#//' >&2; exit 1;;
+esac
+case "$1" in
+  note) mkdir -p "$made_in"; printf 'by %s %s\nwork %s\n' "$3" "$(began_at "$3")" "$4" > "$made_in/$run";;
+  image) printf 'image %s\n' "$3" >> "$made_in/$run";;
+  projects) projects_of "$run";;
+  left) left_of "$run";;
+  remove) remove_run "$run";;
+  keep) rm -f "$made_in/$run";;
+esac

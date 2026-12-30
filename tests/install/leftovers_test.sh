@@ -13,7 +13,8 @@ fail() { echo "FAIL  $*"; tail -n 20 "$work"/*.log 2>/dev/null; exit 1; }
 git clone -q "$repo" "$work/clone"
 cp "$repo"/tests/install/* "$work/clone/tests/install/"
 cd "$work/clone"
-. tests/install/leftovers.sh
+made_in=$PWD/.install-test/made
+left_of() { tests/install/leftovers.sh left "$1"; }
 docker image inspect nginx:1.31-alpine >/dev/null 2>&1 || docker pull -q nginx:1.31-alpine >/dev/null
 name_in() { sed -n 's/^made //p' "$1"; }
 # Nothing of the part has its run's name, and no volume of its containers without a name is there.
@@ -67,12 +68,12 @@ echo "== killed: the next run removes what it left, and nothing of a run that go
 begin killed wait
 first=$(name_in "$work/killed.part.log")
 # shellcheck disable=SC2046  # a list of ids
-kill -KILL "$runs" $(pgrep -P "$runs") $(noted "$first" by | cut -d' ' -f1)
+kill -KILL "$runs" $(pgrep -P "$runs") $(sed -n 's/^by \([0-9]*\) .*/\1/p' "$made_in/$first")
 wait "$runs" 2>/dev/null || :
 made_all killed || fail "a killed run left nothing, so this shows nothing"
 begin next wait
 clean killed
-remove_killed
+tests/install/leftovers.sh killed
 made_all next || fail "what a run that goes on has made was removed"
 kill -TERM "$runs"; wait "$runs" || :
 clean next; no_image next

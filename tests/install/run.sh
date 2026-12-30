@@ -12,7 +12,6 @@
 # left goes first.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.." || exit 1
-. tests/install/leftovers.sh
 
 logs=.install-test
 at_once=$(nproc 2>/dev/null || echo 4); [ "$at_once" -le 8 ] || at_once=8
@@ -33,7 +32,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-remove_killed
+tests/install/leftovers.sh killed
 # An image of that name would lose it to the new one, and stay with none.
 for image in ${MADE:-}; do docker image rm "$image" >/dev/null 2>&1; done
 
