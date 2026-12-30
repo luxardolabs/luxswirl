@@ -90,7 +90,10 @@ async def test_a_delete_reads_none_of_the_history_it_removes(
         await delete(db, check)
 
     assert sent == []
-    of_check = [CheckResult.check_id == check.id, AlertCheckMapping.check_id == check.id]
+    of_check = [
+        CheckResult.check_id == check.id,
+        AlertCheckMapping.check_id == check.id,
+    ]
     for left in of_check:
         assert await db.scalar(select(func.count()).where(left)) == 0
     assert (await db.get(Agent, agent.id) is None) is (delete is _agent)

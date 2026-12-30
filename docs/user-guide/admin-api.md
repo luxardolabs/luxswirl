@@ -108,7 +108,7 @@ A check is addressed by its own id. Reads take any token; writes take an editor'
 | `GET`    | `/api/v1/admin/checks/{id}`         | any    | One check                                                                                                     |
 | `POST`   | `/api/v1/admin/checks`              | editor | Create a check: the check's fields plus `agent_id`; `201`                                                     |
 | `PATCH`  | `/api/v1/admin/checks/{id}`         | editor | Change the fields sent; `add_tags` and `remove_tags` change only the tags they name, `tags` replaces them all |
-| `DELETE` | `/api/v1/admin/checks/{id}`         | editor | Delete it; `204`                                                                                              |
+| `DELETE` | `/api/v1/admin/checks/{id}`         | editor | Delete it; `204`, or `409` (`CHECK_BUSY`) while something holds it or its results: send it again              |
 | `POST`   | `/api/v1/admin/checks/{id}/clone`   | editor | Copy it; the body (optional) holds fields to change and a target `agent_id`; `201`                            |
 | `POST`   | `/api/v1/admin/checks/{id}/enable`  | editor | Enable it                                                                                                     |
 | `POST`   | `/api/v1/admin/checks/{id}/disable` | editor | Disable it                                                                                                    |
