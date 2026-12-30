@@ -54,9 +54,12 @@ def test_the_agent_protocol_is_exactly_what_the_agent_calls() -> None:
     assert agent == AGENT_PROTOCOL
 
 
-def test_a_jobs_address_takes_its_two_calls_and_no_get() -> None:
+def test_a_jobs_address_takes_its_calls_and_no_get() -> None:
     ping = {r for r in _api_routes() if r[1].startswith("/api/v1/ping/")}
     assert ping == {
         ("POST", "/api/v1/ping/{token}"),
         ("POST", "/api/v1/ping/{token}/fail"),
+        ("POST", "/api/v1/ping/{token}/start"),
+        ("POST", "/api/v1/ping/{token}/log"),
+        ("POST", "/api/v1/ping/{token}/{exit_status:int}"),
     }
