@@ -448,6 +448,8 @@ FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/
 echo "DATABASE__APP_URL=postgresql+asyncpg://luxswirl_app:$(openssl rand -hex 24)@timescaledb:5432/luxswirl" >> .env.prod
 ```
 
+Keep the line from then on. Without it the server still works, but it is a superuser again, on tables that its former role could have changed: the role protects nothing until the line is back. Put the same line back, and run the `luxswirl_migrate` step and the start of the upgrade again.
+
 To change the role's password, change it in `DATABASE__APP_URL` and run `./setup.sh`. A tool of your own that reads the database as `luxswirl` goes on working.
 
 ## Troubleshooting
