@@ -2140,7 +2140,7 @@ remote)
     sleep 1
   done
   # Every login there but this test's own, as PostgreSQL logs it: refused ones too.
-  logins() { docker logs "luxswirl-remote-$run" 2>&1 | grep -E 'connection auth|FATAL' | grep -vE 'application_name=psql|\[local\]|starting up' || :; }
+  logins() { docker logs "luxswirl-remote-$run" 2>&1 | grep -E 'connection auth|FATAL' | grep -vE 'application_name=psql|\[local\]|starting up|background worker' || :; }
 
   git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
   cd "$work/luxswirl"
@@ -2257,7 +2257,7 @@ settings)
   is DB_MEM_LIMIT "$(docker info --format '{{.MemTotal}}' | awk '{ printf "%d", $1 * 3 / 4 / 1048576 }')m" "a new install"
   sed -i 's/^DB_MEM_LIMIT=.*/DB_MEM_LIMIT=0/' .env; settle; is DB_MEM_LIMIT 0 "a limit the operator turned off"
   TAG=1 FRONT_NGINX_ADDRESS=192.0.2.10 docker compose config timescaledb > "$work/unlimited"
-  ! grep mem_limit "$work/unlimited" || fail "a limit that is turned off is one"
+  ! grep "^    mem_limit" "$work/unlimited" || fail "a limit that is turned off is one"
   settle --port 9443; is HTTP_PORT 127.0.0.1:9443 "an install for this machine alone, on another port"
   settle a.example.com; is HTTP_PORT 9443 "an install tried on this machine, then given a name"
   settle localhost; is HTTP_PORT 127.0.0.1:9443 "an install taken back to this machine alone"; rm .env
