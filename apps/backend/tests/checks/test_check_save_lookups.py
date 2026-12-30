@@ -9,7 +9,6 @@ run off the event loop, so a slow nameserver stalls no other request.
 
 from __future__ import annotations
 
-import asyncio
 import socket
 import time
 from typing import Any
@@ -22,6 +21,7 @@ from app.services.core.settings_core_service import SettingsCoreService
 from app.shared import ssrf
 from app.shared.ssrf import MAX_TARGET_HOSTS, SsrfBlockedError, assert_target_allowed
 from fixtures.factories import make_agent
+from fixtures.loop_gaps import loop_gaps
 from sqlalchemy.ext.asyncio import AsyncSession
 
 UNIX_SOCKET_URLS = [
@@ -132,23 +132,11 @@ async def test_a_slow_lookup_on_save_leaves_the_event_loop_free(
     agent = make_agent()
     db.add(agent)
     await db.flush()
-    gaps: list[float] = []
-    saving = True
 
-    async def ticker() -> None:
-        last = time.monotonic()
-        while saving:
-            await asyncio.sleep(0.01)
-            now = time.monotonic()
-            gaps.append(now - last)
-            last = now
-
-    ticks = asyncio.create_task(ticker())
-    await CheckCoreService.create_check(
-        db, agent.id, _postgres("postgresql://u:p@a.example.com,b.example.com/d")
-    )
-    saving = False
-    await ticks
+    async with loop_gaps() as gaps:
+        await CheckCoreService.create_check(
+            db, agent.id, _postgres("postgresql://u:p@a.example.com,b.example.com/d")
+        )
 
     assert sum(gaps) >= 0.8  # both lookups ran while the ticker did
     assert max(gaps) < 0.2

@@ -23,6 +23,7 @@ from app.schemas.notification_provider_schema import (
 )
 from app.services.core.notification_core_service import NotificationCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from fixtures.loop_gaps import loop_gaps
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -234,21 +235,8 @@ async def test_saving_a_provider_leaves_the_event_loop_free(
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.10", 0))]
 
     monkeypatch.setattr(socket, "getaddrinfo", slow_lookup)
-    loop = asyncio.get_running_loop()
-    gaps: list[float] = []
-    saving = True
-
-    async def ticker() -> None:
-        last = loop.time()
-        while saving:
-            await asyncio.sleep(0.01)
-            gaps.append(loop.time() - last)
-            last = loop.time()
-
-    ticks = asyncio.create_task(ticker())
-    await _provider(db, "webhook", "http://slow.example.com/hook")
-    saving = False
-    await ticks
+    async with loop_gaps() as gaps:
+        await _provider(db, "webhook", "http://slow.example.com/hook")
 
     assert sum(gaps) >= 0.4
     assert max(gaps) < 0.2
