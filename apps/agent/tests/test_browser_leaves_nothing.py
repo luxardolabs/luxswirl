@@ -158,10 +158,14 @@ async def test_a_driver_that_answers_nothing_is_killed_with_its_browser(
     with caplog.at_level(logging.WARNING):
         async with _browser_driver.async_playwright() as p:
             await p.chromium.launch()
-            started = _alive()
-            assert {each.name()[:4] for each in started} == {"node", "chro"}
-            for each in started:
-                each.send_signal(signal.SIGSTOP)
+            stopped = set()
+            for each in _alive():
+                # A helper the browser starts with may end by itself as it is asked.
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    name = each.name()
+                    each.send_signal(signal.SIGSTOP)
+                    stopped.add(name[:4])
+            assert stopped == {"node", "chro"}
             began = time.monotonic()
 
     assert time.monotonic() - began < 3

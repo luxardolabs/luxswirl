@@ -60,6 +60,7 @@ Stores agent metadata, health/resource telemetry from heartbeats, per-agent conf
 | report_interval / report_batch_size / report_max_files_per_batch / report_process_interval / report_max_queue_size / report_backpressure_threshold | INT/FLOAT, NULL                       | Reporter config overrides (NULL = global default)                                                       |
 | max_concurrent_checks / watchdog_interval / watchdog_stall_threshold                                                                               | INT, NULL                             | Performance tuning overrides (NULL = global default)                                                    |
 | log_level                                                                                                                                          | VARCHAR(20), NULL                     | Per-agent log level (NULL = global default)                                                             |
+| depends_on_check_id                                                                                                                                | UUID, NULL                            | FK checks.id, ON DELETE SET NULL: the check whose outage holds this agent's offline alert               |
 | approval_status                                                                                                                                    | VARCHAR(20)                           | pending / active / paused / disabled / archived / rejected (`server_default 'pending'`)                 |
 | api_key_hash                                                                                                                                       | VARCHAR(255), NULL                    | Bcrypt hash of agent API key (NULL until approved)                                                      |
 | api_key_created_at / api_key_last_used                                                                                                             | TIMESTAMPTZ, NULL                     | API-key lifecycle timestamps                                                                            |
@@ -67,7 +68,7 @@ Stores agent metadata, health/resource telemetry from heartbeats, per-agent conf
 | status_reason / status_changed_at / status_changed_by                                                                                              | VARCHAR / TIMESTAMPTZ / VARCHAR, NULL | Status-change audit                                                                                     |
 | created_at / updated_at                                                                                                                            | TIMESTAMPTZ                           | Row timestamps (from `UUIDBaseModel`)                                                                   |
 
-**Indexes**: `idx_agents_agent_name` on `agent_name`, `idx_agents_last_seen` on `last_seen`, plus the unique `ix_agents_agent_name`.
+**Indexes**: `idx_agents_agent_name` on `agent_name`, `idx_agents_last_seen` on `last_seen`, `idx_agents_depends_on_check_id` on `depends_on_check_id`, plus the unique `ix_agents_agent_name`.
 
 ### checks
 
