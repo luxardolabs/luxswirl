@@ -27,7 +27,10 @@ def upgrade() -> None:
         DO $$
         BEGIN
             CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-        EXCEPTION WHEN OTHERS THEN
+        EXCEPTION
+        WHEN lock_not_available OR deadlock_detected THEN
+            RAISE;
+        WHEN OTHERS THEN
             RAISE WARNING 'pg_stat_statements was not created: %', SQLERRM;
         END
         $$

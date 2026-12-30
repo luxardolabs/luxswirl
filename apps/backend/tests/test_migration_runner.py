@@ -28,6 +28,9 @@ URL = make_url(WORKER_DATABASE_URL)
 # As the server's own role may be: no superuser, and the owner of its tables.
 PLAIN = f"plain_{URL.database}"
 LIMIT = 60
+# Longer than a migration waits for a lock, and shorter than its next try.
+HELD = 2.5
+TRIED_AGAIN = "gave up waiting for a lock"
 
 
 async def _admin(*statements: str) -> None:
@@ -62,13 +65,18 @@ async def small(real_commits: None) -> AsyncIterator[AsyncEngine]:
         )
 
 
-def _chain(small: AsyncEngine, tmp: Path, bodies: list[str], **swaps: str) -> Config:
-    """This repo's own env.py, its settings changed by `swaps`, over revisions r1, r2, ...
-    that each run one of `bodies`."""
+def _chain(
+    small: AsyncEngine, tmp: Path, bodies: list[str], patience: float | None = None
+) -> Config:
+    """This repo's own env.py over revisions r1, r2, ... that each run one of `bodies`.
+    With `patience`, for a run in a process of its own, a revision is tried so many
+    seconds."""
     source = ENV.read_text()
-    for name, value in swaps.items():
-        line = next(x for x in source.splitlines() if x.startswith(f"{name} = "))
-        source = source.replace(line, f"{name} = {value}")
+    if patience is not None:
+        source = (
+            "from app.db import migration_locks\n"
+            f"migration_locks.PATIENCE_SECONDS = {patience}\n{source}"
+        )
     (tmp / "versions").mkdir()
     (tmp / "env.py").write_text(source)
     for n, body in enumerate(bodies, 1):
@@ -121,11 +129,11 @@ async def _until(found: Callable[[], Awaitable[Any]]) -> Any:
 async def test_each_revision_has_its_own_time_to_be_tried(
     small: AsyncEngine, tmp_path: Path
 ) -> None:
-    """The first waits for a moment; the last, much later, does too."""
+    """The first misses its lock once; the last, much later, does too."""
     async with small.begin() as c:
         await c.execute(text("CREATE TABLE a (i int)"))
         await c.execute(text("CREATE TABLE b (i int)"))
-    config = _chain(
+    _chain(
         small,
         tmp_path,
         [
@@ -133,34 +141,33 @@ async def test_each_revision_has_its_own_time_to_be_tried(
             "SELECT pg_sleep(4)",
             "ALTER TABLE b ADD COLUMN x int",
         ],
-        _KEEP_TRYING_SECONDS="3.0",
+        patience=3.0,
     )
 
-    async def hold(table: str, seconds_past_r2: float | None) -> None:
+    async def hold(table: str) -> None:
         async with small.begin() as c:
             await c.execute(text(f"LOCK TABLE {table} IN ROW EXCLUSIVE MODE"))
-            if seconds_past_r2 is None:
-                await asyncio.sleep(1)
-                return
 
-            async def past_r2() -> bool:
-                return await _at(small) == "r2"
+            async def waited_for() -> Any:
+                return await _scalar(
+                    small,
+                    "SELECT 1 FROM pg_locks WHERE NOT granted"
+                    f" AND relation = 'small.{table}'::regclass",
+                )
 
-            await _until(past_r2)
-            await asyncio.sleep(seconds_past_r2)
+            await _until(waited_for)
+            await asyncio.sleep(HELD)
 
-    holders = [
-        asyncio.create_task(hold("a", None)),
-        asyncio.create_task(hold("b", 2.3)),
-    ]
-    await asyncio.sleep(0.3)
+    holders = [asyncio.create_task(hold(table)) for table in ("a", "b")]
     try:
-        await asyncio.to_thread(command.upgrade, config, "head")
+        code, said = await _run(tmp_path)
     finally:
         for holder in holders:
             holder.cancel()
         await asyncio.gather(*holders, return_exceptions=True)
 
+    assert code == 0, said
+    assert said.count(TRIED_AGAIN) == 2
     assert await _at(small) == "r3"
 
 
@@ -173,7 +180,7 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
         small,
         tmp_path,
         ["CREATE TABLE made (i int)", "ALTER TABLE a ADD COLUMN x int"],
-        _KEEP_TRYING_SECONDS="1.0",
+        patience=4.0,
     )
 
     async with small.begin() as c:
@@ -183,7 +190,7 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
     again, _ = await _run(tmp_path)
 
     assert code != 0
-    assert said.count("A table is in use") >= 2
+    assert said.count(TRIED_AGAIN) >= 2
     # The last a deploy shows of it.
     assert "run the same command again" in "\n".join(said.splitlines()[-3:])
     assert kept == "r1"
@@ -256,7 +263,7 @@ async def test_two_runs_at_once_take_turns(small: AsyncEngine, tmp_path: Path) -
     runs = await asyncio.gather(_run(tmp_path), _run(tmp_path))
 
     assert [code for code, _ in runs] == [0, 0], runs
-    assert sum("waiting for its end" in said for _, said in runs) == 1
+    assert sum("is running, waiting" in said for _, said in runs) == 1
     assert await _at(small) == "r3"
 
 
