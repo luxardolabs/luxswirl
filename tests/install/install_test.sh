@@ -1231,7 +1231,8 @@ PY
   docker compose stop 2>/dev/null
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log" | cut -c1-600; fail "the restore did not wait for the database's own update"; }
-  docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB is updated from $older" >/dev/null || fail "the database had nothing to update, so this shows nothing"
+  # The trigger costs that update its place as its session's first statement, so it ends in a refusal.
+  docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB could not be updated from $older" >/dev/null || fail "the database had nothing to update, so this shows nothing"
   current "after a restore onto a database that updated itself"
   echo "== and onto a new machine"
   # Its networks stay: another part of this test would be given their ranges.
