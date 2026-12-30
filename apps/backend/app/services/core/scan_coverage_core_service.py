@@ -12,8 +12,9 @@ import ipaddress
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from itertools import chain, islice
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -222,21 +223,46 @@ def _watcher(check: Check, here: Collection[UUID]) -> tuple[str, _Watcher] | Non
     )
 
 
+class ScanOf(NamedTuple):
+    """Which scan an answer is about."""
+
+    job_id: UUID
+    agent_id: UUID | None
+    completed_at: datetime | None
+
+
+def _answer(
+    stored: JobResponse,
+    role: UserRole,
+    checks: Sequence[Check],
+    here: Collection[UUID],
+    limit: int,
+) -> ScanCoverage:
+    """The answer, from what was read: a scan of 65,536 hosts takes seconds, so it is
+    worked out in a thread, and reads nothing more."""
+    job = JobCoreService.read_by(stored, role)
+    return ScanCoverageCoreService.covered(
+        ScanOf(job.id, job.agent_id, job.completed_at),
+        read_result(JobType.NETWORK_SCAN, job.result or {}),
+        checks,
+        here,
+        limit,
+    )
+
+
 class ScanCoverageCoreService:
     """Hold a scan's result against the checks there are."""
 
     @staticmethod
     def covered(
-        stored: JobResponse,
-        role: UserRole,
+        scan: ScanOf,
+        result: dict[str, Any],
         checks: Sequence[Check],
         here: Collection[UUID],
         limit: int,
     ) -> ScanCoverage:
-        """The answer, from what was read: a scan of 65,536 hosts takes seconds, so it is
-        worked out in a thread, and reads nothing more."""
-        job = JobCoreService.read_by(stored, role)
-        result = read_result(JobType.NETWORK_SCAN, job.result or {})
+        """What `result`, a scan's as its reader may see it, holds that none of `checks`
+        watches; those in `here` count."""
         hosts = NetworkScanCoreService.scan_hosts(result)
         watched = _Watched(filter(None, (_watcher(check, here) for check in checks)))
         names = HostNames(hosts)
@@ -250,9 +276,9 @@ class ScanCoverageCoreService:
             key=_Judged.order,
         )
         return ScanCoverage(
-            job_id=job.id,
-            agent_id=job.agent_id,
-            completed_at=job.completed_at,
+            job_id=scan.job_id,
+            agent_id=scan.agent_id,
+            completed_at=scan.completed_at,
             hosts_found=len(judged),
             hosts_unwatched=sum(not each.watched for each in judged),
             ports_found=sum(
@@ -298,6 +324,4 @@ class ScanCoverageCoreService:
                 )
             }
         checks = await CheckCRUD.list_run_by_agents(db)
-        return await asyncio.to_thread(
-            ScanCoverageCoreService.covered, job, role, checks, here, limit
-        )
+        return await asyncio.to_thread(_answer, job, role, checks, here, limit)

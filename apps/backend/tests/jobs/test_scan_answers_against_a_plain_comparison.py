@@ -12,30 +12,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from app.core.check_reach import one_host, reach_of
-from app.core.datetime_utils import utc_now
-from app.models.enum_model import JobStatus, JobType, UserRole
-from app.schemas.job_schema import JobResponse
 from app.services.core.parent_suggestion_core_service import (
     ParentSuggestionCoreService,
 )
-from app.services.core.scan_coverage_core_service import ScanCoverageCoreService
+from app.services.core.scan_coverage_core_service import ScanCoverageCoreService, ScanOf
 
 pytestmark = pytest.mark.unit
-
-
-def _scan(agent: UUID, hosts: list[dict[str, Any]]) -> JobResponse:
-    """A completed scan of the agent's that found `hosts`."""
-    now = utc_now()
-    return JobResponse(
-        id=uuid4(),
-        job_type=JobType.NETWORK_SCAN,
-        agent_id=agent,
-        params={},
-        status=JobStatus.COMPLETED,
-        created_at=now,
-        updated_at=now,
-        result={"discovered_hosts": hosts},
-    )
 
 
 def test_a_coverage_agrees() -> None:
@@ -85,7 +67,11 @@ def test_a_coverage_agrees() -> None:
             for ip in rng.sample(ips, rng.randint(1, 5))
         ]
         coverage = ScanCoverageCoreService.covered(
-            _scan(agent, hosts), UserRole.EDITOR, checks, here, len(hosts)
+            ScanOf(uuid4(), agent, None),
+            {"discovered_hosts": hosts},
+            checks,
+            here,
+            len(hosts),
         )
         gaps = {each.ip: each for each in coverage.hosts}
         unwatched = 0
