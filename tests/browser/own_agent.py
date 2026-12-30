@@ -1,5 +1,7 @@
 """The agent the journeys register for themselves, with its key and its checks: made, used and
-taken away again, on a stack that people use. `journeys.py` loads its fixtures as a plugin."""
+taken away again, on a stack that people use. `journeys.py` imports from this module and loads its
+fixtures as a plugin; pytest warns of a plugin that is imported already, unless its docstring says
+PYTEST_DONT_REWRITE."""
 
 from __future__ import annotations
 
