@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -26,6 +27,7 @@ from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.outages import MINUTE, admin_api
 from fixtures.web_client import web_client_as
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -170,6 +172,167 @@ async def test_every_reading_is_planned_for_its_own_period(db: AsyncSession) -> 
         await InsightCoreService.what_happened(db, UserRole.VIEWER, 72, limit=10)
     assert set(seen) == {"force_custom_plan"}
     assert await _setting(db) == "auto"
+
+
+# ── An outage older than the results that are kept ─────────────────────────────
+
+
+async def _down_for_weeks(
+    db: AsyncSession, mode: AssignmentMode, *, new: str | None = None
+) -> tuple[UUID, datetime]:
+    """A check run each two hours that passed for five days and has failed for the forty
+    since, the results of the last thirty kept; and when it first failed. One that is
+    `new`, or whose agent is, has the results of its last twenty days alone, which are
+    all there ever were."""
+    now = utc_now()
+    old = now - 100 * DAY
+    agents = [make_agent(created_at=old), make_agent(created_at=old)]
+    if new == "agent":
+        agents[0].created_at = now - 21 * DAY
+    db.add_all(agents)
+    await db.flush()
+    check = make_check(
+        agent_id=agents[0].id,
+        interval_seconds=7200,
+        assignment_mode=mode,
+        agent_selector=None
+        if mode == AssignmentMode.MANUAL
+        else {"agent_ids": [agent.agent_name for agent in agents]},
+        created_at=now - 21 * DAY if new == "check" else old,
+    )
+    db.add(check)
+    await db.flush()
+    first = now - (20 if new else 40) * DAY
+    db.add_all(
+        make_check_result(
+            check_id=check.id,
+            agent_id=agents[0].id,
+            timestamp=first + 2 * n * HOUR,
+            success=n < 0,
+        )
+        for n in range(0 if new else -60, (now - first) // (2 * HOUR))
+    )
+    await db.flush()
+    return check.id, first
+
+
+@pytest.mark.parametrize("dropped", [False, True], ids=["kept", "dropped"])
+@pytest.mark.parametrize("run_by_run", [False, True], ids=["at_once", "run_by_run"])
+@pytest.mark.parametrize("mode", list(AssignmentMode))
+async def test_a_start_whose_results_are_dropped_is_not_said_to_be_known(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: AssignmentMode,
+    run_by_run: bool,
+    dropped: bool,
+) -> None:
+    """Read run by run, as every replicate check is, and any whose last success could
+    not be read in time."""
+    _, first = await _down_for_weeks(db, mode)
+    if dropped:
+        await db.execute(text("SELECT drop_chunks('check_results', INTERVAL '30 d')"))
+    if run_by_run:
+
+        async def cut(session: AsyncSession, *_: Any, **__: Any) -> Any:
+            await session.execute(text("SET LOCAL statement_timeout = 1"))
+            await session.execute(text("SELECT pg_sleep(1)"))
+
+        monkeypatch.setattr(OutageHistoryCRUD, "last_successes", cut)
+    async with admin_api(db) as api:
+        said = await api.get("checks/outages", hours=24)
+    (outage,) = said["outages"]
+    assert (datetime.fromisoformat(outage["started_at"]) == first) is not dropped
+    assert outage["start_known"] is not dropped
+
+
+async def test_the_page_says_that_such_an_outage_began_before(db: AsyncSession) -> None:
+    await _down_for_weeks(db, AssignmentMode.REPLICATE)
+    await db.execute(text("SELECT drop_chunks('check_results', INTERVAL '30 d')"))
+    kept_lists.clear()
+    async with web_client_as(db, "viewer") as http:
+        page = await http.get("/outages")
+    kept_lists.clear()
+    row = page.text.split("<tbody>")[1]
+    assert "Before" in row
+    assert "More than" in row
+
+
+@pytest.mark.parametrize(
+    ("mode", "new"),
+    [
+        (AssignmentMode.MANUAL, "check"),
+        (AssignmentMode.REPLICATE, "check"),
+        (AssignmentMode.REPLICATE, "agent"),
+    ],
+)
+async def test_one_that_never_passed_began_with_its_first_result(
+    db: AsyncSession, mode: AssignmentMode, new: str
+) -> None:
+    """The check, or the agent that fails, was made since the oldest result kept."""
+    await _down_for_weeks(db, AssignmentMode.MANUAL)
+    check_id, first = await _down_for_weeks(db, mode, new=new)
+    async with admin_api(db) as api:
+        said = await api.get("checks/outages", hours=24)
+    (outage,) = [each for each in said["outages"] if each["check_id"] == str(check_id)]
+    assert datetime.fromisoformat(outage["started_at"]) == first
+    assert outage["start_known"]
+
+
+# ── A database that is slow throughout ────────────────────────────────────────
+
+
+class _CutOff(Exception):
+    sqlstate = "57014"
+
+
+class _SlowDatabase:
+    """Takes two seconds for each hour of results a statement reads, which one may take
+    three for, on a clock of its own."""
+
+    def __init__(self, patch: pytest.MonkeyPatch, reader: str) -> None:
+        self.spent = 0.0
+        read = getattr(OutageHistoryCRUD, reader)
+
+        async def slow(session: AsyncSession, *args: Any, **named: Any) -> Any:
+            start = named["start"] if reader == "failure_runs" else args[-1]
+            takes = 2 * (((named["until"] or utc_now()) - start) / HOUR)
+            self.spent += min(takes, 3)
+            if takes > 3:
+                raise DBAPIError("SELECT", None, _CutOff())
+            return await read(session, *args, **named)
+
+        patch.setattr(OutageHistoryCRUD, reader, slow)
+        patch.setattr(
+            outage_core_service, "time", SimpleNamespace(monotonic=lambda: self.spent)
+        )
+
+
+async def test_a_window_is_read_for_so_long_and_the_answer_says_that_it_was_cut(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    down, _ = await _fleet(db, AssignmentMode.MANUAL)
+    slow = _SlowDatabase(monkeypatch, "failure_runs")
+    happened = await InsightCoreService.what_happened(
+        db, UserRole.VIEWER, 168, limit=10
+    )
+    assert slow.spent < 60
+    assert not happened.counted_all
+    # What was read is told of.
+    assert happened.outage_count == 2
+    (outage,) = [each for each in happened.outages if each.check_id == down]
+    assert outage.began_earlier
+
+
+async def test_a_last_success_is_looked_for_no_longer_than_that(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    down, _ = await _fleet(db, AssignmentMode.MANUAL)
+    slow = _SlowDatabase(monkeypatch, "last_successes")
+    now = utc_now()
+    found = await OutageCoreService.last_up(db, [down], now - 80 * DAY, now)
+    assert slow.spent < 15
+    # Neither found nor said to have none.
+    assert found == ({}, set())
 
 
 # ── A statement that is cut off all the same ──────────────────────────────────

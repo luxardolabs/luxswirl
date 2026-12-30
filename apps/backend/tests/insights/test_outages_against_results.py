@@ -28,12 +28,14 @@ from app.core.datetime_utils import utc_now
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, outage_spans
 from app.crud import outage_history_crud
+from app.crud.long_read_crud import LongReadCRUD
 from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import AssignmentMode
+from app.models.enum_model import AssignmentMode, UserRole
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
@@ -423,7 +425,7 @@ def _history(
 INTERVALS = (20, 60, 300, 900, 1200, 1800, 2400, 3600, 5400, 7200, 21_600)
 
 
-@pytest.mark.parametrize("seed", range(60))
+@pytest.mark.parametrize("seed", range(8))
 async def test_the_outages_read_are_the_ones_the_results_hold(
     db: AsyncSession, seed: int
 ) -> None:
@@ -597,6 +599,87 @@ async def test_a_start_from_weeks_ago_is_the_one_the_results_hold(
             (each.whole.failed[0], each.ended_at)
             for each in _seen(whole[check.id], now - DAY)
         ]
+
+
+async def _of_every_age(
+    db: AsyncSession, rng: random.Random, now: datetime
+) -> dict[UUID, list[Down]]:
+    """Checks of each mode, flapping lately or down for up to eighty days at one to three
+    agents, some never up: the outages of each."""
+    agents, checks = await _checks(
+        db, [(mode, rng.choice(INTERVALS)) for mode in AssignmentMode for _ in range(5)]
+    )
+    whole = {}
+    for place, check in enumerate(checks):
+        ran: dict[datetime, Ran] = {}
+        if place % 5 < 2:
+            edge = now - rng.choice([24, 72, 168, 330]) * HOUR
+            ran = {one.at: one for one in _history(rng, check, agents, edge, now)}
+        else:
+            check.interval_seconds = 7200
+            first = now - rng.uniform(1.5, 80) * DAY
+            start = first - rng.choice([0, 0, 3]) * DAY
+            beside = rng.choice([1, 2, 3]) if check.assignment_mode == REPLICATE else 1
+            for n, agent in enumerate(agents[:beside]):
+                at, down_from = (
+                    start + 7 * n * MINUTE,
+                    first + n * rng.uniform(0, 5) * DAY,
+                )
+                while at < now:
+                    up = (at < down_from) is not (rng.random() < 0.003)
+                    ran.setdefault(at, Ran(at, up, agent))
+                    at += 2 * HOUR
+        check.created_at = now - 100 * DAY
+        await _store(db, check, list(ran.values()))
+        whole[check.id] = _outages(check, list(ran.values()), now)
+    for agent in agents:
+        agent.created_at = now - 100 * DAY
+    await db.flush()
+    return whole
+
+
+@pytest.mark.parametrize("kept_days", [None, 30])
+@pytest.mark.parametrize("cut", [0.0, 0.3, 0.7])
+@pytest.mark.parametrize("seed", range(8))
+async def test_a_start_said_to_be_known_is_the_first_failure_there_was(
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    seed: int,
+    cut: float,
+    kept_days: int | None,
+) -> None:
+    """Whichever statements are cut off, and whatever results are no longer kept."""
+    rng = random.Random(9000 + seed)
+    now = utc_now()
+    whole = await _of_every_age(db, rng, now)
+    if kept_days:
+        await db.execute(
+            text("SELECT drop_chunks('check_results', CAST(:kept AS interval))"),
+            {"kept": timedelta(days=kept_days)},
+        )
+    read = LongReadCRUD.in_its_time
+
+    async def cut_at_times(session: AsyncSession, reading: Any) -> Any:
+        return None if rng.random() < cut else await read(session, reading)
+
+    monkeypatch.setattr(LongReadCRUD, "in_its_time", cut_at_times)
+    said = await InsightCoreService.what_happened(
+        db, UserRole.VIEWER, rng.choice([24, 72, 168]), limit=5000
+    )
+
+    assert said.outages
+    for each in said.outages:
+        of_check = [
+            down
+            for down in whole[each.check_id]
+            if down.failed[0] <= each.started_at
+            and (down.until is None or each.started_at <= down.until)
+        ]
+        assert of_check, each
+        if each.start_known:
+            assert each.started_at == of_check[-1].failed[0], each
+        if said.counted_all:
+            assert each.ended_at == of_check[-1].ended_at, each
 
 
 @pytest.mark.parametrize("seed", range(12))

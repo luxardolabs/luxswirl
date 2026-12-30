@@ -114,10 +114,14 @@ def _span(
         known_since is not None and _from(run) <= known_since
     )
     agent_id = run.agent_id if replicate else None
-    if replicate and until is None:
+    dated = not began_earlier
+    if replicate:
         silent = silent_after(check.interval_seconds)
         silent += timedelta(seconds=run.behind_seconds or 0)
-        if now - run.last_failed_at > silent:
+        if known_since is not None and _from(run) <= known_since + silent:
+            # Another agent may have failed last before then, and passed only since.
+            dated = False
+        if until is None and now - run.last_failed_at > silent:
             until = next_start or run.last_failed_at
     return OutageSpan(
         check=check,
@@ -127,7 +131,7 @@ def _span(
         ended_at=run.ended_at,
         until=until,
         begun_by=agent_id,
-        dated=not began_earlier,
+        dated=dated,
         earlier=[agent_id] if began_earlier else [],
     )
 
@@ -164,9 +168,14 @@ def outage_spans(
     """Each check's outages with a failure since `since`, newest first, from the `runs`
     read since then. When those are all there were since `known_since` alone, one that
     was going on then may have begun earlier than they say."""
+
+    def cut(run: Any) -> bool:
+        return known_since is not None and _from(run) <= known_since
+
     ordered = sorted(
-        # What went on as a part of the window began is in the part before it.
-        (run for run in runs if run.started_at or _from(run) < since),
+        # What went on as a part of the window began is in the part before it, unless
+        # that is before all that was read.
+        (run for run in runs if run.started_at or _from(run) < since or cut(run)),
         key=lambda run: (_from(run), run.last_failed_at),
     )
     next_starts: dict[int, datetime] = {}
