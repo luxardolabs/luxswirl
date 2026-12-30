@@ -897,10 +897,19 @@ PY
   grep -q '"drop_after": "45 days"' <<< "$(policies)" || fail "how long results are kept did not change"
 
   echo "== a backup of it goes back, onto a server that has no such role too"
+  # What an operator set on the database itself, which goes with the one a restore replaces.
+  query -c "ALTER ROLE luxswirl_app IN DATABASE luxswirl SET work_mem = '5MB'" -c "ALTER DATABASE luxswirl SET idle_session_timeout = '7h'" \
+    -c "REVOKE CONNECT ON DATABASE luxswirl FROM PUBLIC" -c "CREATE ROLE reader" -c "GRANT CONNECT ON DATABASE luxswirl TO reader" -c "ALTER DATABASE luxswirl OWNER TO reader" </dev/null
+  as_set() {
+    local what
+    what=$(query -c "SELECT concat_ws(' ', (SELECT string_agg(setconfig::text, ' ' ORDER BY setrole) FROM pg_db_role_setting s WHERE s.setdatabase = d.oid), has_database_privilege('luxswirl_app', oid, 'CONNECT'), EXISTS (SELECT 1 FROM aclexplode(coalesce(datacl, acldefault('d', datdba))) WHERE grantee = 0 AND privilege_type = 'CONNECT'), pg_get_userbyid(datdba)) FROM pg_database d WHERE datname = 'luxswirl'" </dev/null)
+    [ "$what" = "{idle_session_timeout=7h} {work_mem=5MB} t f luxswirl" ] || fail "$1: the database has not what was set on it, or is not the superuser's: $what"
+  }
   ./backup.sh "$work/mine" >/dev/null
   new ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go back"; }
   drive survives
   restricted "after a restore"
+  as_set "after a restore"
   # As on a new machine, whose database never had the role.
   # Its networks stay: another part of this test would be given their ranges.
   docker compose rm -sf >/dev/null 2>&1
@@ -911,6 +920,8 @@ PY
   new ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go onto a new server"; }
   drive survives
   restricted "after a restore onto a new server"
+  as_set "after a restore onto a new server"
+  query -c "ALTER ROLE luxswirl_app IN DATABASE luxswirl RESET ALL" -c "ALTER DATABASE luxswirl RESET ALL" -c "GRANT CONNECT ON DATABASE luxswirl TO PUBLIC" </dev/null
 
   echo "== what somebody planted in the server's tables runs as its role, wherever it is put back"
   # A function that fails when a superuser runs it, and says so on the database's own disk.

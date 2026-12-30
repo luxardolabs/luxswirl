@@ -213,6 +213,9 @@ class DatabaseRoleCRUD:
                     its text := current_setting('luxswirl.role');
                     given oid;
                 BEGIN
+                    -- Where an operator took from everybody what a database gives them.
+                    EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I',
+                                   current_database(), its);
                     EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO %I',
                                    current_setting('luxswirl.schema'), its);
                     EXECUTE format('GRANT EXECUTE ON FUNCTION '

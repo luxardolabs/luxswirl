@@ -121,7 +121,8 @@ if [ "${1:-}" = restore ]; then
   was=$(role_in DATABASE__APP_URL "$from/env")
   role=$(role_in DATABASE__APP_URL .env); role=${role:-$was}
   server=${role:-$(role_in DATABASE__URL .env)}
-  list=$(db pg_restore -l < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
+  # With --create, which lists what was set on the database itself too: that is put back below.
+  list=$(db pg_restore -l --create < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
   # A new machine may not have the role yet. Its password and rights come with the migrations below;
   # until then it signs in from inside the database's container alone.
   [ -z "$role" ] || {
@@ -150,7 +151,9 @@ if [ "${1:-}" = restore ]; then
         if (at < 1 || substr($0, at) != " " name) continue
         if (kind == "" || (kind == "superuser" && is[name] != kind) || ((kind == "superuser") == (is[name] == "superuser") && length(name) > length(owner))) { owner = name; kind = is[name] }
       }
-      if (what ~ /^EXTENSION / || what ~ /^(SCHEMA - public|(ACL|COMMENT) - SCHEMA public) pg_database_owner$/) who = "first"
+      # Of the database itself, which is made here, for luxswirl, whoever had the old one.
+      if (what ~ /^(DATABASE|DATABASE PROPERTIES|(ACL|COMMENT|SECURITY LABEL) - DATABASE) /) who = "database"
+      else if (what ~ /^EXTENSION / || what ~ /^(SCHEMA - public|(ACL|COMMENT) - SCHEMA public) pg_database_owner$/) who = "first"
       # Nobody is said to own a comment on an extension, nor a cast, which a role can make.
       else if (what ~ / $/) who = what ~ /^COMMENT / ? "as luxswirl" : "server"
       else if (kind == "") { who = $0; sub(/.* /, "missing ", who) }
@@ -225,6 +228,13 @@ if [ "${1:-}" = restore ]; then
   sql postgres "DROP DATABASE IF EXISTS luxswirl WITH (FORCE)"
   sql postgres "ALTER DATABASE $new RENAME TO luxswirl"
   sql postgres "ALTER DATABASE luxswirl ALLOW_CONNECTIONS true"
+  # What was set on the database itself, and who may use it, which goes with the one that is dropped.
+  # One for a role that is not here is said, and is no reason to stop now. pg_restore writes the
+  # line that makes the database whatever the list says, and it is there.
+  if own=$(entries database | grep -E '^[0-9]+; [0-9]+ [0-9]+ (DATABASE PROPERTIES|ACL - DATABASE) '); then
+    db sh -c 'cat > /tmp/luxswirl-own.list' <<< "$own"
+    db pg_restore --create --no-owner -L /tmp/luxswirl-own.list -f - < "$from/database.dump" | sed '/^CREATE DATABASE /d' | db psql -X -q -U luxswirl -d postgres > /dev/null
+  fi
   agent_data -C /data -xpf - < "$from/agent.tar"
   # The files it replaces are kept: they may be newer than the backup, a private key among them.
   kept="nginx/before-restore-$(date +%Y%m%d-%H%M%S)"

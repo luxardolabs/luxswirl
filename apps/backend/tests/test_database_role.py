@@ -143,6 +143,21 @@ async def test_the_role_can_do_nothing_outside_its_tables(
     assert await _refused(statement) == "42501"
 
 
+async def test_a_database_that_not_everybody_may_use_lets_the_role_in(
+    real_commits: None,
+) -> None:
+    """An operator can take from everybody what a database gives them."""
+    database = make_url(WORKER_DATABASE_URL).database
+    await _as_owner(f'REVOKE CONNECT ON DATABASE "{database}" FROM PUBLIC')
+    try:
+        await DatabaseRoleCoreService.prepare(WORKER_DATABASE_URL, APP_URL)
+        async with one_off_session(APP_URL) as db:
+            assert await db.scalar(text("SELECT current_user")) == ROLE
+    finally:
+        await _as_owner(f'GRANT CONNECT ON DATABASE "{database}" TO PUBLIC')
+        await _drop_role()
+
+
 async def test_everything_of_luxswirls_is_the_roles(role: str) -> None:
     async with one_off_session(WORKER_DATABASE_URL) as db:
         owners = dict((await db.execute(OWNERS)).all())
