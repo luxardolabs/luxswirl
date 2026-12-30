@@ -7,6 +7,7 @@ import re
 
 import pytest
 from agents.test_agent_edit_form_blanks import HX, editor
+from app.services.views._retry_room import MOST
 from app.shared.check_retry import (
     last_attempt_began_by,
     retries_with_room,
@@ -88,7 +89,27 @@ async def test_an_edit_form_opens_with_it(
     db.add(check)
     await db.flush()
     page = (await editor.get(f"/checks/{check.id}/edit-form", headers=HX)).text
+    for field, most in MOST.items():
+        (shown,) = re.findall(rf'<input[^>]*name="{field}"[^>]*>', page)
+        assert f'max="{most}"' in shown
     assert "There is room for none of 2 retries" in page
     assert 'hx-get="/checks/retry-room"' in page
     created = (await editor.get("/checks/create-form", headers=HX)).text
     assert "There is room for 1 of 2 retries" in created
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "field", ["interval", "timeout_seconds", "retry_attempts", "retry_interval_seconds"]
+)
+@pytest.mark.parametrize("value", ["9" * 400, "9" * 5000, "-" + "9" * 400, "1e999"])
+async def test_a_number_past_what_the_form_takes_is_read_as_its_most(
+    editor: AsyncClient, field: str, value: str
+) -> None:
+    values = {
+        "interval": "60",
+        "timeout_seconds": "5",
+        "retry_attempts": "2",
+        "retry_interval_seconds": "30",
+    }
+    assert "retr" in (await _room(editor, **{**values, field: value})).lower()
