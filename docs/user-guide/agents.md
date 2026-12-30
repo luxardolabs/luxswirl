@@ -146,7 +146,7 @@ An agent on another site falls silent when the site's link does, though nothing 
 
 - **Told after all:** once the check is up again the agent has one heartbeat interval and a minute to be heard. Still silent then, it is told as offline. A check that comes back three times during the silence, and fails again each time, holds it no longer.
 - **Which checks:** any but a heartbeat, and but one that this agent alone runs, which says nothing while the agent is silent (`422`). Of a check several agents run, what this agent says is left out. A check that is disabled or stopped reporting holds nothing.
-- **Deleting the check:** the agent moves up to what the check depended on, or depends on nothing, as a dependent check does.
+- **Deleting the check:** the agent moves up to what the check depended on, or depends on nothing, as a dependent check does. It is moved before the check's results are deleted, so a delete that then fails leaves it moved.
 - **No Data alerts** need no such setting: a check whose agents are all offline is the agent's silence, and is not told.
 
 The admin API's `PATCH /api/v1/admin/agents/{id}` and the MCP tool `update_agent` take it as `depends_on_check_id`; null clears it. It is a setting of the agent, so an export of its checks does not carry it.

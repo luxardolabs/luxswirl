@@ -119,15 +119,17 @@ async def _delete_stale_agents(db: AsyncSession, cutoff: datetime) -> int | None
     moves_to = await CheckDependencyCoreService.hold_where_dependents_go(
         db, stale_checks
     )
-    stale_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
+    stale_ids = locked_ids = await AgentCRUD.lock_stale_agents(db, cutoff)
     locked = await CheckCRUD.ids_of_agents(db, stale_ids)
     kept = await _owners_of_shared_checks(db, stale_ids)
     stale_ids = [agent_id for agent_id in stale_ids if agent_id not in kept]
     # A kept agent's checks are locked too, so one is as good to move to.
-    await CheckDependencyCoreService.move_dependents_up(
-        db, await CheckCRUD.ids_of_agents(db, stale_ids), moves_to | locked
-    )
+    deleted = await CheckCRUD.ids_of_agents(db, stale_ids)
+    await CheckDependencyCoreService.move_dependents_up(db, deleted, moves_to | locked)
     await JobCRUD.fail_open_for_agents(db, stale_ids, pending_too=True)
+    await CheckDependencyCoreService.move_agents_up(
+        db, deleted, moves_to | locked, leaving=stale_ids, locked=locked_ids
+    )
     return await AgentCRUD.delete_by_ids(db, stale_ids)
 
 

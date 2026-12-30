@@ -325,18 +325,20 @@ class AgentCRUD:
 
     @staticmethod
     async def hold_parents_among(
-        db: AsyncSession, check_ids: Collection[UUID]
+        db: AsyncSession, check_ids: Collection[UUID], agent_ids: Collection[UUID]
     ) -> dict[UUID, UUID] | None:
-        """`parents_among`, each agent held in id order FOR NO KEY UPDATE. A request
-        waits at most part of its statement timeout; None when that wait ran out."""
+        """`parents_among` of these agents, each held in id order FOR NO KEY UPDATE. A
+        transaction with a statement timeout waits at most part of it; None when that
+        wait ran out."""
 
         async def take() -> dict[UUID, UUID]:
             # unbounded-reads: a delete moves every agent that depends on what it removes
             rows = await db.execute(
                 select(Agent.id, Agent.depends_on_check_id)
                 .where(
+                    Agent.id == any_(literal(list(agent_ids), ARRAY(Uuid))),
                     Agent.depends_on_check_id
-                    == any_(literal(list(check_ids), ARRAY(Uuid)))
+                    == any_(literal(list(check_ids), ARRAY(Uuid))),
                 )
                 .order_by(Agent.id)
                 .with_for_update(key_share=True)
@@ -346,7 +348,9 @@ class AgentCRUD:
         return await within_request_wait(db, take)
 
     @staticmethod
-    async def move_parents(db: AsyncSession, parents: Mapping[UUID, UUID]) -> None:
+    async def move_parents(
+        db: AsyncSession, parents: Mapping[UUID, UUID | None]
+    ) -> None:
         """Have each agent, its row held, depend on what `parents` gives it."""
         if parents:
             await db.execute(

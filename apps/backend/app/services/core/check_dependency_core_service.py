@@ -12,7 +12,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependency_chain import DependencyLinks, chain_refusal, told_moves
+from app.core.dependency_chain import chain_refusal, told_moves
 from app.core.exceptions import (
     CheckBusyException,
     ValidationException,
@@ -25,6 +25,7 @@ from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.db import conditions_of, session_held_to
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, CheckType
 from app.schemas.check_dependency_schema import DependencyInfo
@@ -280,8 +281,8 @@ class CheckDependencyCoreService:
         db: AsyncSession, deleted: Collection[UUID]
     ) -> set[UUID]:
         """Hold, FOR KEY SHARE, the checks that a delete of `deleted` moves its
-        dependents, agents included, to (`move_dependents_up`); returns them. It comes before the
-        delete holds any row: a delete holds what is above a check before the check,
+        dependents (`move_dependents_up`) and the agents that depend on one of them
+        (`move_agents_up`) to; returns them. It comes before the delete holds any row: a delete holds what is above a check before the check,
         so two that meet in one chain wait for each other in one direction.
 
         One that removes checks both above and below another's cannot keep that
@@ -306,7 +307,8 @@ class CheckDependencyCoreService:
     ) -> int:
         """Have each check that depends on one of `deleted`, whose rows are held for
         their delete, depend on the nearest check above it that stays; how many moved.
-        An agent that depends on one is moved the same way, and is not counted. One with none above it is left to the foreign key, which clears its parent.
+        One with none above it is left to the foreign key, which clears its parent. The
+        agents that depend on one are moved apart (`move_agents_up`).
 
         A chain only loses checks by it, so it is judged by nobody and needs no chain
         lock: whatever another write adds meanwhile was judged on the longer chain.
@@ -326,22 +328,11 @@ class CheckDependencyCoreService:
         # Read once every row a link of these chains is written on is held.
         up = (await CheckDependencyCRUD.links(db)).moved_up(deleted)
         parents = {child: parent for child, parent in up.items() if parent is not None}
-        # The agents' rows come after every check's, as in each write of both.
-        agents = await AgentCRUD.hold_parents_among(db, deleted)
-        if agents is None:
-            raise CheckBusyException()
-        links = await CheckDependencyCRUD.links(db) if agents else DependencyLinks({})
-        moved_agents = {
-            agent_id: parent
-            for agent_id, parent in links.agents_moved_up(agents, set(deleted)).items()
-            if parent is not None
-        }
         if not parents.keys() <= dependents.keys() or not (
-            {*parents.values(), *moved_agents.values()} <= set(held)
+            set(parents.values()) <= set(held)
         ):
             raise CheckBusyException()
         await CheckDependencyCRUD.move(db, parents)
-        await AgentCRUD.move_parents(db, moved_agents)
         if parents:
             logger.info(
                 "Moved the dependents of deleted checks up",
@@ -350,10 +341,61 @@ class CheckDependencyCoreService:
         return len(parents)
 
     @staticmethod
-    async def lock_agents_checks_for_delete(db: AsyncSession, agent_id: UUID) -> None:
+    async def move_agents_up(
+        db: AsyncSession,
+        deleted: Collection[UUID],
+        held: Collection[UUID],
+        *,
+        leaving: Collection[UUID] = (),
+        locked: Collection[UUID] = (),
+    ) -> None:
+        """Have each agent that depends on one of `deleted`, whose rows `db` holds for
+        their delete, depend on the nearest check above it that stays, or on none: the
+        last thing before the delete itself.
+
+        A delete goes through every result of its checks, which can take minutes, and an
+        agent cannot heartbeat while another transaction holds its row. So they are moved
+        in a session of its own, committed at once, and the foreign key finds none left
+        to clear: none can come to depend on a check whose row is held. When the delete
+        then fails they stay moved, each under a check that is there, and the same delete
+        sent again goes on from that. One that is to change nothing stops before this.
+
+        `held` is as `move_dependents_up` takes it. `leaving` are the agents the delete
+        removes too, left to it, and `locked` those whose rows `db` holds, moved in it.
+
+        Raises:
+            CheckBusyException: See `move_dependents_up`.
+        """
+        gone = set(deleted)
+        agents = await AgentCRUD.parents_among(db, gone)
+        moving = agents.keys() - set(leaving)
+        if not moving:
+            return
+        links = await CheckDependencyCRUD.links(db)
+
+        async def move(session: AsyncSession, agent_ids: Collection[UUID]) -> None:
+            depend = await AgentCRUD.hold_parents_among(session, gone, agent_ids)
+            if depend is None:
+                raise CheckBusyException()
+            to = links.agents_moved_up(depend, gone)
+            if not {parent for parent in to.values() if parent} <= set(held):
+                raise CheckBusyException()
+            await AgentCRUD.move_parents(session, to)
+
+        if own := moving & set(locked):
+            await move(db, own)
+        if others := moving - set(locked):
+            async with session_held_to(conditions_of(db)) as beside:
+                await move(beside, others)
+
+    @staticmethod
+    async def lock_agents_checks(
+        db: AsyncSession, agent_id: UUID
+    ) -> tuple[set[UUID], set[UUID]]:
         """Hold every check of an agent about to be deleted, and move the checks of
         other agents that depend on them up. Its checks are locked in id order, as a
         report locks them: the cascade removes them in the ORM's dependency order.
+        Returns them, and the checks held to move what depends on them to.
 
         Raises:
             CheckBusyException: See `move_dependents_up`.
@@ -362,9 +404,9 @@ class CheckDependencyCoreService:
             db, await CheckCRUD.ids_of_agents(db, [agent_id])
         )
         await CheckCRUD.lock_for_delete(db, agent_id=agent_id)
-        await CheckDependencyCoreService.move_dependents_up(
-            db, await CheckCRUD.ids_of_agents(db, [agent_id]), moves_to
-        )
+        deleted = await CheckCRUD.ids_of_agents(db, [agent_id])
+        await CheckDependencyCoreService.move_dependents_up(db, deleted, moves_to)
+        return deleted, moves_to
 
     @staticmethod
     async def counted_by_delete(
@@ -390,8 +432,8 @@ class CheckDependencyCoreService:
         actor_is_admin: bool,
     ) -> str | None:
         """What a delete of `check_ids`, or of an agent's checks, does to the checks and
-        the agents that depend on them, for its confirmation; None when none does. Synthetic checks
-        only an admin's delete removes are left out for anyone else."""
+        the agents that depend on them, for its confirmation; None when none does.
+        Synthetic checks only an admin's delete removes are left out for anyone else."""
         deleted = (
             await CheckCRUD.ids_of_agents(db, [agent_id])
             if agent_id is not None

@@ -818,7 +818,7 @@ class AgentCoreService:
             db, agent_id, actor_is_admin=actor_is_admin
         )
 
-        await CheckDependencyCoreService.lock_agents_checks_for_delete(db, agent_id)
+        held = await CheckDependencyCoreService.lock_agents_checks(db, agent_id)
         # Judged again on the held checks: one placed by selector since the
         # first read, with the placement lock not held, is answered busy.
         if not await CheckCRUD.holds_placement(
@@ -829,6 +829,7 @@ class AgentCoreService:
         # them: the delete never waits on one in a cycle.
         await AgentCRUD.lock(db, agent.id)
         await JobCoreService.fail_jobs_of_held_agent(db, agent.id, pending_too=True)
+        await CheckDependencyCoreService.move_agents_up(db, *held, leaving=[agent_id])
         await AgentCRUD.delete_agent(db, agent)
 
         logger.info(

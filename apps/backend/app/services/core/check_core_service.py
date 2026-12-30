@@ -969,6 +969,7 @@ class CheckCoreService:
         await CheckCRUD.load_agent(db, check)
         agent = check.agent
 
+        await CheckDependencyCoreService.move_agents_up(db, [check_id], moves_to)
         await CheckCRUD.delete_check(db, check)
 
         # Update agent's checks_updated_at timestamp to trigger config reload
@@ -1107,9 +1108,13 @@ class CheckCoreService:
                         for check_id in sorted(placed)
                     ]
                 # One it spares, its dependency lock held, no other delete removes.
+                held = moves_to | kept
                 moved_up = await CheckDependencyCoreService.move_dependents_up(
-                    db, check_ids, moves_to | kept
+                    db, check_ids, held
                 )
+                if not dry_run:
+                    await CheckDependencyCoreService.move_agents_up(db, check_ids, held)
+                # After the agents moved in another session, which waits for each row.
                 affected = await CheckCoreService._touch_agents_of(db, check_ids)
                 success_count = (
                     len(await CheckCRUD.get_checks_by_ids(db, check_ids))
