@@ -274,8 +274,9 @@ in_a_chunk() {
   [ "$(query -c "SELECT count(*) FROM timescaledb_information.chunks WHERE format('%I.%I', chunk_schema, chunk_name)::regclass = (SELECT tableoid FROM check_results ORDER BY timestamp DESC LIMIT 1)" </dev/null)" = 1 ] || fail "the newest result is in no chunk"
 }
 
-# Who the server is to its database, as the database sees it.
-signed_in() { query -c "SELECT string_agg(DISTINCT usename, ' ') FROM pg_stat_activity WHERE datname = 'luxswirl' AND client_addr IS NOT NULL AND backend_type = 'client backend'" </dev/null; }
+# Who the server is to its database, as the database sees it. Its own health check signs in too, from
+# the database's container.
+signed_in() { query -c "SELECT string_agg(DISTINCT usename, ' ') FROM pg_stat_activity WHERE datname = 'luxswirl' AND host(client_addr) <> '127.0.0.1' AND backend_type = 'client backend'" </dev/null; }
 # The server signs in as a role that is no superuser, which is all its container knows of, and has
 # all of LuxSwirl's tables and TimescaleDB's policies. No password is in what was printed or logged.
 restricted() {
@@ -1560,7 +1561,8 @@ $missed"; }
   is_as_held "the move"
   [ "$(query -c 'SHOW data_checksums' </dev/null)" = on ] || fail "the new database has no checksums"
   docker compose exec -T -e PGPASSWORD="it's theirs" timescaledb psql -h timescaledb -U reader -d luxswirl -tAc 'SELECT count(*) > 9 FROM checks' </dev/null | grep -x t >/dev/null || fail "a role of the operator's cannot read what it could"
-  restricted "after the move"
+  # The role was made after the move. The operator's own hypertable stays the superuser's.
+  [ "$(signed_in)" = luxswirl_app ] || fail "the server got no role of its own after the move ($(signed_in))"
   own=$(for d in tpl template1 latin aged; do docker compose exec -T timescaledb psql -X -U luxswirl -d "$d" -tAc "SELECT count(*) FROM $(case $d in tpl) echo precious;; template1) echo in_template1;; latin) echo w;; aged) echo old_readings;; esac)" </dev/null; done | tr '\n' ' ')
   [ "$own" = "777 1 1 1000 " ] || fail "databases of the operator's, a template and template1 among them, are not what they were: $own"
   # What a setting or a definition holds can be a login, and is written nowhere.

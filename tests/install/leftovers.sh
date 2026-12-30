@@ -14,7 +14,8 @@
 # writes down in .install-test/made/<run> who it is, its directory and the images it names, and that
 # file goes once all of it has. So a file whose run has ended is of one that was killed, and the next
 # run in this checkout removes what it names.
-set -euo pipefail
+# Not -e: what is not there to be removed is no reason to leave the rest.
+set -uo pipefail
 
 made_in="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.install-test/made"
 
