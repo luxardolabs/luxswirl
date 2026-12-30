@@ -417,7 +417,7 @@ A database a newer release migrated is another matter: the older server says `Da
 
 ### TimescaleDB's version
 
-The database's image (`timescale/timescaledb:latest-pg16`) brings newer versions of TimescaleDB, and a database keeps the one it was made with until it is updated. An older one goes on running on a newer image, but its policies can fail there: old results may then stay, uncompressed, until the disk is full, and the hourly and daily figures may fall behind. So the database of `compose.yml` updates itself: each time it starts, before anything can connect, it brings TimescaleDB to its image's version. A newer image arrives with `./setup.sh`, a deploy, or `docker compose pull && docker compose up -d`. An update takes seconds.
+The database's image (`timescale/timescaledb:latest-pg18`) brings newer versions of TimescaleDB, and a database keeps the one it was made with until it is updated. An older one goes on running on a newer image, but its policies can fail there: old results may then stay, uncompressed, until the disk is full, and the hourly and daily figures may fall behind. So the database of `compose.yml` updates itself: each time it starts, before anything can connect, it brings TimescaleDB to its image's version. A newer image arrives with `./setup.sh`, a deploy, or `docker compose pull && docker compose up -d`. An update takes seconds.
 
 - **`./setup.sh`** makes a backup first when the newer image has another TimescaleDB. If the update fails, nothing is changed, LuxSwirl goes on running on the older one, and setup says why.
 

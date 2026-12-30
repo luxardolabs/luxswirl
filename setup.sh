@@ -29,8 +29,8 @@ die() { printf 'setup: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
 
 # NAME's value in an env file (.env), as compose reads it: without the quotes around it, or, with
-# none, without a comment after it and the blanks at its end. The same in setup.sh, backup.sh and
-# volume.sh.
+# none, without a comment after it and the blanks at its end. The same in setup.sh, backup.sh,
+# volume.sh and database.sh.
 value() {
   [ -f "${2:-.env}" ] || return 0
   sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/\r$//' \

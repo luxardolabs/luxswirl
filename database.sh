@@ -47,11 +47,19 @@ unset ENV
 
 say() { printf '%s\n' "$@"; }
 die() { printf 'database: %s\n' "$*" >&2; exit 1; }
+# NAME's value in an env file (.env), as compose reads it: without the quotes around it, or, with
+# none, without a comment after it and the blanks at its end. The same in setup.sh, backup.sh,
+# volume.sh and database.sh.
+value() {
+  [ -f "${2:-.env}" ] || return 0
+  sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1 | sed -e 's/\r$//' \
+    -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
+    -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
+}
 # NAME from the environment or the env file, as compose has it.
 setting() {
   local file=${COMPOSE_ENV_FILES:-.env}
-  if [ -n "${!1:-}" ]; then printf '%s' "${!1}"; return; fi
-  [ ! -f "${file%%,*}" ] || sed -n "s/^$1=//p" "${file%%,*}" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+  if [ -n "${!1:-}" ]; then printf '%s' "${!1}"; else value "$1" "${file%%,*}"; fi
 }
 
 what=${1:-}
@@ -296,9 +304,11 @@ compose_old() {
   fi
   trial=$(mktemp .env.database.XXXXXX)
   {
-    printf 'services:\n  timescaledb:\n    image: "%s"\n' "$old_image"
+    # As its image starts it. compose.yml's entrypoint would bring TimescaleDB to that image's version,
+    # and a move leaves the old database as it was.
+    printf 'services:\n  timescaledb:\n    image: "%s"\n    entrypoint: ["docker-entrypoint.sh"]\n' "$old_image"
     # shellcheck disable=SC2016  # for the container's shell; compose reads $$ as $
-    printf '    healthcheck: {test: ["CMD-SHELL", "PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc \\"SELECT 1\\" > /dev/null"]}\n'
+    printf '    healthcheck: {test: ["CMD-SHELL", "PGOPTIONS=\x27-c search_path=pg_catalog,pg_temp\x27 PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -tAc \\"SELECT 1\\" > /dev/null"]}\n'
     [ "$old_at" = . ] || printf '    environment: {PGDATA: "%s"}\n' "$home/data/$old_at"
     printf '    volumes: !override\n'
     # Its other mounts stay, a configuration of the operator's own for one.
@@ -317,8 +327,8 @@ compose_old() {
 }
 # Whether the database in a container answers, with what it says in $server_says. Its health is not
 # asked: that needs the database named luxswirl, which a restore stopped halfway may have left
-# without. A server of the image's first steps answers too, and stops again: until those are over
-# their script still runs. (The first process may be an init, which has the script's name on its
+# without. A server of the image's first steps answers on the socket too, and stops again, and so does
+# the one that updates TimescaleDB (compose.yml): until those are over their script still runs. (The first process may be an init, which has the script's name on its
 # command line for good.)
 # shellcheck disable=SC2016  # for the container's shell
 answers() { server_says=; [ -n "$1" ] && server_says=$(docker exec "$1" sh -c '
@@ -355,7 +365,11 @@ start_database() {
   db=$(service timescaledb)
   if [ -n "$db" ] && [ "$(data_of "$db")" = "$serves" ] && answers "$db"; then return 0; fi
   db=$(service timescaledb -a)
-  if [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ] && [ "$(data_of "$db")" = "$serves" ] && { [ "$state" = old ] || [ "$state" = both ]; }; then
+  if [ -n "$db" ] && [ "$(data_of "$db")" = "$serves" ] && [ "$state" = current ]; then
+    # As it is: a newer image, which updates the TimescaleDB in the database, is for setup.sh to start,
+    # after a backup.
+    docker compose up -d --no-deps --no-recreate timescaledb 2> /dev/null 9>&-
+  elif [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ] && [ "$(data_of "$db")" = "$serves" ] && { [ "$state" = old ] || [ "$state" = both ]; }; then
     docker start "$db" > /dev/null
   elif [ "$serves" = "$(on_host "$old_at")" ] && [ "$old_major" != - ]; then
     [ -n "${old_image:-}" ] || find_old_image
@@ -382,9 +396,11 @@ start_both() { start_database && start_server; }
 
 # ── what a move needs, asked while LuxSwirl runs ─────────────────────────────
 # The name goes through the environment, where libpq takes it whatever it holds, and so does the
-# password, which pg_hba.conf may ask for on the socket too.
+# password, which pg_hba.conf may ask for on the socket too. This is the database's superuser, who
+# finds PostgreSQL's own functions alone here and in all that follows: the server's role may make
+# others in LuxSwirl's database, and one of those would run with every right.
 # shellcheck disable=SC2016  # for the container's shell
-ask_in() { docker exec -e "PGDATABASE=$2" "$1" sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec psql -X -q -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -tAc "$1"' sh "$3" < /dev/null; }
+ask_in() { docker exec -e "PGDATABASE=$2" -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" "$1" sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec psql -X -q -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -tAc "$1"' sh "$3" < /dev/null; }
 ask() { ask_in "$(service timescaledb)" "$1" "$2"; }
 mb() { echo "$((($1 + 1023) / 1024))"; }
 pg_directories="base global pg_commit_ts pg_dynshmem pg_logical pg_multixact pg_notify pg_replslot pg_serial pg_snapshots pg_stat pg_stat_tmp pg_subtrans pg_tblspc pg_twophase pg_wal pg_xact"
@@ -506,7 +522,7 @@ load() { cat <<'LOAD'
 set -Eeuo pipefail
 trap 'echo "this failed: $BASH_COMMAND" >&2' ERR
 # Over what a database or a role has set for itself, which would cut this off.
-export PGUSER=$1 PGOPTIONS='-c client_min_messages=warning -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0 -c search_path=public -c default_transaction_read_only=off'
+export PGUSER=$1 PGOPTIONS='-c client_min_messages=warning -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0 -c search_path=pg_catalog,pg_temp -c default_transaction_read_only=off'
 old() { PGHOST=127.0.0.1 "$@"; }
 one() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 work=/tmp/move
@@ -535,35 +551,42 @@ while IFS= read -r d <&3; do
   one -d "$by" -f "$work/database.sql" > /dev/null
   version=$(old psql -XAtd "$named" -c "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
   if [ -n "$version" ]; then
-    one -d "$named" -c "CREATE EXTENSION timescaledb VERSION '$version'"
-    one -d "$named" -c "SELECT timescaledb_pre_restore()" > /dev/null
+    one -d "$named" -c "CREATE EXTENSION timescaledb SCHEMA public VERSION '$version'"
+    one -d "$named" -c "SELECT public.timescaledb_pre_restore()" > /dev/null
   fi
   # A right on a function of pg_stat_statements names it as its version has it, and PostgreSQL 17
   # changed one. So it is made in the old version, and brought to the new one, with that right, after.
   # A view of the operator's on it keeps it in the old version, which the new server runs as well.
   counted=$(old psql -XAtd "$named" -c "SELECT extversion FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'pg_stat_statements' AND nspname = 'public'")
-  [ -z "$counted" ] || one -d "$named" -c "CREATE EXTENSION pg_stat_statements VERSION '$counted'"
-  # No -j: TimescaleDB's catalogue does not survive it.
-  quietly old pg_dump -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
+  [ -z "$counted" ] || one -d "$named" -c "CREATE EXTENSION pg_stat_statements SCHEMA public VERSION '$counted'"
+  # No -j: TimescaleDB's catalogue does not survive it. The definitions first: then a function of
+  # anybody but a superuser is made to run as its owner until all is in. A constraint or a generated
+  # column of a table calls it as the rows come, and the new server's superuser is who brings them.
+  quietly old pg_dump --section=pre-data -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
+  one -At -d "$named" -c "SELECT format('ALTER FUNCTION %s SECURITY INVOKER;', p.oid::regprocedure) FROM pg_proc p JOIN pg_roles r ON r.oid = proowner WHERE prokind IN ('f', 'w') AND NOT prosecdef AND NOT rolsuper" > "$work/invokers.sql"
+  sed 's/ SECURITY INVOKER;$/ SECURITY DEFINER;/' "$work/invokers.sql" > "$work/definers.sql"
+  one -d "$named" -f "$work/definers.sql"
+  quietly old pg_dump --section=data --section=post-data -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
   if [ -n "$counted" ]; then
     one -d "$named" -c "ALTER EXTENSION pg_stat_statements UPDATE" 2> "$work/update" || {
       grep -q 'other objects depend on it' "$work/update" || { cat "$work/update" >&2; exit 1; }
       echo "pg_stat_statements stays at version $counted in the database $d, since something of your own is made of it. To bring it up: drop that, ALTER EXTENSION pg_stat_statements UPDATE, and make it again"
     }
     old psql -XAtd "$named" -c "SELECT format('GRANT EXECUTE ON FUNCTION public.pg_stat_statements_reset TO %s;', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END)
-      FROM pg_proc, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' AND grantee <> proowner" > "$work/rights.sql"
+      FROM pg_proc, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' AND grantee <> proowner AND EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_proc'::regclass AND objid = pg_proc.oid AND deptype = 'e')" > "$work/rights.sql"
     one -d "$named" -f "$work/rights.sql"
   fi
   if [ -n "$version" ]; then
-    one -d "$named" -c "SELECT timescaledb_post_restore()" > /dev/null
+    one -d "$named" -c "SELECT public.timescaledb_post_restore()" > /dev/null
     # TimescaleDB's own jobs (telemetry, for one) are in no dump, and an operator may have changed or
     # deleted them.
-    old psql -XAtd "$named" -c "SELECT format('SELECT alter_job(%s, schedule_interval => %L, max_runtime => %L, max_retries => %s, retry_period => %L, scheduled => %L, config => %L);',
+    old psql -XAtd "$named" -c "SELECT format('SELECT public.alter_job(%s, schedule_interval => %L, max_runtime => %L, max_retries => %s, retry_period => %L, scheduled => %L, config => %L);',
       job_id, schedule_interval, max_runtime, max_retries, retry_period, scheduled, config) FROM timescaledb_information.jobs WHERE job_id < 1000" > "$work/jobs.sql"
-    old psql -XAtd "$named" -c "SELECT format('SELECT delete_job(job_id) FROM timescaledb_information.jobs WHERE job_id < 1000 AND job_id <> ALL (%L::int[]);', array_agg(job_id))
+    old psql -XAtd "$named" -c "SELECT format('SELECT public.delete_job(job_id) FROM timescaledb_information.jobs WHERE job_id < 1000 AND job_id <> ALL (%L::int[]);', array_agg(job_id))
       FROM timescaledb_information.jobs WHERE job_id < 1000" >> "$work/jobs.sql"
     one -d "$named" -f "$work/jobs.sql" > /dev/null
   fi
+  one -d "$named" -f "$work/invokers.sql"
   one -d "$named" -c ANALYZE
 done 3< "$work/databases"
 # Those the new image made, and the old server has not: a "postgres" that was dropped, for one.
@@ -579,7 +602,7 @@ LOAD
 # pg_dump writes of either side, so that the servers' versions make no difference.
 inventory() { cat <<'INVENTORY'
 set -euo pipefail
-export PGUSER=$1 PGOPTIONS='-c statement_timeout=0 -c lock_timeout=0 -c TimeZone=UTC -c DateStyle=ISO -c IntervalStyle=postgres -c bytea_output=hex -c extra_float_digits=1 -c lc_monetary=C -c default_transaction_read_only=off -c search_path=pg_catalog'
+export PGUSER=$1 PGOPTIONS='-c statement_timeout=0 -c lock_timeout=0 -c TimeZone=UTC -c DateStyle=ISO -c IntervalStyle=postgres -c bytea_output=hex -c extra_float_digits=1 -c lc_monetary=C -c default_transaction_read_only=off -c search_path=pg_catalog,pg_temp'
 work=/tmp/move
 cat > "$work/server.sql" <<'SQL'
 SELECT format(E'role %s\t%s %s', rolname, to_jsonb(a) - 'oid' - 'rolname' - 'rolpassword', md5(rolpassword)) FROM pg_authid a WHERE rolname !~ '^pg_';
@@ -624,7 +647,8 @@ SET timescaledb.enable_transparent_decompression = off;
 \endif
 -- Every table's rows, and a sum over what each holds, in whatever order they lie. What TimescaleDB
 -- keeps in tables of its own (each chunk, a compressed one's too, and each aggregate) one by one.
-SELECT format('SELECT %L || count(*) || '' '' || coalesce(sum(hashtextextended(t::text, 0)), 0) FROM ONLY %s t',
+-- Not t::text: a table's owner may have made a cast of that, which would run as the superuser.
+SELECT format('SELECT %L || count(*) || '' '' || coalesce(sum(hashtextextended(record_out(t)::text, 0)), 0) FROM ONLY %s t',
     CASE WHEN nspname = '_timescaledb_internal' THEN 'stored in ' ELSE 'rows of ' END || format(E'%I.%I\t', nspname, relname), c.oid::regclass)
   FROM (SELECT oid, relname, relnamespace, row_number() OVER (ORDER BY relname LIKE '%compressed', oid) % 4 AS part FROM pg_class WHERE relkind = 'r') c JOIN pg_namespace n ON n.oid = relnamespace
   WHERE part = :part AND nspname NOT IN ('pg_catalog', 'information_schema')
@@ -680,7 +704,7 @@ INVENTORY
 # does a file of the operator's own beside them (a certificate).
 carry() { cat <<'CARRY'
 set -euo pipefail
-export PGUSER=$1
+export PGUSER=$1 PGOPTIONS='-c search_path=pg_catalog,pg_temp'
 new=$2 at=/var/lib/postgresql
 read_files() { psql -XAt -v ON_ERROR_STOP=1 -d template1 -c "
   SELECT DISTINCT ON (name) encode(convert_to(name, 'UTF8'), 'hex') || ' ' || encode(convert_to(coalesce(setting, ''), 'UTF8'), 'hex')
@@ -927,7 +951,7 @@ case "$what" in
     fi
     # LuxSwirl's own, on the new one, has to be there and answer.
     docker compose up -d --no-deps --wait --wait-timeout 180 timescaledb 2> /dev/null 9>&- || die "the database does not start on PostgreSQL $major, so the old one stays"
-    [ "$(ask template1 'SHOW data_directory')" = "$pgdata" ] && [ -n "$(ask luxswirl 'SELECT version_num FROM alembic_version')" ] || die "the database that runs is not LuxSwirl's on PostgreSQL $major, so the old one stays"
+    [ "$(ask template1 'SHOW data_directory')" = "$pgdata" ] && [ -n "$(ask luxswirl "SELECT to_regclass('public.alembic_version')")" ] || die "the database that runs is not LuxSwirl's on PostgreSQL $major, so the old one stays"
     if [ "$word" = set-aside ]; then
       in_volume "du -sk $sets_aside" | awk '{ all += $1 } END { printf "%d MB are free again\n", all / 1024 }'
       in_volume "rm -rf $sets_aside && sync"

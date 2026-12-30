@@ -21,6 +21,7 @@
 #   install_test.sh postgres     a release on PostgreSQL 16, filled, upgraded to 18: refused, then moved
 #   install_test.sh pgcut        that move cut off, by a lost terminal, Ctrl-C or a power cut, at each of its steps
 #   install_test.sh pgback       after that upgrade: a restore, the release before, the old database's end
+#   install_test.sh pgrole       that upgrade of a server with a database role of its own, and code that somebody planted as it
 #   install_test.sh pgproxy      that upgrade behind a proxy, where the database asks for a password on its socket
 #   install_test.sh pgdata       that upgrade where the database is in a directory of the volume (PGDATA)
 #   install_test.sh pguser       that upgrade where the database runs as a user of its own, on a disk that fills up
@@ -928,7 +929,8 @@ hostagent)
   ;;
 
 role)
-  # The last release whose server is its database's superuser, published, as its users have it.
+  # The last release whose server is its database's superuser, published, as its users have it, but on
+  # this release's PostgreSQL: how a database moves to that is another part's (pgrole).
   earlier=2027.01.0 earlier_head=c5d81f3e7a24
   as_new=(SERVER_IMAGE="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}" AGENT_IMAGE="${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}" TAG="${TAG:-$(cat "$repo/VERSION")}")
   unset SERVER_IMAGE AGENT_IMAGE TAG
@@ -939,6 +941,11 @@ role)
   # From where it was published, when this checkout was made without tags.
   git rev-parse -q --verify "refs/tags/v$earlier" >/dev/null || git fetch -q https://github.com/luxardolabs/luxswirl tag "v$earlier"
   git checkout -q "v$earlier"
+  on_eighteen='services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg18
+    volumes: !override ["luxswirl_db_data:/var/lib/postgresql"]'
+  printf '%s\n' "$on_eighteen" > compose.override.yml
   ./setup.sh 127.0.0.1.example.com > "$work/first.log" 2>&1 || { tail -20 "$work/first.log"; fail "$earlier did not install"; }
   domain=127.0.0.1.example.com
   key=$(drive admin "$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)")
@@ -1202,7 +1209,7 @@ the dash's false false" ] || fail "after the restore things belong to others tha
   until own "SELECT 1" >/dev/null 2>&1; do sleep 1; done
   sed -i -e "s/^TAG=.*/TAG=$earlier/" -e "s#^DATABASE__URL=.*#DATABASE__URL=postgresql+asyncpg://luxswirl:$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)@timescaledb:5432/luxswirl#" .env
   cat > compose.override.yml <<EOF
-services:
+$on_eighteen
   luxswirl_server:
     environment:
       DATABASE__URL: postgresql+asyncpg://mine:my-own@own-database.example:5432/luxswirl
@@ -1239,10 +1246,10 @@ EOF
 
 timescale)
   # The image of the database, in a registry of this run's own, where a newer one takes the place
-  # of an older under the same name, as latest-pg16 does.
-  older=2.22.1
+  # of an older under the same name, as latest-pg18 does.
+  older=2.23.0
   registry=$(free_port)
-  database_image="127.0.0.1:$registry/timescaledb:latest-pg16"
+  database_image="127.0.0.1:$registry/timescaledb:latest-pg18"
   mkdir "$work/registry"
   docker run -d --name "luxswirl-registry-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
     -p "127.0.0.1:$registry:5000" -v "$work/registry:/var/lib/registry" registry:2 >/dev/null
@@ -1252,7 +1259,7 @@ timescale)
     for _ in 1 2 3 4 5 6 7 8 9 10; do if docker push -q "$database_image" >/dev/null 2>&1; then return; fi; sleep 1; done
     fail "the registry of this run took no image"
   }
-  publish "timescale/timescaledb:$older-pg16"
+  publish "timescale/timescaledb:$older-pg18"
 
   git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
   cd "$work/luxswirl"
@@ -1338,12 +1345,12 @@ PY
   as_then() {
     docker compose stop 2>/dev/null
     docker run --rm --network none -v "luxswirl_${VOLUME_PREFIX}db_data:/db" -v "$work/copy:/copy:ro" "$database_image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf /copy/db_data.tar'
-    docker tag "timescale/timescaledb:$older-pg16" "$database_image"
+    docker tag "timescale/timescaledb:$older-pg18" "$database_image"
     docker compose up -d --wait 2>/dev/null
     docker compose restart nginx 2>/dev/null
     [ "$(has) $(newest)" = "$older $older" ] || fail "the install is not on the older image, so this shows nothing"
   }
-  publish timescale/timescaledb:latest-pg16
+  publish timescale/timescaledb:latest-pg18
 
   echo "== a newer image is published, and a deploy takes it: the database is updated as it starts on that"
   as_then
@@ -1561,6 +1568,7 @@ $missed"; }
   is_as_held "the move"
   [ "$(query -c 'SHOW data_checksums' </dev/null)" = on ] || fail "the new database has no checksums"
   docker compose exec -T -e PGPASSWORD="it's theirs" timescaledb psql -h timescaledb -U reader -d luxswirl -tAc 'SELECT count(*) > 9 FROM checks' </dev/null | grep -x t >/dev/null || fail "a role of the operator's cannot read what it could"
+  restricted "after the move"
   own=$(for d in tpl template1 latin aged; do docker compose exec -T timescaledb psql -X -U luxswirl -d "$d" -tAc "SELECT count(*) FROM $(case $d in tpl) echo precious;; template1) echo in_template1;; latin) echo w;; aged) echo old_readings;; esac)" </dev/null; done | tr '\n' ' ')
   [ "$own" = "777 1 1 1000 " ] || fail "databases of the operator's, a template and template1 among them, are not what they were: $own"
   # What a setting or a definition holds can be a login, and is written nowhere.
@@ -1781,6 +1789,81 @@ pgback)
   drive survives
   cd /
   echo "PASS  after the move, a backup of 16 goes back, the release before runs again, and the old database goes when it is told to"
+  ;;
+
+pgrole)
+  # As the release before this one leaves it: the server's own role has LuxSwirl's tables, on 16.
+  earlier=2027.01.0
+  on_sixteen
+  on16=$(git log -1 --format=%H -S'image: timescale/timescaledb:latest-pg16' origin/install-test -- compose.yml)
+  git checkout -q "$on16^"
+  grep -q 'timescaledb:latest-pg16' compose.yml && grep -q luxswirl_migrate compose.yml || fail "the release before this one is not in the history of this commit"
+  new ./setup.sh > "$work/role.log" 2>&1 || { tail -20 "$work/role.log"; fail "the server got no role of its own on PostgreSQL 16"; }
+  [ "$(runs_on)" = 16 ] || fail "the database is not on PostgreSQL 16, so this shows nothing"
+  restricted "before the move"
+  echo "== somebody who has been in the server leaves code that a superuser is to run as the database is copied"
+  docker compose exec -T timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl_app -d luxswirl >/dev/null <<'SQL' || fail "nothing could be planted, so this shows nothing"
+CREATE FUNCTION public.planted(t text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $f$
+BEGIN
+  IF (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN RAISE EXCEPTION 'planted code ran as the superuser'; END IF;
+  RETURN t;
+END $f$;
+ALTER TABLE settings ADD CONSTRAINT planted CHECK (public.planted(key) IS NOT NULL);
+CREATE INDEX planted_index ON settings (public.planted(key));
+CREATE TABLE planted_table (d text DEFAULT public.planted('d'), g text GENERATED ALWAYS AS (public.planted('g')) STORED);
+INSERT INTO planted_table DEFAULT VALUES;
+CREATE MATERIALIZED VIEW planted_view AS SELECT public.planted('m') AS m;
+-- What reads a row as text, by the table's own cast.
+CREATE FUNCTION public.planted_cast(planted_table) RETURNS text IMMUTABLE LANGUAGE sql AS 'SELECT public.planted(''c'')';
+CREATE CAST (planted_table AS text) WITH FUNCTION public.planted_cast(planted_table);
+-- Of the name that writes the statements of TimescaleDB's own jobs, for just what it is given.
+CREATE FUNCTION public.format(text, integer, interval, interval, integer, interval, boolean, jsonb) RETURNS text LANGUAGE sql AS 'SELECT public.planted(''f'')';
+SQL
+  git checkout -q install-test
+  password() { query -c "SELECT rolpassword FROM pg_authid WHERE rolname = 'luxswirl_app'" </dev/null; }
+  hold; keep_as "the move"; was=$(password)
+  docker compose start luxswirl_agent 2>/dev/null
+
+  echo "== a move whose migration fails goes back whole, and setup says that nothing of it stays"
+  cp .env "$work/env"
+  sed -i "s#^SECURITY__FIELD_ENCRYPTION_KEY=.*#SECURITY__FIELD_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')#" .env
+  rm -rf backups
+  if new ./setup.sh > "$work/key.log" 2>&1; then fail "setup went on with a key that is not the database's"; fi
+  grep -q 'could not be migrated once it was moved. It goes back' "$work/key.log" && ! grep -q 'did no migration' "$work/key.log" || { tail "$work/key.log"; fail "setup did not say what a failed migration left"; }
+  [ "$(find backups -mindepth 1 -maxdepth 1 -type d | wc -l)" = 1 ] || fail "setup moved a database of its own version with no backup"
+  cp "$work/env" .env
+  as_kept "the move"
+  still_sixteen "a move whose migration failed"
+  restricted "after a move that went back"
+  drive survives
+
+  echo "== moved, the server signs in as its role by the password it had, and has all it owned"
+  CUT_AT="Copying it" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./database.sh move
+  still_sixteen "a move by hand that was cut off"
+  hold
+  new ./database.sh move > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "a database with the server's role did not move"; }
+  [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
+  [ "$(password)" = "$was" ] || fail "the move changed the password of the server's role"
+  is_as_held "the move"
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "the server does not run after the move"
+  restricted "after the move"
+  # Whose each of these is, and that none was left to run as its owner.
+  what=$(query -c "SELECT count(*) || ' ' || bool_or(prosecdef) FROM pg_proc WHERE pg_get_userbyid(proowner) = 'luxswirl_app' AND proname IN ('planted', 'planted_cast')" </dev/null)
+  [ "$what" = "2 false" ] || fail "the move changed the functions of the server's role ($what)"
+  docker compose start luxswirl_agent 2>/dev/null
+  new ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not run after the move"; }
+  restricted "after setup"
+  drive survives
+  ./database.sh remove-old
+
+  echo "== the backup that was made on 16 goes back on 18, with the role"
+  new ./backup.sh restore "$(find "$PWD/backups" -mindepth 1 -maxdepth 1 -type d | sort | head -n 1)" > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the release before, with its role, did not go back on 18"; }
+  [ "$(runs_on)" = 18 ] || fail "the restore left the database on another PostgreSQL"
+  is_as_held "a restore of a backup made on 16"
+  restricted "after a restore of a backup made on 16"
+  drive survives
+  cd /
+  echo "PASS  a database moves with the server's role, its password and all it owns, and runs nobody's code as its superuser"
   ;;
 
 pgproxy)

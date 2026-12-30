@@ -214,7 +214,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -v ON_ERROR_STOP=1 -qc "DO '
+          PGOPTIONS='-c search_path=pg_catalog,pg_temp' PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -v ON_ERROR_STOP=1 -qc "DO '
           DECLARE mine text := current_setting(''data_directory''); mark text := mine || ''/luxswirl-database''; named text;
           dirs text[] := ARRAY[''/var/lib/postgresql'']; below text[]; dir text; f text;
           BEGIN

@@ -201,7 +201,7 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
 # As many run at once as the machine has cores, so that none waits for the others within its limit.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role timescale postgres pgcut pgback pgproxy pgdata pguser pgvolume pgdeploy pgstates settings
+INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role timescale postgres pgcut pgback pgrole pgproxy pgdata pguser pgvolume pgdeploy pgstates settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \
