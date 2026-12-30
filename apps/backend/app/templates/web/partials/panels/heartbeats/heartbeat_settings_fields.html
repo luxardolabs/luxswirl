@@ -1,0 +1,29 @@
+{# The settings of a heartbeat, for its own form and for that of a group. `form`: what
+   settings_fields() gives, with the rest of the form it is in. #}
+{% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
+{% include 'partials/panels/heartbeats/heartbeat_schedule_fields.html' %}
+
+{% with span = form.grace %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
+
+{% include 'partials/panels/heartbeats/heartbeat_run_fields.html' %}
+
+<div>
+    <label class="label" for="heartbeat-tags">Tags</label>
+    {{ input(name='tags', id='heartbeat-tags', placeholder='backup, production', value=form.tags) }}
+    <p class="text-xs text-dark-text-muted mt-1">Separated by commas</p>
+</div>
+
+<div>
+    <label class="label" for="heartbeat-depends-on">Depends On</label>
+    {% call select(name='depends_on_check_id', id='heartbeat-depends-on', class='input') %}
+        <option value="">None (no dependency)</option>
+        {% for agent_name, parent_checks in form.eligible_parent_checks.items() %}
+        <optgroup label="Agent: {{ agent_name }}">
+            {% for p in parent_checks %}
+            <option value="{{ p.id }}" {% if form.depends_on_check_id == p.id %}selected{% endif %}>{{ p.display_name }}</option>
+            {% endfor %}
+        </optgroup>
+        {% endfor %}
+    {% endcall %}
+    <p class="text-xs text-dark-text-muted mt-1">{{ form.depends_on_help }}</p>
+</div>

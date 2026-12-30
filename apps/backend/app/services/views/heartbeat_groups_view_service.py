@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.heartbeat_words import allowed_text
 from app.models.enum_model import CheckHealthStatus, UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.heartbeat_group_schema import (
@@ -18,19 +19,24 @@ from app.schemas.heartbeat_group_schema import (
     HeartbeatGroupSummary,
     HeartbeatGroupUpdate,
 )
-from app.schemas.heartbeat_schema import DEFAULT_GRACE_SECONDS
-from app.services.core.check_dependency_core_service import (
-    CheckDependencyCoreService,
-)
-from app.services.core.heartbeat_core_service import span_text
 from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
-from app.services.views._heartbeat_spans import SPAN_UNITS, span_seconds, typed_span
+from app.services.views._heartbeat_activity import standing_text
+from app.services.views._heartbeat_schedule_form import schedule_text
+from app.services.views._heartbeat_settings_form import settings_fields, settings_sent
 
 _BADGES = {
     CheckHealthStatus.UP: ("Up", "success"),
     CheckHealthStatus.DOWN: ("Down", "danger"),
     CheckHealthStatus.UNKNOWN: ("Unknown", "neutral"),
 }
+
+
+_LATE = ("Late", "warning")
+
+_DEPENDS_ON_HELP = (
+    "What every host needs, their router or backup server for one: a call missed while it "
+    "was down is not told. The check of one host is set on that host's heartbeat."
+)
 
 
 def _count(number: int, noun: str = "heartbeat") -> str:
@@ -65,9 +71,12 @@ class HeartbeatGroupsViewService:
 
     @staticmethod
     def _expected(group: HeartbeatGroupSummary) -> str:
-        period = group.defaults.period_seconds
-        runs = f"every {span_text(period)}" if period else "at its scheduled times"
-        return f"{runs}, up to {span_text(group.defaults.grace_seconds)} late"
+        when = (
+            schedule_text(group.defaults.schedule)
+            if group.defaults.schedule
+            else f"every {allowed_text(group.defaults.period_seconds or 0)}"
+        )
+        return f"{when}, up to {allowed_text(group.defaults.grace_seconds)} late"
 
     @staticmethod
     async def build_page_context(
@@ -136,6 +145,7 @@ class HeartbeatGroupsViewService:
             "group": group,
             "notice": notice,
             "expected": HeartbeatGroupsViewService._expected(group),
+            "standing": standing_text(group.defaults),
             "is_full": group.heartbeat_count >= group.max_heartbeats,
             "calls": (
                 # A panel with a new key can lie over one with the old.
@@ -146,7 +156,7 @@ class HeartbeatGroupsViewService:
             "members": [
                 {
                     "beat": beat,
-                    "badge": _BADGES[beat.latest_status],
+                    "badge": _LATE if beat.late else _BADGES[beat.latest_status],
                     "url": request.url_for("checks.show", check_id=beat.check_id).path,
                 }
                 for beat in group.heartbeats
@@ -184,55 +194,25 @@ class HeartbeatGroupsViewService:
 
     @staticmethod
     async def _form(
-        db: AsyncSession, action: str, group: HeartbeatGroupResponse | None
+        db: AsyncSession,
+        request: Request,
+        action: str,
+        group: HeartbeatGroupResponse | None,
     ) -> dict[str, Any]:
-        defaults = (
-            group.defaults
-            if group
-            else HeartbeatGroupDefaults(
-                period_seconds=SPAN_UNITS["days"], grace_seconds=DEFAULT_GRACE_SECONDS
-            )
-        )
-        fields = (
-            (
-                "period",
-                "Runs every",
-                defaults.period_seconds,
-                "How often the job runs"
-                if defaults.period_seconds
-                else "Left blank, the group's schedule stays",
-            ),
-            (
-                "grace",
-                "May be late by",
-                defaults.grace_seconds,
-                "Longer than the time the job takes varies by",
-            ),
-        )
+        lost = "The check chosen here was deleted. "
         return {
             "is_edit": group is not None,
             "action": action,
             "name": group.name if group else "",
             "description": (group.description if group else None) or "",
             "max_heartbeats": group.max_heartbeats if group else DEFAULT_MAX_HEARTBEATS,
-            "tags": ", ".join(defaults.tags or []),
-            "parent_deleted": bool(group and group.parent_deleted),
-            "depends_on_check_id": defaults.depends_on_check_id,
-            "eligible_parent_checks": (
-                await CheckDependencyCoreService.list_eligible_parent_rows(db)
+            **await settings_fields(
+                db,
+                request,
+                group.defaults if group else None,
+                depends_on_help=(lost if group and group.parent_deleted else "")
+                + _DEPENDS_ON_HELP,
             ),
-            "units": list(SPAN_UNITS),
-            "spans": [
-                {
-                    "name": name,
-                    "label": label,
-                    "help": text,
-                    "value": typed_span(seconds)[0] if seconds else "",
-                    "unit": typed_span(seconds)[1] if seconds else "days",
-                    "required": bool(seconds),
-                }
-                for name, label, seconds, text in fields
-            ],
         }
 
     @staticmethod
@@ -244,6 +224,7 @@ class HeartbeatGroupsViewService:
             "current_user": current_user,
             "form": await HeartbeatGroupsViewService._form(
                 db,
+                request,
                 request.url_for("heartbeat_groups.create").path,
                 None,
             ),
@@ -259,36 +240,27 @@ class HeartbeatGroupsViewService:
             "current_user": current_user,
             "form": await HeartbeatGroupsViewService._form(
                 db,
+                request,
                 request.url_for("heartbeat_groups.update", group_id=group_id).path,
                 group,
             ),
         }
 
     @staticmethod
-    def _defaults(
-        form: dict[str, Any], kept: HeartbeatGroupDefaults | None
-    ) -> dict[str, Any]:
-        """The defaults the form sends, over what it does not show of those `kept`."""
-        others = kept.model_dump(exclude_none=True) if kept else {}
-        if form["period"] is not None:
-            others.pop("schedule", None)
-            others["period_seconds"] = span_seconds(form, "period")
-        return {
-            **others,
-            "grace_seconds": span_seconds(form, "grace"),
-            "depends_on_check_id": form["depends_on_check_id"],
-            "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],
-        }
-
-    @staticmethod
     def _sent(
         form: dict[str, Any], kept: HeartbeatGroupDefaults | None
     ) -> dict[str, Any]:
+        """What the form sends. What it does not show of the defaults, set over the admin
+        API, stays as it is `kept`."""
+        unseen = {"description", "enabled"}
         return {
             "name": form["name"],
             "description": form["description"] or None,
             "max_heartbeats": form["max_heartbeats"],
-            "defaults": HeartbeatGroupsViewService._defaults(form, kept),
+            "defaults": {
+                **(kept.model_dump(include=unseen) if kept else {}),
+                **settings_sent(form),
+            },
         }
 
     @staticmethod

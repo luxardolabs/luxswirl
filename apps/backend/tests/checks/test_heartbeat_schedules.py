@@ -20,7 +20,7 @@ from app.services.core import check_core_service, heartbeat_core_service
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
-from fixtures.heartbeats import DAY, HOUR, make_heartbeat, minute_pass
+from fixtures.heartbeats import DAY, HOUR, job_call, make_heartbeat, minute_pass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -83,7 +83,7 @@ async def test_a_call_off_schedule_never_moves_the_deadline(
         ("2026-12-30 12:00", "2026-12-31 03:00"),
     ):
         clock(called)
-        assert await HeartbeatCoreService.record_call(db, token, failed=False)
+        assert await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
         assert await _due(db, check_id) == _at(due)
 
 
@@ -93,7 +93,7 @@ async def test_a_job_whose_clock_is_a_moment_ahead_has_called(
     clock("2026-12-30 01:00")
     check_id, token = await _scheduled(db)
     clock("2026-12-30 01:59:58")
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     assert await _due(db, check_id) == _at("2026-12-31 03:00")
 
 
@@ -105,7 +105,7 @@ async def test_a_missed_night_says_when_the_run_was_expected(
         db, schedule=NIGHTLY | {"time_zone": "Asia/Kolkata"}
     )
     clock("2026-12-30 12:00")
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
 
     assert await minute_pass(db, _at("2026-12-30 21:29")) == []
     assert await minute_pass(db, _at("2026-12-30 21:31")) == [check_id]
@@ -135,7 +135,7 @@ async def test_a_nightly_job_is_waited_for_by_its_own_clock_through_a_change(
     check_id, token = await _scheduled(
         db, schedule=NIGHTLY | {"time_zone": "Europe/London"}
     )
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     # 02:00 in London is 25 hours after the 02:00 before it.
     assert await _due(db, check_id) == _at("2027-10-31 03:00")
 
@@ -171,7 +171,7 @@ async def test_a_change_of_schedule_is_waited_for_from_now(
     clock("2026-12-30 01:00")
     check_id, token = await _scheduled(db)
     clock("2026-12-30 02:05")
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
 
     clock("2026-12-30 10:00")
     # A new time that has passed today is tomorrow's.
@@ -232,7 +232,7 @@ async def test_a_schedule_that_has_run_out_misses_nothing_more(
         db, schedule={"type": "on_calendar", "lines": ["2026-12-31 02:00"]}
     )
     clock("2026-12-31 02:01")
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     assert await _due(db, check_id) > _at("2999-01-01")
     # Its name can still be changed, the form sending the schedule it has.
     await _patched(
@@ -254,7 +254,7 @@ async def test_a_schedule_that_can_no_longer_be_read_is_still_watched(
     beat.schedule = NIGHTLY | {"time_zone": "Gone/Away"}
     await HeartbeatCRUD.save(db, beat)
 
-    assert await HeartbeatCoreService.record_call(db, token, failed=False)
+    assert await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     assert await _due(db, check_id) == now + timedelta(seconds=DAY + HOUR)
     shown = await AdminHeartbeatCoreService.get_heartbeat(db, UserRole.EDITOR, check_id)
     assert shown.next_times == []

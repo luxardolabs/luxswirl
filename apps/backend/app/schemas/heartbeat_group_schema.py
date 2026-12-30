@@ -22,14 +22,11 @@ MOST_HEARTBEATS = 1_000
 # and the zone it is read in.
 _SCHEDULES = ("cron", "on_calendar")
 _ZONE = "time_zone"
+_WHEN = ("period_seconds", *_SCHEDULES, _ZONE)
 # What the call that makes a heartbeat may say of it, by query parameters. Nothing that
 # reaches past the heartbeat itself (a check it depends on), and not whether it is on: a
 # key that leaked would make what nobody hears of.
-SAID_BY_A_CALL = tuple(
-    field
-    for field in ("period_seconds", "grace_seconds", "max_run_seconds", "tags")
-    if field in HeartbeatCreate.model_fields
-) + ((*_SCHEDULES, _ZONE) if "schedule" in HeartbeatCreate.model_fields else ())
+SAID_BY_A_CALL = (*_WHEN, "grace_seconds", "max_run_seconds", "tags")
 
 _REQUIRED = ("name", "defaults", "max_heartbeats")
 
@@ -61,27 +58,34 @@ class HeartbeatGroupDefaults(HeartbeatCreate):
             ValueError: The name or a setting is not what a heartbeat takes.
         """
         settings: dict[str, Any] = self.model_dump(exclude_none=True)
+        settings.update(self._when(said))
         for field, value in said.items():
             if field == "tags":
                 settings[field] = [
                     tag.strip() for tag in value.split(",") if tag.strip()
                 ]
-            elif field in _SCHEDULES:
-                settings["schedule"] = {
-                    "type": field,
-                    "lines": [value],
-                    _ZONE: said.get(_ZONE, "UTC"),
-                }
-            elif field != _ZONE:
+            elif field not in _WHEN:
                 settings[field] = value
-        # How often it runs and when are one setting: what the call says takes the place
-        # of the group's, whichever of the two that is.
-        by_schedule = any(field in said for field in _SCHEDULES)
-        if by_schedule and "period_seconds" not in said:
-            settings.pop("period_seconds", None)
-        if "period_seconds" in said and not by_schedule:
-            settings.pop("schedule", None)
         return HeartbeatCreate(**{**settings, "display_name": name})
+
+    def _when(self, said: Mapping[str, str]) -> dict[str, Any]:
+        """When its job runs. How often and at which times are one setting: what the call
+        says of it takes the place of the group's, whichever of the two that is. A time
+        zone alone moves the group's own schedule to the clock of the job's machine."""
+        kinds = [kind for kind in _SCHEDULES if kind in said]
+        if len(kinds) + ("period_seconds" in said) > 1:
+            raise ValueError(f"Say one of period_seconds, {' and '.join(_SCHEDULES)}")
+        zone = said.get(_ZONE) or (self.schedule.time_zone if self.schedule else "UTC")
+        if kinds:
+            line = {"type": kinds[0], "lines": [said[kinds[0]]], _ZONE: zone}
+            return {"period_seconds": None, "schedule": line}
+        if "period_seconds" in said:
+            return {"period_seconds": said["period_seconds"], "schedule": None}
+        if self.schedule is None:
+            if _ZONE in said:
+                raise ValueError(f"A {_ZONE} needs a schedule: say cron or on_calendar")
+            return {}
+        return {"schedule": {**self.schedule.model_dump(), _ZONE: zone}}
 
 
 class HeartbeatGroupCreate(BaseModel):
@@ -141,6 +145,10 @@ class HeartbeatGroupMemberResponse(BaseModel):
     display_name: str
     enabled: bool
     latest_status: CheckHealthStatus
+    late: bool = Field(
+        False,
+        description="Whether, up so far, its call is due and still within its grace",
+    )
     last_call_at: datetime | None
     made_at: datetime = Field(..., description="When its first call made it")
     made_from: str | None = Field(

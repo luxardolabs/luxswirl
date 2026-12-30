@@ -1,6 +1,6 @@
 # Heartbeats
 
-A heartbeat watches a job that LuxSwirl cannot look at: a nightly backup, a cron job, a certificate renewal. The job calls an address of its own when it ends. When no call comes in time, the check goes down, and its alerts say so.
+A heartbeat watches a job that LuxSwirl cannot look at: a nightly backup, a cron job, a certificate renewal. The job calls an address of its own when it ends. When no call comes in time, the check goes down, and its alerts say so. A job that also says when it starts, how it ended and what it printed is [timed, judged and quoted](#runs), and [one key](#the-same-job-on-many-hosts) does for the same job on many hosts.
 
 **Access:** **Status** in the sidebar, then **New Heartbeat**. Making and changing one takes an editor.
 
@@ -8,22 +8,22 @@ ______________________________________________________________________
 
 ## Setting one up
 
-1. Choose **New Heartbeat**. Say when the job runs, and how late it may be.
+1. Choose **New Heartbeat**. Say when the job runs, best by the line that starts it, and how late it may be. The rest can stay as it is.
 1. Copy the command it shows, and add it to the end of the job.
 1. Run the job once. The check goes from unknown to up.
 
-| Field | Default | Notes |
-| --- | --- | --- |
-| **Name** | — | One of a kind among heartbeats |
-| **When the job runs** | Every so often | Or by its cron line, or by its systemd timer: [Schedules](#schedules) |
-| **Runs every** | 1 day | 1 minute to 31 days, counted from the last call |
-| **Time zone** | The server's | With a schedule: the one of the machine the job runs on |
-| **May be late by** | 1 hour | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
-| **One run may take** | No limit | 1 minute to 7 days. For a job that [says when it starts](#runs): past it the check is down |
-| **Unusual runs are failures** | Off | See [Runs](#runs) |
-| **Its text must have**, **must not have** | — | Up to 10 keywords each, one a line. See [Judge a run by its text](#judge-a-run-by-its-text) |
-| **Tags**, **Description** | — | As any check's |
-| **Depends On** | None | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down) |
+| Field                                     | Default        | Notes                                                                                                     |
+| ----------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| **Name**                                  | —              | One of a kind among heartbeats                                                                            |
+| **When the job runs**                     | Every so often | Or by its cron line, or by its systemd timer: [Schedules](#schedules)                                     |
+| **Runs every**                            | 1 day          | 1 minute to 31 days, counted from the last call                                                           |
+| **Time zone**                             | The server's   | With a schedule: the one of the machine the job runs on                                                   |
+| **May be late by**                        | 1 hour         | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
+| **One run may take**                      | No limit       | 1 minute to 7 days. For a job that [says when it starts](#runs): past it the check is down                |
+| **Unusual runs are failures**             | Off            | See [Runs](#runs)                                                                                         |
+| **Its text must have**, **must not have** | —              | Up to 10 keywords each, one a line. See [Judge a run by its text](#judge-a-run-by-its-text)               |
+| **Tags**, **Description**                 | —              | As any check's                                                                                            |
+| **Depends On**                            | None           | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down)                             |
 
 An alert that covers every check covers a heartbeat too. Put any other on it when you make the alert, in **Settings → Alerts**. A missed call is stored as a failure, so a **Status Change** alert tells of it and a **No Data** one does not. It is told at the first missed call or failed run, whatever number of failures in a row the alert waits for: the grace is what a late call is allowed. The alert's resend interval says how often an outage is told again while it lasts; a heartbeat has no resend setting of its own.
 
@@ -127,10 +127,10 @@ Invoke-RestMethod -Method Post -Uri https://luxswirl.example.com/api/v1/ping/<to
 
 ### Runs
 
-A job that calls `/start` as it begins has its runs timed. The check's panel shows how long each took, as a list and as a chart, and "Running since" while one goes on.
+A job that calls `/start` as it begins has its runs timed. The check's panel shows how long each took, as a list and as a chart, and "Running since" while one goes on: such a job is not [late](#what-it-shows), however long it takes within its grace.
 
 - **A run that hangs:** set **One run may take**, and a run past it brings the check down, once: "The job started at 02:00 and has not finished, over its limit of 2 h". Its end, when it comes, brings the check up again. The limit can be longer than the grace: a run that began in time is waited for until its limit. Without one, a run that hangs is told of when its call is missed.
-- **Alerts say which:** "The job never started: no call for 26 h, expected every 24 h", "The job started at 02:00 and has not finished" or "The job failed after 14 min".
+- **Alerts say which:** "The job never started: no call for 26 h, expected at 2027-01-05 02:00 Europe/London", "The job started at 02:00 and has not finished" or "The job failed after 14 min, with exit status 1".
 - **A run unlike the others:** one that took at least twice as long as the job's runs usually do, or at most half as long, and differs by at least 10 seconds, is marked in the panel. With **Unusual runs are failures** on, it is a failure too: a backup that ends in 3 seconds is a broken one. What is usual is the mean of its last 7 good runs, once there are 5, so a job that changed for good is usual again within about a week of runs.
 - **Runs that overlap:** give each an id, the same on its start and its end: `rid=$(uuidgen)`, then `"$address/start?rid=$rid"` and `"$address/$??rid=$rid"` (the shell reads the first `?` as part of `$?`). Without one the last start counts, and a run whose end never came is kept as "No end heard".
 - **Its run time is no response time:** a latency alert does not read it. It is in each result's `metrics.heartbeat.run_seconds` and in Prometheus.
@@ -163,7 +163,7 @@ A failure's text is also in the failed result (`response_data`) and, over the [a
 
 A backup that runs on 30 hosts needs 30 heartbeats, and no address of its own in each host's script. Make a **group**: it has one key, and each host's job calls that key with a name of its own.
 
-1. Open **Status → Heartbeat Groups → New Group**. Say what a new heartbeat starts with: how often the job runs, how late it may be, and its tags.
+1. Open **Status → Heartbeat Groups → New Group**. Say what a new heartbeat starts with: any setting of [the table above](#setting-one-up), its schedule for one.
 1. Copy the command it shows, and put the same line on every host.
 1. Each host's heartbeat is made by its job's first call, and shows in the group.
 
@@ -185,12 +185,22 @@ curl -fsS -m 10 --retry 5 -X POST "https://luxswirl.example.com/api/v1/ping/<key
 | `<key>/<name>/start`, `<key>/<name>/log`       | It began, or has something to note. Neither says it ran |
 
 - **`?create=1`** makes the heartbeat when the group has none of this name. Without it such a call is a `404`, so a job whose name must be there already leaves it out.
-- **A call can say what the new heartbeat starts with**, in place of the group's defaults: `?create=1&period_seconds=604800&grace_seconds=7200&tags=nas,weekly`. It changes nothing of one that is made already, so the line can stay as it is.
+- **A call can say what the new heartbeat starts with**, in place of the group's defaults, as in the table below. It changes nothing of one that is made already, so the line can stay as it is.
 - **A name is one of a kind among all heartbeats.** One that a heartbeat outside the group has is refused (`409`). With two groups on the same hosts, put the job in the name: `$(hostname)-backup` and `$(hostname)-updates`.
 - **`start`, `fail`, `log` and a bare number are no names** (`422`): that is what an empty `$(hostname)` or a forgotten name looks like.
 - **A renamed heartbeat is still called by the name its job uses.** The group shows both.
 - **What every host needs can be set once**: the group's **Depends On** is what each new heartbeat depends on, a router or the backup server. When that check is deleted, new heartbeats depend on none, the group's page says so, and no job's call fails for it.
 - **Changing the group's defaults** changes the next heartbeats, not those it has.
+
+| In the call                                    | Means                                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `period_seconds=604800`                        | It runs every so often                                                                          |
+| `cron=0+2+*+*+*`, `on_calendar=Mon..Fri+02:00` | It runs by this line, one of the two; `+` stands for a space                                    |
+| `time_zone=Europe/Paris`                       | The clock of that line, or, alone, of the group's own schedule: for a host in another time zone |
+| `grace_seconds=7200`, `max_run_seconds=3600`   | How late it may be, and how long one run may take                                               |
+| `tags=nas,weekly`                              | Its tags                                                                                        |
+
+`curl -G` would send a `GET`: with a line to escape, use `--url-query` (curl 7.87 on), `curl -fsS -X POST --url-query create=1 --url-query "cron=0 2 * * *" "https://luxswirl.example.com/api/v1/ping/<key>/$(hostname)"`.
 
 **A new heartbeat is told of once**, by the alerts [about LuxSwirl itself](alerting.md#alerts-about-luxswirl-itself): a mistyped hostname makes one as a real one does. Delete one that is no job of yours, or it goes down when its next call does not come. Those of one minute come in one notification.
 
@@ -211,17 +221,17 @@ A heartbeat made by a group is changed, disabled and deleted as any other. While
 ## What it shows
 
 - **Up**: the last call came in time.
-- **Late**: up, but its call is due, and still within its grace. It is drawn in amber, as a degraded check is, and changes nothing else: its uptime, its outages and its alerts go on as for a check that is up.
+- **Late**: up, but its call is due, still within its grace, and no run is going on. It is drawn in amber, as a degraded check is, and changes nothing else: its uptime, its outages and its alerts go on as for a check that is up.
 - **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or by its schedule's time and grace ("No call for 25 h, expected at 2027-01-05 02:00 Europe/London"), the job said that it failed, or a run broke a rule of its own: its time limit, a keyword, an unusual time. The next good call brings it up, and sends the recovery.
 - **Unknown**: it is disabled, or no call has come and none is late yet since it was made or enabled.
 
 A heartbeat's history, uptime, status page entries and notifications work as any check's. Response times stay empty.
 
+- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. A run that began before it went down is held to no time limit, since its end may have been lost, and is not judged unusual. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
 - **Changing the period, the grace or the time limit** never brings it down by itself: the new deadline is at least a whole grace away. A changed schedule is waited for from its next time on; a new grace with a schedule counts for the run already waited for, so one overdue by it is said within a minute.
 - **While it stays down**, one failure is stored for each period, or for each time of its schedule.
 - **A schedule whose last time has passed** (`2027-01-05 10:00`) expects no more calls, and the panel says so.
-- **No check can depend on it.** It cannot be cloned or moved to an agent, and is in no agent's export. The [admin API](admin-api.md#heartbeats) and the MCP tool `export_heartbeat` hand out its settings, to make the same one elsewhere with an address of its own. A backup of the server carries it, address included.
-- **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. A run that began before it went down is held to no time limit, since its end may have been lost, and is not judged unusual. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
+- **No check can depend on it.** It cannot be cloned or moved to an agent, and is in no agent's export. The [admin API](admin-api.md#heartbeats) and the MCP tool `export_heartbeat` hand out its settings, to make the same one elsewhere with an address of its own; the check it depends on is named by its id, which is another on another server. A backup of the server carries it, address included.
 - **Prometheus** shows it as this page does, and not at all while it is unknown, with `agent="LuxSwirl server"`. `luxswirl_heartbeat_run_seconds` is how long the last run took of a job that says when it starts.
 
 ## When the job's host is down
@@ -230,7 +240,7 @@ A host that is down runs none of its jobs, and each of them would say so. Set **
 
 - **What is held:** a missed call, when that check, or any check above it, was down at any moment from when the call was due to when it was missed. A nightly job due at 02:00 with an hour's grace is held when its host was down at 02:00 and back at 02:20: the run it slept through does not come later.
 - **What is told:** the next missed call, if the host was up all that time. So is a missed call whose host was up when it was due, however long it was down earlier in the day.
-- **`/fail` is told at once**, whatever is down: the job itself said that it failed.
+- **`/fail` is told at once**, whatever is down: the job itself said that it failed. So is a run that began and has not finished: its host let it start.
 - **While held** the heartbeat is still **Down**. The notification log has it as `suppressed` ("Suppressed: parent check '\<name>' was down when the call was due"), and an AI assistant's `explain_alerts` names the check. The job's next good call brings it up, and no recovery is sent, as nobody was told that it was down.
 - **A host that keeps going down** does not hide a job for ever: of calls missed in a row with the host back up in between, the first three are held and the fourth is told.
 - **A long job:** the call is due one period after the last one, when the job usually ends. If the host went down and came back while the job ran, before that, the missed call is told. Give such a job its [schedule](#schedules): the call is then due when the job starts.

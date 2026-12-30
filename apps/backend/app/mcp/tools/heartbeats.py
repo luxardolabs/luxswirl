@@ -50,7 +50,8 @@ _HOW_TO_CALL = (
     "`<ping_path>/start` as it begins, so its run time is known and a run that hangs "
     "is told of (`max_run_seconds`); `<ping_path>/$?`, its exit status, in place of "
     "the first two; `<ping_path>/log` for a note. `?rid=<uuid>` on a start and its "
-    "end keeps runs that overlap apart. What is sent as the body is kept. It is a credential, and a GET does nothing."
+    "end keeps runs that overlap apart. What is sent as the body is kept. The path is a "
+    "credential, and a GET does nothing."
 )
 _CHECK_ID = {
     "check_id": {
@@ -125,7 +126,8 @@ TOOLS: list[Tool] = [
         name="export_heartbeat",
         description=(
             "A heartbeat's settings as create_heartbeat takes them, here or on another "
-            "server; never its address, since each new heartbeat has its own."
+            "server; never its address, since each new heartbeat has its own. A check it "
+            "depends on is named by its id here: give another server's own, or null."
         ),
         inputSchema=_ONE,
     ),

@@ -16,13 +16,13 @@
 
 <fieldset data-heartbeat-runs="every"{% if schedule.runs != 'every' %} class="hidden" disabled{% endif %}>
     <legend class="sr-only">Every so often</legend>
-    {% with span = form.spans[0] %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
+    {% with span = form.period %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
 </fieldset>
 
 <div id="heartbeat-schedule" class="space-y-4{% if schedule.runs == 'every' %} hidden{% endif %}"
      hx-get="{{ schedule.preview_url }}"
      hx-trigger="input delay:400ms, change"
-     hx-include="#heartbeat-form input[name='runs'], #heartbeat-schedule"
+     hx-include="[data-heartbeat-settings] input[name='runs'], #heartbeat-schedule"
      hx-target="#heartbeat-next-times"
      hx-swap="innerHTML"
      hx-sync="this:replace">

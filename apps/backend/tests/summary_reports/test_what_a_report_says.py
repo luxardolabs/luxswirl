@@ -4,7 +4,7 @@ needs a person on top and the worst first."""
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -29,7 +29,7 @@ from fixtures.factories import (
     make_check,
     make_check_result,
 )
-from fixtures.heartbeats import make_heartbeat, set_calls
+from fixtures.heartbeats import make_heartbeat, set_calls, stored_result
 from fixtures.summary_reports import (
     DAY,
     HOUR,
@@ -175,10 +175,15 @@ async def test_a_job_that_never_called_and_one_waited_for(db: AsyncSession) -> N
     await make_heartbeat(db, display_name="backup")
     again, _ = await make_heartbeat(db, display_name="sync")
     await set_calls(db, again, due=DAY, called=-DAY)
+    late, _ = await make_heartbeat(db, display_name="nightly")
+    await stored_result(db, late, DAY)
+    await set_calls(db, late, due=timedelta(minutes=5), called=-DAY)
     said = await _made(db)
     assert _needs(said)["Never reported"]["backup"].startswith("No call since")
     assert "sync" not in _needs(said)["Never reported"]
     assert {each.name: each.state for each in said.checks}["sync"] == "waiting"
+    # As the dashboard has it: due, and still within its grace.
+    assert {each.name: each.state for each in said.checks}["nightly"] == "late"
 
 
 async def test_a_quiet_week_says_so(db: AsyncSession) -> None:

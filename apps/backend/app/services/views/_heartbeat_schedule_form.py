@@ -4,14 +4,13 @@ from typing import Any
 
 from app.core.display_settings import current_display_settings
 from app.core.exceptions import ValidationException, value_error_message
+from app.core.maintenance_schedule import time_zone_names
 from app.models.enum_model import HeartbeatScheduleType
 from app.schemas.heartbeat_schema import (
-    HeartbeatResponse,
     HeartbeatSchedule,
     HeartbeatScheduleResponse,
 )
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
-from app.services.views._time_zone_names import time_zone_names
 
 EVERY = "every"
 _CHOICES = (
@@ -51,9 +50,10 @@ def heartbeat_schedule_preview(form: dict[str, Any]) -> dict[str, Any]:
     return {"times": found.next_times, "refused": None}
 
 
-def schedule_fields(beat: HeartbeatResponse | None) -> dict[str, Any]:
-    """What the form draws of it: of `beat`, or of a new heartbeat."""
-    schedule = beat.schedule if beat else None
+def schedule_fields(
+    schedule: HeartbeatSchedule | HeartbeatScheduleResponse | None,
+) -> dict[str, Any]:
+    """What the form draws of it: of `schedule`, or of a job that runs every so often."""
     text = "\n".join(schedule.lines) if schedule else ""
     cron = schedule is not None and schedule.type is HeartbeatScheduleType.CRON
     typed = {
@@ -75,6 +75,6 @@ def schedule_fields(beat: HeartbeatResponse | None) -> dict[str, Any]:
     }
 
 
-def schedule_text(schedule: HeartbeatScheduleResponse) -> str:
+def schedule_text(schedule: HeartbeatSchedule | HeartbeatScheduleResponse) -> str:
     """A stored schedule on one line."""
     return f"{'; '.join(schedule.lines)} ({schedule.time_zone})"

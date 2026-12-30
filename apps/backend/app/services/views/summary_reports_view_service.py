@@ -54,6 +54,7 @@ _STATE_BADGES = {
     ReportedState.NEVER: "warning",
     ReportedState.SILENT: "warning",
     ReportedState.DEGRADED: "warning",
+    ReportedState.LATE: "warning",
     ReportedState.WAITING: "neutral",
     ReportedState.UP: "success",
     ReportedState.DISABLED: "neutral",

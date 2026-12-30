@@ -243,17 +243,20 @@ async def test_the_settings_and_the_standing_are_served(
     one = f"{BEATS}/{made['id']}"
     token = made["ping_path"].rsplit("/", 1)[1]
     await _post(client, token, "", b"OK")
-    await _post(client, token, "/start")
     await set_calls(db, UUID(made["id"]), due=timedelta(minutes=5), called=None)
 
     now = api_body(await client.get(one, headers=editor))
     assert (now["late"], now["latest_status"]) == (True, "up")
-    assert now["running_since"] is not None
+    assert now["running_since"] is None
     health = api_body(
         await client.get("/api/v1/admin/checks/fleet-health", headers=editor)
     )
     assert [beat["check_id"] for beat in health["late"]] == [made["id"]]
     assert (health["counts"]["checks_up"], health["down"]) == (1, [])
+
+    await _post(client, token, "/start")
+    now = api_body(await client.get(one, headers=editor))
+    assert (now["late"], now["running_since"] is not None) == (False, True)
 
     cleared = {"max_run_seconds": None, "must_contain": None}
     after = api_body(await client.patch(one, json=cleared, headers=editor))
@@ -319,7 +322,6 @@ async def test_the_panel_lists_them_as_the_reader_may_read_them(
     for _ in range(2):
         await _post(client, token, "/start")
         await _post(client, token, "/0", b"<b>copied</b>")
-    await _post(client, token, "/start")
     await set_calls(db, check_id, due=timedelta(minutes=5), called=None)
 
     pages = {}
@@ -329,7 +331,7 @@ async def test_the_panel_lists_them_as_the_reader_may_read_them(
             board = (await web.get("/dashboard")).text
     for page in pages.values():
         assert "Exit status 0" in page
-        assert "Running since" in page
+        assert "Running since" not in page
         assert "Late: up" in page
         assert 'data-shown="0 s"' in page
     assert "&lt;b&gt;copied&lt;/b&gt;" in pages["editor"]
@@ -337,6 +339,12 @@ async def test_the_panel_lists_them_as_the_reader_may_read_them(
     assert "copied" not in pages["viewer"]
     assert "203.0.113.9" not in pages["viewer"]
     assert "Its call is due, and still within its grace" in board
+
+    await _post(client, token, "/start")
+    async with web_client_as(db, "viewer") as web:
+        running = (await web.get(f"/check/{check_id}")).text
+    assert "Running since" in running
+    assert "Late: up" not in running
 
 
 async def test_the_form_keeps_and_clears_what_runs_are_held_to(

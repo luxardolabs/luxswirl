@@ -20,6 +20,7 @@ from app.core.exceptions import StatusPageNotFoundException
 from app.core.outage_span import OutageSpan
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.crud.check_result_crud import CheckResultCRUD
+from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.check_model import Check
@@ -152,6 +153,15 @@ class SummaryReportContentCoreService:
                 found[check.id] = _Standing(
                     check, ReportedState.DEGRADED if slow_ms else ReportedState.UP
                 )
+        jobs = [
+            check_id
+            for check_id, each in found.items()
+            if each.check.check_type == CheckType.HEARTBEAT
+        ]
+        for check_id in await HeartbeatActivityCRUD.late_of(db, jobs):
+            check, state, says = found[check_id]
+            if state == ReportedState.UP:
+                found[check_id] = _Standing(check, ReportedState.LATE, says)
         found |= await SummaryReportContentCoreService._unheard(db, unknown, time_zone)
         return found
 
@@ -350,7 +360,10 @@ class SummaryReportContentCoreService:
         if parts:
             return ", ".join(parts)
         running = total - states.get(ReportedState.DISABLED, 0)
-        up = states.get(ReportedState.UP, 0) + states.get(ReportedState.DEGRADED, 0)
+        up = sum(
+            states.get(state, 0)
+            for state in (ReportedState.UP, ReportedState.DEGRADED, ReportedState.LATE)
+        )
         if running and up == running:
             return "it is up" if up == 1 else f"all {up:,} up"
         return "nothing needs a look"

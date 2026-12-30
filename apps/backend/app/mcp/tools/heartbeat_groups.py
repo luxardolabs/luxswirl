@@ -35,8 +35,12 @@ _HOW_TO_CALL = (
     "`ping_path` is where on this server its jobs send a POST, with their name after "
     "it, so one line works on every host: `curl -fsS -X POST "
     '"https://<server><ping_path>/$(hostname)?create=1"`; `/start`, `/fail`, `/log` or '
-    "`/<exit status>` go after the name. A call may set `period_seconds`, "
-    "`grace_seconds` and `tags` of the heartbeat it makes, in the query. The path holds "
+    "`/<exit status>` go after the name. `$(hostname)` sets `$?` anew, so keep a job's "
+    'status first: `ended=$?; curl ... "<ping_path>/$(hostname)/$ended?create=1"`. The '
+    "call that makes a heartbeat may say in its query when that job runs "
+    "(`period_seconds`, or one of `cron` and `on_calendar`, with `time_zone`; a "
+    "`time_zone` alone moves the group's own schedule), `grace_seconds`, "
+    "`max_run_seconds` and `tags`; the rest is the group's. The path holds "
     "the key, a credential."
 )
 _GROUP_ID = {

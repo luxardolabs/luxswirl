@@ -34,7 +34,6 @@ from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
 from app.services.core.settings_core_service import SettingsCoreService
-from app.services.views._time_zone_names import time_zone_names
 
 # A length of time is typed in hours when it is whole in them.
 _UNITS = {"hours": 60, "minutes": 1}

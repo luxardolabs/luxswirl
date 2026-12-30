@@ -12,7 +12,8 @@ no agent runs, is as its last result says until its deadline stores the next one
 A check that is up can be degraded besides (`slow_ms`): past its own `latency_warn_ms`
 by the slowest of the latest results of the agents that run it, whichever of them the
 current result is. Down or unknown, it is not. A heartbeat that is up is late (`late`)
-while its call is due and still within its grace, and is drawn and counted as degraded.
+while its call is due and still within its grace (`is_late`), and is drawn and counted as
+degraded.
 """
 
 from datetime import datetime
@@ -49,6 +50,7 @@ from app.core.liveness import (
     DEFAULT_MISSED_INTERVALS,
     GRACE_SECONDS,
 )
+from app.crud.heartbeat_activity_crud import is_late
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -206,12 +208,7 @@ def current_result(
             null().cast(CheckResult.latency_ms.type).label("latency_ms"),
             Heartbeat.last_result_at.label("timestamp"),
             null().cast(CheckResult.latency_ms.type).label("slow_ms"),
-            and_(
-                Heartbeat.last_success.is_(True),
-                Heartbeat.due_at
-                - func.make_interval(0, 0, 0, 0, 0, 0, Heartbeat.grace_seconds)
-                < literal(at or utc_now(), DateTime(timezone=True)),
-            ).label("late"),
+            is_late(at or utc_now()).label("late"),
         )
         .where(
             Heartbeat.check_id == Check.id,

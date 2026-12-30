@@ -72,6 +72,7 @@ def test_every_panel_form_a_script_sets_up_is_in_a_template() -> None:
         "alerts-form.js",
         "check-assignment-selector.js",
         "check-form.js",
+        "heartbeat-form.js",
         "import-export.js",
         "jobs.js",
         "maintenance-form.js",

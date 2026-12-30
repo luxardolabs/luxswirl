@@ -10,12 +10,12 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
-from app.core.exceptions import value_error_message
+from app.core.exceptions import ValidationException, value_error_message
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.heartbeat_groups_view_service import HeartbeatGroupsViewService
 from app.web.deps import CurrentUserWeb, EditorUserWeb
-from app.web.heartbeat_group_form import HeartbeatGroupFields
+from app.web.heartbeat_form import HeartbeatGroupFields
 from app.web.hx_responses import hx_empty_with_toast
 from app.web.render import error_partial
 from app.web.templates import templates
@@ -73,11 +73,11 @@ async def create_heartbeat_group(
         context = await HeartbeatGroupsViewService.create(
             db, request, current_user, fields.as_dict()
         )
-    except ValueError as e:
+    except (ValueError, ValidationException) as e:
         return error_partial(
             request,
             current_user,
-            value_error_message(e),
+            e.message if isinstance(e, ValidationException) else value_error_message(e),
             status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     return templates.TemplateResponse(request, _PANEL, context)
@@ -134,11 +134,11 @@ async def update_heartbeat_group(
     """Save the form."""
     try:
         await HeartbeatGroupsViewService.update(db, group_id, fields.as_dict())
-    except ValueError as e:
+    except (ValueError, ValidationException) as e:
         return error_partial(
             request,
             current_user,
-            value_error_message(e),
+            e.message if isinstance(e, ValidationException) else value_error_message(e),
             status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     return hx_empty_with_toast("Group saved", extra_events=_DONE)

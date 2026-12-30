@@ -563,6 +563,7 @@ class ReportedState(StrEnum):
     NEVER = "never_reported"
     SILENT = "silent"
     DEGRADED = "degraded"
+    LATE = "late"
     WAITING = "waiting"
     UP = "up"
     DISABLED = "disabled"

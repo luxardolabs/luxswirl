@@ -54,6 +54,7 @@ from app.schemas.heartbeat_group_schema import (
 )
 from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.schemas.pagination_schema import build_pagination
+from app.services.core._heartbeat_due import require_when
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.shared.credential_mask import mask_credentials
 from app.shared.logger import get_logger
@@ -172,6 +173,7 @@ class HeartbeatGroupCoreService:
                         display_name=row.display_name,
                         enabled=row.enabled,
                         latest_status=_stands(row),
+                        late=row.late and row.enabled,
                         last_call_at=row.last_call_at,
                         made_at=row.member.made_at,
                         made_from=(
@@ -200,8 +202,10 @@ class HeartbeatGroupCoreService:
         """The defaults as a row holds them.
 
         Raises:
-            ValidationException: No heartbeat can depend on the check they name.
+            ValidationException: They could be no heartbeat's: of when it runs
+                (`require_when`), or of the check it depends on.
         """
+        require_when(defaults, utc_now())
         parent = defaults.depends_on_check_id
         if parent and not await HeartbeatGroupCRUD.parents_there(db, [parent]):
             raise ValidationException(
@@ -387,6 +391,9 @@ class HeartbeatGroupCoreService:
             )
         try:
             data = HeartbeatGroupDefaults.stored(group.defaults).named(name, said)
+            require_when(data, utc_now())
+        except ValidationException as e:
+            raise ValidationException(f"No heartbeat was made: {e.message}") from None
         except ValueError as e:
             raise ValidationException(
                 f"No heartbeat was made: {value_error_message(e)}"

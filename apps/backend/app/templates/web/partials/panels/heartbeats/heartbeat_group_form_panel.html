@@ -1,10 +1,10 @@
 {% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
-{% from 'macros/form_fields.html' import input, select, textarea %}
+{% from 'macros/form_fields.html' import input, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Edit Group' if form.is_edit else 'New Heartbeat Group', subtitle='One key for the jobs of many machines, each called by its name') }}
-    <form hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
+    <form data-heartbeat-settings="group" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
     {% call panel_content() %}
     <div class="space-y-6">
         <div>
@@ -23,46 +23,12 @@
             <p id="group-max-help" class="text-xs text-dark-text-muted mt-1">Whoever has the key can fill the group: a little more than the machines there are, up to 1,000</p>
         </div>
 
-        <fieldset class="card p-4 space-y-4">
+        <fieldset class="card p-4 space-y-6">
             <legend class="text-sm font-medium text-dark-text-primary px-1">What a new heartbeat starts with</legend>
             {% if form.is_edit %}
             <p class="text-xs text-dark-text-muted">The heartbeats the group has already stay as they are.</p>
             {% endif %}
-            <div class="grid grid-cols-2 gap-4">
-                {% for span in form.spans %}
-                <div>
-                    <label class="label" for="group-{{ span.name }}">{{ span.label }}</label>
-                    <div class="flex gap-2">
-                        {{ input(name=span.name, id='group-' ~ span.name, type='number', min=1, required=span.required, value=span.value, class='input flex-1') }}
-                        {% call select(name=span.name ~ '_unit', id='group-' ~ span.name ~ '-unit', class='input w-28', attrs={'aria-label': span.label ~ ' unit'}) %}
-                            {% for unit in form.units %}
-                            <option value="{{ unit }}" {% if unit == span.unit %}selected{% endif %}>{{ unit }}</option>
-                            {% endfor %}
-                        {% endcall %}
-                    </div>
-                    <p class="text-xs text-dark-text-muted mt-1">{{ span.help }}</p>
-                </div>
-                {% endfor %}
-            </div>
-            <div>
-                <label class="label" for="group-tags">Tags</label>
-                {{ input(name='tags', id='group-tags', placeholder='backup, production', value=form.tags) }}
-                <p class="text-xs text-dark-text-muted mt-1">Separated by commas</p>
-            </div>
-            <div>
-                <label class="label" for="group-depends-on">Depends On</label>
-                {% call select(name='depends_on_check_id', id='group-depends-on', class='input') %}
-                    <option value="">None (no dependency)</option>
-                    {% for agent_name, parent_checks in form.eligible_parent_checks.items() %}
-                    <optgroup label="Agent: {{ agent_name }}">
-                        {% for p in parent_checks %}
-                        <option value="{{ p.id }}" {% if form.depends_on_check_id == p.id %}selected{% endif %}>{{ p.display_name }}</option>
-                        {% endfor %}
-                    </optgroup>
-                    {% endfor %}
-                {% endcall %}
-                <p class="text-xs text-dark-text-muted mt-1">{% if form.parent_deleted %}The check chosen here was deleted. {% endif %}What every host needs, their router or backup server for one: a call missed while it was down is not told. The check of one host is set on that host's heartbeat.</p>
-            </div>
+            {% include 'partials/panels/heartbeats/heartbeat_settings_fields.html' %}
         </fieldset>
         {% if not form.is_edit %}
         <p class="text-xs text-dark-text-muted">An alert that covers every check covers each new heartbeat too. An alert about LuxSwirl itself says once that one was made.</p>

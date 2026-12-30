@@ -8,8 +8,7 @@ from collections.abc import AsyncIterator, Iterator
 from uuid import UUID
 
 import pytest
-from app.api import deps
-from app.api.v1.routers import ping_router
+from app.api import _job_call, deps
 from app.core import rate_limit
 from app.core.datetime_utils import utc_now
 from app.core.job_output import (
@@ -303,7 +302,7 @@ async def test_reading_ends(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_a_job_that_never_finishes_saying_why_still_failed(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(ping_router, "READ_SECONDS", 0.2)
+    monkeypatch.setattr(_job_call, "READ_SECONDS", 0.2)
     check_id, token = await make_heartbeat(db)
 
     async def stalls() -> AsyncIterator[bytes]:

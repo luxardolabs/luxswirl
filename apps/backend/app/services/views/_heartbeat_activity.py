@@ -4,13 +4,13 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.heartbeat_words import run_time_text, span_text
+from app.core.heartbeat_words import allowed_text, run_time_text
 from app.models.enum_model import HeartbeatCallKind, HeartbeatRunState, UserRole
 from app.schemas.heartbeat_activity_schema import (
     HeartbeatCallDetail,
     HeartbeatRunResponse,
 )
-from app.schemas.heartbeat_schema import HeartbeatResponse
+from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatResponse
 from app.services.core.heartbeat_activity_core_service import (
     HeartbeatActivityCoreService,
 )
@@ -65,6 +65,20 @@ def _run_row(run: HeartbeatRunResponse) -> dict[str, Any]:
     }
 
 
+def standing_text(beat: HeartbeatResponse | HeartbeatCreate) -> str:
+    """What its runs and calls are held to, in a few sentences; empty for nothing."""
+    standing = []
+    if beat.max_run_seconds is not None:
+        standing.append(f"One run may take {allowed_text(beat.max_run_seconds)}.")
+    if beat.must_contain:
+        standing.append(f"Its text must have: {', '.join(beat.must_contain)}.")
+    if beat.must_not_contain:
+        standing.append(f"Its text must not have: {', '.join(beat.must_not_contain)}.")
+    if beat.tell_unusual_runs:
+        standing.append("A run unlike the others is a failure.")
+    return " ".join(standing)
+
+
 async def heartbeat_activity(
     db: AsyncSession, role: UserRole, beat: HeartbeatResponse
 ) -> dict[str, Any]:
@@ -75,17 +89,10 @@ async def heartbeat_activity(
             db, beat.id, page=1, per_page=_RUNS_DRAWN
         )
     ).items
-    standing = []
-    if beat.max_run_seconds is not None:
-        standing.append(f"One run may take {span_text(beat.max_run_seconds)}.")
-    if beat.must_contain:
-        standing.append(f"Its text must have: {', '.join(beat.must_contain)}.")
-    if beat.must_not_contain:
-        standing.append(f"Its text must not have: {', '.join(beat.must_not_contain)}.")
     return {
         "late": beat.late,
         "running_since": beat.running_since,
-        "standing": " ".join(standing),
+        "standing": standing_text(beat),
         "run_chart": line_chart(
             [
                 ChartPoint(

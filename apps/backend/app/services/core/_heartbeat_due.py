@@ -12,11 +12,12 @@ from app.crud.heartbeat_crud import DEFAULT_PERIOD_SECONDS, HeartbeatCRUD
 from app.models.check_model import Check
 from app.models.enum_model import HeartbeatScheduleType
 from app.models.heartbeat_model import Heartbeat
-from app.schemas.heartbeat_schema import HeartbeatSchedule
+from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatSchedule
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.heartbeat")
 
+ONE_OF_THEM = "Give period_seconds or schedule, one of the two"
 # When the next call of a schedule with no time left is due: at no time that comes.
 NEVER_DUE = datetime(9000, 1, 1, tzinfo=UTC)
 # How early a call may be and still be the one for its time: a job's clock a moment
@@ -37,6 +38,20 @@ def require_schedule(schedule: HeartbeatSchedule, now: datetime) -> JobSchedule:
     except ValueError as e:
         raise ValidationException(str(e)) from None
     return times
+
+
+def require_when(data: HeartbeatCreate, now: datetime) -> None:
+    """Hold what a new heartbeat, or one a group is to make, says of when its job runs to
+    one of the two there are.
+
+    Raises:
+        ValidationException: It has no period or schedule, or both, or its schedule is
+            refused (`require_schedule`).
+    """
+    if (data.period_seconds is None) == (data.schedule is None):
+        raise ValidationException(ONE_OF_THEM)
+    if data.schedule is not None:
+        require_schedule(data.schedule, now)
 
 
 def runs_every(check: Check) -> int:

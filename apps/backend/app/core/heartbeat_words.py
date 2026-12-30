@@ -22,6 +22,13 @@ def span_text(seconds: float) -> str:
     return f"{hours} h" if hours < 72 else f"{hours // 24} days"
 
 
+def allowed_text(seconds: int) -> str:
+    """A length of time that somebody set, with nothing of it left out: `90 min` is no
+    hour."""
+    hours, minutes = divmod(seconds // 60, 60)
+    return f"{hours} h {minutes} min" if hours and minutes else span_text(seconds)
+
+
 def run_time_text(seconds: float) -> str:
     """How long a run took: `3 s`, `14 min`, `2 h 22 min`."""
     whole = max(0, round(seconds))
@@ -93,7 +100,11 @@ def unusual_text(run_seconds: float, usual_seconds: float) -> str:
 def unfinished_text(started_at: datetime, now: datetime, limit: float | None) -> str:
     """What a run that has not ended is told with, past its `limit` if it has one."""
     text = f"The job started at {moment_text(started_at, now)} and has not finished"
-    return text if limit is None else f"{text}, over its limit of {span_text(limit)}"
+    return (
+        text
+        if limit is None
+        else f"{text}, over its limit of {allowed_text(int(limit))}"
+    )
 
 
 def missed_text(

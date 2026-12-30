@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
-from app.core.heartbeat_words import span_text
+from app.core.heartbeat_words import allowed_text
 from app.core.latency_limits import minute_degraded, over_limit
 from app.core.percent import shown_percent
 from app.core.ssl_expiry import ssl_expiry_fields
@@ -639,9 +639,9 @@ class CheckDetailViewService:
                 "expected": (
                     f"{schedule_text(beat.schedule)}, up to "
                     if beat.schedule
-                    else f"every {span_text(beat.period_seconds)}, up to "
+                    else f"every {allowed_text(beat.period_seconds)}, up to "
                 )
-                + f"{span_text(beat.grace_seconds)} late",
+                + f"{allowed_text(beat.grace_seconds)} late",
                 "has_a_next": not beat.schedule or bool(beat.next_times),
                 "last_call_at": beat.last_call_at,
                 "due_at": beat.due_at,

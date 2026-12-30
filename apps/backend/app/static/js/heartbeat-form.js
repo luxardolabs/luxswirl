@@ -1,5 +1,5 @@
 /**
- * Heartbeat form (ES6 Module)
+ * The settings of a heartbeat, in its own form and in a group's (ES6 Module)
  *
  * The fields of the ways to say when a job runs that are not chosen are disabled as well
  * as hidden, so none of them is required or sent.
@@ -30,5 +30,5 @@ function setUp(form) {
 }
 
 export function init() {
-    onPanelForm('#heartbeat-form', setUp);
+    onPanelForm('form[data-heartbeat-settings]', setUp);
 }

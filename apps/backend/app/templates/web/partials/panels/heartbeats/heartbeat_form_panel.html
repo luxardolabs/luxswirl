@@ -4,7 +4,7 @@
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Edit Heartbeat' if form.is_edit else 'New Heartbeat', subtitle='A job calls LuxSwirl when it ends; the check goes down when it does not') }}
-    <form id="heartbeat-form" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
+    <form data-heartbeat-settings="own" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
     {% call panel_content() %}
     <div class="space-y-6">
         <div>
@@ -12,24 +12,12 @@
             {{ input(name='display_name', id='heartbeat-name', required=true, placeholder='nightly_backup', value=form.display_name) }}
         </div>
 
-        {% include 'partials/panels/heartbeats/heartbeat_schedule_fields.html' %}
-
-        {% with span = form.spans[1] %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
-
-        {% include 'partials/panels/heartbeats/heartbeat_run_fields.html' %}
-
-        <div>
-            <label class="label" for="heartbeat-tags">Tags</label>
-            {{ input(name='tags', id='heartbeat-tags', placeholder='backup, production', value=form.tags) }}
-            <p class="text-xs text-dark-text-muted mt-1">Separated by commas</p>
-        </div>
+        {% include 'partials/panels/heartbeats/heartbeat_settings_fields.html' %}
 
         <div>
             <label class="label" for="heartbeat-description">Description</label>
             {{ textarea(name='description', id='heartbeat-description', rows='2', class='input', value=form.description) }}
         </div>
-
-        {% include 'partials/panels/heartbeats/fields/depends_on.html' %}
 
         <div class="card p-4">
             <div class="flex items-center justify-between">

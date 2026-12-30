@@ -137,8 +137,10 @@ class Heartbeat(TimestampMixin, Base):
     # Whoever holds a heartbeat has read its check: this finds it in the session.
     check: Mapped[Check] = relationship()
 
-    def is_late(self, now: datetime) -> bool:
-        """Whether, up so far, its call is due and still within its grace: the rule
-        `current_result()` reads in SQL."""
+    def is_late(self, now: datetime, running_since: datetime | None) -> bool:
+        """Whether, up so far, its call is due and still within its grace, with no run
+        going on that began since its last one: the rule that `is_late` in
+        heartbeat_activity_crud reads in SQL."""
         due = self.due_at - timedelta(seconds=self.grace_seconds)
-        return self.last_success is True and due < now
+        running = running_since is not None and running_since >= self.waiting_since
+        return self.last_success is True and due < now and not running

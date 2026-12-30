@@ -7,32 +7,23 @@ heartbeats of its group, and make one where the call says `?create=1`. As a hear
 own address, it takes POST alone.
 """
 
-import asyncio
 from collections.abc import Mapping
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
-from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.convertors import StringConvertor, register_url_convertor
-from starlette.requests import ClientDisconnect
 
+from app.api._job_call import SENDS_TEXT, RunId, read_call
 from app.api.deps import HeartbeatGroupKey, SaidByCall, unknown_group_key
-from app.core.heartbeat_call import HeartbeatCall
 from app.core.heartbeat_group_key import KEY_IN_PATH
-from app.core.job_output import KEPT_BYTES, LastBytes
-from app.core.query_params import empty_to_none
-from app.core.request_helpers import client_address
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind
 from app.schemas.base_schema import DisplayName
 from app.schemas.envelope_schema import DataResponse, ErrorResponse
 from app.schemas.heartbeat_group_schema import GroupPingAnswer
 from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
-from app.shared.logger import get_logger
-
-logger = get_logger("luxswirl.api.ping_group")
 
 
 class _GroupKeyConvertor(StringConvertor):
@@ -65,18 +56,6 @@ router = APIRouter(
     },
 )
 
-# How long a job has to send what it says; the call counts without the rest.
-READ_SECONDS = 10.0
-
-_BODY = {
-    "requestBody": {
-        "required": False,
-        "description": f"What the job says, its log for one: text, of which the last "
-        f"{KEPT_BYTES} bytes are read",
-        "content": {"text/plain": {"schema": {"type": "string"}}},
-    }
-}
-
 # Held to a heartbeat's name before anything is looked up by it.
 JobName = Annotated[
     DisplayName,
@@ -103,12 +82,6 @@ MayCreate = Annotated[
         "group's defaults"
     ),
 ]
-# The id that a run's start and its end share, for runs of one job that overlap.
-RunId = Annotated[
-    UUID | None,
-    BeforeValidator(empty_to_none),
-    Query(alias="rid", description="A UUID that this run's start and end both name"),
-]
 
 
 async def _take(
@@ -124,29 +97,12 @@ async def _take(
     run_id: UUID | None,
     exit_status: int | None = None,
 ) -> DataResponse[GroupPingAnswer]:
-    """Read what the job sends, and hand its call over."""
-    response.headers["Cache-Control"] = "no-store"
-    sent, whole = LastBytes(), True
-    # swallowed-exceptions: the job called, whether or not it finished saying why.
-    try:
-        async with asyncio.timeout(READ_SECONDS):
-            await sent.read(request.stream())
-    except TimeoutError, ClientDisconnect:
-        whole = False
-        logger.info("A job's call ended before all it sent was read")
+    """Read what the job says, and hand its call over."""
     made = await HeartbeatGroupCoreService.take_call(
         db,
         key,
         name,
-        HeartbeatCall(
-            kind=kind,
-            exit_status=exit_status,
-            text=sent.text() if sent.anything else None,
-            text_whole=whole,
-            run_id=run_id,
-            source_address=client_address(request),
-            user_agent=request.headers.get("user-agent"),
-        ),
+        await read_call(request, response, kind, run_id, exit_status),
         create=create,
         said=said,
     )
@@ -161,7 +117,7 @@ async def _take(
     response_model=DataResponse[GroupPingAnswer],
     summary="Say that a group's job ran",
     name="api.ping.group.store",
-    openapi_extra=_BODY,
+    openapi_extra=SENDS_TEXT,
 )
 async def ping_group(
     request: Request,
@@ -173,7 +129,11 @@ async def ping_group(
     create: MayCreate = False,
     rid: RunId = None,
 ) -> DataResponse[GroupPingAnswer]:
-    """The job of this name ended well."""
+    """The job of this name ended well.
+
+    With a heartbeat's own token in place of the key, what follows it is the job's exit
+    status (`<token>/$?`): 0 is a good end, 1 to 255 a failure.
+    """
     return await _take(
         request,
         response,
@@ -192,7 +152,7 @@ async def ping_group(
     response_model=DataResponse[GroupPingAnswer],
     summary="Say that a group's job began, how it ended, or something to note",
     name="api.ping.group.ending.store",
-    openapi_extra=_BODY,
+    openapi_extra=SENDS_TEXT,
 )
 async def ping_group_ending(
     request: Request,

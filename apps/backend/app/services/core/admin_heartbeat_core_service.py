@@ -77,6 +77,8 @@ class AdminHeartbeatCoreService:
             if beat is None:
                 continue
             stats = day.get(check.id)
+            run = going_on.get(check.id)
+            running_since = run.started_at if run else None
             served.append(
                 HeartbeatResponse(
                     id=check.id,
@@ -110,14 +112,16 @@ class AdminHeartbeatCoreService:
                         if success
                         else CheckHealthStatus.DOWN
                     ),
-                    late=check.enabled and success is True and beat.is_late(now),
+                    late=(
+                        check.enabled
+                        and success is True
+                        and beat.is_late(now, running_since)
+                    ),
                     max_run_seconds=beat.max_run_seconds,
                     tell_unusual_runs=beat.tell_unusual_runs,
                     must_contain=rules(beat.must_contain),
                     must_not_contain=rules(beat.must_not_contain),
-                    running_since=(
-                        going_on[check.id].started_at if check.id in going_on else None
-                    ),
+                    running_since=running_since,
                     last_run_seconds=beat.last_run_seconds,
                     success_rate_24h=(
                         stats.successful / stats.total * 100

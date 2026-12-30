@@ -32,10 +32,10 @@ from app.core.heartbeat_token import (
     new_heartbeat_token,
 )
 from app.core.heartbeat_words import (
+    allowed_text,
     broken_rule,
     failed_text,
     missed_text,
-    span_text,
     unfinished_text,
     unusual_text,
 )
@@ -58,9 +58,11 @@ from app.schemas.heartbeat_schema import (
     HeartbeatUpdate,
 )
 from app.services.core._heartbeat_due import (
+    ONE_OF_THEM,
     after_a_miss,
     deadline,
     require_schedule,
+    require_when,
     runs_every,
     schedule_of,
 )
@@ -83,7 +85,6 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.heartbeat")
 
-_ONE_OF_THEM = "Give period_seconds or schedule, one of the two"
 # What of a heartbeat's own settings is about its calls and runs.
 _CALL_SETTINGS = (
     "max_run_seconds",
@@ -125,8 +126,8 @@ class HeartbeatCoreService:
                 period or schedule, or both, or it may not depend on the check it names.
             CheckBusyException: Another write holds that check, or changes chains.
         """
-        if (data.period_seconds is None) == (data.schedule is None):
-            raise ValidationException(_ONE_OF_THEM)
+        now = utc_now()
+        require_when(data, now)
         parent_id = data.depends_on_check_id
         if parent_id is not None:
             # The parent first, as `CheckCoreService.create_check` holds it.
@@ -134,7 +135,6 @@ class HeartbeatCoreService:
             if not await CheckCRUD.hold_existing(db, [parent_id]):
                 raise ValidationException(f"Parent check {parent_id} not found")
         token = new_heartbeat_token()
-        now = utc_now()
         interval = (
             HeartbeatCoreService._interval_of(data.schedule, now)
             if data.schedule
@@ -188,7 +188,7 @@ class HeartbeatCoreService:
                 check it names.
         """
         if data.period_seconds and data.schedule:
-            raise ValidationException(_ONE_OF_THEM)
+            raise ValidationException(ONE_OF_THEM)
         sent = data.model_dump(exclude_unset=True)
         of_calls = {name: sent.pop(name) for name in _CALL_SETTINGS if name in sent}
         grace = sent.pop("grace_seconds", None)
@@ -407,7 +407,7 @@ class HeartbeatCoreService:
         schedule = schedule_of(heartbeat)
         was_due = heartbeat.due_at - timedelta(seconds=heartbeat.grace_seconds)
         expected = (
-            f"every {span_text(HeartbeatCoreService.period(check))}"
+            f"every {allowed_text(HeartbeatCoreService.period(check))}"
             if schedule is None
             else f"at {schedule.shown(was_due)}"
         )
@@ -531,9 +531,8 @@ class HeartbeatCoreService:
 
 async def check_heartbeats() -> dict[str, int]:
     """Scheduler job: store each run that is past its limit and each call that did
-    not come, then judge the alerts of
-    each heartbeat that is down again, each in its own transaction, so one that
-    fails keeps none of the others from being told."""
+    not come, then judge the alerts of each heartbeat that is down again, each in its
+    own transaction, so one that fails keeps none of the others from being told."""
     now = utc_now()
     counts = {"missed": 0, "overran": 0, "failed": 0}
     async with worker_session() as db:

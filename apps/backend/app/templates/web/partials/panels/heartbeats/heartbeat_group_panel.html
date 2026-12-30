@@ -17,6 +17,9 @@
         <div class="flex items-start justify-between gap-4">
             <div class="text-sm text-dark-text-secondary">
                 <p>A new heartbeat is expected {{ expected }}.</p>
+                {% if standing %}
+                <p>{{ standing }}</p>
+                {% endif %}
                 {% if group.defaults.tags %}
                 <div class="flex flex-wrap gap-1 mt-2">{% for tag in group.defaults.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
                 {% endif %}

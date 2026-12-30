@@ -6,12 +6,13 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, select, update
+from sqlalchemy import DateTime, and_, delete, func, literal, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 from sqlalchemy.sql import ColumnElement
 
+from app.core.datetime_utils import utc_now
 from app.models.check_model import Check
 from app.models.enum_model import HeartbeatCallKind, HeartbeatRunState
 from app.models.heartbeat_call_model import HeartbeatCallRow
@@ -38,6 +39,29 @@ def within_its_run(now: datetime) -> ColumnElement[bool]:
         )
         .correlate(Heartbeat)
         .exists()
+    )
+
+
+def is_late(now: datetime) -> ColumnElement[bool]:
+    """Whether a heartbeat, up so far, is late: its call is due, still within its grace,
+    and no run is going on that began since its last one. A job that is started by a
+    schedule is due as it starts, and is late only when it has not. `Heartbeat.is_late`
+    is the same of a row that is read."""
+    running = (
+        select(HeartbeatRun.id)
+        .where(
+            HeartbeatRun.check_id == Heartbeat.check_id,
+            _GOING_ON,
+            HeartbeatRun.started_at >= Heartbeat.waiting_since,
+        )
+        .correlate(Heartbeat)
+        .exists()
+    )
+    grace = func.make_interval(0, 0, 0, 0, 0, 0, Heartbeat.grace_seconds)
+    return and_(
+        Heartbeat.last_success.is_(True),
+        Heartbeat.due_at - grace < literal(now, DateTime(timezone=True)),
+        ~running,
     )
 
 
@@ -225,6 +249,18 @@ class HeartbeatActivityCRUD:
                 .where(Heartbeat.check_id == check_id)
             )
         )
+
+    @staticmethod
+    async def late_of(db: AsyncSession, check_ids: Sequence[UUID]) -> set[UUID]:
+        """Those of `check_ids` that are late heartbeats (`is_late`)."""
+        if not check_ids:
+            return set()
+        late = await db.scalars(
+            select(Heartbeat.check_id).where(
+                Heartbeat.check_id.in_(check_ids), is_late(utc_now())
+            )
+        )
+        return set(late)
 
     @staticmethod
     async def has_runs(db: AsyncSession, check_id: UUID) -> bool:

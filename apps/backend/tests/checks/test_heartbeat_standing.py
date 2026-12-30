@@ -63,6 +63,7 @@ MIGRATIONS = (
     "034_heartbeats.py",
     "052_heartbeat_schedule.py",
     "053_heartbeat_calls_and_runs.py",
+    "055_heartbeat_groups.py",
 )
 
 FORM = {

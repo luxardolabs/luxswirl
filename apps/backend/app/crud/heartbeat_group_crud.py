@@ -11,12 +11,14 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     CheckBusyException,
     DuplicateResourceException,
     HeartbeatBusyException,
 )
 from app.crud._request_wait import refused_past_request_wait
+from app.crud.heartbeat_activity_crud import is_late
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.models.heartbeat_group_model import HeartbeatGroup, HeartbeatGroupMember
@@ -34,6 +36,7 @@ class MemberRow(NamedTuple):
     enabled: bool
     last_success: bool | None
     last_call_at: datetime | None
+    late: bool
 
 
 class HeartbeatGroupCRUD:
@@ -105,6 +108,7 @@ class HeartbeatGroupCRUD:
                 Check.enabled,
                 Heartbeat.last_success,
                 Heartbeat.last_call_at,
+                is_late(utc_now()),
             )
             .join(Heartbeat, Heartbeat.check_id == HeartbeatGroupMember.check_id)
             .join(Check, Check.id == HeartbeatGroupMember.check_id)

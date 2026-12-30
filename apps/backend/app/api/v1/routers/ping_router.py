@@ -2,30 +2,24 @@
 Ping router - the address a heartbeat's job calls as it starts, and when it ends.
 
 The token in the path is the whole credential: all it can do is say what this one job
-does. The end of what is sent with a call is kept (`core/job_output.py`). It takes POST alone: a chat's preview or a
-mail scanner fetches an address it finds, and must not say a job ran.
+does. The end of what is sent with a call is kept (`core/job_output.py`). It takes POST
+alone: a chat's preview or a mail scanner fetches an address it finds, and must not say a
+job ran.
 """
 
-import asyncio
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.requests import ClientDisconnect
 
+from app.api._job_call import SENDS_TEXT, RunId, read_call
 from app.api.deps import HeartbeatToken, unknown_heartbeat
-from app.core.heartbeat_call import HeartbeatCall
-from app.core.job_output import KEPT_BYTES, LastBytes
-from app.core.request_helpers import client_address
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind
 from app.schemas.envelope_schema import DataResponse, ErrorResponse
 from app.schemas.ping_schema import PingAnswer
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
-from app.shared.logger import get_logger
-
-logger = get_logger("luxswirl.api.ping")
 
 router = APIRouter(
     prefix="/ping",
@@ -41,29 +35,6 @@ router = APIRouter(
 )
 
 
-# How long a job has to send what it says; the call counts without the rest.
-READ_SECONDS = 10.0
-
-_SENDS_TEXT: dict[str, Any] = {
-    "requestBody": {
-        "required": False,
-        "description": f"What the job says, its log for one: text, of which the last "
-        f"{KEPT_BYTES} bytes are kept for editors, and sent with the alert of a failure",
-        "content": {"text/plain": {"schema": {"type": "string"}}},
-    }
-}
-
-# The id a run's start and its end share, for runs of one job that overlap.
-RunId = Annotated[
-    UUID | None,
-    Query(
-        alias="rid",
-        description="An id for this run, a UUID: the same on its start and on its end, "
-        "for a job whose runs can overlap",
-    ),
-]
-
-
 async def _take(
     request: Request,
     db: AsyncSession,
@@ -73,26 +44,8 @@ async def _take(
     run_id: UUID | None,
     exit_status: int | None = None,
 ) -> DataResponse[PingAnswer]:
-    """Read what the job sends, holding no database connection, and take its call."""
-    response.headers["Cache-Control"] = "no-store"
-    said = LastBytes()
-    whole = True
-    # swallowed-exceptions: the job called, whether or not all it sent arrived.
-    try:
-        async with asyncio.timeout(READ_SECONDS):
-            await said.read(request.stream())
-    except TimeoutError, ClientDisconnect:
-        whole = False
-        logger.info("A job's call ended before all it sent was read")
-    call = HeartbeatCall(
-        kind=kind,
-        exit_status=exit_status,
-        sent=said,
-        text_whole=whole,
-        run_id=run_id,
-        source_address=client_address(request),
-        user_agent=request.headers.get("user-agent"),
-    )
+    """Read what the job says, and take its call."""
+    call = await read_call(request, response, kind, run_id, exit_status)
     if not await HeartbeatCoreService.record_call(db, token, call):
         # Its check was deleted since the address was judged.
         raise unknown_heartbeat()
@@ -104,7 +57,7 @@ async def _take(
     response_model=DataResponse[PingAnswer],
     summary="Say that the job ran",
     name="api.ping.store",
-    openapi_extra=_SENDS_TEXT,
+    openapi_extra=SENDS_TEXT,
 )
 async def ping(
     request: Request,
@@ -122,7 +75,7 @@ async def ping(
     response_model=DataResponse[PingAnswer],
     summary="Say that the job failed",
     name="api.ping.fail.store",
-    openapi_extra=_SENDS_TEXT,
+    openapi_extra=SENDS_TEXT,
 )
 async def ping_fail(
     request: Request,
@@ -140,7 +93,7 @@ async def ping_fail(
     response_model=DataResponse[PingAnswer],
     summary="Say that the job starts",
     name="api.ping.start.store",
-    openapi_extra=_SENDS_TEXT,
+    openapi_extra=SENDS_TEXT,
 )
 async def ping_start(
     request: Request,
@@ -158,7 +111,7 @@ async def ping_start(
     response_model=DataResponse[PingAnswer],
     summary="Add a note",
     name="api.ping.log.store",
-    openapi_extra=_SENDS_TEXT,
+    openapi_extra=SENDS_TEXT,
 )
 async def ping_log(
     request: Request,
@@ -174,9 +127,10 @@ async def ping_log(
 @router.post(
     "/{token}/{exit_status:int}",
     response_model=DataResponse[PingAnswer],
-    summary="Say how the job ended by its exit status",
     name="api.ping.exit.store",
-    openapi_extra=_SENDS_TEXT,
+    # To OpenAPI this path and a group's `/{key}/{name}` are one, told by a parameter's
+    # name alone: that operation says what this one takes.
+    include_in_schema=False,
 )
 async def ping_exit(
     request: Request,
