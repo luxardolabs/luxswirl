@@ -201,7 +201,6 @@ async def test_the_audit_keeps_no_part_of_a_body_sent_as_an_object(
         {"body": "hunter2-in-body", "http_method": "GET"},
         {"connect_to": "user:hunter2-in-body@192.0.2.5:443"},
     ]
-    leaked = []
     async with mcp_http() as http:
         mcp = McpCaller(http, token)
         for each in odd:
@@ -213,14 +212,13 @@ async def test_the_audit_keeps_no_part_of_a_body_sent_as_an_object(
                 target=URL,
                 **each,
             )
-            row = (
-                await db.scalars(
-                    select(MCPToolCall).order_by(MCPToolCall.created_at.desc())
-                )
-            ).first()
-            assert row is not None
-            if "hunter2" in str(row.arguments) + str(row.error_message):
-                leaked.append((each, row.arguments, row.error_message))
+    rows = (await db.scalars(select(MCPToolCall))).all()
+    assert len(rows) == len(odd)
+    leaked = [
+        (row.arguments, row.error_message)
+        for row in rows
+        if "hunter2" in str(row.arguments) + str(row.error_message)
+    ]
     assert not leaked
 
 

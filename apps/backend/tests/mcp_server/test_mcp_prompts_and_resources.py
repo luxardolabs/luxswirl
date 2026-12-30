@@ -94,7 +94,8 @@ async def _error(
 
 
 async def _audited(db: AsyncSession) -> list[tuple[str, bool, Any]]:
-    rows = await db.scalars(select(MCPToolCall).order_by(MCPToolCall.created_at))
+    """By name: a test's calls are in one transaction, and so of one moment."""
+    rows = await db.scalars(select(MCPToolCall).order_by(MCPToolCall.tool_name))
     return [(row.tool_name, row.success, row.denial_code) for row in rows]
 
 
@@ -149,11 +150,15 @@ async def test_a_prompt_is_written_for_what_the_person_gave(db: AsyncSession) ->
     assert order == sorted(order)
     assert "last 12 hours" in report["messages"][0]["content"]["text"]
     assert await _audited(db) == [
-        ("prompt:triage_outage", True, None),
         ("prompt:morning_report", True, None),
+        ("prompt:triage_outage", True, None),
     ]
-    row = (await db.scalars(select(MCPToolCall))).first()
-    assert row is not None and row.arguments == {"check": "shop web"}
+    asked = await db.scalar(
+        select(MCPToolCall.arguments).where(
+            MCPToolCall.tool_name == "prompt:triage_outage"
+        )
+    )
+    assert asked == {"check": "shop web"}
 
 
 @pytest.mark.integration
@@ -219,12 +224,12 @@ async def test_a_resource_is_what_its_tool_answers(db: AsyncSession) -> None:
 
     rows = await _audited(db)
     assert [name for name, _, _ in rows] == [
-        "resource:fleet_health",
         "fleet_health",
-        "resource:check",
         "get_check",
-        "resource:status_page",
         "get_status_page",
+        "resource:check",
+        "resource:fleet_health",
+        "resource:status_page",
     ]
     assert all(success for _, success, _ in rows)
 
