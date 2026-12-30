@@ -8246,7 +8246,7 @@
             "type": "array"
           },
           "needs_a_look": {
-            "description": "What keeps somebody from being told, or is wrong with LuxSwirl itself, in words",
+            "description": "What keeps somebody from being told, is wrong with LuxSwirl itself, or keeps a summary report that is on from arriving, in words",
             "items": {
               "type": "string"
             },
@@ -11795,6 +11795,78 @@
         "title": "DataResponse[FleetHealth]",
         "type": "object"
       },
+      "DataResponse_GroupPingAnswer_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GroupPingAnswer"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[GroupPingAnswer]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatCallDetail_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatCallDetail"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatCallDetail]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatCallPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatCallPage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatCallPage]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatCreate_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatCreate"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatCreate]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatGroupPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatGroupPage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatGroupPage]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatGroupResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatGroupResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatGroupResponse]",
+        "type": "object"
+      },
       "DataResponse_HeartbeatPage_": {
         "properties": {
           "data": {
@@ -11817,6 +11889,30 @@
           "data"
         ],
         "title": "DataResponse[HeartbeatResponse]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatRunPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatRunPage"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatRunPage]",
+        "type": "object"
+      },
+      "DataResponse_HeartbeatSchedulePreview_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HeartbeatSchedulePreview"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[HeartbeatSchedulePreview]",
         "type": "object"
       },
       "DataResponse_JobChecksCreated_": {
@@ -12189,6 +12285,66 @@
           "data"
         ],
         "title": "DataResponse[StoredSecretView]",
+        "type": "object"
+      },
+      "DataResponse_SummaryReportList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SummaryReportList"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SummaryReportList]",
+        "type": "object"
+      },
+      "DataResponse_SummaryReportRead_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SummaryReportRead"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SummaryReportRead]",
+        "type": "object"
+      },
+      "DataResponse_SummaryReportResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SummaryReportResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SummaryReportResponse]",
+        "type": "object"
+      },
+      "DataResponse_SummaryReportSendResponse_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SummaryReportSendResponse"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SummaryReportSendResponse]",
+        "type": "object"
+      },
+      "DataResponse_SummaryReportText_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SummaryReportText"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[SummaryReportText]",
         "type": "object"
       },
       "DataResponse_Union_MaintenanceJobResponse__BulkCheckResult__": {
@@ -12981,6 +13137,14 @@
             "title": "Healthy",
             "type": "boolean"
           },
+          "late": {
+            "description": "Heartbeats that are up, whose call is due and still within its grace; `checks_degraded` counts them too",
+            "items": {
+              "$ref": "#/components/schemas/LateHeartbeat"
+            },
+            "title": "Late",
+            "type": "array"
+          },
           "platform_problems": {
             "description": "What is wrong with LuxSwirl itself now; alerting_health says whether anybody would be told of an outage",
             "items": {
@@ -13171,6 +13335,27 @@
         "title": "GroupItem",
         "type": "object"
       },
+      "GroupPingAnswer": {
+        "description": "The call of a group's job was taken.",
+        "properties": {
+          "created": {
+            "description": "Whether this call made the heartbeat",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "received": {
+            "default": true,
+            "description": "The call was recorded",
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "created"
+        ],
+        "title": "GroupPingAnswer",
+        "type": "object"
+      },
       "HealthResponse": {
         "description": "`GET /health`: liveness, plus which build and deployment answered.",
         "example": {},
@@ -13211,10 +13396,297 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "HeartbeatCallDetail": {
+        "description": "One call with its text.",
+        "properties": {
+          "called_at": {
+            "format": "date-time",
+            "title": "Called At",
+            "type": "string"
+          },
+          "exit_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Status"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the call counts as a failure, a keyword rule it broke for one; null for a good call, a start and a note",
+            "title": "Failure"
+          },
+          "has_text": {
+            "description": "Whether that text is still kept",
+            "title": "Has Text",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatCallKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a kind that a later release wrote"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `rid` the job gave",
+            "title": "Run Id"
+          },
+          "sent_text": {
+            "description": "Whether the job sent any text",
+            "title": "Sent Text",
+            "type": "boolean"
+          },
+          "source_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the call came from. Null for a viewer",
+            "title": "Source Address"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The end of what the job sent, in its own words, credentials masked. Null for a viewer, and once it is no longer kept",
+            "title": "Text"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the client called itself. Null for a viewer",
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "id",
+          "called_at",
+          "sent_text",
+          "has_text"
+        ],
+        "title": "HeartbeatCallDetail",
+        "type": "object"
+      },
+      "HeartbeatCallKind": {
+        "description": "What a heartbeat's job says with a call.",
+        "enum": [
+          "start",
+          "success",
+          "fail",
+          "exit",
+          "log"
+        ],
+        "title": "HeartbeatCallKind",
+        "type": "string"
+      },
+      "HeartbeatCallPage": {
+        "description": "One page of calls, the newest first.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatCallResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "HeartbeatCallPage",
+        "type": "object"
+      },
+      "HeartbeatCallResponse": {
+        "description": "One call.",
+        "properties": {
+          "called_at": {
+            "format": "date-time",
+            "title": "Called At",
+            "type": "string"
+          },
+          "exit_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Status"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the call counts as a failure, a keyword rule it broke for one; null for a good call, a start and a note",
+            "title": "Failure"
+          },
+          "has_text": {
+            "description": "Whether that text is still kept",
+            "title": "Has Text",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatCallKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a kind that a later release wrote"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `rid` the job gave",
+            "title": "Run Id"
+          },
+          "sent_text": {
+            "description": "Whether the job sent any text",
+            "title": "Sent Text",
+            "type": "boolean"
+          },
+          "source_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the call came from. Null for a viewer",
+            "title": "Source Address"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the client called itself. Null for a viewer",
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "id",
+          "called_at",
+          "sent_text",
+          "has_text"
+        ],
+        "title": "HeartbeatCallResponse",
+        "type": "object"
+      },
       "HeartbeatCreate": {
         "additionalProperties": false,
         "description": "A new heartbeat.",
         "properties": {
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id of the check the job's host, or what the job needs, is watched by: a call missed while it, or a check above it, was down tells nobody. What the job itself reports as failed is told all the same",
+            "title": "Depends On Check Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -13247,12 +13719,80 @@
             "title": "Grace Seconds",
             "type": "integer"
           },
+          "max_run_seconds": {
+            "anyOf": [
+              {
+                "maximum": 604800.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long one run may take, in seconds, before the check is down: counted from the job's call of `/start`. It can be longer than the grace: a run within it is waited for. Null for no limit",
+            "title": "Max Run Seconds"
+          },
+          "must_contain": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the text sent with a good call must have, each of them, or it counts as a failure. Read in the last 4 KB, as it is kept; upper and lower case differ",
+            "title": "Must Contain"
+          },
+          "must_not_contain": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the text sent with a good call must not have, any of them",
+            "title": "Must Not Contain"
+          },
           "period_seconds": {
-            "description": "How often the job runs, in seconds: 86400 for a nightly one",
-            "maximum": 2678400.0,
-            "minimum": 60.0,
-            "title": "Period Seconds",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 2678400.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often the job runs, in seconds, counted from its last call: 86400 for once a day. This or `schedule`",
+            "title": "Period Seconds"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The times the job runs at, in place of `period_seconds`: a run at another time never moves the next deadline"
           },
           "tags": {
             "anyOf": [
@@ -13269,13 +13809,563 @@
               }
             ],
             "title": "Tags"
+          },
+          "tell_unusual_runs": {
+            "default": false,
+            "description": "Count a run that took much longer or much less time than the job's others as a failure: twice or half the mean of its last 7 good runs, once there are 5",
+            "title": "Tell Unusual Runs",
+            "type": "boolean"
           }
         },
         "required": [
-          "display_name",
-          "period_seconds"
+          "display_name"
         ],
         "title": "HeartbeatCreate",
+        "type": "object"
+      },
+      "HeartbeatGroupCreate": {
+        "additionalProperties": false,
+        "description": "A new group.",
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/HeartbeatGroupDefaults",
+            "description": "The settings of a heartbeat the key makes. A change of them changes none that is made already"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "max_heartbeats": {
+            "default": 100,
+            "description": "How many heartbeats the group holds at most: whoever has the key can fill it",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Heartbeats",
+            "type": "integer"
+          },
+          "name": {
+            "description": "What its jobs are",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "defaults"
+        ],
+        "title": "HeartbeatGroupCreate",
+        "type": "object"
+      },
+      "HeartbeatGroupDefaults": {
+        "additionalProperties": false,
+        "description": "What a heartbeat made by the group's key starts out as: the settings of a new\nheartbeat, all but its name, which is in the call.",
+        "properties": {
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id of the check the job's host, or what the job needs, is watched by: a call missed while it, or a check above it, was down tells nobody. What the job itself reports as failed is told all the same",
+            "title": "Depends On Check Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "grace_seconds": {
+            "default": 3600,
+            "description": "How late its call may be, in seconds, before the check is down: more than the time the job takes varies by",
+            "maximum": 604800.0,
+            "minimum": 60.0,
+            "title": "Grace Seconds",
+            "type": "integer"
+          },
+          "max_run_seconds": {
+            "anyOf": [
+              {
+                "maximum": 604800.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long one run may take, in seconds, before the check is down: counted from the job's call of `/start`. It can be longer than the grace: a run within it is waited for. Null for no limit",
+            "title": "Max Run Seconds"
+          },
+          "must_contain": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the text sent with a good call must have, each of them, or it counts as a failure. Read in the last 4 KB, as it is kept; upper and lower case differ",
+            "title": "Must Contain"
+          },
+          "must_not_contain": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the text sent with a good call must not have, any of them",
+            "title": "Must Not Contain"
+          },
+          "period_seconds": {
+            "anyOf": [
+              {
+                "maximum": 2678400.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How often the job runs, in seconds, counted from its last call: 86400 for once a day. This or `schedule`",
+            "title": "Period Seconds"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The times the job runs at, in place of `period_seconds`: a run at another time never moves the next deadline"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "tell_unusual_runs": {
+            "default": false,
+            "description": "Count a run that took much longer or much less time than the job's others as a failure: twice or half the mean of its last 7 good runs, once there are 5",
+            "title": "Tell Unusual Runs",
+            "type": "boolean"
+          }
+        },
+        "title": "HeartbeatGroupDefaults",
+        "type": "object"
+      },
+      "HeartbeatGroupMemberResponse": {
+        "description": "One heartbeat of a group.",
+        "properties": {
+          "called_as": {
+            "description": "Its name in the address its job calls, which stays when the heartbeat is renamed",
+            "title": "Called As",
+            "type": "string"
+          },
+          "check_id": {
+            "description": "The heartbeat's id",
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_call_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the job last said that a run ended, well or not",
+            "title": "Last Call At"
+          },
+          "late": {
+            "default": false,
+            "description": "Whether, up so far, its call is due and still within its grace",
+            "title": "Late",
+            "type": "boolean"
+          },
+          "latest_status": {
+            "$ref": "#/components/schemas/CheckHealthStatus"
+          },
+          "made_at": {
+            "description": "When its first call made it",
+            "format": "date-time",
+            "title": "Made At",
+            "type": "string"
+          },
+          "made_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address that call came from. Null for a viewer",
+            "title": "Made From"
+          }
+        },
+        "required": [
+          "check_id",
+          "called_as",
+          "display_name",
+          "enabled",
+          "latest_status",
+          "last_call_at",
+          "made_at"
+        ],
+        "title": "HeartbeatGroupMemberResponse",
+        "type": "object"
+      },
+      "HeartbeatGroupPage": {
+        "description": "One page of groups.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatGroupSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "HeartbeatGroupPage",
+        "type": "object"
+      },
+      "HeartbeatGroupResponse": {
+        "description": "A group and every heartbeat its key made.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/HeartbeatGroupDefaults"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "has_key": {
+            "description": "False once it was revoked, until it is given a new one",
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "heartbeat_count": {
+            "title": "Heartbeat Count",
+            "type": "integer"
+          },
+          "heartbeats": {
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatGroupMemberResponse"
+            },
+            "title": "Heartbeats",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key_set_at": {
+            "description": "When the key was last made, replaced or revoked",
+            "format": "date-time",
+            "title": "Key Set At",
+            "type": "string"
+          },
+          "max_heartbeats": {
+            "title": "Max Heartbeats",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_deleted": {
+            "default": false,
+            "description": "Whether the check that a new heartbeat was to depend on was deleted since: it depends on none until `defaults` names another",
+            "title": "Parent Deleted",
+            "type": "boolean"
+          },
+          "ping_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where on this server the group's jobs send a POST: `<ping_path>/<name>`, and `/start`, `/fail`, `/log` or `/<exit status>` after it. It is a credential: null for a viewer, and while the group has no key",
+            "title": "Ping Path"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "defaults",
+          "max_heartbeats",
+          "heartbeat_count",
+          "has_key",
+          "key_set_at",
+          "created_at",
+          "updated_at",
+          "heartbeats"
+        ],
+        "title": "HeartbeatGroupResponse",
+        "type": "object"
+      },
+      "HeartbeatGroupSummary": {
+        "description": "A group, without its heartbeats.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/HeartbeatGroupDefaults"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "has_key": {
+            "description": "False once it was revoked, until it is given a new one",
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "heartbeat_count": {
+            "title": "Heartbeat Count",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key_set_at": {
+            "description": "When the key was last made, replaced or revoked",
+            "format": "date-time",
+            "title": "Key Set At",
+            "type": "string"
+          },
+          "max_heartbeats": {
+            "title": "Max Heartbeats",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_deleted": {
+            "default": false,
+            "description": "Whether the check that a new heartbeat was to depend on was deleted since: it depends on none until `defaults` names another",
+            "title": "Parent Deleted",
+            "type": "boolean"
+          },
+          "ping_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where on this server the group's jobs send a POST: `<ping_path>/<name>`, and `/start`, `/fail`, `/log` or `/<exit status>` after it. It is a credential: null for a viewer, and while the group has no key",
+            "title": "Ping Path"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "defaults",
+          "max_heartbeats",
+          "heartbeat_count",
+          "has_key",
+          "key_set_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "HeartbeatGroupSummary",
+        "type": "object"
+      },
+      "HeartbeatGroupUpdate": {
+        "additionalProperties": false,
+        "description": "What to change of a group: only the fields sent. `defaults` is replaced whole.",
+        "properties": {
+          "defaults": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatGroupDefaults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "max_heartbeats": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Heartbeats"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "HeartbeatGroupUpdate",
         "type": "object"
       },
       "HeartbeatPage": {
@@ -13328,6 +14418,19 @@
             "title": "Created At",
             "type": "string"
           },
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The check it depends on; null for none",
+            "title": "Depends On Check Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -13344,7 +14447,7 @@
             "type": "string"
           },
           "due_at": {
-            "description": "When the next call is missed, its grace included",
+            "description": "When the next call is missed, its grace included. In the year 9000 for a schedule with no time left",
             "format": "date-time",
             "title": "Due At",
             "type": "string"
@@ -13373,7 +14476,7 @@
                 "type": "null"
               }
             ],
-            "description": "When the job last called",
+            "description": "When the job last said that a run ended, well or not: a start and a note are kept with its calls alone",
             "title": "Last Call At"
           },
           "last_output": {
@@ -13388,10 +14491,66 @@
             "description": "The end of what the job sent as it last failed, in its own words, while it is down for that. Null for a viewer",
             "title": "Last Output"
           },
+          "last_run_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long the last run took that said when it started",
+            "title": "Last Run Seconds"
+          },
+          "late": {
+            "default": false,
+            "description": "Whether, up so far, its call is due and still within its grace",
+            "title": "Late",
+            "type": "boolean"
+          },
           "latest_status": {
             "$ref": "#/components/schemas/CheckHealthStatus"
           },
+          "max_run_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long one run may take, in seconds, before the check is down: counted from the job's call of `/start`. It can be longer than the grace: a run within it is waited for. Null for no limit",
+            "title": "Max Run Seconds"
+          },
+          "must_contain": {
+            "description": "What the text sent with a good call must have, each of them, or it counts as a failure. Read in the last 4 KB, as it is kept; upper and lower case differ",
+            "items": {
+              "type": "string"
+            },
+            "title": "Must Contain",
+            "type": "array"
+          },
+          "must_not_contain": {
+            "description": "What the text sent with a good call must not have, any of them",
+            "items": {
+              "type": "string"
+            },
+            "title": "Must Not Contain",
+            "type": "array"
+          },
+          "next_times": {
+            "description": "The next five times of its schedule, in its time zone; none when it runs every so often",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Next Times",
+            "type": "array"
+          },
           "period_seconds": {
+            "description": "How often the job runs. With a `schedule`, the longest its next runs are apart, 31 days at most",
             "title": "Period Seconds",
             "type": "integer"
           },
@@ -13404,8 +14563,32 @@
                 "type": "null"
               }
             ],
-            "description": "Where on this server the job sends a POST when it ends well, and `/fail` after it when it does not. It is a credential: null for a viewer",
+            "description": "Where on this server the job sends a POST when it ends well, and `/fail` after it when it does not. `/start`, `/log` and `/<exit status>` say more. It is a credential: null for a viewer",
             "title": "Ping Path"
+          },
+          "running_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the run going on began, for a job that says so",
+            "title": "Running Since"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatScheduleResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The times the job runs at; null when it runs every so often"
           },
           "success_rate_24h": {
             "anyOf": [
@@ -13424,6 +14607,12 @@
             },
             "title": "Tags",
             "type": "array"
+          },
+          "tell_unusual_runs": {
+            "default": false,
+            "description": "Count a run that took much longer or much less time than the job's others as a failure: twice or half the mean of its last 7 good runs, once there are 5",
+            "title": "Tell Unusual Runs",
+            "type": "boolean"
           },
           "updated_at": {
             "format": "date-time",
@@ -13447,10 +14636,270 @@
         "title": "HeartbeatResponse",
         "type": "object"
       },
+      "HeartbeatRunPage": {
+        "description": "One page of runs, the newest first.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HeartbeatRunResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "HeartbeatRunPage",
+        "type": "object"
+      },
+      "HeartbeatRunResponse": {
+        "description": "One run that said when it started.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exit_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Status"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "overran_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it brought the check down for being past its limit",
+            "title": "Overran At"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `rid` the job gave",
+            "title": "Run Id"
+          },
+          "run_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long it took",
+            "title": "Run Seconds"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatRunState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "running, succeeded, failed, or lost: another began and its end was never heard"
+          },
+          "unusual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnusualRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it took much longer or less than the job's others"
+          }
+        },
+        "required": [
+          "id",
+          "started_at"
+        ],
+        "title": "HeartbeatRunResponse",
+        "type": "object"
+      },
+      "HeartbeatRunState": {
+        "description": "One run of a heartbeat's job that said when it started.",
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "lost"
+        ],
+        "title": "HeartbeatRunState",
+        "type": "string"
+      },
+      "HeartbeatSchedule": {
+        "additionalProperties": false,
+        "description": "The times a job runs at, as its cron or its systemd timer has them. Whether its\nlines can be read is the core service's to judge, whose refusal says why.",
+        "properties": {
+          "lines": {
+            "description": "One cron line of five fields, `[\"0 2 * * *\"]` or `[\"@daily\"]`, or each OnCalendar line of the timer, `[\"Mon..Fri 02:00\", \"Sat 04:00\"]`",
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "time_zone": {
+            "default": "UTC",
+            "description": "The time zone of the machine the job runs on, an IANA name such as Europe/London; an OnCalendar line that ends in one of its own is read in that",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/HeartbeatScheduleType",
+            "description": "Whose rules the lines are read by: `cron`, where a date and a weekday given together mean either, or `on_calendar`, a systemd timer's OnCalendar, where they mean both"
+          }
+        },
+        "required": [
+          "type",
+          "lines"
+        ],
+        "title": "HeartbeatSchedule",
+        "type": "object"
+      },
+      "HeartbeatSchedulePreview": {
+        "description": "When a schedule comes next.",
+        "properties": {
+          "next_times": {
+            "description": "Its next five times, or as many as it has, each with the offset of its line's time zone then",
+            "items": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "title": "Next Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_times"
+        ],
+        "title": "HeartbeatSchedulePreview",
+        "type": "object"
+      },
+      "HeartbeatScheduleResponse": {
+        "description": "The times a job runs at, as stored.",
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/HeartbeatScheduleType"
+          }
+        },
+        "required": [
+          "type",
+          "lines",
+          "time_zone"
+        ],
+        "title": "HeartbeatScheduleResponse",
+        "type": "object"
+      },
+      "HeartbeatScheduleType": {
+        "description": "Whose rules the lines of a heartbeat's schedule are read by.",
+        "enum": [
+          "cron",
+          "on_calendar"
+        ],
+        "title": "HeartbeatScheduleType",
+        "type": "string"
+      },
       "HeartbeatUpdate": {
         "additionalProperties": false,
         "description": "What to change of a heartbeat: only the fields sent.",
         "properties": {
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As in a new heartbeat; null for none",
+            "title": "Depends On Check Id"
+          },
           "description": {
             "anyOf": [
               {
@@ -13500,6 +14949,56 @@
             ],
             "title": "Grace Seconds"
           },
+          "max_run_seconds": {
+            "anyOf": [
+              {
+                "maximum": 604800.0,
+                "minimum": 60.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long one run may take, in seconds, before the check is down: counted from the job's call of `/start`. It can be longer than the grace: a run within it is waited for. Null for no limit",
+            "title": "Max Run Seconds"
+          },
+          "must_contain": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the text sent with a good call must have, each of them, or it counts as a failure. Read in the last 4 KB, as it is kept; upper and lower case differ",
+            "title": "Must Contain"
+          },
+          "must_not_contain": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the text sent with a good call must not have, any of them",
+            "title": "Must Not Contain"
+          },
           "period_seconds": {
             "anyOf": [
               {
@@ -13511,7 +15010,19 @@
                 "type": "null"
               }
             ],
+            "description": "How often the job runs. It ends a schedule",
             "title": "Period Seconds"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeartbeatSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The times the job runs at. It ends a period"
           },
           "tags": {
             "anyOf": [
@@ -13528,6 +15039,18 @@
               }
             ],
             "title": "Tags"
+          },
+          "tell_unusual_runs": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Count a run that took much longer or much less time than the job's others as a failure: twice or half the mean of its last 7 good runs, once there are 5",
+            "title": "Tell Unusual Runs"
           }
         },
         "title": "HeartbeatUpdate",
@@ -14175,6 +15698,26 @@
           "params_schema"
         ],
         "title": "JobTypeInfo",
+        "type": "object"
+      },
+      "LateHeartbeat": {
+        "description": "A heartbeat that is up, whose call is due and still within its grace.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name"
+        ],
+        "title": "LateHeartbeat",
         "type": "object"
       },
       "MaintenanceJobKind": {
@@ -14931,6 +16474,31 @@
         "title": "NamedCheck",
         "type": "object"
       },
+      "NamedForALook": {
+        "description": "A check a person should see to, and why.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "says": {
+            "title": "Says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "says"
+        ],
+        "title": "NamedForALook",
+        "type": "object"
+      },
       "NearCheck": {
         "description": "A check that may be on what a scan found, and does not count as watching it.",
         "properties": {
@@ -14966,6 +16534,33 @@
           "why"
         ],
         "title": "NearCheck",
+        "type": "object"
+      },
+      "NeedsALook": {
+        "description": "The checks with one thing to see to. `checks` names at most 25 of `count`.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/NamedForALook"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "count",
+          "checks"
+        ],
+        "title": "NeedsALook",
         "type": "object"
       },
       "NoisyCheck": {
@@ -16973,6 +18568,224 @@
         "title": "RegistrationKeyStatus",
         "type": "string"
       },
+      "ReportContent": {
+        "description": "What a report says, written as a viewer reads it: nobody knows who reads a mail.",
+        "properties": {
+          "about": {
+            "description": "Which checks it is about, in words",
+            "title": "About",
+            "type": "string"
+          },
+          "before_since": {
+            "format": "date-time",
+            "title": "Before Since",
+            "type": "string"
+          },
+          "checks": {
+            "description": "At most 100, the worst first; `total` counts them all",
+            "items": {
+              "$ref": "#/components/schemas/ReportedCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/ReportFrequency"
+          },
+          "headline": {
+            "description": "How things stand, in a few words",
+            "title": "Headline",
+            "type": "string"
+          },
+          "made_at": {
+            "format": "date-time",
+            "title": "Made At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_a_look": {
+            "items": {
+              "$ref": "#/components/schemas/NeedsALook"
+            },
+            "title": "Needs A Look",
+            "type": "array"
+          },
+          "outages_known_since": {
+            "description": "Since when outages and time down are counted; later than `since` where the results they are read from are no longer kept",
+            "format": "date-time",
+            "title": "Outages Known Since",
+            "type": "string"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/ReportedPeriod"
+          },
+          "overall_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "states": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ReportedState"
+            },
+            "title": "States",
+            "type": "object"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "about",
+          "frequency",
+          "time_zone",
+          "made_at",
+          "since",
+          "before_since",
+          "headline",
+          "states",
+          "total",
+          "needs_a_look",
+          "overall",
+          "overall_before",
+          "checks",
+          "outages_known_since"
+        ],
+        "title": "ReportContent",
+        "type": "object"
+      },
+      "ReportFrequency": {
+        "description": "How often a summary report goes out (SummaryReport.frequency).",
+        "enum": [
+          "weekly",
+          "monthly"
+        ],
+        "title": "ReportFrequency",
+        "type": "string"
+      },
+      "ReportScope": {
+        "description": "Which checks a summary report is about (SummaryReport.scope).",
+        "enum": [
+          "all",
+          "tags",
+          "status_page"
+        ],
+        "title": "ReportScope",
+        "type": "string"
+      },
+      "ReportedCheck": {
+        "description": "One check's line.",
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same length of time before it; null when it is not known"
+          },
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/ReportedPeriod"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReportedState"
+          }
+        },
+        "required": [
+          "check_id",
+          "name",
+          "check_type",
+          "state",
+          "period",
+          "before"
+        ],
+        "title": "ReportedCheck",
+        "type": "object"
+      },
+      "ReportedPeriod": {
+        "description": "How a check, or all of them, did over a period.",
+        "properties": {
+          "downtime_seconds": {
+            "title": "Downtime Seconds",
+            "type": "integer"
+          },
+          "outages": {
+            "title": "Outages",
+            "type": "integer"
+          },
+          "uptime_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null with no result",
+            "title": "Uptime Percent"
+          }
+        },
+        "required": [
+          "uptime_percent",
+          "outages",
+          "downtime_seconds"
+        ],
+        "title": "ReportedPeriod",
+        "type": "object"
+      },
+      "ReportedState": {
+        "description": "How a check stands in a summary report, the worst first. Not stored as a column:\nread from its health (`app/crud/_check_health.py`).",
+        "enum": [
+          "down",
+          "never_reported",
+          "silent",
+          "degraded",
+          "late",
+          "waiting",
+          "up",
+          "disabled"
+        ],
+        "title": "ReportedState",
+        "type": "string"
+      },
       "RunCheckNow": {
         "additionalProperties": false,
         "description": "Which of a check's agents is to run it.",
@@ -18675,6 +20488,551 @@
         "title": "SuggestedParent",
         "type": "object"
       },
+      "SummaryReportCreate": {
+        "additionalProperties": false,
+        "description": "A new summary report.\n\nIt is about every check, or those with one of `tags`, or those on a status page.\nWhich fields go together is `require_whole`'s to say.",
+        "properties": {
+          "frequency": {
+            "$ref": "#/components/schemas/ReportFrequency",
+            "default": "weekly"
+          },
+          "is_enabled": {
+            "default": false,
+            "description": "Whether it goes out by itself; off until you turn it on",
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "month_day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Monthly: the day it goes out, the 1st if left out; the last day of a month that is shorter",
+            "title": "Month Day"
+          },
+          "name": {
+            "description": "In the subject of each mail",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "notification_provider_id": {
+            "description": "The email provider it goes out through, to that provider's recipients",
+            "format": "uuid",
+            "title": "Notification Provider Id",
+            "type": "string"
+          },
+          "send_time": {
+            "default": "08:00",
+            "description": "When on that day, HH:MM in time_zone",
+            "title": "Send Time",
+            "type": "string"
+          },
+          "status_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the checks this status page shows, in place of tags",
+            "title": "Status Page Id"
+          },
+          "tags": {
+            "description": "Only checks that have one of these tags, or whose agent has",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Tags",
+            "type": "array"
+          },
+          "time_zone": {
+            "description": "IANA time zone its times are read and written in; the server's display time zone if left out",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Weekly: the day it goes out, Monday if left out"
+          }
+        },
+        "required": [
+          "name",
+          "notification_provider_id"
+        ],
+        "title": "SummaryReportCreate",
+        "type": "object"
+      },
+      "SummaryReportList": {
+        "description": "Every summary report, by name: at most 50.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryReportResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SummaryReportList",
+        "type": "object"
+      },
+      "SummaryReportRead": {
+        "description": "The last report made: what it said, and how its delivery went.",
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/SummaryReportText"
+          },
+          "send": {
+            "$ref": "#/components/schemas/SummaryReportSendResponse"
+          }
+        },
+        "required": [
+          "send",
+          "report"
+        ],
+        "title": "SummaryReportRead",
+        "type": "object"
+      },
+      "SummaryReportResponse": {
+        "description": "A summary report, when it is next due, and how the last one went.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/ReportFrequency"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_enabled": {
+            "title": "Is Enabled",
+            "type": "boolean"
+          },
+          "last_send": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryReportSendResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "month_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Day"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while it is off",
+            "title": "Next Due At"
+          },
+          "notification_provider_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the provider was deleted",
+            "title": "Notification Provider Id"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ReportScope"
+          },
+          "send_time": {
+            "title": "Send Time",
+            "type": "string"
+          },
+          "status_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null with scope status_page when the page was deleted",
+            "title": "Status Page Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "trouble": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What keeps it from arriving, or kept the last one; null when nothing does. The Alerting page shows it too, for one that is on",
+            "title": "Trouble"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_enabled",
+          "frequency",
+          "weekday",
+          "month_day",
+          "send_time",
+          "time_zone",
+          "scope",
+          "tags",
+          "status_page_id",
+          "notification_provider_id",
+          "next_due_at",
+          "trouble",
+          "last_send",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SummaryReportResponse",
+        "type": "object"
+      },
+      "SummaryReportSendResponse": {
+        "description": "One report made, and how its delivery went.",
+        "properties": {
+          "asked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who asked for it; null when it was due",
+            "title": "Asked By"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The moment it was due; null when somebody asked for it",
+            "title": "Due At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last attempt failed",
+            "title": "Error"
+          },
+          "id": {
+            "description": "In the mail's Message-ID too",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "made_at": {
+            "format": "date-time",
+            "title": "Made At",
+            "type": "string"
+          },
+          "report_id": {
+            "format": "uuid",
+            "title": "Report Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NotificationStatus",
+            "description": "pending, sending or retrying while it is on its way; then sent, failed, or suppressed when the report was switched off meanwhile"
+          }
+        },
+        "required": [
+          "id",
+          "report_id",
+          "due_at",
+          "asked_by",
+          "made_at",
+          "status",
+          "attempts",
+          "ended_at",
+          "error"
+        ],
+        "title": "SummaryReportSendResponse",
+        "type": "object"
+      },
+      "SummaryReportText": {
+        "description": "A report as its mail says it.",
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/ReportContent"
+          },
+          "html": {
+            "description": "The mail's HTML part, which says the same",
+            "title": "Html",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "text",
+          "html",
+          "content"
+        ],
+        "title": "SummaryReportText",
+        "type": "object"
+      },
+      "SummaryReportUpdate": {
+        "additionalProperties": false,
+        "description": "A change to a summary report: the fields sent; a field left out is unchanged.\n`tags` is replaced whole.",
+        "properties": {
+          "frequency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportFrequency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Enabled"
+          },
+          "month_day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Day"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "notification_provider_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notification Provider Id"
+          },
+          "send_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Time"
+          },
+          "status_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Page Id"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Zone"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Weekday"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SummaryReportUpdate",
+        "type": "object"
+      },
       "TagCount": {
         "description": "A tag, and how many checks carry it.",
         "properties": {
@@ -18693,6 +21051,15 @@
         ],
         "title": "TagCount",
         "type": "object"
+      },
+      "UnusualRun": {
+        "description": "How a run is unlike the others, by the time it took.",
+        "enum": [
+          "longer",
+          "shorter"
+        ],
+        "title": "UnusualRun",
+        "type": "string"
       },
       "UnwatchedPort": {
         "description": "An open port no check of the agent's connects to.",
@@ -24216,7 +26583,7 @@
     },
     "/api/v1/admin/checks/{check_id}/dependents": {
       "get": {
-        "description": "The checks that depend on this one.",
+        "description": "The checks that depend on this one; a heartbeat names its own parent.",
         "operationId": "admin_list_check_dependents_api_v1_admin_checks__check_id__dependents_get",
         "parameters": [
           {
@@ -24284,7 +26651,7 @@
         ]
       },
       "put": {
-        "description": "Make exactly these checks depend on this one; any other is detached.",
+        "description": "Make exactly these checks depend on this one; any other is detached, but for its\nheartbeats, which name their own parent.",
         "operationId": "admin_set_check_dependents_api_v1_admin_checks__check_id__dependents_put",
         "parameters": [
           {
@@ -25289,6 +27656,507 @@
         ]
       }
     },
+    "/api/v1/admin/heartbeat-groups": {
+      "get": {
+        "description": "One page of groups, by name.",
+        "operationId": "admin_list_heartbeat_groups_api_v1_admin_heartbeat_groups_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatGroupPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Heartbeat Groups",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      },
+      "post": {
+        "description": "A new group, with the address its jobs are to call.",
+        "operationId": "admin_create_heartbeat_group_api_v1_admin_heartbeat_groups_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatGroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatGroupResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Create Heartbeat Group",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/admin/heartbeat-groups/{group_id}": {
+      "delete": {
+        "description": "Delete the group and its key. Its heartbeats stay, each at an address of its\nown.",
+        "operationId": "admin_delete_heartbeat_group_api_v1_admin_heartbeat_groups__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Heartbeat Group",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      },
+      "get": {
+        "description": "One group with every heartbeat its key made; the key for an editor.",
+        "operationId": "admin_get_heartbeat_group_api_v1_admin_heartbeat_groups__group_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatGroupResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Heartbeat Group",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      },
+      "patch": {
+        "description": "Change the fields sent; the heartbeats it has stay as they are.",
+        "operationId": "admin_update_heartbeat_group_api_v1_admin_heartbeat_groups__group_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HeartbeatGroupUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatGroupResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Update Heartbeat Group",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/admin/heartbeat-groups/{group_id}/replace-key": {
+      "post": {
+        "description": "Give it a new key: every job still calling with the old one is refused.",
+        "operationId": "admin_replace_heartbeat_group_key_api_v1_admin_heartbeat_groups__group_id__replace_key_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatGroupResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Replace Heartbeat Group Key",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/admin/heartbeat-groups/{group_id}/revoke-key": {
+      "post": {
+        "description": "Refuse its key, with none in its place: its heartbeats go down as their calls\nare missed.",
+        "operationId": "admin_revoke_heartbeat_group_key_api_v1_admin_heartbeat_groups__group_id__revoke_key_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatGroupResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Revoke Heartbeat Group Key",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
     "/api/v1/admin/heartbeats": {
       "get": {
         "description": "One page of heartbeats, by name.",
@@ -25507,6 +28375,108 @@
         ]
       }
     },
+    "/api/v1/admin/heartbeats/schedule-preview": {
+      "get": {
+        "description": "The next five times of a schedule that is not saved.",
+        "operationId": "admin_preview_heartbeat_schedule_api_v1_admin_heartbeats_schedule_preview_get",
+        "parameters": [
+          {
+            "description": "Whose rules the lines are read by: `cron`, where a date and a weekday given together mean either, or `on_calendar`, a systemd timer's OnCalendar, where they mean both",
+            "in": "query",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/HeartbeatScheduleType",
+              "description": "Whose rules the lines are read by: `cron`, where a date and a weekday given together mean either, or `on_calendar`, a systemd timer's OnCalendar, where they mean both"
+            }
+          },
+          {
+            "description": "One cron line of five fields, `[\"0 2 * * *\"]` or `[\"@daily\"]`, or each OnCalendar line of the timer, `[\"Mon..Fri 02:00\", \"Sat 04:00\"]`",
+            "in": "query",
+            "name": "lines",
+            "required": true,
+            "schema": {
+              "description": "One cron line of five fields, `[\"0 2 * * *\"]` or `[\"@daily\"]`, or each OnCalendar line of the timer, `[\"Mon..Fri 02:00\", \"Sat 04:00\"]`",
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 10,
+              "minItems": 1,
+              "title": "Lines",
+              "type": "array"
+            }
+          },
+          {
+            "description": "The time zone of the machine the job runs on, an IANA name such as Europe/London; an OnCalendar line that ends in one of its own is read in that",
+            "in": "query",
+            "name": "time_zone",
+            "required": false,
+            "schema": {
+              "default": "UTC",
+              "description": "The time zone of the machine the job runs on, an IANA name such as Europe/London; an OnCalendar line that ends in one of its own is read in that",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Time Zone",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatSchedulePreview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Preview Heartbeat Schedule",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
     "/api/v1/admin/heartbeats/{check_id}": {
       "delete": {
         "description": "Delete the heartbeat and every result of it.",
@@ -25716,6 +28686,266 @@
         ]
       }
     },
+    "/api/v1/admin/heartbeats/{check_id}/calls": {
+      "get": {
+        "description": "One page of the calls its job made, the newest first, without their texts. The\nnewest 1,000 are kept.",
+        "operationId": "admin_list_heartbeat_calls_api_v1_admin_heartbeats__check_id__calls_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HeartbeatCallKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatCallPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Heartbeat Calls",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/admin/heartbeats/{check_id}/calls/{call_id}": {
+      "get": {
+        "description": "One call, with the end of what the job sent for an editor.",
+        "operationId": "admin_get_heartbeat_call_api_v1_admin_heartbeats__check_id__calls__call_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatCallDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Heartbeat Call",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/admin/heartbeats/{check_id}/export": {
+      "get": {
+        "description": "Its settings, as a new heartbeat takes them; never its address.",
+        "operationId": "admin_export_heartbeat_api_v1_admin_heartbeats__check_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatCreate_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Export Heartbeat",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
     "/api/v1/admin/heartbeats/{check_id}/replace-address": {
       "post": {
         "description": "Give it a new address: a job still calling the old one is refused.",
@@ -25781,6 +29011,100 @@
           }
         },
         "summary": "Admin Replace Heartbeat Address",
+        "tags": [
+          "Admin API: Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/admin/heartbeats/{check_id}/runs": {
+      "get": {
+        "description": "One page of the runs its job said it started, the newest first: when each\nbegan and ended, how long it took and how it ended. The newest 1,000 are kept.",
+        "operationId": "admin_list_heartbeat_runs_api_v1_admin_heartbeats__check_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_HeartbeatRunPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Heartbeat Runs",
         "tags": [
           "Admin API: Heartbeats"
         ]
@@ -30606,6 +33930,552 @@
         ]
       }
     },
+    "/api/v1/admin/summary-reports": {
+      "get": {
+        "description": "Every report, by name: when each is next due, and how the last one went.",
+        "operationId": "admin_list_summary_reports_api_v1_admin_summary_reports_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin List Summary Reports",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      },
+      "post": {
+        "description": "Make a report. It is off, and sends nothing by itself, unless `is_enabled` is\ntrue.",
+        "operationId": "admin_create_summary_report_api_v1_admin_summary_reports_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryReportCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Create Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      }
+    },
+    "/api/v1/admin/summary-reports/{report_id}": {
+      "delete": {
+        "description": "Delete a report, with the ones made of it.",
+        "operationId": "admin_delete_summary_report_api_v1_admin_summary_reports__report_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Delete Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      },
+      "get": {
+        "operationId": "admin_get_summary_report_api_v1_admin_summary_reports__report_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      },
+      "patch": {
+        "description": "Change the fields sent; a field left out is unchanged. `is_enabled` switches it\non or off.",
+        "operationId": "admin_update_summary_report_api_v1_admin_summary_reports__report_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryReportUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Update Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      }
+    },
+    "/api/v1/admin/summary-reports/{report_id}/last": {
+      "get": {
+        "description": "The last one made, by itself or by hand: what it said, and whether it arrived\n(404 when none was made yet).",
+        "operationId": "admin_get_last_summary_report_api_v1_admin_summary_reports__report_id__last_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportRead_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Get Last Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      }
+    },
+    "/api/v1/admin/summary-reports/{report_id}/preview": {
+      "get": {
+        "description": "What the report would say now, whether it is on or not. Nothing is sent.",
+        "operationId": "admin_preview_summary_report_api_v1_admin_summary_reports__report_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportText_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Preview Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      }
+    },
+    "/api/v1/admin/summary-reports/{report_id}/send": {
+      "post": {
+        "description": "Make the report now and send it within a minute, to its provider's recipients\n(409 while one asked for is on its way). Read `last` to see how it went.",
+        "operationId": "admin_send_summary_report_api_v1_admin_summary_reports__report_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_SummaryReportSendResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Send Summary Report",
+        "tags": [
+          "Admin API: Summary reports"
+        ]
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "description": "One page of users; by `role`, `is_active`, or `search` over names.",
@@ -32064,6 +35934,306 @@
         ]
       }
     },
+    "/api/v1/ping/{key}/{name}": {
+      "post": {
+        "description": "The job of this name ended well.\n\nWith a heartbeat's own token in place of the key, what follows it is the job's exit\nstatus (`<token>/$?`): 0 is a good end, 1 to 255 a failure.",
+        "operationId": "ping_group_api_v1_ping__key___name__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Make the heartbeat when the group has none of this name, with the group's defaults",
+            "in": "query",
+            "name": "create",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Make the heartbeat when the group has none of this name, with the group's defaults",
+              "title": "Create",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+            "in": "query",
+            "name": "rid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors, and sent with the alert of a failure",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_GroupPingAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No group has this key, or the group has no heartbeat of this name and the call does not ask for one"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No heartbeat was made: the group holds its most, or one outside it has the name"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Called too often"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not taken, its check is held by another write: send it again"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Say that a group's job ran",
+        "tags": [
+          "Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/ping/{key}/{name}/{ending}": {
+      "post": {
+        "description": "The job of this name began, failed, sends a note, or ended with this exit\nstatus.",
+        "operationId": "ping_group_ending_api_v1_ping__key___name___ending__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`start`, `fail`, `log`, or the job's exit status, 0 to 255, where 0 is a good end",
+            "in": "path",
+            "name": "ending",
+            "required": true,
+            "schema": {
+              "description": "`start`, `fail`, `log`, or the job's exit status, 0 to 255, where 0 is a good end",
+              "pattern": "^(start|fail|log|25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$",
+              "title": "Ending",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Make the heartbeat when the group has none of this name, with the group's defaults",
+            "in": "query",
+            "name": "create",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Make the heartbeat when the group has none of this name, with the group's defaults",
+              "title": "Create",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+            "in": "query",
+            "name": "rid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors, and sent with the alert of a failure",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_GroupPingAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No group has this key, or the group has no heartbeat of this name and the call does not ask for one"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No heartbeat was made: the group holds its most, or one outside it has the name"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Called too often"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not taken, its check is held by another write: send it again"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Say that a group's job began, how it ended, or something to note",
+        "tags": [
+          "Heartbeats"
+        ]
+      }
+    },
     "/api/v1/ping/{token}": {
       "post": {
         "description": "The job ended well.",
@@ -32077,8 +36247,38 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+            "in": "query",
+            "name": "rid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+              "title": "Rid"
+            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors, and sent with the alert of a failure",
+          "required": false
+        },
         "responses": {
           "200": {
             "content": {
@@ -32160,6 +36360,25 @@
               "title": "Token",
               "type": "string"
             }
+          },
+          {
+            "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+            "in": "query",
+            "name": "rid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+              "title": "Rid"
+            }
           }
         ],
         "requestBody": {
@@ -32170,7 +36389,7 @@
               }
             }
           },
-          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors and sent with the alert",
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors, and sent with the alert of a failure",
           "required": false
         },
         "responses": {
@@ -32236,6 +36455,232 @@
           }
         },
         "summary": "Say that the job failed",
+        "tags": [
+          "Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/ping/{token}/log": {
+      "post": {
+        "description": "A note kept with the calls. It changes nothing else.",
+        "operationId": "ping_log_api_v1_ping__token__log_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+            "in": "query",
+            "name": "rid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors, and sent with the alert of a failure",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PingAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No heartbeat has this address"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Called too often"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not taken, its check is held by another write: send it again"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Add a note",
+        "tags": [
+          "Heartbeats"
+        ]
+      }
+    },
+    "/api/v1/ping/{token}/start": {
+      "post": {
+        "description": "The job begins. It is no success: the check stays as it is until the job ends.",
+        "operationId": "ping_start_api_v1_ping__token__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+            "in": "query",
+            "name": "rid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An id for this run, a UUID: the same on its start and on its end, for a job whose runs can overlap",
+              "title": "Rid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "What the job says, its log for one: text, of which the last 4096 bytes are kept for editors, and sent with the alert of a failure",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_PingAnswer_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No heartbeat has this address"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Called too often"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not taken, its check is held by another write: send it again"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Say that the job starts",
         "tags": [
           "Heartbeats"
         ]
