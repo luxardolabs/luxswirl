@@ -45,7 +45,10 @@ async def test_the_column_goes_and_comes_back(db: AsyncSession) -> None:
     link = make_check(agent_id=home.id)
     db.add(link)
     await db.flush()
+    site.depends_on_check_id = link.id
+    await db.flush()
 
+    # A server gone back a release: the agents stay, and depend on nothing after it.
     await db.run_sync(lambda s: _run(s.connection(), "downgrade"))
     assert await _column(db, "agents", "depends_on_check_id") is None
     await db.run_sync(lambda s: _run(s.connection(), "upgrade"))
@@ -56,6 +59,8 @@ async def test_the_column_goes_and_comes_back(db: AsyncSession) -> None:
     )
 
     ids = {"site": site.id, "link": link.id}
+    kept = "SELECT depends_on_check_id FROM agents WHERE id = :site"
+    assert (await db.execute(text(kept), {"site": site.id})).one() == (None,)
     await db.execute(
         text("UPDATE agents SET depends_on_check_id = :link WHERE id = :site"), ids
     )
