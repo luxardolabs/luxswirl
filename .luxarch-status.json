@@ -1441,13 +1441,13 @@
         },
         {
           "rule": "fw.crud_base_single_pattern",
-          "status": "INERT",
+          "status": "PASS",
           "since": "0.195.0",
           "violations": 0,
           "crashed": false,
           "deferred": false,
-          "inert": true,
-          "inert_reason": "no crud class defines an `__init__`, so no construction pattern is declared here",
+          "inert": false,
+          "inert_reason": "",
           "unjudged": [],
           "fix": "",
           "example": ""
@@ -2543,8 +2543,9 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:438",
-            "apps/backend/app/main.py:481"
+            "apps/backend/app/main.py:440",
+            "apps/backend/app/main.py:482",
+            "apps/backend/app/main.py:492"
           ],
           "fix": "",
           "example": ""
@@ -2811,11 +2812,11 @@
         }
       ],
       "summary": {
-        "PASS": 184,
+        "PASS": 185,
         "FAIL": 5,
         "XFAIL": 0,
         "XPASS": 0,
-        "INERT": 25
+        "INERT": 24
       },
       "unrendered_bodies": 160
     },
@@ -4426,12 +4427,12 @@
     }
   },
   "summary": {
-    "PASS": 282,
+    "PASS": 283,
     "FAIL": 6,
     "XFAIL": 0,
     "XPASS": 0,
-    "INERT": 47
+    "INERT": 46
   },
-  "commit": "9f289958f40f03406774904f00d667fd8c0af0f6",
-  "generated_at": "2026-12-30T20:14:16Z"
+  "commit": "d68c003a67034fab03aa01cf855a15b747c35a19",
+  "generated_at": "2026-12-30T23:22:07Z"
 }
