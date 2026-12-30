@@ -94,8 +94,9 @@ Usage:
 #}
 {% macro data_table(columns) %}
 {# overflow-x-auto so wide tables scroll horizontally on narrow screens instead
-   of blowing out the viewport — applies to every data_table caller at once. #}
-<div class="overflow-x-auto">
+   of blowing out the viewport — applies to every data_table caller at once. It takes
+   the focus, so that the arrow keys scroll one whose rows hold nothing to focus. #}
+<div class="overflow-x-auto" tabindex="0" role="group" aria-label="Table">
 <table class="table">
     <thead>
         <tr>
