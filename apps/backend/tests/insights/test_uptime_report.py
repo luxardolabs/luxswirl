@@ -3,21 +3,21 @@ MCP."""
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from app.core.datetime_utils import utc_now
 from app.models.status_page_model import StatusPage
-from app.schemas.admin_status_page_schema import page_filter
 from app.services.core.aggregate_refresh_core_service import (
     AggregateRefreshCoreService,
 )
 from app.services.core.outage_core_service import KnownOutages, OutageCoreService
-from app.services.views._dashboard_render import DashboardRender
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from fixtures.outages import MINUTE, admin_api, outage
+from fixtures.web_client import web_client_as
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -193,16 +193,16 @@ async def test_a_page_counts_the_checks_it_shows(
     made = StatusPage(
         name="Shown",
         slug="shown",
-        is_public=False,
+        is_public=True,
         items=[{"type": "group", "name": "g", "filter": group, "order": 0}],
         config={"filter": page} if page else None,
     )
     db.add(made)
     await db.flush()
-    drawn = await DashboardRender.match_filter_groups(
-        db, made.items, page_filter(made.config)
-    )
-    assert {check.display_name for check in drawn[0].checks} == shown
+    async with web_client_as(db, "viewer") as web:
+        drawn = await web.get("/status/shown/partial")
+    assert drawn.status_code == 200
+    assert set(re.findall(r">\s*(web|mail|idle)\s*<", drawn.text)) == shown
     report = await _report(db, group_by="status_page")
     assert report["Shown"]["check_count"] == len(shown)
 

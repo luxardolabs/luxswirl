@@ -34,7 +34,6 @@ from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
-from app.services.core import outage_core_service
 from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
@@ -689,7 +688,6 @@ async def test_a_start_is_found_in_few_statements_however_many_failed_then(
     failures in some days than one statement gives: each is read again in shorter parts,
     never run by run."""
     monkeypatch.setattr(outage_history_crud, "MAX_PIECES", 100)
-    monkeypatch.setattr(outage_core_service, "_FEW_PIECES", 100)
     agents, (check,) = await _checks(db, [(REPLICATE, 600)])
     now = utc_now()
     ran = [
