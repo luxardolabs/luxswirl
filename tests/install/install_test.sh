@@ -1197,6 +1197,22 @@ PY
   drive survives
   query -c "DROP EVENT TRIGGER no" -c "DROP FUNCTION public.no()" </dev/null
 
+  echo "== what the server's role made under names that the update makes itself is named, with what removes it"
+  query -c "SET ROLE luxswirl_app" -c "CREATE TABLE public.mine (t timestamptz NOT NULL)" -c "SELECT create_hypertable('public.mine', 't')" \
+    -c "SELECT _timescaledb_functions.create_chunk('public.mine', '{\"t\": [1700000000000000, 1700604800000000]}', '_timescaledb_internal', 'saved_privs')" \
+    -c "CREATE FUNCTION public.remove_compaction_policy(hypertable regclass, if_exists boolean) RETURNS boolean LANGUAGE sql AS 'SELECT true'" </dev/null >/dev/null
+  if BACKED_UP=1 ./setup.sh > "$work/refused.log" 2>&1; then fail "the update takes such a name, so this shows nothing"; fi
+  docker compose restart timescaledb 2>/dev/null
+  docker compose up -d --wait 2>/dev/null
+  docker compose logs timescaledb > "$work/start.log" 2>&1
+  for made in 'TABLE _timescaledb_internal.saved_privs' 'ROUTINE public.remove_compaction_policy(regclass,boolean)'; do
+    grep -qF "DROP $made;" "$work/refused.log" || { tail -n 3 "$work/refused.log"; fail "setup does not name what stands in the update's way ($made)"; }
+    grep -qF "DROP $made;" "$work/start.log" || fail "the database's log does not name what stands in the update's way ($made)"
+    query -c "DROP $made" </dev/null
+  done
+  query -c "DROP TABLE public.mine" </dev/null
+  [ "$(has)" = "$older" ] || fail "TimescaleDB is $(has), so what follows shows nothing"
+
   echo "== a deploy updates it beside the server that runs"
   started=$(docker inspect --format '{{.State.StartedAt}}' "luxswirl_server$STACK_SUFFIX")
   docker compose run --rm --no-deps -T luxswirl_migrate alembic -c /app/alembic.ini upgrade head > "$work/deploy.log" 2>&1 </dev/null || { tail -20 "$work/deploy.log"; fail "the deploy's migration failed"; }

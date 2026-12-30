@@ -39,9 +39,15 @@ class Database:
         self.has = TimescaleVersions("2.22.1", "2.32.3", True)
         self.did: list[str] = []
         self.fails: list[Exception] = []
+        self.blocked_by: list[str] = []
 
     async def versions(self, db: AsyncSession) -> TimescaleVersions:
         return self.has
+
+    async def in_the_way(
+        self, db: AsyncSession, versions: TimescaleVersions
+    ) -> list[str]:
+        return self.blocked_by
 
     async def update(self, url: str) -> None:
         self.did.append("update")
@@ -63,6 +69,7 @@ def database(real_commits: None, monkeypatch: pytest.MonkeyPatch) -> Database:
     fake = Database()
     for name in (
         "versions",
+        "in_the_way",
         "update",
         "end_other_sessions",
         "run_failed_policies_soon",
@@ -122,6 +129,24 @@ def test_a_busy_one_is_tried_again_and_then_named(database: Database) -> None:
         _deploy()
 
 
+def test_what_stands_in_its_way_is_named_with_what_removes_it(
+    database: Database,
+) -> None:
+    refused = asyncpg.DuplicateTableError('relation "saved_privs" already exists')
+    refused.detail = "view public.mine depends on view timescaledb_information.jobs"
+    database.fails = [refused]
+    database.blocked_by = ["DROP TABLE _timescaledb_internal.saved_privs;"]
+    with pytest.raises(CommandError) as said:
+        _deploy()
+    for words in (
+        'relation "saved_privs" already exists',
+        "view public.mine depends on",
+        "somebody did, as its database role",
+        "DROP TABLE _timescaledb_internal.saved_privs;",
+    ):
+        assert words in str(said.value)
+
+
 @pytest.mark.parametrize("ours", [True, False], ids=["no superuser", "another host"])
 def test_one_that_is_its_operators_to_update_is_named_and_migrated(
     database: Database,
@@ -152,6 +177,38 @@ async def test_the_versions_are_the_databases_own(real_commits: None) -> None:
         assert not await TimescaleUpdateCoreService.bring_up_to_date(
             WORKER_DATABASE_URL, own=True
         )
+
+
+async def test_what_the_servers_role_made_under_the_updates_names_is_found(
+    db: AsyncSession,
+) -> None:
+    """The names are read from the update's own script: here the one that would bring
+    an older TimescaleDB to the suite's."""
+    has = await TimescaleUpdateCRUD.versions(db)
+    assert has is not None
+    older = has._replace(installed="2.22.1")
+    assert await TimescaleUpdateCRUD.in_the_way(db, older) == []
+    for statement in (
+        "CREATE TABLE public.made (t timestamptz NOT NULL)",
+        "SELECT create_hypertable('public.made', 't')",
+        # As any role with a table of its own can.
+        "SELECT _timescaledb_functions.create_chunk('public.made', "
+        """jsonb_build_object('t', ARRAY[1700000000000000, 1700604800000000]), """
+        "'_timescaledb_internal', 'saved_privs')",
+        "CREATE FUNCTION public.alter_job(j integer) RETURNS integer "
+        "LANGUAGE sql AS 'SELECT 1'",
+        """CREATE TYPE public."a'; $(id)" AS (n integer)""",
+        """CREATE FUNCTION public.run_job(j public."a'; $(id)") RETURNS integer """
+        "LANGUAGE sql AS 'SELECT 1'",
+        "CREATE FUNCTION public.of_no_interest() RETURNS integer "
+        "LANGUAGE sql AS 'SELECT 1'",
+    ):
+        await db.execute(text(statement))
+    assert sorted(await TimescaleUpdateCRUD.in_the_way(db, older)) == [
+        "DROP ROUTINE alter_job(integer);",
+        "DROP TABLE _timescaledb_internal.saved_privs;",
+        "\\df+ public.run_job",
+    ]
 
 
 async def test_only_a_failed_policy_is_brought_forward(db: AsyncSession) -> None:

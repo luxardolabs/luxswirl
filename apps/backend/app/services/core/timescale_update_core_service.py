@@ -75,7 +75,10 @@ class TimescaleUpdateCoreService:
                 extra=versions,
             )
             return False
-        await TimescaleUpdateCoreService._update(url, has)
+        async with one_off_session(url) as db:
+            await DatabaseRoleCRUD.find_only_postgres_own(db)
+            in_the_way = await TimescaleUpdateCRUD.in_the_way(db, has)
+        await TimescaleUpdateCoreService._update(url, has, in_the_way)
         async with one_off_session(url) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
             ended = await TimescaleUpdateCRUD.end_other_sessions(db)
@@ -97,7 +100,7 @@ class TimescaleUpdateCoreService:
         logger.info("Failed policies run again soon", extra={"policies": policies})
 
     @staticmethod
-    async def _update(url: str, has: TimescaleVersions) -> None:
+    async def _update(url: str, has: TimescaleVersions, in_the_way: list[str]) -> None:
         for left in reversed(range(_TRIES)):
             try:
                 await TimescaleUpdateCRUD.update(url)
@@ -106,20 +109,33 @@ class TimescaleUpdateCoreService:
                 asyncpg.DeadlockDetectedError,
             ) as busy:
                 if not left:
-                    raise TimescaleUpdateCoreService._refused(has, busy) from busy
+                    raise TimescaleUpdateCoreService._refused(
+                        has, busy, in_the_way
+                    ) from busy
                 await asyncio.sleep(_BETWEEN_TRIES_SECONDS)
             except asyncpg.PostgresError as error:
-                raise TimescaleUpdateCoreService._refused(has, error) from error
+                raise TimescaleUpdateCoreService._refused(
+                    has, error, in_the_way
+                ) from error
             else:
                 return
 
     @staticmethod
     def _refused(
-        has: TimescaleVersions, error: asyncpg.PostgresError
+        has: TimescaleVersions, error: asyncpg.PostgresError, in_the_way: list[str]
     ) -> TimescaleUpdateRefusedError:
+        # The detail names what depends on something that the update replaces.
+        said = ". ".join(part for part in (str(error.args[0]), error.detail) if part)
+        remove = (
+            "The update makes things of these names itself, and LuxSwirl makes none of "
+            "them: somebody did, as its database role. Remove them as the database's "
+            f"superuser (docs/guides/troubleshooting.md): {' '.join(in_the_way)} "
+            if in_the_way
+            else ""
+        )
         return TimescaleUpdateRefusedError(
             f"TimescaleDB {has.installed} in the database could not be updated to "
-            f"{has.available}, which its image has ({error.args[0]}). Nothing was "
-            "changed, and what ran goes on running. Put that right, or see it fail by "
+            f"{has.available}, which its image has ({said}). Nothing was changed, and "
+            f"what ran goes on running. {remove}Put that right, or see it fail by "
             f"hand: {UPDATE_COMMAND}. Then run this again"
         )

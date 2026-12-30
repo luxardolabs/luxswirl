@@ -46,6 +46,69 @@ class TimescaleUpdateCRUD:
         return None if row is None else TimescaleVersions(*row)
 
     @staticmethod
+    async def in_the_way(db: AsyncSession, versions: TimescaleVersions) -> list[str]:
+        """What somebody made under a name that the update makes itself, and can fail on:
+        the statement that removes each.
+
+        The names are the update script's own. The server's role can have TimescaleDB
+        make a chunk of any name among TimescaleDB's own tables, and can make a function
+        in the extension's schema. compose.yml asks the same as its database starts.
+        """
+        found = await db.scalars(
+            text(
+                r"""
+                WITH script AS (
+                    SELECT e.extnamespace AS home,
+                           pg_read_file(format(
+                               '%s/extension/timescaledb--%s--%s.sql',
+                               s.setting, CAST(:installed AS text),
+                               CAST(:available AS text)), true) AS body
+                    FROM pg_extension e
+                    JOIN pg_config s ON s.name = 'SHAREDIR'
+                    WHERE e.extname = 'timescaledb'
+                ), makes AS (
+                    SELECT DISTINCT home, m[6] AS name,
+                           upper(m[3]) IN ('FUNCTION', 'PROCEDURE', 'AGGREGATE') AS code
+                    FROM script, regexp_matches(
+                        body,
+                        '\mCREATE\s+(OR\s+REPLACE\s+)?(UNIQUE\s+|UNLOGGED\s+)?'
+                        '(TABLE|VIEW|SEQUENCE|INDEX|TYPE|FUNCTION|PROCEDURE|AGGREGATE)\s+'
+                        '(IF\s+NOT\s+EXISTS\s+)?'
+                        '(_timescaledb_internal\.|@extschema@\.)?(\w+)', 'gi') AS m
+                ), member AS (
+                    SELECT classid, objid FROM pg_depend WHERE deptype = 'e'
+                )
+                SELECT format(
+                    'DROP %s _timescaledb_internal.%I;',
+                    CASE c.relkind WHEN 'i' THEN 'INDEX' WHEN 'S' THEN 'SEQUENCE'
+                                   WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END,
+                    c.relname)
+                FROM pg_class c LEFT JOIN pg_index i ON i.indexrelid = c.oid
+                WHERE c.relnamespace = to_regnamespace('_timescaledb_internal')
+                  AND c.relname::text IN (SELECT name FROM makes WHERE NOT code)
+                  AND NOT EXISTS (SELECT 1 FROM member
+                                  WHERE classid = 'pg_class'::regclass
+                                    AND objid = COALESCE(i.indrelid, c.oid))
+                UNION ALL
+                -- Somebody named its arguments' types too, and a person types this: where
+                -- those are more than words, what lists it, with its owner.
+                SELECT CASE
+                    WHEN p.oid::regprocedure::text ~ '^[A-Za-z0-9_., ()[\]]+$'
+                    THEN format('DROP ROUTINE %s;', p.oid::regprocedure)
+                    ELSE format('\df+ %s.%I', p.pronamespace::regnamespace, p.proname)
+                END
+                FROM pg_proc p
+                JOIN makes m
+                  ON m.code AND m.name = p.proname::text AND m.home = p.pronamespace
+                WHERE NOT EXISTS (SELECT 1 FROM member
+                                  WHERE classid = 'pg_proc'::regclass AND objid = p.oid)
+                """
+            ),
+            {"installed": versions.installed, "available": versions.available},
+        )
+        return list(found.all())
+
+    @staticmethod
     async def update(url: str) -> None:
         """Bring the extension to the version its server has, in one transaction of its
         own.

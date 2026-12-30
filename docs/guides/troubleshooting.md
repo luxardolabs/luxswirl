@@ -763,6 +763,40 @@ docker compose restart luxswirl_server
 
 ______________________________________________________________________
 
+### TimescaleDB Could Not Be Updated
+
+**Symptoms**:
+
+- `./setup.sh`, a deploy or `./backup.sh restore` stops at `TimescaleDB 2.22.1 in the database could not be updated to 2.32.3`
+- `docker compose logs timescaledb` says `luxswirl: TimescaleDB could not be updated`, below the reason
+
+Nothing was changed, and LuxSwirl runs on the TimescaleDB it had. The reason is in the brackets of the first message, and in the `ERROR` line of the log.
+
+**Solutions**:
+
+#### 1. `relation "saved_privs" already exists`, or `cannot change return type of existing function`
+
+The update makes tables and functions of its own, and something in the database has one of their names. The message and the log list each, with the statement that removes it. Run those as the database's superuser:
+
+```bash
+docker compose exec timescaledb psql -X -U luxswirl -d luxswirl
+```
+
+```sql
+DROP TABLE _timescaledb_internal.saved_privs;
+DROP ROUTINE public.remove_compaction_policy(regclass,boolean);
+```
+
+A line that starts with `\df+` lists functions instead: drop the one whose owner is `luxswirl_app`. Then run `./setup.sh` again.
+
+LuxSwirl and TimescaleDB make nothing under these names. If you did not either, somebody has used the server's database role: read [SECURITY.md](../../SECURITY.md#database-access), and look at who can reach the server.
+
+#### 2. `cannot drop view timescaledb_information.jobs because other objects depend on it`
+
+A view of your own reads one of TimescaleDB's. The line after the error names it. Drop it, run `./setup.sh`, and make it again.
+
+______________________________________________________________________
+
 ## Web UI Issues
 
 ### Dashboard Not Loading

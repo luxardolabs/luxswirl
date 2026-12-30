@@ -413,7 +413,7 @@ The database's image (`timescale/timescaledb:latest-pg16`) brings newer versions
 
 - **`./setup.sh`** makes a backup first when the newer image has another TimescaleDB. If the update fails, nothing is changed, LuxSwirl goes on running on the older one, and setup says why.
 
-- **A pull or a deploy without `setup.sh`** makes no backup: run `./backup.sh` before it (with `.env.prod`, the `pg_dump` of "Update Server", above). If the update fails, the database starts as it was, and LuxSwirl on it; `docker compose logs timescaledb` says `TimescaleDB could not be updated` and why, and each later start tries again. The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) tell of policies that keep failing.
+- **A pull or a deploy without `setup.sh`** makes no backup: run `./backup.sh` before it (with `.env.prod`, the `pg_dump` of "Update Server", above). If the update fails, the database starts as it was, and LuxSwirl on it; `docker compose logs timescaledb` says `TimescaleDB could not be updated` and why, and each later start tries again ([what to do](../guides/troubleshooting.md#timescaledb-could-not-be-updated)). The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) tell of policies that keep failing.
 
 - **A database of your own, and an install without Docker:** LuxSwirl never updates TimescaleDB there, and starts whatever its version. After you installed a newer TimescaleDB package and restarted PostgreSQL, make a backup, stop the server and the agent, and run this as a superuser. `-X` matters: it has to be the first statement of its session.
 
