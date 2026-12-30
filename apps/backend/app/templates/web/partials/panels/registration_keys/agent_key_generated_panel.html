@@ -143,6 +143,6 @@
 
     {% call panel_footer() %}
         {# Close panel + refresh page via the existing app.js event listeners. #}
-        {{ btn_save(label="I've Saved The Key - Close", extra_classes='flex-1', extra_attrs='type="button" hx-on::click="document.body.dispatchEvent(new CustomEvent(\'closeSidePanel\'));setTimeout(()=>document.body.dispatchEvent(new CustomEvent(\'refreshPage\')),300)"') }}
+        {{ btn_save(type='button', label="I've Saved The Key - Close", extra_classes='flex-1', extra_attrs='hx-on::click="document.body.dispatchEvent(new CustomEvent(\'closeSidePanel\'));setTimeout(()=>document.body.dispatchEvent(new CustomEvent(\'refreshPage\')),300)"') }}
     {% endcall %}
 {% endcall %}

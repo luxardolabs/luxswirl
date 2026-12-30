@@ -38,6 +38,9 @@ async def check_detail_panel(
     """
     Check detail panel for split-screen layout - opened when clicking a check row on dashboard.
     A synthetic check's panel shows the run `result_id` names, one of its own.
+
+    A page without a split screen (outages, alerting, notification logs) asks for it
+    into the slide-over's container, and gets it in a slide-over that closes.
     """
     if hours is None:
         hours = await CheckDetailViewService.resolve_default_chart_hours(db)
@@ -57,9 +60,12 @@ async def check_detail_panel(
             status_code=404,
         )
 
+    slides_over = request.headers.get("HX-Target") == "panel-container"
     return templates.TemplateResponse(
         request,
-        "partials/panels/checks/check_detail_panel.html",
+        "partials/panels/checks/check_detail_slide_over.html"
+        if slides_over
+        else "partials/panels/checks/check_detail_panel.html",
         # The whole view-model, never its keys listed here: one left out is a part
         # of the panel that silently does not render.
         {"current_user": current_user, "check_id": check_id, **detail},

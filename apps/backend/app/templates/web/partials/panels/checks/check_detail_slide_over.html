@@ -1,0 +1,12 @@
+{# A check's detail on a page without the dashboard's split screen. What the detail asks
+   for again (another range, its toggle) goes into #check-detail-panel, as there. #}
+{% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
+
+{% call panel_wrapper(max_width='max-w-4xl') %}
+    {{ panel_header('Check') }}
+    {% call panel_content(padding='flush') %}
+    <div id="check-detail-panel">
+        {% include 'partials/panels/checks/check_detail_panel.html' %}
+    </div>
+    {% endcall %}
+{% endcall %}

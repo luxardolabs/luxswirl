@@ -149,7 +149,7 @@
 
     {% if selected_type %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='type="button" data-close-panel') }}
+        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
         {% if provider %}
             {{ btn_save(label='Update Provider', extra_classes='flex-1') }}
         {% else %}

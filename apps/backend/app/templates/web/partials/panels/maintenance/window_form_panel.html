@@ -136,7 +136,7 @@
     </div>
     {% endcall %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='type="button" data-close-panel') }}
+        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
         {% if form.is_edit %}
             {{ btn_save(label='Save', extra_classes='flex-1') }}
         {% else %}

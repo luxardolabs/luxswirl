@@ -227,9 +227,9 @@
    ═══════════════════════════════════════════════════════════════════════════ #}
 
 {# Save / Update — checkmark icon, primary #}
-{% macro btn_save(label='Save Changes', size='', extra_classes='', extra_attrs='', disabled=false, attrs={}) %}
+{% macro btn_save(label='Save Changes', size='', extra_classes='', extra_attrs='', type='submit', disabled=false, attrs={}) %}
 {% set svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>{% endset %}
-{{ text_btn(svg, label, style='primary', size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs, disabled=disabled) }}
+{{ text_btn(svg, label, type=type, style='primary', size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs, disabled=disabled) }}
 {% endmacro %}
 
 {# Create / Add — plus icon, primary #}
@@ -244,10 +244,10 @@
 {{ text_btn(svg, label, style='danger', size=size, disabled=disabled, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
 {% endmacro %}
 
-{# Cancel (text) — x-circle icon, secondary #}
+{# Cancel (text) — x-circle icon, secondary. Never submits the form it sits in #}
 {% macro btn_cancel_text(label='Cancel', size='', extra_classes='', extra_attrs='', attrs={}) %}
 {% set svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-circle.svg" %}</span>{% endset %}
-{{ text_btn(svg, label, style='secondary', size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
+{{ text_btn(svg, label, type='button', style='secondary', size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
 {% endmacro %}
 
 {# Approve — checkmark icon, primary btn-sm #}
@@ -294,9 +294,9 @@
 {% endmacro %}
 
 {# Download — download arrow icon #}
-{% macro btn_download(label='Download', href='', size='', style='primary', extra_classes='', extra_attrs='', attrs={}) %}
+{% macro btn_download(label='Download', href='', size='', style='primary', extra_classes='', extra_attrs='', type='submit', attrs={}) %}
 {% set svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-down-tray.svg" %}</span>{% endset %}
-{{ text_btn(svg, label, style=style, href=href, size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
+{{ text_btn(svg, label, type=type, style=style, href=href, size=size, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
 {% endmacro %}
 
 {# Upload / Import — upload arrow icon, primary #}
@@ -342,9 +342,9 @@
 {% endmacro %}
 
 {# Refresh / Reload — refresh icon, secondary #}
-{% macro btn_refresh(label='Refresh', size='', hx_get='', hx_post='', hx_target='', hx_swap='', extra_classes='', extra_attrs='', attrs={}) %}
+{% macro btn_refresh(label='Refresh', size='', hx_get='', hx_post='', hx_target='', hx_swap='', extra_classes='', extra_attrs='', type='submit', attrs={}) %}
 {% set svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>{% endset %}
-{{ text_btn(svg, label, style='secondary', size=size, hx_get=hx_get, hx_post=hx_post, hx_target=hx_target, hx_swap=hx_swap, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
+{{ text_btn(svg, label, type=type, style='secondary', size=size, hx_get=hx_get, hx_post=hx_post, hx_target=hx_target, hx_swap=hx_swap, extra_classes=extra_classes, extra_attrs=extra_attrs, attrs=attrs) }}
 {% endmacro %}
 
 {# Filter / Search — search icon, primary #}

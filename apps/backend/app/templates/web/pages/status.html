@@ -177,8 +177,8 @@
                         </div>
                     </form>
                     <div class="flex items-center gap-2">
-                        {{ btn_save(label='Apply Changes', size='sm', extra_attrs='type="button" data-apply-modifications') }}
-                        {{ btn_cancel_text(label='Cancel', size='sm', extra_attrs='type="button" data-cancel-modifications') }}
+                        {{ btn_save(type='button', label='Apply Changes', size='sm', extra_attrs='data-apply-modifications') }}
+                        {{ btn_cancel_text(label='Cancel', size='sm', extra_attrs='data-cancel-modifications') }}
                     </div>
                 </div>
                 {% endif %}

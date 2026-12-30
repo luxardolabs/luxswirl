@@ -62,7 +62,7 @@
                                  class='input flex-1', placeholder='ping_gateway',
                                  value=(suggested_name if mode == 'clone' else (check.display_name if check else ''))) }}
                         {% if not check or mode == 'clone' %}
-                        {{ btn_refresh(label='', extra_classes='px-3', extra_attrs='type="button" data-generate-check-name title="Auto-generate display name from type and target"') }}
+                        {{ btn_refresh(type='button', label='', extra_classes='px-3', extra_attrs='data-generate-check-name title="Auto-generate display name from type and target"') }}
                         {% endif %}
                     </div>
                     <p class="text-xs text-dark-text-muted mt-1">
@@ -432,7 +432,7 @@
 
     <div id="check-test-result" class="px-6 pb-3 empty:hidden"></div>
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='type="button" data-close-panel') }}
+        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
         {# Runs what the form holds, once, on its agent: an edit's is the check's own. #}
         {% set test_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/beaker.svg" %}</span>{% endset %}
         {{ text_btn(test_svg, 'Test', style='secondary', type='button',

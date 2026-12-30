@@ -9,14 +9,16 @@ output as a browser would, and compares the attribute names and the decoded valu
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from html.parser import HTMLParser
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _paths import BACKEND_ROOT
 from app.core.scan_panel import panel_result, quick_checks
 from app.web.templates import templates
-from jinja2 import UndefinedError
+from jinja2 import UndefinedError, nodes
 from markupsafe import Markup
 
 pytestmark = pytest.mark.unit
@@ -447,6 +449,34 @@ def test_a_scanned_hostname_stays_inside_its_quick_create_values(value: str) -> 
         assert value in json.loads(button["hx-vals"] or "")["target"]
     pills = [b for b in _find(html, "button") if "data-tag" in b]
     assert [p["data-tag"] for p in pills] == [value]
+
+
+def _typed_by_hand() -> Iterator[str]:
+    """Each macro call whose `extra_attrs` names a type."""
+    root = BACKEND_ROOT / "templates"
+    for path in sorted(root.rglob("*.html")):
+        for call in templates.env.parse(path.read_text()).find_all(nodes.Call):
+            for given in call.kwargs:
+                if given.key == "extra_attrs" and any(
+                    "type" in _one(f"<button {text.value}>", "button")
+                    for text in given.find_all(nodes.Const)
+                ):
+                    yield f"{path.relative_to(root)}:{call.lineno}"
+
+
+def test_no_button_is_given_its_type_twice() -> None:
+    """A browser keeps the first, the macro's own: a second one changes nothing, and
+    the button meant to only close a panel submits its form."""
+    assert list(_typed_by_hand()) == []
+
+
+def test_a_cancel_button_is_never_the_one_enter_presses() -> None:
+    """Enter in a field presses its form's first submit button."""
+    html = templates.env.from_string(
+        '{% from "macros/buttons.html" import btn_cancel_text %}{{ btn_cancel_text() }}'
+    ).render()
+
+    assert _one(html, "button")["type"] == "button"
 
 
 _BUTTONS = '{% from "macros/buttons.html" import btn_disable, text_btn %}'
