@@ -22,6 +22,10 @@ case "$*" in
   *"pg_restore -l"*)
     [ -z "${UNREADABLE:-}" ] || { echo "pg_restore: error: unsupported version (1.17) in file header" >&2; exit 1; }
     printf '; %s\n1; TABLE DATA public checks luxswirl\n' "   Dumped from database version: ${MADE_ON:-18}.7";;
+  # A database in a container that is up, and does not answer.
+  *State.Running*) echo true;;
+  *"df -Pk"*) [ -z "${SERVER_SAYS:-}" ] || echo "disk 1 1 999999999 1% /";;
+  "exec luxswirl-volume-"*) echo "$SERVER_SAYS" >&2; exit 2;;
   *server_version_num*) echo 180007;;
   *'range .Mounts'*) echo "volume /var/lib/postgresql";;
   *pg_available_extension_versions*) [ -n "${NO_TIMESCALE:-}" ] || echo 1;;
@@ -84,6 +88,20 @@ done <<'LINES'
 
  # ours
 LINES
+echo "== volume.sh try has an end where the copy's database does not answer, with the server's own words"
+printf '#!/bin/sh\n' > "$work/bin/sleep"; chmod +x "$work/bin/sleep"
+for says in 'fe_sendauth: no password supplied' 'FATAL:  the database system is starting up'; do
+  if SERVER_SAYS=$says runs timeout 120 ./volume.sh try "$copy"; then fail "a database that does not answer was read"; fi
+  grep -qF "$says" "$work/log" || fail "volume.sh try did not say what the server said ($says)"
+done
+
+echo "== volume.sh says how to go back to the release a copy is of, as it can be typed"
+printf 'TAG=2\nFRONT_NGINX_ADDRESS=192.0.2.10\n' > .env
+if runs ./volume.sh restore "$copy"; then fail "a copy of another release was put back"; fi
+for step in 'git checkout v1' "sed -i 's/^TAG=.*/TAG=1/' .env" 'docker compose rm -sf timescaledb' "$copy/volume.sh restore $copy"; do
+  grep -qxF "  $step" "$work/log" || fail "volume.sh left out the step: $step"
+done
+rm "$work/bin/sleep"
 
 echo "== setup.sh, backup.sh and volume.sh read .env the same way, and as compose does"
 reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }

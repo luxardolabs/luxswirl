@@ -202,18 +202,27 @@ services:
     # Ready = an authenticated query over TCP. A bare `pg_isready` probes the unix
     # socket, which initdb's temporary server answers before the role and its
     # password exist, so the server would start against a database mid-bootstrap.
-    # Never ready beside another database that it was not moved from (18/docker/moved-from says that
-    # it was): it is then a new and empty one, made where ./setup.sh should have moved the old one,
-    # or by an override's PGDATA or image. `docker inspect` shows which it found. A directory that
-    # PostgreSQL may not read (a disk's lost+found) is passed over.
+    # LuxSwirl's own database carries a mark, 18/docker/luxswirl-database, which holds the path it
+    # lies at. One without it, or with another path in it, is looked at:
+    # - a copy, of a database that is still at the path its mark names, is never ready;
+    # - nor is one without LuxSwirl's tables beside another database in the volume: it is a new and
+    #   empty one, made where ./setup.sh should have moved the old one, or by an override's PGDATA or
+    #   image. A directory that PostgreSQL may not read (a disk's lost+found) is passed over;
+    # - any other that holds LuxSwirl's tables is its own, and is given the mark.
+    # `docker inspect` shows what it found. ./database.sh reads the same mark.
     healthcheck:
       test:
         - CMD-SHELL
         - >-
           PGPASSWORD=$$POSTGRES_PASSWORD psql -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB -v ON_ERROR_STOP=1 -qc "DO '
-          DECLARE mine text := current_setting(''data_directory''); dirs text[] := ARRAY[''/var/lib/postgresql'']; below text[]; dir text; f text;
+          DECLARE mine text := current_setting(''data_directory''); mark text := mine || ''/luxswirl-database''; named text;
+          dirs text[] := ARRAY[''/var/lib/postgresql'']; below text[]; dir text; f text;
           BEGIN
-          IF (pg_stat_file(mine || ''/moved-from'', true)).size IS NOT NULL THEN RETURN; END IF;
+          named := split_part(pg_read_file(mark, 0, 4096, true), chr(10), 1);
+          IF named = mine THEN RETURN; END IF;
+          IF named <> '''' THEN
+          IF (pg_stat_file(named || ''/PG_VERSION'', true)).size IS NOT NULL THEN RAISE EXCEPTION ''this is a copy of the database in %: run ./setup.sh'', named; END IF;
+          ELSIF to_regclass(''public.alembic_version'') IS NULL THEN
           FOR depth IN 1..5 LOOP
           below := ARRAY[]::text[];
           FOREACH dir IN ARRAY dirs LOOP
@@ -228,6 +237,12 @@ services:
           END LOOP;
           dirs := below;
           END LOOP;
+          RETURN;
+          END IF;
+          BEGIN
+          EXECUTE format(''COPY (SELECT %L) TO %L'', mine, mark);
+          EXCEPTION WHEN OTHERS THEN RAISE WARNING ''the mark could not be written: %'', SQLERRM;
+          END;
           END'"
       interval: 10s
       timeout: 5s

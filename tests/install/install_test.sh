@@ -21,9 +21,12 @@
 #   install_test.sh postgres     a release on PostgreSQL 16, filled, upgraded to 18: refused, then moved
 #   install_test.sh pgcut        that move cut off, by a lost terminal, Ctrl-C or a power cut, at each of its steps
 #   install_test.sh pgback       after that upgrade: a restore, the release before, the old database's end
-#   install_test.sh pgproxy      that upgrade behind a proxy
+#   install_test.sh pgproxy      that upgrade behind a proxy, where the database asks for a password on its socket
 #   install_test.sh pgdata       that upgrade where the database is in a directory of the volume (PGDATA)
 #   install_test.sh pguser       that upgrade where the database runs as a user of its own, on a disk that fills up
+#   install_test.sh pgvolume     after that upgrade: a copy of the volume of the release before, put back as volume.sh says
+#   install_test.sh pgdeploy     that upgrade as a deploy makes it, with the agent on the machine's own network
+#   install_test.sh pgstates     which database of a volume is LuxSwirl's own (states_test.sh)
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
@@ -202,7 +205,7 @@ again() {
 }
 
 # TimescaleDB's own account of the database, a line for each hypertable, chunk, aggregate and policy.
-query() { ( cd "$work/luxswirl" && docker compose exec -T timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -tA "$@" ); }
+query() { ( cd "$work/luxswirl" && docker compose exec -T -e PGPASSWORD="$(sed -n 's/^POSTGRES_PASSWORD=//p' .env)" timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d luxswirl -tA "$@" ); }
 timescale() { query < "$repo/tests/install/timescale.sql"; }
 # How many rows each of them holds up to the moment in $work/moment.
 rows_held() { query -v moment="$(cat "$work/moment")" < "$repo/tests/install/timescale_rows.sql"; }
@@ -380,7 +383,7 @@ still_sixteen() {
   [ "$(runs_on)" = 16 ] || fail "$1: the database is not on PostgreSQL 16 any more"
   is_as_held "$1"
   [ -z "$(docker ps -aq --filter "name=luxswirl-move-$COMPOSE_PROJECT_NAME")" ] || fail "$1: containers of the move are left"
-  left=$(docker exec "luxswirl_timescaledb$STACK_SUFFIX" sh -c 'cd /var/lib/postgresql/data && ls -d 18/docker moving 2>/dev/null' || :)
+  left=$(docker exec "luxswirl_timescaledb$STACK_SUFFIX" sh -c 'cd /var/lib/postgresql/data && ls -d 18/docker/luxswirl-database moving 2>/dev/null' || :)
   [ -z "$left" ] || fail "$1: a part of the move is left in the volume ($left)"
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "$1: the server does not run"
   drive asks /health
@@ -1791,6 +1794,10 @@ pgproxy)
   stand_in "$work/init" '[ "$1" != run ] || { shift; set -- run --init "$@"; }'
   export PATH="$work/init:$PATH"
   printf 'services:\n  timescaledb:\n    init: true\n' > compose.override.yml
+  # And an operator who has it ask for the password on the socket too, where no health check looks.
+  docker compose exec -T timescaledb sh -c 'sed -i "s/^\(local.*\)trust$/\1scram-sha-256/" "$PGDATA/pg_hba.conf"' </dev/null
+  query -c "SELECT pg_reload_conf()" </dev/null >/dev/null
+  if docker compose exec -T timescaledb psql -w -U luxswirl -d luxswirl -c 'SELECT 1' >/dev/null 2>&1 </dev/null; then fail "the database asks for no password, so this shows nothing"; fi
   hold
   docker compose start luxswirl_agent 2>/dev/null
   CUT_AT="Copying it" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
@@ -1822,9 +1829,8 @@ pgdata)
   if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database in 18/docker was taken for healthy beside the old one"; fi
   docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "luxswirl_timescaledb$STACK_SUFFIX" | grep 'the database in .*/pgdata was not moved' >/dev/null || fail "the health check does not say what it found"
   docker compose down 2>/dev/null
-  if new ./setup.sh > "$work/refused.log" 2>&1; then fail "setup took an empty database for LuxSwirl's"; fi
-  grep -q 'makes one, empty' "$work/refused.log" || { cat "$work/refused.log"; fail "setup did not say that the new database is an empty one"; }
-  ./database.sh move-again
+  ./database.sh check > "$work/check.log" 2>&1 || { cat "$work/check.log"; fail "an empty database keeps LuxSwirl's own from being moved"; }
+  grep -q 'It is set aside in the volume' "$work/check.log" || { cat "$work/check.log"; fail "nothing says what becomes of the empty database"; }
 
   echo "== it is moved, cut off and whole"
   docker compose down 2>/dev/null
@@ -1872,6 +1878,12 @@ volumes:
   files() { docker exec "$keeper" sh -c 'cd /v && find . -path ./18 -prune -o -path ./moving -prune -o -exec stat -c "%n %u:%g %a" {} + | grep -v -e postmaster.pid -e pg_stat -e pg_wal/ -e pg_logical -e "[0-9]_[a-z]*" -e "/base/" -e postmaster.opts | sort'; }
   hold; files > "$work/files"
 
+  echo "== a user who cannot write where the new database is made is refused, with LuxSwirl running on"
+  before=$(started); cp compose.override.yml "$work/override"
+  sed -i 's/user: "4321:4321"/user: "5555:5555"/' compose.override.yml
+  move_refuses "a user who cannot write" 'as the user 5555:5555 .*cannot write at the top of' new ./setup.sh
+  cp "$work/override" compose.override.yml
+
   echo "== a disk that fills up while the database is copied: LuxSwirl is back on PostgreSQL 16"
   # Looked at, it has room. Then something else takes it, but for 130 MB.
   docker exec -i "$keeper" sh -c 'cat > /tmp/fill' <<'FILL'
@@ -1898,6 +1910,85 @@ FILL
   is_as_held "going back"
   cd /
   echo "PASS  a database that runs as a user of its own moves to PostgreSQL 18, and a disk that fills up costs nothing"
+  ;;
+
+pgvolume)
+  # The first release with a volume.sh, on PostgreSQL 16.
+  earlier=2027.01.0
+  on_sixteen
+  ./volume.sh copy "$work/copy16" > "$work/volume.log" 2>&1 || { cat "$work/volume.log"; fail "$earlier could not copy its volume"; }
+  for turn in "after the move" "after the old database was removed"; do
+    echo "== a copy made by $earlier goes back $turn, by the steps that are printed"
+    query -c "CREATE TABLE made_after_the_copy (n int)" </dev/null
+    git checkout -q install-test
+    new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move the database"; }
+    [ "$turn" = "after the move" ] || ./database.sh remove-old
+    if ./volume.sh restore "$work/copy16" > "$work/restore.log" 2>&1; then fail "a copy of $earlier was put back on this release"; fi
+    [ "$(runs_on)" = 18 ] || fail "a refused restore stopped the database"
+    grep '^  ' "$work/restore.log" > "$work/steps" || { cat "$work/restore.log"; fail "volume.sh printed no steps"; }
+    sed 's/^/  typed: /' "$work/steps"
+    bash -euo pipefail "$work/steps" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "a step that volume.sh printed failed"; }
+    [ "$(runs_on)" = 16 ] || fail "the copy runs on another PostgreSQL"
+    [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_after_the_copy'" </dev/null)" = 0 ] || fail "the copy was not put back"
+    drive survives
+  done
+  cd /
+  echo "PASS  a copy of the volume made on PostgreSQL 16 goes back after the move, by the steps volume.sh prints"
+  ;;
+
+pgdeploy)
+  # As our own prod is: the agent on the machine's own network, and deployed with the Makefile.
+  earlier=2027.01.0
+  on_sixteen
+  server=$(sed -n 's/^FRONT_NGINX_ADDRESS=//p' .env); server="${server%.*}.20"
+  sed -i -e "s/^ALLOWED_HOSTS=.*/&,$server/" -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=nginx,standalone-agent/' .env
+  printf '%s\n' "FRONT_SERVER_ADDRESS=$server" "LUXSWIRL_SERVER_URL=http://$server:9000" BUNDLED_AGENT=0 >> .env
+  drive target "$server:9000"
+  ./setup.sh > "$work/host.log" 2>&1 || { tail -20 "$work/host.log"; fail "setup did not move the agent to this machine's network"; }
+  drive survives
+  host="luxswirl_agent_host$STACK_SUFFIX"
+  git checkout -q install-test
+  # The Makefile's own step, as it sends it to the node.
+  env -u MAKEFLAGS -u MAKELEVEL make -s -C "$repo" --eval 'print-migrate: ; @printf "%s\n" $(call sq,$(prod_migrate_line))' print-migrate \
+    VERSION="$newer" PROD_IMAGE="luxswirl-install-$run-backend" PROD_PROFILES="nginx standalone-agent" > "$work/migrate.sh"
+  grep -q 'alembic' "$work/migrate.sh" || fail "the Makefile has no migration step to run"
+  every() { docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --format '{{.ID}}' | sort; }
+
+  echo "== a deploy that skips the move is refused by its migration, and recreates nothing"
+  before=$(every)
+  if new bash "$work/migrate.sh" > "$work/deploy.log" 2>&1 </dev/null; then fail "the deploy migrated a database on PostgreSQL 16"; fi
+  grep -q './database.sh move' "$work/deploy.log" || { tail "$work/deploy.log"; fail "the deploy did not say what comes first"; }
+  [ "$before" = "$(every)" ] || fail "a refused deploy recreated something"
+
+  echo "== the move, by hand, with the agent running through it"
+  agent=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$host")
+  ./backup.sh "$work/on16" >/dev/null
+  from=$(query -c 'SELECT now()' </dev/null)
+  ./database.sh move > "$work/moved.log" 2>&1 || { tail "$work/moved.log"; fail "the database did not move"; }
+  till=$(query -c 'SELECT now()' </dev/null)
+  [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
+  drive survives
+  [ "$agent" = "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$host")" ] || fail "the move started the agent again"
+  # What it measured while the database was copied comes after it.
+  during="SELECT count(*) FROM check_results WHERE timestamp > '$from'::timestamptz + interval '5 seconds' AND timestamp < '$till'::timestamptz - interval '5 seconds'"
+  timeout 120 bash -c "until [ \"\$(docker exec luxswirl_timescaledb$STACK_SUFFIX psql -XAt -U luxswirl -d luxswirl -c \"$during\")\" -gt 0 ]; do sleep 2; done" || fail "the agent's results of the time of the move did not come ($from to $till)"
+
+  echo "== the deploy after it: its migration recreates nothing, and the new release starts"
+  before=$(every)
+  new bash "$work/migrate.sh" > "$work/deploy.log" 2>&1 </dev/null || { tail "$work/deploy.log"; fail "the deploy's migration failed after the move"; }
+  [ "$before" = "$(every)" ] || fail "the deploy's migration recreated something"
+  sed -i "s/^TAG=.*/TAG=$newer/" .env
+  new docker compose up -d --wait --wait-timeout 180 > "$work/deploy.log" 2>&1 || { tail "$work/deploy.log"; fail "the new release did not start"; }
+  docker compose restart nginx 2>/dev/null
+  [ "$(runs_on)" = 18 ] || fail "the deploy left the database on another PostgreSQL"
+  drive survives
+  cd /
+  echo "PASS  a deploy waits for the move, which the agent runs through, and then goes on by the Makefile's own steps"
+  ;;
+
+pgstates)
+  git clone -q "$work/origin.git" "$work/luxswirl"
+  STATES_NAME="luxswirl-install-$run" "$repo/tests/install/states_test.sh" "$work/luxswirl"
   ;;
 
 settings)

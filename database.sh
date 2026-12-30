@@ -13,6 +13,29 @@
 # move starts LuxSwirl again on the old one, or, after a power cut, the next run begins again. The
 # old one is never changed or deleted by a move.
 #
+# Which database in the volume is LuxSwirl's own is said by a mark in it, the file luxswirl-database,
+# which holds the path of the directory it lies in. A move writes it before the new database takes its
+# place, and compose.yml's health check in one that LuxSwirl made its tables in. A copy names the
+# place it was copied from, so it is never taken for LuxSwirl's own, wherever it lies. PostgreSQL 16
+# has no mark: of several there, LuxSwirl's own is the one its container last ran on, or, where that
+# container is gone, the one at the volume's top. What the volume holds, and what follows:
+#
+#   the volume holds                            it is     what is done
+#   nothing                                     none      LuxSwirl starts on a new database
+#   18/docker, LuxSwirl's                       current   it runs. No other database here is touched, whatever it is
+#     and the one it was moved from, as it was  current   the same, and "remove-old" deletes that one, never a copy
+#     and that one, used again since            both      the operator chooses: "move-again", or "remove-old" with the
+#                                                         word it prints. Until then the one that ran last runs
+#   16, and nothing in 18/docker                old       it is moved. A copy beside it is named, and stays
+#     and an empty database in 18/docker        old       the same: the empty one is set aside in the volume
+#   16 more than once, LuxSwirl's own unknown   refused   it says how to show which it is
+#   18 in another directory, marked as its own  refused   PGDATA is missing: LuxSwirl's own is not at its default place
+#   18 in another directory alone, a copy       refused   it says how to put the copy in LuxSwirl's place
+#   PGDATA names 18, LuxSwirl's                 current   it runs there
+#   PGDATA names a copy, 16 or an empty one     refused   PGDATA has to go: LuxSwirl's own is found without it
+#
+# "An empty database" is one without LuxSwirl's tables, which is asked, never guessed.
+#
 # Settings come from .env. For another env file: COMPOSE_ENV_FILES=.env.prod ./database.sh move
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -44,6 +67,8 @@ look="luxswirl-move-$project-look" from="luxswirl-move-$project-from" to="luxswi
 home=/var/lib/postgresql
 # Where the new database is made, in the volume, until it is whole.
 part=moving
+# The mark of LuxSwirl's own database (see above).
+mark=luxswirl-database
 # In place of setup.sh's word, for a move by hand.
 by_hand=by-hand
 
@@ -78,7 +103,7 @@ look_inside() {
   image=$(docker inspect --format '{{.Config.Image}}' "$look-as-defined")
   run_as=$(docker inspect --format '{{.Config.User}}' "$look-as-defined")
   # Compose lists its own container among the service's, so one with the same mounts takes its place.
-  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$look-as-defined" | grep -E '^(PGDATA|POSTGRES_USER)=' | \
+  docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$look-as-defined" | grep -E '^(PGDATA|POSTGRES_USER|POSTGRES_PASSWORD)=' | \
     docker run -d --name "$look" --user 0 --network none --volumes-from "$look-as-defined" --env-file /dev/stdin --entrypoint sleep "$image" 86400 > /dev/null
   docker rm -f "$look-as-defined" > /dev/null
   # The type, name or path, and place on this machine of what is mounted at $home.
@@ -109,21 +134,46 @@ data_of() {
 # The directories of the volume that hold a database, but the new one's own and what is beside it.
 other_databases() { in_volume "find . -maxdepth 5 \\( -name base -o -name pg_wal -o -path ./$major -o -path ./$part \\) -prune -o -name PG_VERSION -print" | sed -e 's#/PG_VERSION$##' -e 's#^\./##' | sort; }
 
-# What there is to do: "none" (an empty volume), "current", "old" (to be moved), or "both" (moved,
-# and used on the older PostgreSQL again since). Refuses what it cannot move, and what would start
-# LuxSwirl without the database it had. The older one is $old_major's, in $old_at of the volume.
+# Where on this machine a directory of the volume is.
+on_host() { if [ "$1" = . ]; then printf '%s' "$source"; else printf '%s' "$source/$1"; fi; }
+# Whether the database at $pgdata is LuxSwirl's own, where there are others in the volume.
+is_own() {
+  local names id db='' tables
+  names=$(in_volume "cat '$pgdata/$mark' 2> /dev/null || :")
+  [ "$names" != "$pgdata" ] || return 0
+  # A copy of one that is still there.
+  [ -z "$names" ] || ! in_volume "[ -e '$names/PG_VERSION' ]" || return 1
+  # No mark: made just now, or empty. The database says it, by the server that runs on it or by one of
+  # this script's own.
+  for id in $(docker ps -q --filter "volume=$volume"); do
+    [ "$id" = "$(docker inspect --format '{{.Id}}' "$look" | cut -c1-12)" ] || [ "$(data_of "$id")" != "$(data_of "$look")" ] || db=$id
+  done
+  if [ -z "$db" ]; then
+    docker run -d --name "$to" ${run_as:+--user "$run_as"} --network none --shm-size 1g --volumes-from "$look" --env-file <(docker exec "$look" env | grep -E '^(PGDATA|POSTGRES_USER|POSTGRES_PASSWORD)=') "$image" \
+      postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c autovacuum=off > /dev/null
+    db=$to
+  fi
+  wait_for "$db" "the database in $pgdata"
+  tables=$(ask_in "$db" template1 "SELECT count(*) FROM pg_database WHERE datname = 'luxswirl'") || die "the database in $pgdata could not be read. Nothing was changed"
+  [ "$tables" = 0 ] || tables=$(ask_in "$db" luxswirl "SELECT count(*) FROM pg_class WHERE oid = to_regclass('public.alembic_version')") || die "the database in $pgdata could not be read. Nothing was changed"
+  [ "$db" != "$to" ] || end "$to"
+  [ "$tables" != 0 ]
+}
+# What there is to do, by the table at the top of this file: $state. The older database is
+# $old_major's, in $old_at of the volume, and $besides are others that are no business of LuxSwirl's.
 judge() {
-  local db ran='' was='' was_left others older moved_from at
-  old_major=- old_at=. besides=
+  local db ran='' was='' was_left others older='' moved_from at beside
+  old_major=- old_at=. besides='' ran_at=
   # A compose that was cut off leaves the container it was making beside the one it was to replace.
   # It never ran, and holds nothing.
   # shellcheck disable=SC2046  # a list of ids
   [ "$(service timescaledb -a | wc -l)" -le 1 ] || docker rm $(service timescaledb -a --filter status=created) > /dev/null
   look_inside
   [ "$major" -ge 18 ] || die "the database's image, $image, is PostgreSQL $major, and this release is made for 18. Take the image out of compose.override.yml, or name one of PostgreSQL 18 there. Nothing was changed"
-  # The database that runs, or last ran, has to be the one this finds.
+  # The database that runs, or last ran.
   db=$(service timescaledb -a)
-  if [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ]; then ran=$(major_of "$db") was=$(data_of "$db"); fi
+  if [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ]; then ran=$(major_of "$db") was=$(data_of "$db") ran_at=$was; fi
+  if in_volume "[ -e $major/restoring ]"; then die "a restore of this volume was cut off, and its database is not whole. Run the same ./volume.sh restore again"; fi
   # A removal that was cut off is finished, unless that database is whole and was used since.
   if in_volume "[ -e $major/removing ]"; then
     read -r old_at was_left <<< "$(in_volume "cat $major/removing")"
@@ -136,56 +186,67 @@ judge() {
   others=$(other_databases)
   if [ "$pgdata" != "$home/$place" ]; then
     # An arrangement of the operator's own, already on this PostgreSQL, or empty as all else is.
-    if [ "$data_major" = "$major" ] && { [ -z "$others" ] || [ "$home/$others" = "$pgdata" ] || docker exec "$look" test -e "$pgdata/moved-from"; }; then state=current; return; fi
-    if [ "$data_major$others" = - ] && [ "${ran:-$major}" = "$major" ]; then state=none; return; fi
-    if [ "$data_major" = - ]; then holds="is empty"; else holds="holds a database of PostgreSQL $data_major"; fi
-    [ -z "$others" ] || [ "$home/$others" = "$pgdata" ] || holds+=", while the volume holds another in ${others//$'\n'/, }"
+    beside=$( { grep -Fvx -e "${pgdata#"$home/"}" <<< "$others" || :; [ "$new_major" = - ] || echo "$place"; } | sed '/^$/d')
+    if [ "$data_major" = "$major" ] && { [ -z "$beside" ] || is_own; }; then state=current; return; fi
+    if [ "$data_major$beside" = - ] && [ "${ran:-$major}" = "$major" ]; then state=none; return; fi
+    case "$data_major" in -) holds="is empty";; "$major") holds="holds a database that is not LuxSwirl's own";; *) holds="holds a database of PostgreSQL $data_major";; esac
+    [ -z "$beside" ] || holds+=", while the volume holds another in ${beside//$'\n'/, }"
     [ -z "$was" ] || holds+=" (the database that ran last is PostgreSQL $ran's, in $was)"
-    die "compose.override.yml or .env sets PGDATA to $pgdata, which $holds. PostgreSQL $major keeps its own in $home/$place. Take PGDATA out, mount what holds the database at $home, then run this again: it finds the database there, and moves it. Nothing was changed"
+    die "compose.override.yml or .env sets PGDATA to $pgdata, which $holds. PostgreSQL $major keeps its own in $home/$place. Take PGDATA out, mount what holds the database at $home, then run this again: it finds LuxSwirl's own there, and moves it if it has to. Nothing was changed"
   fi
   [ -z "$nested" ] || die "compose.override.yml mounts the database at $home/data. From PostgreSQL 18 on the mount is at $home: change ':$home/data' to ':$home' there, then run this again. Nothing was changed"
   if [ -n "$was" ]; then
     case "$was/" in "$source"/*) was=${was#"$source"}; was=${was#/}; was=${was:-.};;
       *) die "the database is in $was, and compose.yml with .env and compose.override.yml now names $source, so LuxSwirl would start without it. Correct that, then run this again. Nothing was changed";; esac
   fi
-  if in_volume "[ -e $major/restoring ]"; then die "a restore of this volume was cut off, and its database is not whole. Run the same ./volume.sh restore again"; fi
-  # The older one: the one that ran, the one the move was made from, the one where every release on
-  # 16 has it, or the only one of an older PostgreSQL. Another is left where it is, and named.
-  if [ -n "$others" ]; then
-    older=$(while read -r at; do [ "$(in_volume "cat '$at/PG_VERSION'")" -ge "$major" ] || echo "$at"; done <<< "$others")
-    moved_from=$(in_volume "sed -n 2p $place/moved-from 2> /dev/null || :")
-    if grep -Fqx -e "${was:- }" <<< "$others"; then old_at=$was
-    elif grep -Fqx -e "${moved_from:- }" <<< "$others"; then old_at=$moved_from
-    elif grep -Fqx . <<< "$others"; then old_at=.
-    elif [ -n "$older" ] && [ "$(wc -l <<< "$older")" = 1 ]; then old_at=$older
-    elif [ "$(wc -l <<< "$others")" = 1 ]; then old_at=$others
-    else die "the volume ($source) holds more than one database, in ${others//$'\n'/, }, and none is where a release before this one has it. Leave LuxSwirl's own there alone, then run this again. Nothing was changed"
-    fi
-    besides=$(grep -Fvx -e "$old_at" <<< "$others" || :)
-    case "$old_at" in *[!A-Za-z0-9._/-]*) die "the database is in a directory of the volume ($source) whose name this cannot take: $old_at. Give it one of letters, digits, '.', '_' and '-', then run this again. Nothing was changed";; esac
-    old_major=$(in_volume "cat $old_at/PG_VERSION")
-    # Beside the one the move made, it is no older one, and nobody's business here.
-    if [ "$old_major" -ge "$major" ] && [ "$new_major" != - ] && was_moved; then old_major=- old_at=.; fi
-    [ "$old_major" = - ] || [ "$old_major" -lt "$major" ] || die "the volume ($source) holds a database of PostgreSQL $old_major in $old_at, and PostgreSQL $major here keeps its own in $place, so LuxSwirl would start without it. Give the service PGDATA=$home/$old_at in compose.override.yml, then run this again. Nothing was changed"
-  elif [ "$new_major" = - ] && [ "${ran:-$major}" != "$major" ]; then
-    die "the database that ran last is PostgreSQL $ran's, and there is none in $source now. LuxSwirl would start on an empty one. Put it back, then run this again. Nothing was changed"
-  fi
-  if [ "$new_major" != - ]; then
+  older=$(while read -r at; do [ -z "$at" ] || [ "$(in_volume "cat '$at/PG_VERSION'")" -ge "$major" ] || echo "$at"; done <<< "$others")
+  if [ "$new_major" != - ] && { [ -z "$others" ] || is_own; }; then
     state=current
-    # The move wrote down how it left the old one. A server that ran on it since changed that.
-    [ "$old_major" = - ] || in_volume "[ \"\$(head -n 1 $place/moved-from 2> /dev/null)\" = \"\$(cksum < $old_at/global/pg_control)\" ]" || state=both
-  elif [ "$old_major" != - ]; then state=old
-  else state=none
+    # The one it was moved from, or an older one that LuxSwirl was started on since. Any other is
+    # nobody's business here.
+    moved_from=$(in_volume "sed -n 2p $place/moved-from 2> /dev/null || :")
+    for at in "$was" "$moved_from"; do
+      if [ -z "$at" ] || ! grep -Fqx -e "$at" <<< "$older"; then continue; fi
+      take_old "$at"
+      # The move wrote down how it left that one. A server that ran on it since changed it.
+      in_volume "[ \"\$(head -n 1 $place/moved-from 2> /dev/null)\" = \"\$(cksum < $old_at/global/pg_control)\" ]" || state=both
+      break
+    done
+    return
   fi
+  # LuxSwirl has not run on what is in its place, if anything is.
+  while read -r at; do
+    [ -z "$at" ] || [ "$(in_volume "cat '$at/$mark' 2> /dev/null || :")" != "$home/$at" ] || \
+      die "LuxSwirl's own database is in $at of the volume ($source), and nothing says so: PostgreSQL $major would start another in $place. Give the service PGDATA=$home/$at in compose.override.yml again, then run this again. Nothing was changed"
+  done <<< "$others"
+  if [ -z "$older" ]; then
+    [ -z "$others" ] || die "LuxSwirl's own database is not in its place, $source/$place, and the volume holds only a copy, in ${others//$'\n'/, }, last written at $(last_used "$(head -n 1 <<< "$others")") UTC. LuxSwirl does not start on an empty one beside it. If the copy is to be LuxSwirl's own: with LuxSwirl stopped, move $source/$place out of the volume, if it is there, and the copy to its place. Then run this again. Nothing was changed"
+    [ "${ran:-$major}" = "$major" ] || die "the database that ran last is PostgreSQL $ran's, and there is none in $source now. LuxSwirl would start on an empty one. Put it back, then run this again. Nothing was changed"
+    state=none
+    return
+  fi
+  # Of several of an older PostgreSQL: the one that ran last, or the only one, or the one where every
+  # release on 16 has it, but not beside one that was written later.
+  if [ -n "$was" ] && grep -Fqx -e "$was" <<< "$older"; then at=$was
+  elif [ "$(wc -l <<< "$older")" = 1 ]; then at=$older
+  elif grep -Fqx . <<< "$older" && [ -z "$(while read -r beside; do ! in_volume "[ '$beside/global/pg_control' -nt global/pg_control ] && ! cmp -s '$beside/global/pg_control' global/pg_control" || echo "$beside"; done <<< "$older")" ]; then at=.
+  else
+    die "the volume ($source) holds more than one database of an older PostgreSQL, and nothing says which is LuxSwirl's own:
+$(while read -r beside; do printf '  %s, last written at %s UTC\n' "$beside" "$(last_used "$beside")"; done <<< "$older")
+Start the release before this one once, on LuxSwirl's own, which shows it: its container is then asked. Or move the others out of the volume. Then run this again. Nothing was changed"
+  fi
+  take_old "$at"
+  besides=$(grep -Fvx -e "$old_at" <<< "$others" || :)
+  state=old
+}
+take_old() {
+  case "$1" in *[!A-Za-z0-9._/-]*) die "the database is in a directory of the volume ($source) whose name this cannot take: $1. Give it one of letters, digits, '.', '_' and '-', then run this again. Nothing was changed";; esac
+  old_at=$1
+  old_major=$(in_volume "cat $old_at/PG_VERSION")
 }
 last_used() { in_volume "stat -c %y $1/global/pg_control" | cut -c1-16; }
-was_moved() { in_volume "[ -e $place/moved-from ]"; }
 say_both() {
-  # shellcheck disable=SC2016  # a command's name
-  was_moved || die "this volume holds LuxSwirl's database of PostgreSQL $old_major, in $source/$old_at, and beside it one of PostgreSQL $major that it was not moved to: \`docker compose up\` before the move makes one, empty. To set that one aside in the volume, and nothing else:
-  ./database.sh move-again
-Then run this again, which moves LuxSwirl's own. Nothing was changed"
-  die "this volume holds two databases that both went on: PostgreSQL $major's, from the move, last written at $(last_used "$place") UTC, and PostgreSQL $old_major's, which was used again since (on an older release), last written at $(last_used "$old_at") UTC. LuxSwirl runs on one of them, without what only the other holds:
+  die "this volume holds two databases that both went on: PostgreSQL $major's, from the move, last written at $(last_used "$place") UTC, and PostgreSQL $old_major's, which was used again since, on an older release, last written at $(last_used "$old_at") UTC. LuxSwirl runs on one of them, without what only the other holds:
   to keep what was recorded on PostgreSQL $old_major:  ./database.sh move-again
       (PostgreSQL $major's is set aside in the volume)
   to keep what was recorded on PostgreSQL $major:  ./database.sh remove-old $recorded_since
@@ -233,35 +294,54 @@ compose_old() {
   rm -f "$trial"
   return "$status"
 }
-# Whether the database's own container answers. Its health is not asked: that needs the database
-# named luxswirl, which a restore stopped halfway may have left without. A server of the image's
-# first steps answers too, and stops again: until those are over their script still runs. (The first
-# process may be an init, which has the script's name on its command line for good.)
+# Whether the database in a container answers, with what it says in $server_says. Its health is not
+# asked: that needs the database named luxswirl, which a restore stopped halfway may have left
+# without. A server of the image's first steps answers too, and stops again: until those are over
+# their script still runs. (The first process may be an init, which has the script's name on its
+# command line for good.)
 # shellcheck disable=SC2016  # for the container's shell
-answers() { [ -n "$1" ] && docker exec "$1" sh -c '
+answers() { server_says=; [ -n "$1" ] && server_says=$(docker exec "$1" sh -c '
   for p in /proc/[0-9]*; do
     case "$p $(cat "$p/comm" 2> /dev/null)" in "/proc/1 bash"|"/proc/1 sh"|"/proc/1 docker-entry"*) ;; "/proc/1 "*) continue;; esac
-    ! tr "\0" " " < "$p/cmdline" 2> /dev/null | grep -q "docker-entrypoint[.]sh" || exit 1
+    ! tr "\0" " " < "$p/cmdline" 2> /dev/null | grep -q "docker-entrypoint[.]sh" || { echo "PostgreSQL is being set up"; exit 1; }
   done
-  psql -XAtq -U "${POSTGRES_USER:-postgres}" -d template1 -c "SELECT 1"' > /dev/null 2>&1 < /dev/null; }
-# Starts the database on the PostgreSQL its data is of. One that runs is left as it is.
+  PGPASSWORD=$POSTGRES_PASSWORD psql -XAtq -U "${POSTGRES_USER:-postgres}" -d template1 -c "SELECT 1"' 2>&1 < /dev/null); }
+# Waits until it does. A server that turns this script away does so for good, and one that is still
+# starting after a quarter of an hour is not waited for in silence.
+wait_for() {
+  local tries=0
+  until answers "$1"; do
+    [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$1")" = "running 0" ] || { docker logs --tail 20 "$1" 2>&1 | masked >&2; die "$2 does not start"; }
+    case "$server_says" in
+      *"starting up"*|*"shutting down"*|*"in recovery"*|*"not yet accepting"*) ;;
+      *FATAL*|*fe_sendauth*) die "$2 does not let this script in, by its pg_hba.conf and the POSTGRES_PASSWORD of .env: $(masked <<< "$server_says")";;
+    esac
+    tries=$((tries + 1))
+    [ "$tries" != 30 ] || echo "Waiting for $2: $(masked <<< "$server_says")" >&2
+    [ "$tries" -lt 900 ] || die "$2 does not answer after $tries tries: $(masked <<< "$server_says"). It goes on starting: once it is up, run this again"
+    sleep 1
+  done
+}
+# Starts the database that is LuxSwirl's, on the PostgreSQL its data is of. One that runs is left as it is.
 start_database() {
-  local db
-  if answers "$(service timescaledb)"; then return 0; fi
+  local db serves
+  serves=$(data_of "$look")
+  case "$state" in
+    old) serves=$(on_host "$old_at");;
+    # The one that was used last, by the container it ran in, where that is still there.
+    both) if [ "$ran_at" = "$(on_host "$old_at")" ] || { [ "$ran_at" != "$serves" ] && ! in_volume "[ $place/global/pg_control -nt $old_at/global/pg_control ]"; }; then serves=$(on_host "$old_at"); fi;;
+  esac
+  db=$(service timescaledb)
+  if [ -n "$db" ] && [ "$(data_of "$db")" = "$serves" ] && answers "$db"; then return 0; fi
   db=$(service timescaledb -a)
-  # The container it had, where that is still there: of two databases, it is the one that was used.
-  if [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ] && { [ "$state" = both ] || { [ "$state" = old ] && [ "$(major_of "$db")" = "$old_major" ]; }; }; then
+  if [ -n "$db" ] && [ "$(started_at "$db")" != 0001-01-01T00:00:00Z ] && [ "$(data_of "$db")" = "$serves" ] && { [ "$state" = old ] || [ "$state" = both ]; }; then
     docker start "$db" > /dev/null
-  elif [ "$state" = old ] || { [ "$state" = both ] && ! in_volume "[ $place/global/pg_control -nt $old_at/global/pg_control ]"; }; then
+  elif [ "$serves" = "$(on_host "$old_at")" ] && [ "$old_major" != - ]; then
     [ -n "${old_image:-}" ] || find_old_image
     compose_old up -d --no-deps timescaledb 2> /dev/null
   else docker compose up -d --no-deps timescaledb 2> /dev/null 9>&-
   fi
-  db=$(service timescaledb -a)
-  until answers "$db"; do
-    [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$db")" = "running 0" ] || { docker logs --tail 20 "$db" 2>&1 | masked >&2; die "the database does not start"; }
-    sleep 1
-  done
+  wait_for "$(service timescaledb -a)" "the database"
 }
 # The server's container, where there is one, whether it runs or not.
 start_server() {
@@ -280,14 +360,18 @@ start_server() {
 start_both() { start_database && start_server; }
 
 # ── what a move needs, asked while LuxSwirl runs ─────────────────────────────
-# The name goes through the environment, where libpq takes it whatever it holds.
-ask() { docker exec -e "PGDATABASE=$1" "$(service timescaledb)" psql -X -q -v ON_ERROR_STOP=1 -U "$user" -tAc "$2" < /dev/null; }
+# The name goes through the environment, where libpq takes it whatever it holds, and so does the
+# password, which pg_hba.conf may ask for on the socket too.
+# shellcheck disable=SC2016  # for the container's shell
+ask_in() { docker exec -e "PGDATABASE=$2" "$1" sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec psql -X -q -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -tAc "$1"' sh "$3" < /dev/null; }
+ask() { ask_in "$(service timescaledb)" "$1" "$2"; }
 mb() { echo "$((($1 + 1023) / 1024))"; }
+pg_directories="base global pg_commit_ts pg_dynshmem pg_logical pg_multixact pg_notify pg_replslot pg_serial pg_snapshots pg_stat pg_stat_tmp pg_subtrans pg_tblspc pg_twophase pg_wal pg_xact"
 look_for_room() {
   local free
-  # What the old one takes, and 1 GB for what is written on the way. A part of an earlier try goes.
-  # shellcheck disable=SC2016  # for the container's shell
-  size=$(in_volume 'du -sk $(ls -A '"$old_at"' | grep -vx -e '"$major"' -e '"$part"' | sed "s#^#'"$old_at"'/#")' | awk '{ all += $1 } END { print all }')
+  # What the old one takes, and nothing else that lies there, and 1 GB for what is written on the way.
+  # A part of an earlier try goes.
+  size=$(in_volume "cd $old_at && du -sk $pg_directories 2> /dev/null || :" | awk '{ all += $1 } END { printf "%d", all }')
   free=$(in_volume "df -Pk . | tail -n 1; du -sk $part 2> /dev/null || :" | awk 'NR == 1 { free = $4 } NR == 2 { free += $1 } END { print free }')
   [ "$((size + 1048576))" -le "$free" ] || die "there is not enough room to move the database to PostgreSQL $major: the new one is written beside the old, which stays. It needs $(mb $((size + 1048576))) MB where Docker keeps the volume ($source), and $(mb "$free") MB are free. Nothing was changed"
 }
@@ -304,15 +388,50 @@ find_template1() {
   local db held
   db=$(service timescaledb) template1=
   # What it holds is in a dump's list, and what was set on the database itself on the server.
-  held=$(docker exec -e PGDATABASE=template1 "$db" sh -c 'pg_dump -U "$1" -Fc | pg_restore -l' sh "$user" 2> /dev/null < /dev/null) || die "the database template1 could not be read. Nothing was changed"
+  # shellcheck disable=SC2016  # for the container's shell
+  held=$(docker exec -e PGDATABASE=template1 "$db" sh -c 'PGPASSWORD=$POSTGRES_PASSWORD pg_dump -U "$1" -Fc | pg_restore -l' sh "$user" 2> /dev/null < /dev/null) || die "the database template1 could not be read. Nothing was changed"
   held=$(grep -vE '^;|^[0-9]+; [0-9]+ [0-9]+ (EXTENSION - timescaledb|COMMENT - EXTENSION timescaledb|TABLE DATA _timescaledb_[a-z]+ [a-z_]+|SEQUENCE SET _timescaledb_[a-z]+ [a-z_]+) ' <<< "$held" || :)
   held+=$(ask template1 "SELECT 'its own' FROM pg_database d, quote_ident(pg_get_userbyid(datdba)) AS owner WHERE datname = 'template1' AND (datconnlimit <> -1 OR NOT datistemplate
     OR EXISTS (SELECT 1 FROM pg_db_role_setting WHERE setdatabase = d.oid)
     OR (SELECT array_agg(a::text ORDER BY a::text) FROM unnest(datacl) a) IS DISTINCT FROM (SELECT array_agg(a ORDER BY a) FROM unnest(ARRAY['=c/' || owner, owner || '=CTc/' || owner]) a))")
   [ -z "$held" ] || template1=template1
 }
+# shellcheck disable=SC2016  # for the container's shell
+new_image_has() { docker exec "$look" sh -c '[ -f "$(pg_config --sharedir)/extension/timescaledb--$1.sql" ]' sh "$1"; }
+# Says how to bring TimescaleDB, in the databases given with the version each has, to one that the
+# new image has too. By the containers' names, so that the steps are the same whatever .env is called.
+die_behind() {
+  local db server newest pulled first='' each='' said='' n=0
+  db=$(docker inspect --format '{{slice .Name 1}}' "$(service timescaledb)")
+  server=$(service luxswirl_server); [ -z "$server" ] || server=$(docker inspect --format '{{slice .Name 1}}' "$server")
+  newest=$(ask template1 "SELECT default_version FROM pg_available_extensions WHERE name = 'timescaledb'")
+  if [ "$(printf '%s\n' "$2" "$(docker exec "$look" sh -c 'ls "$(pg_config --sharedir)/extension"' | sed -n 's/^timescaledb--\([0-9.]*\)\.sql$/\1/p')" | sort -V | tail -n 1)" = "$2" ]; then
+    die "the database $1 has TimescaleDB $2, which is newer than any that the image of PostgreSQL $major here, $image, has. Get the image as it is now, then run this again:
+  docker pull $image
+Nothing was changed"
+  fi
+  # The image it runs in may be as old as the database's TimescaleDB, and then has none to give it.
+  if ! new_image_has "$newest"; then
+    pulled=timescale/timescaledb:latest-pg$old_major
+    case "$image" in *pg"$major"*) pulled=${image//pg$major/pg$old_major};; esac
+    first="  docker pull $pulled
+  docker stop -t 600 $db && docker rm $db
+  ./database.sh start
+"
+  fi
+  while [ "$#" -gt 0 ]; do
+    said+="${said:+, }$1 ($2)" n=$((n + 1))
+    each+="  docker exec -e PGDATABASE=$(printf '%q' "$1") $db sh -c 'PGPASSWORD=\$POSTGRES_PASSWORD psql -X -U \$POSTGRES_USER -c \"ALTER EXTENSION timescaledb UPDATE\"'
+"
+    shift 2
+  done
+  die "the image of PostgreSQL $major, $image, does not have the TimescaleDB of $([ "$n" = 1 ] && echo "the database" || echo "the databases") $said. Bring it to a newer one first, while it runs on PostgreSQL $old_major${first:+, in a newer image of that}, then run this again:
+${server:+  docker stop $server
+}${first}${each}${server:+  docker start $server
+}Nothing was changed"
+}
 judge_move() {
-  local d version shut elsewhere missing pending slots kept all
+  local d version shut elsewhere missing pending slots kept all behind=() newest server
   find_old_image
   # A server that is not started as root cannot give itself a directory.
   # shellcheck disable=SC2016  # for the container's shell
@@ -332,12 +451,7 @@ judge_move() {
   for d in $all; do
     d=$(ask template1 "SELECT convert_from(decode('$d', 'hex'), 'UTF8')")
     version=$(ask "$d" "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
-    # shellcheck disable=SC2016  # for the container's shell
-    [ -z "$version" ] || docker exec "$look" sh -c '[ -f "$(pg_config --sharedir)/extension/timescaledb--$1.sql" ]' sh "$version" || die "the database $d has TimescaleDB $version, and the image of PostgreSQL $major, $image, has no such version. Bring it to a newer one first, while it runs on PostgreSQL $old_major, then run this again:
-  docker compose stop luxswirl_server
-  docker compose exec timescaledb psql -X -U $user -d $d -c 'ALTER EXTENSION timescaledb UPDATE'
-  docker compose start luxswirl_server
-Nothing was changed"
+    [ -z "$version" ] || new_image_has "$version" || behind+=("$d" "$version")
     # shellcheck disable=SC2016  # for the container's shell
     missing=$(ask "$d" "SELECT extname FROM pg_extension" | docker exec -i "$look" sh -c 'cd "$(pg_config --sharedir)/extension" && while read -r e; do [ -f "$e.control" ] || echo "$e"; done' | tr '\n' ' ')
     [ -z "$missing" ] || die "the database $d uses extensions that the image of PostgreSQL $major, $image, does not have: $missing. Drop them there (DROP EXTENSION), or name an image that has them in compose.override.yml, then run this again. Nothing was changed"
@@ -345,6 +459,7 @@ Nothing was changed"
       AND EXISTS (SELECT 1 FROM pg_proc, aclexplode(proacl) WHERE pronamespace = n.oid AND proname = 'pg_stat_statements_reset' AND grantee <> proowner)")
     [ -z "$kept" ] || die "in the database $d, rights were given on $kept.pg_stat_statements_reset, which is another function in PostgreSQL $major. Take them back (REVOKE ALL ON FUNCTION $kept.pg_stat_statements_reset FROM ...), run this again, and give them again after it. Nothing was changed"
   done
+  [ "${#behind[@]}" = 0 ] || die_behind "${behind[@]}"
   # What a copy cannot hold, said while there is still a choice.
   leaves=("what PostgreSQL and TimescaleDB count of themselves, which begins again: the slowest statements on the Database Health page, and the record of past TimescaleDB jobs")
   slots=$(ask template1 "SELECT string_agg(slot_name, ', ') FROM pg_replication_slots")
@@ -355,6 +470,7 @@ Nothing was changed"
 # What setup.sh, or a move by hand, says before anything stops.
 say_leaves() {
   [ -z "$besides" ] || say "The volume holds another database too, in ${besides//$'\n'/, } ($source), beside LuxSwirl's in $old_at. It stays there as it is."
+  [ "$new_major" = - ] || say "The database in $source/$place has none of LuxSwirl's tables: it was made where the move had yet to be. It is set aside in the volume, in $major/set-aside-<time>."
   say "Not taken along:"
   printf '  %s\n' "${leaves[@]}"
 }
@@ -570,12 +686,6 @@ for f in "$at"/*; do
 done
 CARRY
 }
-wait_for() {
-  until answers "$1"; do
-    is_running "$1" || { docker logs --tail 20 "$1" 2>&1 | masked >&2; die "$2 did not start"; }
-    sleep 1
-  done
-}
 # The containers, beside this script's own, that had the database's volume since the servers stopped:
 # one that was started meanwhile may have written to the old database after it was copied.
 others() {
@@ -613,7 +723,7 @@ put_back() {
   # Never the only one there is.
   in_volume "[ -s $old_at/PG_VERSION ]" || return 1
   # Out of its place first, so that it is there whole or not at all.
-  in_volume "[ ! -e $place ] || { rm -rf $part; mv $place $part && sync; }; rmdir $major; rm -rf $part"
+  in_volume "[ ! -e $place/held ] || { rm -rf $part; mv $place $part && sync; }; rmdir $major; rm -rf $part"
   docker rm -fv "$from" "$to"
   state=old
   start_database && start_server
@@ -634,7 +744,7 @@ start_moved() {
 # no server starts on what is left. PG_VERSION, which says that there is a database, goes last, and the
 # mark that says it is being removed after that.
 remove_old_files() {
-  in_volume "cd $old_at && rm -f global/pg_control && sync && rm -rf base global pg_commit_ts pg_dynshmem pg_logical pg_multixact pg_notify pg_replslot pg_serial pg_snapshots pg_stat pg_stat_tmp pg_subtrans pg_tblspc pg_twophase pg_wal pg_xact \
+  in_volume "cd $old_at && rm -f global/pg_control && sync && rm -rf $pg_directories \
     pg_hba.conf pg_ident.conf postgresql.conf postgresql.auto.conf postmaster.opts postmaster.pid current_logfiles && sync && rm -f PG_VERSION && sync && cd $home && { [ $old_at = . ] || rmdir $old_at 2> /dev/null || :; } && rm -f $major/removing && sync"
 }
 move() {
@@ -688,14 +798,16 @@ move() {
   end "$from"
   # Every byte on the disk, and started once as LuxSwirl will start it.
   docker run --rm --name "$to" --network none --user "${run_as:-postgres}" --mount "$mount$home" --entrypoint initdb "$image" --sync-only -D "$home/$part" > /dev/null
-  docker run -d --name "$to" ${as_server[@]+"${as_server[@]}"} -e "POSTGRES_USER=$user" --network none --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" "$image" \
+  docker run -d --name "$to" ${as_server[@]+"${as_server[@]}"} --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') --network none --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" "$image" \
     postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 > /dev/null
   wait_for "$to" "the new database, with the settings of the old one,"
   end "$to"
   # From here on the new one is the database: a rename, which happens whole or not at all. An image
-  # that refused to start beside the old one (`docker compose up`) left its own place there, empty.
+  # that refused to start beside the old one (`docker compose up`) left its own place there, empty,
+  # or a database that LuxSwirl never ran on, which is set aside.
   # "moved-from" says how the old one was left, and where. "held" is there until LuxSwirl is started.
-  in_volume "{ cksum < $old_at/global/pg_control; echo $old_at; } > $part/moved-from && echo ${hold:-$by_hand} > $part/held && chown \$(stat -c %u:%g $part) $part/moved-from $part/held && mkdir -p $major && chown \$(stat -c %u:%g .) $major && { [ ! -e $place ] || rmdir $place; } && sync"
+  in_volume "{ cksum < $old_at/global/pg_control; echo $old_at; } > $part/moved-from && echo ${hold:-$by_hand} > $part/held && echo $home/$place > $part/$mark && chown \$(stat -c %u:%g $part) $part/moved-from $part/held $part/$mark && mkdir -p $major && chown \$(stat -c %u:%g .) $major \
+    && { [ ! -e $place ] || rmdir $place 2> /dev/null || mv $place $major/set-aside-$(date +%Y%m%d-%H%M%S); } && sync"
   require_alone
   in_volume "mv $part $place && sync"
   if [ -z "$hold" ]; then
@@ -710,8 +822,9 @@ move() {
     "What it was on PostgreSQL $old_major stays in the volume, $(mb "$size") MB. Once you are sure of the new one: ./database.sh remove-old"
 }
 
-# One that runs needs nothing looked at, whatever an override says of the next one.
-if [ "$what" = start ] && answers "$(service timescaledb)"; then exit 0; fi
+# One that runs and is LuxSwirl's own needs nothing looked at, whatever an override says of the next one.
+# shellcheck disable=SC2016  # for the container's shell
+if [ "$what" = start ] && answers "$(service timescaledb)" && docker exec "$(service timescaledb)" sh -c '[ "${PG_MAJOR:-0}" -lt 18 ] || [ -e "$PGDATA/$1" ]' sh "$mark"; then exit 0; fi
 remove_helpers
 trap remove_helpers EXIT
 judge
@@ -767,7 +880,7 @@ case "$what" in
   remove-old)
     word=${2:-}
     case "$word" in ''|set-aside|"$recorded_since") ;; *) die "./database.sh remove-old, alone or with the word that this script gave you. Nothing was changed";; esac
-    [ "$new_major" != - ] || die "the database has not been moved, so there is nothing to remove"
+    [ "$state" = current ] || [ "$state" = both ] || die "the database has not been moved, so there is nothing to remove"
     sets_aside=$(in_volume "ls -d $major/set-aside-* 2> /dev/null || :" | tr '\n' ' ')
     if [ "$word" = set-aside ]; then
       [ -n "$sets_aside" ] || { say "There is nothing set aside"; exit 0; }
@@ -780,17 +893,20 @@ case "$what" in
       # Never the one in use, whatever word is given.
       for id in $(docker ps -q --filter "volume=$volume"); do
         [ "$id" != "$(docker inspect --format '{{.Id}}' "$look" | cut -c1-12)" ] && [ "$(major_of "$id")" != "$major" ] || continue
-        die "the older database is in use, by $(docker inspect --format '{{slice .Name 1}}' "$id"): it is what LuxSwirl runs on now, or something else reads it. ./setup.sh says what there is to choose between. To keep what was recorded on PostgreSQL $major instead, stop it first: docker stop $(docker ps --filter "label=com.docker.compose.project=$project" --filter "name=luxswirl_server" --format '{{.Names}}' | tr '\n' ' ')$(docker inspect --format '{{slice .Name 1}}' "$id"). Nothing was changed"
+        user_of=$(docker inspect --format '{{slice .Name 1}}' "$id") stops=
+        # LuxSwirl's own container, which its server would start without.
+        [ "$id" != "$(service timescaledb)" ] || stops=$(docker ps --filter "label=com.docker.compose.project=$project" --filter "name=luxswirl_server" --format '{{.Names}}' | tr '\n' ' ')
+        die "the older database is in use, by $user_of: it is what LuxSwirl runs on now, or something else reads it. ./setup.sh says what there is to choose between. To keep what was recorded on PostgreSQL $major instead, stop it first: docker stop $stops$user_of. Nothing was changed"
       done
       if [ "$state" = both ]; then
-        was_moved && [ "$word" = "$recorded_since" ] || say_both
+        [ "$word" = "$recorded_since" ] || say_both
       else
         ! in_volume "[ -e $place/held ]" || die "LuxSwirl has not run on the new database yet: ./setup.sh was cut off. Run it again first. Nothing was changed"
       fi
     fi
     # LuxSwirl's own, on the new one, has to be there and answer.
     docker compose up -d --no-deps --wait --wait-timeout 180 timescaledb 2> /dev/null 9>&- || die "the database does not start on PostgreSQL $major, so the old one stays"
-    [ "$(ask template1 'SHOW data_directory')" = "$home/$place" ] && [ -n "$(ask luxswirl 'SELECT version_num FROM alembic_version')" ] || die "the database that runs is not LuxSwirl's on PostgreSQL $major, so the old one stays"
+    [ "$(ask template1 'SHOW data_directory')" = "$pgdata" ] && [ -n "$(ask luxswirl 'SELECT version_num FROM alembic_version')" ] || die "the database that runs is not LuxSwirl's on PostgreSQL $major, so the old one stays"
     if [ "$word" = set-aside ]; then
       in_volume "du -sk $sets_aside" | awk '{ all += $1 } END { printf "%d MB are free again\n", all / 1024 }'
       in_volume "rm -rf $sets_aside && sync"

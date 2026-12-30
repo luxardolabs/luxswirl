@@ -33,8 +33,10 @@ value() {
     -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
 }
 # As the database's superuser, which finds PostgreSQL's own functions alone: the server's role may
-# make others in the same database, and one of those would run with every right.
-db() { docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb "$@"; }
+# make others in the same database, and one of those would run with every right. With the password,
+# which pg_hba.conf may ask for on the socket too.
+# shellcheck disable=SC2016  # for the container's shell
+db() { docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb sh -c 'PGPASSWORD=$POSTGRES_PASSWORD exec "$@"' sh "$@"; }
 sql() { db psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d "$1" -tAc "$2" < /dev/null; }
 # The agent's directory belongs to the agent's user, so a container reads and writes it: the
 # database's image, which is here whenever the database runs, whatever release is being installed.

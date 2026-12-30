@@ -602,7 +602,9 @@ ______________________________________________________________________
 sudo ./setup.sh
 ```
 
-**The same, where your own `compose.override.yml` had set `PGDATA`**: the image does not see the old database in its directory, and makes an empty one. Its container then stays `unhealthy`, so LuxSwirl does not start on it, and `docker inspect luxswirl_timescaledb` says which database was not moved. Run `./setup.sh`, and do what it says: `./database.sh move-again` sets the empty one aside, and the next `./setup.sh` moves yours.
+**The same, where your own `compose.override.yml` had set `PGDATA`**: the image does not see the old database in its directory, and makes an empty one. Its container then stays `unhealthy`, so LuxSwirl does not start on it, and `docker inspect luxswirl_timescaledb` says which database was not moved. Take `PGDATA` out and run `./setup.sh`: it moves your database, and sets the empty one aside in the volume.
+
+**`docker inspect luxswirl_timescaledb` says `this is a copy of the database in ...`**: `PGDATA` names a copy of LuxSwirl's database, which would be older than the one LuxSwirl uses. Take `PGDATA` out.
 
 See [From PostgreSQL 16 to 18](../deployment/installation.md#from-postgresql-16-to-18). To start LuxSwirl on the release before instead, check that release out first (`git checkout v<old version>`), then run its `./setup.sh`.
 

@@ -126,16 +126,25 @@ if [ "$what" = try ]; then
     starts=(timescale/timescaledb:latest-pg"$copied")
   else starts=("$image"); fi
   fits "$(wc -c < "$dir/db_data.tar")" "$(docker run "${once[@]}" "$image" df -Pk /var/lib/postgresql | awk 'END { print $4 }')" "where Docker keeps its volumes, to unpack the copy beside the database"
-  docker run -d --name "$helper" --network none --mount "$(bind "$dir" /copy readonly)" "${starts[@]}" \
+  # With the copy's own password, which its pg_hba.conf may ask for on the socket too.
+  PGPASSWORD=$(value POSTGRES_PASSWORD "$dir/env") docker run -d --name "$helper" -e PGPASSWORD --network none --mount "$(bind "$dir" /copy readonly)" "${starts[@]}" \
     sh -c "tar -C $mounted -xpf /copy/db_data.tar && exec docker-entrypoint.sh postgres" > /dev/null
   ask() { docker exec -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" "$helper" psql -X -U luxswirl -d luxswirl "$@"; }
-  until ask -c 'SELECT 1' > /dev/null 2>&1; do
+  tries=0
+  until says=$(ask -c 'SELECT 1' 2>&1); do
     [ "$(docker inspect --format '{{.State.Running}}' "$helper")" = true ] || { docker logs --tail 20 "$helper" >&2; die "the database in $dir does not start"; }
+    case "$says" in
+      *"starting up"*|*"shutting down"*|*"in recovery"*|*"not yet accepting"*) ;;
+      *FATAL*|*fe_sendauth*) die "the database in $dir does not let this script in, by its pg_hba.conf and the POSTGRES_PASSWORD of $dir/env: $says";;
+    esac
+    tries=$((tries + 1))
+    [ "$tries" -lt 900 ] || die "the database in $dir does not answer: $says"
     sleep 1
   done
   # As whoever has what is read: it can be a view, and run what that role made.
   owner=$(ask -tAc "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = to_regclass('public.check_results')")
-  docker exec "$helper" psql -X -U "${owner:-luxswirl}" -d luxswirl -c "SELECT max(timestamp) AS newest_result FROM check_results" \
+  [ "${owner:-luxswirl}" = luxswirl ] || PGPASSWORD=$(value DATABASE__APP_URL "$dir/env" | sed -E 's#^[^:]*://[^:]*:([^@]*)@.*#\1#')
+  PGPASSWORD=${PGPASSWORD:-$(value POSTGRES_PASSWORD "$dir/env")} docker exec -e PGPASSWORD "$helper" psql -X -U "${owner:-luxswirl}" -d luxswirl -c "SELECT max(timestamp) AS newest_result FROM check_results" \
     -c "SELECT hypertable_name, num_chunks FROM timescaledb_information.hypertables ORDER BY 1"
   docker rm -fv "$helper" > /dev/null
   trap - EXIT
@@ -148,7 +157,11 @@ if [ "$what" = restore ]; then
     [ "$(value "$name" .env)" = "$(value "$name" "$dir/env")" ] || die "$name in .env is not the one this copy was made under, so this is a copy of another install, or an older one. Set it to the one in $dir/env, then run this again. Nothing was changed"
   done
   tag=$(value TAG .env) version=$(value TAG "$dir/env")
-  [ "$tag" = "$version" ] || die "this copy is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, set TAG=$version in .env, and run the copy's own script here: $dir/volume.sh restore $dir. Nothing was changed"
+  [ "$tag" = "$version" ] || die "this copy is of LuxSwirl $version and this is $tag. Nothing was changed. To go back to it, with that release, type these here. The last one deletes the database that is here now, with what was recorded since the copy:
+  git checkout v$version
+  sed -i 's/^TAG=.*/TAG=$version/' .env
+  docker compose rm -sf timescaledb
+  $(printf '%q' "$dir/volume.sh") restore $(printf '%q' "$dir")"
 fi
 
 find_volume
