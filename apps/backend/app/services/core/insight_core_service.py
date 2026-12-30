@@ -357,7 +357,11 @@ class InsightCoreService:
         """Add to each outage that may have begun earlier than its results say what
         alerts decided about it before the moment given with it: back to the last time
         the check was up, as a result or one of them says. It is dated from the oldest
-        of them, a failure too. How many were read."""
+        of them, a failure too. How many were read.
+
+        None is about it when the outage began after them all (`began_after`): the check
+        had another meanwhile. Nor is one that a recovery followed, unless the results
+        kept show the outage's own agents failing through that."""
         if not older:
             return 0
         read = await NotificationLogCoreService.outage_news(
@@ -375,24 +379,28 @@ class InsightCoreService:
             ]
             for each, until in older
         ]
+        about = [place for place, news in enumerate(before) if news]
+        later = await OutageCoreService.began_after(
+            db, [(older[p][0].span, max(map(_decided_on, before[p]))) for p in about]
+        )
+        about = [p for p, is_later in zip(about, later, strict=True) if not is_later]
         ups = await InsightCoreService._last_up(
             db,
             {
-                place: (older[place][0].span, min(map(_decided_on, news)))
-                for place, news in enumerate(before)
-                if news
+                place: (older[place][0].span, min(map(_decided_on, before[place])))
+                for place in about
             },
             stop,
         )
-        for place, (outage, _) in enumerate(older):
-            up = ups.get(place)
+        for place, (up, failing_from) in ups.items():
+            outage = older[place][0]
             for news in before[place]:
+                decided_on = _decided_on(news)
                 if news.recovery:
-                    if up is None:
+                    if decided_on < failing_from:
                         break
                     # Another agent's outage ended, within this one.
                     continue
-                decided_on = _decided_on(news)
                 if up is not None and decided_on <= up:
                     continue
                 outage.news.append(news)
@@ -404,12 +412,13 @@ class InsightCoreService:
         db: AsyncSession,
         asked: Mapping[int, tuple[OutageSpan, datetime]],
         stop: float,
-    ) -> dict[int, datetime | None]:
+    ) -> dict[int, tuple[datetime | None, datetime]]:
         """When the check of each outage was last up before the start known, looked for
-        back to the time given with it: of a replicate check's failing agents, the one
-        that was up longest ago. One that never was, was not down before it registered.
-        None where no result says, as after `_UP_READS` reads or past `stop`."""
-        found: dict[int, list[datetime | None]] = defaultdict(list)
+        back to the time given with it, and since when its results show it failing: of a
+        replicate check's failing agents, the one that was up longest ago. One that
+        never was, was not down before it registered. None where no result says when it
+        was up, as after `_UP_READS` reads or past `stop`."""
+        found: dict[int, list[tuple[datetime | None, datetime]]] = defaultdict(list)
         left = [
             (place, span.check.id, agent_id, since, span.started_at)
             for place, (span, since) in asked.items()
@@ -430,22 +439,29 @@ class InsightCoreService:
             for (place, check_id, agent_id, since, before), row in zip(
                 left, rows, strict=True
             ):
+                failing_from = row.oldest_at or before
                 if row.up_at is not None:
-                    found[place].append(row.up_at)
+                    found[place].append((row.up_at, row.up_at))
                 elif row.results == most:
-                    further.append((place, check_id, agent_id, since, row.oldest_at))
+                    further.append((place, check_id, agent_id, since, failing_from))
                 elif row.first_seen is not None:
-                    began = min(row.first_seen, row.oldest_at or before)
-                    found[place].append(began - timedelta(microseconds=1))
+                    began = min(row.first_seen, failing_from)
+                    found[place].append(
+                        (began - timedelta(microseconds=1), failing_from)
+                    )
                 else:
-                    found[place].append(None)
+                    found[place].append((None, failing_from))
             left = further
-        for place, *_ in left:
-            found[place].append(None)
-        return {
-            place: None if None in of_agents else min(up for up in of_agents if up)
-            for place, of_agents in found.items()
-        }
+        for place, *_, before in left:
+            found[place].append((None, before))
+        last_up = {}
+        for place, of_agents in found.items():
+            ups = [up for up, _ in of_agents if up is not None]
+            last_up[place] = (
+                min(ups) if len(ups) == len(of_agents) else None,
+                min(failing_from for _, failing_from in of_agents),
+            )
+        return last_up
 
     @staticmethod
     async def _notices(

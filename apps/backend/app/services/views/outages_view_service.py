@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import Request
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.display_settings import current_display_settings
@@ -22,10 +23,13 @@ from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
 from app.services.core.outage_core_service import REQUEST_SECONDS, OutageCoreService
+from app.shared.logger import get_logger
 
 # Of the time a request has, how much finding the one outage somebody is on may take: the
 # list that is drawn after it needs the rest.
 _ONE_OUTAGE_SECONDS = 20
+
+logger = get_logger("luxswirl.services.outages_view")
 
 # How far back the page offers to look, in hours.
 PERIODS = ((24, "Last 24 hours"), (72, "Last 3 days"), (168, "Last 7 days"))
@@ -190,12 +194,19 @@ class OutagesViewService:
         stop: float,
     ) -> str | None:
         """The list as it is once something was stored; None when it could not be read by
-        `stop`, or a statement of it was cut off: what was stored is stored."""
+        `stop`, or the database failed at it: what was stored is stored.
+
+        Raises:
+            SQLAlchemyError: It could not be stored
+        """
+        await end_request_transaction(db)
         try:
             return await OutagesViewService.draw_list(
                 db, request, current_user, hours, draw, stop=stop
             )
-        except TimeoutError:
+        except TimeoutError, SQLAlchemyError:
+            logger.warning("The outages could not be read again", exc_info=True)
+            await db.rollback()
             return None
 
     @staticmethod

@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
@@ -30,6 +30,8 @@ from fixtures.outages import MINUTE, outage
 from fixtures.web_client import web_client_as
 from httpx import AsyncClient
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -346,6 +348,46 @@ async def test_a_list_that_is_cut_off_makes_no_stored_one_fail(
         assert "a minute" in pressed.headers["HX-Trigger"]
         assert await _acknowledged(db) == 1
         assert "Nobody is" in (await http.get(LIST)).text
+
+
+class _Gone(Exception):
+    sqlstate = "57P01"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [PoolTimeoutError("no connection is free"), DBAPIError("SELECT", None, _Gone())],
+    ids=["pool", "connection"],
+)
+async def test_a_list_the_database_fails_at_makes_no_stored_one_fail(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        path, values = _button((await http.get(LIST)).text)
+        fails = AsyncMock(side_effect=error)
+        with monkeypatch.context() as patch:
+            patch.setattr(NotificationLogCoreService, "outage_news", fails)
+            pressed = await http.post(path, data=values)
+        assert pressed.status_code == 200, pressed.text
+        assert pressed.headers["HX-Reswap"] == "none"
+        assert "You are on it" in pressed.headers["HX-Trigger"]
+        assert await _acknowledged(db) == 1
+        assert "Nobody is" in (await http.get(LIST)).text
+
+
+async def test_one_that_could_not_be_stored_is_not_said_to_be(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The database fails as the name is committed, before any list is read."""
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        path, values = _button((await http.get(LIST)).text)
+        fails = AsyncMock(side_effect=DBAPIError("COMMIT", None, _Gone()))
+        monkeypatch.setattr(outages_view_service, "end_request_transaction", fails)
+        pressed = await http.post(path, data=values)
+    assert pressed.status_code == 500
+    assert "You are on it" not in pressed.headers.get("HX-Trigger", "")
 
 
 async def test_a_stored_one_waits_for_anothers_reading_no_longer_than_it_may(

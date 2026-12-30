@@ -156,7 +156,7 @@ async def test_whether_a_check_passed_before_an_outage_is_asked_from_its_start(
     )
     asked = [(check_id, None, newest - 6 * DAY, newest - 50 * MINUTE)]
     told, rows = await _reading(db, lambda: OutageHistoryCRUD.passed_between(db, asked))
-    assert told == [(True, True)]
+    assert told == [True]
     assert rows < 10
 
 
@@ -409,7 +409,8 @@ async def test_a_notification_dates_a_start_only_from_before_the_results_kept(
     db: AsyncSession, notice_days: int, hours: int
 ) -> None:
     """The results of the last thirty days are all there: one sent in those about the
-    check is of another outage, whose results say so. One from before may be of this."""
+    check is of another outage, whose results say so. One from before may be of this:
+    somebody was told that it is down, and nobody since that it is up."""
     check_id, _, first = await _down_three_days(db, "given_to", 30)
     alert, provider = make_alert(), make_notification_provider()
     db.add_all([alert, provider])
@@ -742,13 +743,13 @@ async def test_the_rest_is_told_when_the_first_part_alone_was_read(
 async def test_who_was_on_it_is_told_when_that_cannot_be_read(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Nothing says that it was another outage's, as when its results are gone."""
+    """Given before the oldest result kept: nothing says that it was another outage's."""
     down, began = await _fleet(db, AssignmentMode.MANUAL)
     db.add(
         OutageAcknowledgement(
             check_id=down,
-            failed_at=began - 2 * HOUR,
-            acknowledged_at=began,
+            failed_at=began - 5 * DAY,
+            acknowledged_at=began - 5 * DAY,
             acknowledged_by="somebody",
         )
     )

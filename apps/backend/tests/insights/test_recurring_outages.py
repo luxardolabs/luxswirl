@@ -352,7 +352,10 @@ async def test_the_first_outage_of_a_check_made_since_is_a_night(
 async def test_a_night_that_could_not_be_judged_in_time_is_not_counted(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The answer says since when all were."""
     await _four_midnights(db, days_before=1)
+    async with admin_api(db) as api:
+        whole = datetime.fromisoformat((await api.get(PATH))["since"])
 
     async def cut(session: AsyncSession, *_: Any) -> Any:
         await session.execute(text("SET LOCAL statement_timeout = 1"))
@@ -360,6 +363,12 @@ async def test_a_night_that_could_not_be_judged_in_time_is_not_counted(
 
     monkeypatch.setattr(OutageHistoryCRUD, "passed_between", cut)
     assert await _found(db) == []
+    async with admin_api(db) as api:
+        since = datetime.fromisoformat((await api.get(PATH))["since"])
+    assert abs(utc_now() - 7 * DAY - whole) < MINUTE
+    first_night = since.replace(hour=0, minute=0, second=0, microsecond=0)
+    assert timedelta(0) < since - first_night < MINUTE
+    assert whole + DAY < since
 
 
 @pytest.mark.parametrize("days_before", [1, 50], ids=["near", "far"])

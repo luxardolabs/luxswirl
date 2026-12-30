@@ -136,11 +136,11 @@ class RecurringOutageCoreService:
             if of_check[0].check.enabled
             and sum(span.dated for span in of_check) >= MIN_REPEATS
         ]
-        await OutageCoreService.judge_starts(db, enough, stop)
+        judged_since = await OutageCoreService.judge_starts(db, enough, stop)
         # Off the event loop: a fleet that flaps has thousands of outages to compare.
         found = await asyncio.to_thread(_all_recurring, known.by_check, now, zone)
         return RecurringOutages(
-            since=known.known_since,
+            since=max(known.known_since, judged_since or known.known_since),
             time_zone=str(zone),
             count=len(found),
             checks=found[:MAX_RECURRING],

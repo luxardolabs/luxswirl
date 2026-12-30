@@ -16609,7 +16609,7 @@
             "type": "integer"
           },
           "since": {
-            "description": "Since when outages were read: later than asked when there were more than one answer is made from",
+            "description": "Since when outages were read: later than asked when there were more than one answer is made from, or than could be read in time",
             "format": "date-time",
             "title": "Since",
             "type": "string"

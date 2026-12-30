@@ -67,7 +67,7 @@ class RecurringOutages(BaseModel):
 
     since: datetime = Field(
         description="Since when outages were read: later than asked when there were more "
-        "than one answer is made from"
+        "than one answer is made from, or than could be read in time"
     )
     time_zone: str = Field(description="The zone asked for, or the server's own")
     count: int = Field(description="How many there are; `checks` holds at most 200")

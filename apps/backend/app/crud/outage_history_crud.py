@@ -76,6 +76,55 @@ _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 # cannot tell which days to leave out before it asks, and opens every one there is.
 #
 # tests/insights/test_outages_against_results.py holds what this reads to every result.
+#
+# Whether `passed_by.agent_id` took turns with the agent of `l`, between whose results at
+# `l.before` and `l.first_at` it passed. Where nothing is kept of that agent before
+# `l.first_at`, `l.before` is the moment results are kept from.
+_TOOK_TURNS = """
+    SELECT COUNT(*) >= 3 AND BOOL_OR(gaps.since = l.before)
+    FROM (
+        SELECT
+            timestamp AS upto,
+            LAG(timestamp) OVER (ORDER BY timestamp) AS since
+        FROM (
+            SELECT l.before AS timestamp
+            WHERE l.before >= CAST(:start AS timestamptz) - INTERVAL '14 days'
+            UNION ALL
+            (
+                SELECT p.timestamp FROM check_results p
+                WHERE p.check_id = l.check_id
+                    AND p.agent_id = l.agent_id
+                    AND p.timestamp < l.before
+                    AND p.timestamp >= CAST(:start AS timestamptz) - INTERVAL '14 days'
+                ORDER BY p.timestamp DESC LIMIT 2
+            )
+            UNION ALL
+            (
+                SELECT n.timestamp FROM check_results n
+                WHERE n.check_id = l.check_id
+                    AND n.agent_id = l.agent_id
+                    AND n.timestamp >= l.first_at
+                    AND n.timestamp >= :start
+                    AND n.timestamp < CAST(:until AS timestamptz) + INTERVAL '7 days'
+                ORDER BY n.timestamp LIMIT 3
+            )
+        ) own
+    ) gaps
+    CROSS JOIN LATERAL (
+        SELECT COUNT(*) AS turns FROM (
+            SELECT 1 FROM check_results o
+            WHERE o.check_id = l.check_id
+                AND o.agent_id = passed_by.agent_id
+                AND o.timestamp > gaps.since
+                AND o.timestamp < gaps.upto
+                AND o.timestamp >= CAST(:start AS timestamptz) - INTERVAL '14 days'
+                AND o.timestamp < CAST(:until AS timestamptz) + INTERVAL '7 days'
+            LIMIT 4
+        ) few
+    ) other
+    WHERE other.turns BETWEEN 1 AND 3
+"""
+
 _RUNS = """
     WITH failed_hours AS MATERIALIZED (
         SELECT
@@ -339,56 +388,7 @@ _RUNS = """
                                 AND s.success
                                 AND s.agent_id <> l.agent_id
                         ) passed_by
-                        WHERE NOT (
-                            -- Whether they took turns (see above).
-                            SELECT COUNT(*) >= 3 AND BOOL_OR(gaps.since = l.before)
-                            FROM (
-                                SELECT
-                                    timestamp AS upto,
-                                    LAG(timestamp) OVER (ORDER BY timestamp) AS since
-                                FROM (
-                                    (
-                                        SELECT p.timestamp FROM check_results p
-                                        WHERE p.check_id = l.check_id
-                                            AND p.agent_id = l.agent_id
-                                            AND p.timestamp <= l.before
-                                            AND p.timestamp
-                                                >= CAST(:start AS timestamptz)
-                                                - INTERVAL '14 days'
-                                        ORDER BY p.timestamp DESC LIMIT 3
-                                    )
-                                    UNION ALL
-                                    (
-                                        SELECT n.timestamp FROM check_results n
-                                        WHERE n.check_id = l.check_id
-                                            AND n.agent_id = l.agent_id
-                                            AND n.timestamp >= l.first_at
-                                            AND n.timestamp >= :start
-                                            AND n.timestamp
-                                                < CAST(:until AS timestamptz)
-                                                + INTERVAL '7 days'
-                                        ORDER BY n.timestamp LIMIT 3
-                                    )
-                                ) own
-                            ) gaps
-                            CROSS JOIN LATERAL (
-                                SELECT COUNT(*) AS turns FROM (
-                                    SELECT 1 FROM check_results o
-                                    WHERE o.check_id = l.check_id
-                                        AND o.agent_id = passed_by.agent_id
-                                        AND o.timestamp > gaps.since
-                                        AND o.timestamp < gaps.upto
-                                        AND o.timestamp
-                                            >= CAST(:start AS timestamptz)
-                                            - INTERVAL '14 days'
-                                        AND o.timestamp
-                                            < CAST(:until AS timestamptz)
-                                            + INTERVAL '7 days'
-                                    LIMIT 4
-                                ) few
-                            ) other
-                            WHERE other.turns BETWEEN 1 AND 3
-                        )
+                        WHERE NOT ({TOOK_TURNS})
                     )
             ) OVER (
                 PARTITION BY l.check_id, l.agent_id ORDER BY l.first_at
@@ -409,7 +409,71 @@ _RUNS = """
         GROUP BY check_id, agent_id, run
         HAVING NOT BOOL_AND(side = 1)
     )
-"""
+""".replace("{TOOK_TURNS}", _TOOK_TURNS)
+
+# Whether each check passed between two times, by the success that would have ended an
+# outage going on then: its agent's own, or, for a check that has one place, one of an
+# agent that took no turns with it (`_RUNS`), since the last result kept of its own.
+_PASSED = """
+    SELECT
+        CASE
+            -- The newest first, never EXISTS: what is asked about began after a
+            -- success, and months of failures may lie before that one.
+            WHEN (
+                SELECT r.timestamp FROM check_results r
+                WHERE r.agent_id = l.agent_id
+                    AND r.check_id = l.check_id AND r.success
+                    AND r.timestamp > l.since AND r.timestamp < l.first_at
+                    AND r.timestamp >= :start AND r.timestamp < :until
+                ORDER BY r.timestamp DESC LIMIT 1
+            ) IS NOT NULL THEN true
+            WHEN l.alone THEN false
+            ELSE (
+                SELECT 1 FROM (
+                    SELECT s.agent_id FROM check_results s
+                    WHERE s.check_id = l.check_id
+                        AND s.agent_id <> l.agent_id AND s.success
+                        AND s.timestamp > l.before AND s.timestamp < l.first_at
+                        AND s.timestamp >= :start AND s.timestamp < :until
+                    ORDER BY s.timestamp DESC OFFSET 0
+                ) passed_by
+                WHERE NOT ({TOOK_TURNS})
+                LIMIT 1
+            ) IS NOT NULL
+        END AS passed
+    FROM (
+        SELECT
+            failed.*,
+            COALESCE(
+                (
+                    SELECT r.timestamp FROM check_results r
+                    WHERE NOT failed.alone
+                        AND r.agent_id = failed.agent_id
+                        AND r.check_id = failed.check_id
+                        AND r.timestamp > failed.since
+                        AND r.timestamp < failed.first_at
+                        AND r.timestamp >= :start AND r.timestamp < :until
+                    ORDER BY r.timestamp DESC LIMIT 1
+                ),
+                failed.since
+            ) AS before
+        FROM (
+            SELECT
+                w.check_id, w.since, w.until AS first_at, w.place,
+                w.agent_id IS NOT NULL AS alone,
+                COALESCE(w.agent_id, (
+                    SELECT r.agent_id FROM check_results r
+                    WHERE r.check_id = w.check_id AND r.timestamp = w.until
+                        AND r.timestamp >= :start AND r.timestamp <= :until
+                )) AS agent_id
+            FROM unnest(:check_ids, :agent_ids, :since, :upto)
+                WITH ORDINALITY AS w(check_id, agent_id, since, until, place)
+            OFFSET 0
+        ) failed
+        OFFSET 0
+    ) l
+    ORDER BY l.place
+""".replace("{TOOK_TURNS}", _TOOK_TURNS)
 
 
 class OutageHistoryCRUD:
@@ -519,58 +583,71 @@ class OutageHistoryCRUD:
     async def passed_between(
         db: AsyncSession,
         asked: Sequence[tuple[UUID, UUID | None, datetime, datetime]],
-    ) -> list[tuple[bool, bool]]:
-        """Of each check of `asked`, whether it passed (at the agent named, or at any for
-        None) between the two times given with it, and whether a result of it from the
-        first of them or before is kept. In the order asked."""
+    ) -> list[bool]:
+        """Of each failure of `asked` (check, agent, since, when it failed), whether a
+        success that ends such an outage came between the two times (`_PASSED`): the
+        agent's own for a replicate check, or, with None, what ends one of a check that
+        has one place. In the order asked."""
         if not asked:
             return []
         result = await db.execute(
-            text(
-                """
-                SELECT
-                    -- The newest first, never EXISTS: what is asked about began after a
-                    -- success, and months of failures may lie before that one.
-                    CASE WHEN w.agent_id IS NULL THEN (
-                        SELECT r.timestamp FROM check_results r
-                        WHERE r.check_id = w.check_id AND r.success
-                            AND r.timestamp > w.since AND r.timestamp < w.until
-                            AND r.timestamp >= :oldest AND r.timestamp < :newest
-                        ORDER BY r.timestamp DESC LIMIT 1
-                    ) ELSE (
-                        SELECT r.timestamp FROM check_results r
-                        WHERE r.agent_id = w.agent_id
-                            AND r.check_id = w.check_id AND r.success
-                            AND r.timestamp > w.since AND r.timestamp < w.until
-                            AND r.timestamp >= :oldest AND r.timestamp < :newest
-                        ORDER BY r.timestamp DESC LIMIT 1
-                    ) END IS NOT NULL AS passed,
-                    EXISTS (
-                        SELECT 1 FROM check_results r
-                        WHERE r.check_id = w.check_id AND r.timestamp <= w.since
-                    ) AS kept
-                FROM unnest(:check_ids, :agent_ids, :since, :until)
-                    WITH ORDINALITY AS w(check_id, agent_id, since, until, place)
-                ORDER BY w.place
-                """
-            ).bindparams(
+            text(_PASSED).bindparams(
                 _CHECK_IDS,
                 bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
                 bindparam("since", type_=ARRAY(DateTime(timezone=True))),
-                bindparam("until", type_=ARRAY(DateTime(timezone=True))),
-                bindparam("oldest", type_=DateTime(timezone=True)),
-                bindparam("newest", type_=DateTime(timezone=True)),
+                bindparam("upto", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("start", type_=DateTime(timezone=True)),
+                bindparam("until", type_=DateTime(timezone=True)),
             ),
             {
                 "check_ids": [check_id for check_id, _, _, _ in asked],
                 "agent_ids": [agent_id for _, agent_id, _, _ in asked],
                 "since": [since for _, _, since, _ in asked],
-                "until": [until for _, _, _, until in asked],
-                "oldest": min(since for _, _, since, _ in asked),
-                "newest": max(until for _, _, _, until in asked),
+                "upto": [until for _, _, _, until in asked],
+                "start": min(since for _, _, since, _ in asked),
+                "until": max(until for _, _, _, until in asked),
             },
         )
-        return [(row.passed, row.kept) for row in result]
+        return list(result.scalars())
+
+    @staticmethod
+    async def failed_between(
+        db: AsyncSession, asked: Sequence[tuple[UUID, datetime, datetime]]
+    ) -> list[bool]:
+        """Whether each check of `asked` failed, at any agent, from the first time given
+        with it to before the second. In the order asked."""
+        if not asked:
+            return []
+        result = await db.execute(
+            text(
+                """
+                SELECT (
+                    SELECT r.timestamp FROM check_results r
+                    WHERE r.check_id = w.check_id AND NOT r.success
+                        AND r.timestamp >= w.since AND r.timestamp < w.until
+                        AND r.timestamp >= :start AND r.timestamp < :until
+                    ORDER BY r.timestamp DESC LIMIT 1
+                ) IS NOT NULL
+                FROM unnest(:check_ids, :since, :upto)
+                    WITH ORDINALITY AS w(check_id, since, until, place)
+                ORDER BY w.place
+                """
+            ).bindparams(
+                _CHECK_IDS,
+                bindparam("since", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("upto", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("start", type_=DateTime(timezone=True)),
+                bindparam("until", type_=DateTime(timezone=True)),
+            ),
+            {
+                "check_ids": [check_id for check_id, _, _ in asked],
+                "since": [since for _, since, _ in asked],
+                "upto": [until for _, _, until in asked],
+                "start": min(since for _, since, _ in asked),
+                "until": max(until for _, _, until in asked),
+            },
+        )
+        return list(result.scalars())
 
     @staticmethod
     async def before_failures(

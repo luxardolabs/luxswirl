@@ -43,12 +43,20 @@ class OutageSpan:
     until: datetime | None
     # The agent whose failure it began with; None for a check that runs in one place.
     begun_by: UUID | None = None
-    # Whether that failure, at `started_at`, is known to be the first.
-    dated: bool = True
+    # Whether that failure, at `started_at`, is the first one kept: all there is of the
+    # check was read back to it.
+    first_kept: bool = True
+    # Whether nothing kept says what came before it (`OutageCoreService._judge_starts`).
+    may_be_older: bool = False
     # Whose failures were already going on before the window.
     earlier: list[UUID | None] = field(default_factory=list)
     # Another outage of the check came after it.
     followed: bool = False
+
+    @property
+    def dated(self) -> bool:
+        """Whether that failure is known to be the first there was."""
+        return self.first_kept and not self.may_be_older
 
     @property
     def began_earlier(self) -> bool:
@@ -66,7 +74,7 @@ class OutageSpan:
         self.started_at = min(self.started_at, run.started_at)
         self.last_failed_at = max(self.last_failed_at, run.last_failed_at)
         self.failures += run.failures
-        self.dated = self.dated and run.dated
+        self.first_kept = self.first_kept and run.first_kept
         self.earlier += run.earlier
         self.until = _later(self.until, run.until)
         ends = [end for end in (self.ended_at, run.ended_at) if end is not None]
@@ -114,13 +122,13 @@ def _span(
         known_since is not None and _from(run) <= known_since
     )
     agent_id = run.agent_id if replicate else None
-    dated = not began_earlier
+    first_kept = not began_earlier
     if replicate:
         silent = silent_after(check.interval_seconds)
         silent += timedelta(seconds=run.behind_seconds or 0)
         if known_since is not None and _from(run) <= known_since + silent:
             # Another agent may have failed last before then, and passed only since.
-            dated = False
+            first_kept = False
         if until is None and now - run.last_failed_at > silent:
             until = next_start or run.last_failed_at
     return OutageSpan(
@@ -131,7 +139,7 @@ def _span(
         ended_at=run.ended_at,
         until=until,
         begun_by=agent_id,
-        dated=dated,
+        first_kept=first_kept,
         earlier=[agent_id] if began_earlier else [],
     )
 
@@ -150,7 +158,7 @@ def going_on_before(
         ended_at=None,
         until=None,
         begun_by=agent_id,
-        dated=False,
+        first_kept=False,
         earlier=[agent_id],
     )
     for each in reversed(since):
