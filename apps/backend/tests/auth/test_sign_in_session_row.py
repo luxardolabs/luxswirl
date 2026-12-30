@@ -17,9 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("length", [100, 501, 5000])
+@pytest.mark.parametrize(
+    ("length", "kept"),
+    [(100, "M" * 100), (501, "M" * 256), (5000, "<5000 characters>")],
+    ids=["short", "past the column", "past what is read"],
+)
 async def test_the_right_password_signs_in_whatever_the_user_agent(
-    db: AsyncSession, length: int
+    db: AsyncSession, length: int, kept: str
 ) -> None:
     limiter.reset()
     user = make_user()
@@ -40,7 +44,7 @@ async def test_the_right_password_signs_in_whatever_the_user_agent(
     assert response.status_code == 302
     row = (await db.scalars(select(Session).where(Session.user_id == user.id))).one()
     # As an API or MCP call's audit row keeps it.
-    assert row.user_agent == "M" * min(length, 256)
+    assert row.user_agent == kept
 
 
 async def test_a_session_keeps_an_address_or_none(db: AsyncSession) -> None:

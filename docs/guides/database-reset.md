@@ -12,7 +12,7 @@ You never run `CREATE EXTENSION`, `Base.metadata.create_all`, or a seed script b
 
 So **a reset is: drop the database's volume, then run `./setup.sh`.**
 
-> A fresh database comes up **empty** — there is no seeded test data. On first run you create the admin account through the `/setup` first-run wizard (the server logs `first-run setup wizard enabled (/setup)` when no admin exists).
+> A fresh database comes up **empty** — there is no seeded test data. On first run you create the admin account through the `/setup` first-run wizard, with the one-time setup token `setup.sh` prints.
 
 ## ⚠️ This is destructive: back up first
 
@@ -32,7 +32,7 @@ sudo ./backup.sh &&                        # skip only if you need none of it
 
 Each step runs only if the one before it worked, so nothing is deleted without a backup, or when `.env` cannot be read.
 
-The volume's name is made from this install's own `.env`, so another LuxSwirl on the machine (`--name`) keeps its database. `setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token.
+The volume's name is made from this install's own `.env`, so another LuxSwirl on the machine (`--name`) keeps its database. `setup.sh` keeps `.env` as it is, makes and migrates an empty database, starts the server, and prints a one-time setup token. With `LOG__LEVEL=ERROR` in `.env` the server's log does not show the token, and `setup.sh` prints the command that does: `docker compose exec luxswirl_server cat /tmp/admin-setup-token`.
 
 Then, as after a first install:
 

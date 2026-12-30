@@ -353,6 +353,14 @@ operate)
   docker rm -f "luxswirl-port-$run" >/dev/null
   # What the user has after that failure is a clone, so the clone step is behind them.
   ( cd "$work/luxswirl" && bash -euo pipefail -c "$(printf '%s\n' "$first" | grep '^\./setup\.sh')" ) 2>&1 | tee "$work/first.log" >/dev/null
+
+  echo "== a log too quiet to show the setup token: setup prints a command that does"
+  sed -i '/^LOG__LEVEL=/d' "$work/luxswirl/.env"; echo LOG__LEVEL=ERROR >> "$work/luxswirl/.env"
+  ( cd "$work/luxswirl" && ./setup.sh ) > "$work/quiet.log" 2>&1 || { cat "$work/quiet.log"; fail "setup did not run with a quiet log"; }
+  prints=$(sed -n 's/^  \(docker compose exec .*\)$/\1/p' "$work/quiet.log")
+  [ -n "$prints" ] || { cat "$work/quiet.log"; fail "setup did not say how to get the setup token"; }
+  # A container made again has a token of its own: the one the command prints opens /setup.
+  echo "token: $(cd "$work/luxswirl" && bash -c "$prints" </dev/null)" >> "$work/first.log"
   sign_up
 
   echo "== a damaged backup is refused, and the install keeps running"
@@ -1341,6 +1349,9 @@ settings)
   grep -q FRONT_NGINX_ADDRESS "$work/front.log" || fail "compose did not say the front's address is missing"
   printf 'FRONT_SUBNET=10.99.7.0/24\nFRONT_NGINX_ADDRESS=10.99.7.10\n' >> .env
   resolves || fail "an env file installed as .env does not resolve"
+  for name in LOG__LEVEL LOG_LEVEL; do
+    env -u LOG__LEVEL -u LOG_LEVEL "$name=DEBUG" docker compose config luxswirl_agent | grep -E "^ {6}$name: DEBUG\$" >/dev/null || fail "$name does not reach the agent"
+  done
   # An install set up by hand before setup.sh: .env.prod, naming itself.
   { cat .env; echo ENV=prod; } > .env.prod; rm .env
   resolves --env-file .env.prod --profile nginx || fail "an existing .env.prod install does not resolve"

@@ -596,6 +596,7 @@ class MCPAuthMiddleware:
             await self.app(scope, receive, send)
             return
 
+        start = time.monotonic()
         request = Request(scope)
 
         # 404 the OAuth discovery/registration probes that reach the /mcp mount. MCP
@@ -674,7 +675,7 @@ class MCPAuthMiddleware:
         in_flight[token_id] += 1
         try:
             _calling(principal, client_ip, request)
-            await self._answer(request, token, client_ip, receive, send)
+            await self._answer(request, token, client_ip, start, receive, send)
         finally:
             in_flight[token_id] -= 1
             if in_flight[token_id] <= 0:
@@ -685,6 +686,7 @@ class MCPAuthMiddleware:
         request: Request,
         token: str,
         client_ip: str,
+        start: float,
         receive: Receive,
         send: Send,
     ) -> None:
@@ -699,7 +701,7 @@ class MCPAuthMiddleware:
             messages, within = await _read_body(receive)
         if not within:
             reason = f"The body is over {MCP_MAX_BODY} bytes"
-            await _audit_refused(UNREAD, reason, time.monotonic())
+            await _audit_refused(UNREAD, reason, start)
             response = JSONResponse(
                 {
                     "error": (
@@ -725,16 +727,20 @@ class MCPAuthMiddleware:
             # The client is gone: there is no message, and nobody to answer.
             await self.app(scope, _replaying(messages, receive), send)
             return
-        await self._hand_on(scope, messages, receive, send)
+        await self._hand_on(scope, messages, start, receive, send)
 
     async def _hand_on(
-        self, scope: Scope, messages: list[Message], receive: Receive, send: Send
+        self,
+        scope: Scope,
+        messages: list[Message],
+        start: float,
+        receive: Receive,
+        send: Send,
     ) -> None:
         """Answer a message the library could not read, and hand it any other. One
         refused, here or by the library's transport (a content type it does not take),
-        leaves an audit row as a refused call does: one a request, so within the
-        token's budget."""
-        start = time.monotonic()
+        leaves an audit row as a refused call does, timed from `start`, when the request
+        came in: one a request, so within the token's budget."""
         body = b"".join(message.get("body", b"") for message in messages)
         judged = judge(body, mcp_server.request_handlers)
         refusal = judged.refusal

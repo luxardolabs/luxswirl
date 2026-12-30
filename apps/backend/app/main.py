@@ -71,7 +71,6 @@ from app.core.form_charset import require_utf8_form_body
 from app.core.library_log import hold_library_lines
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
-from app.core.no_websocket import NoWebSocket
 from app.core.openapi_operations import operation_id
 from app.core.rate_limit import limiter
 from app.core.route_urls import bind_route_urls
@@ -648,7 +647,8 @@ if __name__ == "__main__":
         log_level=None,
         log_config=None,
         timeout_graceful_shutdown=STOP_REQUESTS_SECONDS,
-        ws=NoWebSocket,
+        # No page or API here is a websocket: a handshake is answered as any GET is.
+        ws="none",
         # A request that follows another on its connection begins inside that one's
         # context, and would be filed as a step of its trace.
         reset_contextvars=tracer_provider is not None,

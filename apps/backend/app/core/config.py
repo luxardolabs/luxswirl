@@ -5,7 +5,6 @@ This replaces the old config.py with a more structured approach.
 """
 
 import json
-import logging
 from functools import lru_cache
 from typing import Annotated, Literal, NamedTuple
 from urllib.parse import urlsplit
@@ -19,6 +18,7 @@ from sqlalchemy.exc import ArgumentError
 from app.core.default_settings import MAX_RETENTION_DAYS, MIN_RETENTION_DAYS
 from app.core.rate_limit_format import check_rate_limit
 from app.core.trusted_host import AllowedHosts
+from app.shared.logger import given_log_level, log_level
 
 
 class MigrationAddresses(NamedTuple):
@@ -393,23 +393,6 @@ class SecuritySettings(BaseSettings):
     )
 
 
-_LOG_LEVEL = "INFO"
-# Every level's own number is at most 50.
-_LEVEL_DIGITS = 3
-
-
-def _log_level(value: object) -> str | None:
-    """`value` as the name or number of a log level; None when it is neither."""
-    if isinstance(value, bool) or not isinstance(value, str | int):
-        return None
-    try:
-        level = str(value).strip().upper()
-    except ValueError:  # a number of more digits than Python writes out
-        return None
-    is_number = level.isascii() and level.isdigit() and len(level) <= _LEVEL_DIGITS
-    return level if is_number or level in logging.getLevelNamesMapping() else None
-
-
 def _default_module_levels() -> dict[str, str]:
     return {
         "luxswirl.services.check": "ERROR",
@@ -419,11 +402,11 @@ def _default_module_levels() -> dict[str, str]:
 
 class LoggingSettings(BaseSettings):
     """Logging configuration. No value of a level stops the server: one that cannot be
-    read is as if not given. Of a setting's two names, `LOG__` is read first, and an empty
-    one is passed over."""
+    read is as if not given. Of a setting's two names, `LOG__` is read first, and one that is
+    empty, or no level, is passed over."""
 
     level: str = Field(
-        default=_LOG_LEVEL,
+        default="INFO",
         validation_alias=AliasChoices("LOG__LEVEL", "LOG_LEVEL"),
         description="Log level",
     )
@@ -447,8 +430,8 @@ class LoggingSettings(BaseSettings):
     @field_validator("level", mode="before")
     @classmethod
     def read_level(cls, value: object) -> str:
-        """The level given, else the default."""
-        return _log_level(value) or _LOG_LEVEL
+        """The level given, else the first of the two names that can be read."""
+        return log_level(value) or given_log_level()
 
     @field_validator("module_levels", mode="before")
     @classmethod
@@ -462,7 +445,7 @@ class LoggingSettings(BaseSettings):
                 value = None
         if not isinstance(value, dict):
             return _default_module_levels()
-        levels = {str(name): _log_level(level) for name, level in value.items()}
+        levels = {str(name): log_level(level) for name, level in value.items()}
         return {name: level for name, level in levels.items() if level is not None}
 
     model_config = SettingsConfigDict(

@@ -19,6 +19,7 @@ from app.core.safe_redirect import safe_redirect_target
 from app.schemas.auth_schema import AuthedUser, ChangePasswordRequest, CurrentUserDTO
 from app.services.core.admin_bootstrap_core_service import DEVICE_COOKIE_NAME
 from app.services.core.auth_core_service import AuthCoreService
+from app.services.core.mcp_audit_core_service import storable_user_agent
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
 from app.shared.logger import get_logger
@@ -42,6 +43,11 @@ class WebAuthViewService:
         # As the router reads it: decoded once, a trailing slash redirected away.
         path = unquote(urlsplit(target).path).rstrip("/")
         return home if path == request.app.url_path_for("auth.logout") else target
+
+    @staticmethod
+    def client_name(request: Request) -> str | None:
+        """What the request's client calls itself, as an audit row keeps it."""
+        return storable_user_agent(request.headers.get("user-agent"))
 
     async def authenticate_user(
         self,

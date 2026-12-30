@@ -8,6 +8,10 @@ as `configure_logging(levels=...)`.
 """
 
 import logging
+import os
+
+# Every level's own number is at most 50.
+_LEVEL_DIGITS = 3
 
 # Third-party libraries that are noisy at INFO. Passed as `levels=`; an
 # operator's per-module override (LOG__MODULE_LEVELS / LOG_MODULE_LEVELS) wins.
@@ -24,6 +28,25 @@ THIRD_PARTY_LEVELS: dict[str, str | int] = {
     "watchfiles": logging.WARNING,
     "alembic.runtime.migration": logging.WARNING,
 }
+
+
+def log_level(value: object) -> str | None:
+    """`value` as the name or number of a log level; None when it is neither."""
+    if isinstance(value, bool) or not isinstance(value, str | int):
+        return None
+    try:
+        level = str(value).strip().upper()
+    except ValueError:  # a number of more digits than Python writes out
+        return None
+    is_number = level.isascii() and level.isdigit() and len(level) <= _LEVEL_DIGITS
+    return level if is_number or level in logging.getLevelNamesMapping() else None
+
+
+def given_log_level() -> str:
+    """The level the environment names: `LOG__LEVEL`, else `LOG_LEVEL`, one that is empty
+    or cannot be read as if not set; INFO when neither can."""
+    given = (log_level(os.environ.get(name)) for name in ("LOG__LEVEL", "LOG_LEVEL"))
+    return next((level for level in given if level), "INFO")
 
 
 def get_logger(name: str = "luxswirl") -> logging.Logger:

@@ -93,7 +93,7 @@ async def login_submit(
 
     # Capture request context up-front for both success and failure paths.
     client_ip = client_ip_from_request(request)
-    user_agent = request.headers.get("user-agent")
+    user_agent = WebAuthViewService.client_name(request)
 
     # Authenticate user
     user = await WebAuthViewService().authenticate_user(

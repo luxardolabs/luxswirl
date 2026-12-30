@@ -4,8 +4,10 @@ it first. The server is run as its image runs it, and what it writes is read bac
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import socket
 from base64 import b64encode
 from pathlib import Path
 
@@ -21,6 +23,8 @@ SECRET = "Plantedvalue4815"
 UNKNOWN_AGENT = "00000000-0000-4000-8000-000000000001"
 # No line is longer, whatever was sent.
 LINE_BOUND = 8_000
+# More than a socket's own buffers hold.
+LARGE_FILE = "/static/js/vendor/three.module.js"
 
 
 def _request(line: str, *headers: str, body: bytes = b"") -> bytes:
@@ -28,6 +32,18 @@ def _request(line: str, *headers: str, body: bytes = b"") -> bytes:
     if body:
         head.append(f"Content-Length: {len(body)}")
     return "\r\n".join([*head, "", ""]).encode("latin-1") + body
+
+
+def _handshake(path: str, *headers: str) -> bytes:
+    return _request(
+        f"GET {path}?token={SECRET} HTTP/1.1",
+        "Connection: Upgrade",
+        "Upgrade: websocket",
+        "Sec-WebSocket-Version: 13",
+        f"Sec-WebSocket-Key: {b64encode(os.urandom(16)).decode()}",
+        f"Cookie: session_id={SECRET}",
+        *headers,
+    )
 
 
 async def _answer(port: int, request: bytes) -> bytes:
@@ -78,15 +94,7 @@ def _bad_requests(token: str) -> dict[str, bytes]:
         ),
     }
     for path in ("/mcp/", "/", "/api/v1/agent/checks"):
-        shapes[f"websocket to {path}"] = _request(
-            f"GET {path}?token={SECRET} HTTP/1.1",
-            "Connection: Upgrade",
-            "Upgrade: websocket",
-            "Sec-WebSocket-Version: 13",
-            f"Sec-WebSocket-Key: {b64encode(os.urandom(16)).decode()}",
-            f"Cookie: session_id={SECRET}",
-            guess,
-        )
+        shapes[f"websocket to {path}"] = _handshake(path, guess)
     bodies = {
         "not json": f'{{"a": {SECRET}'.encode(),
         "wrong type": json.dumps([SECRET]).encode(),
@@ -180,8 +188,6 @@ async def test_no_line_holds_what_a_bad_request_sent(
         await db.commit()
     log = tmp_path / "log"
     held: dict[str, str] = {}
-    of_a_websocket: list[str] = []
-    refused_websockets = 0
     # The refused Host is named, so that an operator can see what to serve.
     named = "trusted-host refused Host "
     async with server_process(log, LOG_LEVEL=level) as (server, port):
@@ -191,15 +197,9 @@ async def test_no_line_holds_what_a_bad_request_sent(
             answer = await _answer(port, request)
             if not answer:
                 unanswered.append(shape)
-            refused_websockets += answer.startswith(b"HTTP/1.1 403 ") and (
-                shape.startswith("websocket")
-            )
             await asyncio.sleep(0.05)
             written = said(log)
-            new = written[read:].splitlines()
-            if shape.startswith("websocket"):
-                of_a_websocket += new
-            for line in new:
+            for line in written[read:].splitlines():
                 planted = SECRET.lower() in line.lower() and named not in line
                 if planted or len(line) > LINE_BOUND:
                     held[shape] = line[:600]
@@ -209,10 +209,8 @@ async def test_no_line_holds_what_a_bad_request_sent(
         assert server.returncode is None
     # The library's lines are in it, held to their place.
     assert "MCP library: mcp/" in said(log)
-    # A handshake is refused, and its connection closed.
-    assert refused_websockets == 3
-    # A websocket handshake needs no sign-in, so it writes nothing at all.
-    assert of_a_websocket == []
+    # No page here is a websocket, so no operator is told to install a library for one.
+    assert "WebSocket library" not in said(log)
     # What else uvicorn warns of is still said.
     assert "Invalid HTTP request received." in said(log)
     assert "Unsupported upgrade request." in said(log)
@@ -220,3 +218,52 @@ async def test_no_line_holds_what_a_bad_request_sent(
     assert not held, "\n".join(f"{shape}: {line}" for shape, line in held.items())
     # A form or chunk that never ends is waited for; anything else is answered.
     assert set(unanswered) <= {"bad chunk"}
+
+
+def _large_files_open(pid: int) -> int:
+    links = []
+    for fd in Path(f"/proc/{pid}/fd").iterdir():
+        with contextlib.suppress(OSError):
+            links.append(str(fd.readlink()))
+    return sum(link.endswith(LARGE_FILE) for link in links)
+
+
+async def _asks_and_reads_nothing(port: int, asks: int, then: bytes) -> None:
+    """Ask for a large file `asks` times, read none of it, send `then`, and hang up."""
+    loop = asyncio.get_running_loop()
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+        sock.setblocking(False)
+        with contextlib.suppress(OSError):
+            await loop.sock_connect(sock, ("127.0.0.1", port))
+            for sent in (*[_request(f"GET {LARGE_FILE} HTTP/1.1")] * asks, then):
+                await loop.sock_sendall(sock, sent)
+                await asyncio.sleep(0.4)
+
+
+async def _asks_until_it_waits(port: int, pid: int) -> int:
+    """How many answers fill the socket's own buffers, so that the server waits."""
+    for asks in range(1, 12):
+        asking = asyncio.create_task(_asks_and_reads_nothing(port, asks, b""))
+        await asyncio.sleep(0.4 * asks + 0.2)
+        waits = _large_files_open(pid) > 0
+        await asking
+        if waits:
+            return asks
+    raise AssertionError("the server never waited for its reader")
+
+
+async def test_a_handshake_after_an_unread_answer_leaves_nothing_open(
+    real_commits: None, tmp_path: Path
+) -> None:
+    async with server_process(tmp_path / "log") as (server, port):
+        asks = await _asks_until_it_waits(port, server.pid)
+        await asyncio.gather(
+            *(_asks_and_reads_nothing(port, asks, _handshake("/")) for _ in range(30))
+        )
+        # Each is closed as the server hears that its client is gone.
+        for _ in range(100):
+            if not _large_files_open(server.pid):
+                break
+            await asyncio.sleep(0.1)
+        assert _large_files_open(server.pid) == 0

@@ -43,7 +43,7 @@ from app.shared.config import get_config, load_config_file, validate_config
 from app.shared.jobs.network_discover import NetworkDiscoverJob
 from app.shared.jobs.network_scan import NetworkScanJob
 from app.shared.log_redaction import scrub
-from app.shared.logger import THIRD_PARTY_LEVELS, get_logger
+from app.shared.logger import THIRD_PARTY_LEVELS, get_logger, given_log_level
 from app.shared.otlp import bound_exporter, refused_settings_said
 from app.shared.tracing import exported_attributes
 
@@ -70,12 +70,11 @@ __version__ = _resolve_version()
 OPEN_FILES = 65536
 
 # The fleet logging setup, once per process, at import: before the first line is
-# logged. LOG__LEVEL (the server's spelling, kept for existing deployments), else
-# the module reads LOG_LEVEL (default INFO); `--debug` lowers it in main().
+# logged. `--debug` lowers the level in main().
 configure_logging(
     service="luxswirl-agent",
     version=__version__,
-    level=os.environ.get("LOG__LEVEL"),
+    level=given_log_level(),
     levels=THIRD_PARTY_LEVELS,
     redact=scrub,
     trace_ids=current_trace_ids,

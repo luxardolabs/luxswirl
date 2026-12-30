@@ -1,6 +1,6 @@
-"""The MCP library's log lines, without what a caller sent.
+"""The libraries' log lines, without what a caller sent or advice that is wrong here.
 
-The library logs a message it cannot read with parts of the message in it, an unknown
+The MCP library logs a message it cannot read with parts of the message in it, an unknown
 tool by its whole name and, at DEBUG, every message whole. All of that is the caller's to
 choose: it can hold a password, or be long enough to push every other line out of the log.
 So a line of the library's says where in it that was and, for an error, what kind and where
@@ -9,6 +9,9 @@ it was raised; the few that say nothing of a message (`KEPT_LINES`) are kept as 
 It is a filter on the handlers of the root logger, where every line the process writes ends
 up: a filter on a logger sees only what is logged on that one, so it misses each logger
 the library makes later. `configure_logging()` makes that handler anew, so this follows it.
+
+uvicorn answers a websocket handshake with advice to install a library for one, which no
+page here is. That one line of its logger is dropped; the rest it warns of is kept.
 """
 
 import logging
@@ -20,6 +23,7 @@ import mcp
 
 _LIBRARY = str(Path(mcp.__file__).parent) + "/"
 _LOGGERS = "mcp."
+_WEBSOCKET_ADVICE = "No supported WebSocket library detected."
 
 # The library's own words for what goes well, which hold nothing of a message: a request
 # is named by its type.
@@ -98,9 +102,14 @@ class _LibraryLines(logging.Filter):
         return True
 
 
+def _is_not_websocket_advice(record: logging.LogRecord) -> bool:
+    return not str(record.msg).startswith(_WEBSOCKET_ADVICE)
+
+
 def hold_library_lines() -> None:
-    """Hold every line the library writes from now on, whichever logger it is on. Called
+    """Hold every line the libraries write from now on, whichever logger it is on. Called
     once `configure_logging()` has put its handler on the root logger."""
     for handler in logging.getLogger().handlers:
         if not any(isinstance(one, _LibraryLines) for one in handler.filters):
             handler.addFilter(_LibraryLines())
+    logging.getLogger("uvicorn.error").addFilter(_is_not_websocket_advice)

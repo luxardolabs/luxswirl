@@ -105,7 +105,7 @@ SERVER__CORS_ORIGINS: '["https://server.example.com:9000", "https://monitoring.e
 | `LOG__LEVEL`         | No       | `INFO`     | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`) |
 | `LOG__MODULE_LEVELS` | No       | (defaults) | Per-module log levels (JSON)                                |
 
-`LOG_LEVEL` and `LOG_MODULE_LEVELS` work too: `LOG__LEVEL` wins over `LOG_LEVEL`, and `LOG_MODULE_LEVELS` is applied over `LOG__MODULE_LEVELS`. A value that is no level is passed over and the default used, so it never stops the server. At `ERROR` the log leaves out the setup token that a first start prints.
+`LOG_LEVEL` and `LOG_MODULE_LEVELS` work too: `LOG__LEVEL` wins over `LOG_LEVEL`, and `LOG_MODULE_LEVELS` is applied over `LOG__MODULE_LEVELS`. A `LOG__LEVEL` that is empty or misspelt is passed over for `LOG_LEVEL`, and that one for `INFO`. In `LOG_MODULE_LEVELS` a level that is none, `OFF` included, means `INFO`: use `CRITICAL` to quieten a logger ([what else it does with a bad value](../reference/settings-reference.md#logging-log__)). At `ERROR` the log leaves out the setup token that a first start prints; `docker compose exec luxswirl_server cat /tmp/admin-setup-token` shows it.
 
 **Example:**
 

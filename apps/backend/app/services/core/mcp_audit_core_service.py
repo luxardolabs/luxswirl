@@ -63,6 +63,9 @@ TOOL_NAME_LENGTH = 100
 # The longest client name kept, by the MCP and admin API logs alike: enough to tell
 # clients apart, never a payload.
 USER_AGENT_LENGTH = 256
+# How much of a longer one is masked: its headers can be megabytes, and masking runs on the
+# event loop.
+USER_AGENT_READ = 1024
 
 # The longest argument string kept: a call can be a MiB, and what is kept is masked again
 # each time a row is opened.
@@ -298,12 +301,16 @@ def storable_text(text: str) -> str:
 
 
 def storable_user_agent(user_agent: str | None) -> str | None:
-    """`user_agent` as an audit row keeps it: any credential in it masked, then cut to
-    `USER_AGENT_LENGTH`."""
+    """`user_agent` as an audit row and the log keep it: any credential in it masked, then
+    cut to `USER_AGENT_LENGTH`. Of one past `USER_AGENT_READ`, the whole words up to there
+    are read, so no part of a credential cut in two is kept; its length alone, with none."""
     if not user_agent:
         return None
+    read = _whole_tokens(user_agent, USER_AGENT_READ)
+    if not read:
+        return _sized(user_agent)
     # As a line of a log: a client's name holds a `;` as any sentence does.
-    masked = mask_credentials(storable_text(user_agent), log=True)
+    masked = mask_credentials(storable_text(read), log=True)
     return masked[:USER_AGENT_LENGTH]
 
 

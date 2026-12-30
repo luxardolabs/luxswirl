@@ -154,7 +154,7 @@ No credential ships. The first admin comes from one of two paths, decided at sta
 | `INITIAL_ADMIN_PASSWORD_FILE` | none    | Read the password from this file (a Docker secret) instead. Set this or `INITIAL_ADMIN_PASSWORD`, not both. |
 
 - **Both set:** the admin is created at first boot.
-- **Unset, or rejected** (too short, a bad username, an unreadable file): startup does not fail. The server logs why, opens `/setup`, and prints a **one-time setup token** in its log (`admin_bootstrap … open /setup and enter the token …`). `/setup` asks for that token, so only someone who can read the server log can claim a fresh install. `/setup` returns 404 once any user exists.
+- **Unset, or rejected** (too short, a bad username, an unreadable file): startup does not fail. The server logs why, opens `/setup`, and prints a **one-time setup token** in its log (`admin_bootstrap … open /setup and enter the token …`). `/setup` asks for that token, so only someone who can read the server log can claim a fresh install. At `LOG__LEVEL=ERROR` the log leaves it out: `docker compose exec luxswirl_server cat /tmp/admin-setup-token` prints it. `/setup` returns 404 once any user exists.
 - **Locked out:** `docker compose exec luxswirl_server python -m app.cli reset-password <username>` prints a temporary password once; it must be changed at the next sign-in. No email is involved.
 
 ### Trusted hosts (`ALLOWED_HOSTS`)
@@ -233,12 +233,12 @@ Both services write one JSON object per line to stdout (the fleet logging module
 | Env Variable         | Default                                                                        | Purpose                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `LOG__LEVEL`         | `INFO`                                                                         | Root level: `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `CRITICAL` (agent reads it too) |
-| `LOG_LEVEL`          | `INFO`                                                                         | The same, read when `LOG__LEVEL` is not set                                              |
+| `LOG_LEVEL`          | `INFO`                                                                         | The same, for both services, read when `LOG__LEVEL` is not set or is no level            |
 | `LOG__MODULE_LEVELS` | `{"luxswirl.services.check":"ERROR","luxswirl.services.check_result":"ERROR"}` | Per-logger levels (server), applied over the built-in third-party defaults               |
 | `LOG_MODULE_LEVELS`  | —                                                                              | Per-logger levels as JSON, applied last: turn one module up at runtime without a deploy  |
 | `LOG_FORMAT`         | `json`                                                                         | `text` gives a readable line for local development; anything that ships uses JSON        |
 
-A level that cannot be read (empty, misspelt, no JSON object) is as if not set, and stops neither service. `LOG__FORMAT`, `LOG__ENABLE_FILE_LOG`, `LOG__LOG_DIR`, `LOG__MAX_BYTES` and `LOG__BACKUP_COUNT` do nothing: there is no file logging, and the line format is fixed.
+A `LOG__LEVEL` or `LOG_LEVEL` that is empty or misspelt is as if not set: the other one counts, and `INFO` when neither can be read. A misspelt level in `LOG__MODULE_LEVELS` is left out, and a value that is no JSON object leaves the defaults. `LOG_MODULE_LEVELS` is less forgiving: a level it does not know, `OFF` included, sets that logger to `INFO`, so `{"uvicorn.access":"OFF"}` turns the access log on (`CRITICAL` is the quietest level), and digits of another script (`²`) or very deep nesting stop the service at start. `LOG__FORMAT`, `LOG__ENABLE_FILE_LOG`, `LOG__LOG_DIR`, `LOG__MAX_BYTES` and `LOG__BACKUP_COUNT` do nothing: there is no file logging, and the line format is fixed.
 
 ### OpenTelemetry (`OTEL_`)
 

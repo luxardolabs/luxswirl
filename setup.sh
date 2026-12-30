@@ -713,5 +713,9 @@ say "" "LuxSwirl $version is running: $url"
 # /setup answers only while there is no user, whatever run of this script started the server.
 if docker compose exec -T luxswirl_server python -I -c 'import sys, urllib.request as r; r.urlopen(r.Request("http://127.0.0.1:9000/setup", headers={"Host": sys.argv[1]}))' "$domain" >/dev/null 2>&1 </dev/null; then
   token=$(docker compose logs --no-log-prefix luxswirl_server 2>/dev/null | sed -n 's/.*enter the token \([A-Za-z0-9_-]*\).*/\1/p' | tail -n 1)
-  say "Open it and create your admin account with this one-time setup token: $token"
+  if [ -n "$token" ]; then say "Open it and create your admin account with this one-time setup token: $token"
+  else
+    say "Open it and create your admin account with the one-time setup token. The server's log does not show it: that line is a warning, and the log level in .env leaves warnings out. This prints it:"
+    say "  docker compose exec luxswirl_server cat /tmp/admin-setup-token"
+  fi
 fi

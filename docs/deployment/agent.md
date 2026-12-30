@@ -249,6 +249,7 @@ volumes:
 | `LUXSWIRL_AGENT_ID`                      | No       | `<hostname>-agent`            | Agent id / display name                                                        |
 | `LUXSWIRL_IP_ADDRESS`                    | No       | where its requests come from  | IP address the server shows for the agent                                      |
 | `LOG__LEVEL`                             | No       | `INFO`                        | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`)                            |
+| `LOG_LEVEL`                              | No       | -                             | The same, read when `LOG__LEVEL` is not set, empty or misspelt                 |
 | `LOG_FORMAT`                             | No       | `json`                        | `text` for plain log lines                                                     |
 | `LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION` | No       | `false`                       | Disable credential encryption (testing only)                                   |
 | `LUXSWIRL_ALLOW_INSECURE_HTTP`           | No       | `false`                       | Allow HTTP for external servers (testing only)                                 |
@@ -348,6 +349,8 @@ environment:
   # LOG__LEVEL: "WARNING"  # Warnings and errors only
   # LOG__LEVEL: "ERROR"    # Errors only
 ```
+
+A level that cannot be read never stops the agent: `LOG_LEVEL` is used in its place, else `INFO`. With this repository's `compose.yml`, either name in `.env` reaches the server and the bundled agent alike.
 
 ### Log Rotation (Docker)
 

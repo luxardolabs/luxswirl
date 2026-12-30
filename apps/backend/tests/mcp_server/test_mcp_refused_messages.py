@@ -3,9 +3,10 @@ client can read, leaves an audit row, and writes nothing of what was sent to the
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
@@ -294,6 +295,40 @@ async def test_the_transport_s_own_refusal_leaves_a_row(
     assert (row.tool_name, row.success) == ("whoami", False)
     assert row.error_message == "Not read: HTTP 400"
     assert [line for line in lines if SECRET in line] == []
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "content_type"),
+    [
+        (b"not json", 400, "application/json"),
+        (b"x" * (MCP_MAX_BODY + 1), 413, "application/json"),
+        (_call("whoami", {}, id=1), 400, "text/plain"),
+    ],
+    ids=["unread", "too long", "by the transport"],
+)
+async def test_a_refusal_s_row_counts_from_when_the_request_came_in(
+    db: AsyncSession, body: bytes, status: int, content_type: str
+) -> None:
+    _, token = await user_with_token(db, "viewer", ["*:read"])
+
+    async def slowly() -> AsyncIterator[bytes]:
+        await asyncio.sleep(0.2)
+        yield body
+
+    async with mcp_http() as http:
+        response = await http.post(
+            "/mcp/",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": content_type,
+                "Accept": "application/json, text/event-stream",
+            },
+            content=slowly(),
+        )
+
+    assert response.status_code == status
+    [row] = await _rows(db)
+    assert row.duration_ms >= 200
 
 
 @pytest.mark.parametrize(
