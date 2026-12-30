@@ -155,6 +155,11 @@ class HeartbeatGroupSummary(BaseModel):
     name: str
     description: str | None
     defaults: HeartbeatGroupDefaults
+    parent_deleted: bool = Field(
+        False,
+        description="Whether the check that a new heartbeat was to depend on was "
+        "deleted since: it depends on none until `defaults` names another",
+    )
     max_heartbeats: int
     heartbeat_count: int
     has_key: bool = Field(

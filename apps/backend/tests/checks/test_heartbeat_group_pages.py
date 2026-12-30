@@ -45,7 +45,13 @@ async def test_the_form_makes_one_and_shows_what_every_host_runs(
 
 
 @pytest.mark.parametrize(
-    "bad", [{"max_heartbeats": "1001"}, {"grace_unit": "years"}, {"period": "40"}, {"period": ""}]
+    "bad",
+    [
+        {"max_heartbeats": "1001"},
+        {"grace_unit": "years"},
+        {"period": "40"},
+        {"period": ""},
+    ],
 )
 async def test_what_it_cannot_be_is_said(db: AsyncSession, bad: dict[str, str]) -> None:
     async with web_client_as(db, "editor") as client:

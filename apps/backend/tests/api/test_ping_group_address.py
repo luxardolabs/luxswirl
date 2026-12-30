@@ -88,7 +88,9 @@ async def test_one_line_makes_and_calls_a_heartbeat_for_each_host(
         "web07.example.com": [True, True],
         "web08": [False],
     }
-    made = {beat.called_as: beat for beat in (await read_group(db, group_id)).heartbeats}
+    made = {
+        beat.called_as: beat for beat in (await read_group(db, group_id)).heartbeats
+    }
     check = await db.get(Check, made["web08"].check_id)
     assert check is not None
     assert (check.display_name, check.interval_seconds, check.tags) == (
@@ -210,9 +212,7 @@ async def test_it_touches_nothing_outside_its_group(
 async def test_the_group_fills_and_says_so(db: AsyncSession, job: AsyncClient) -> None:
     group_id, path = await make_group(db, max_heartbeats=2)
 
-    codes = [
-        (await job.post(f"{path}/web{n}?create=1")).status_code for n in range(3)
-    ]
+    codes = [(await job.post(f"{path}/web{n}?create=1")).status_code for n in range(3)]
     refused = await job.post(f"{path}/web3?create=1")
 
     assert codes == [200, 200, 409]
@@ -254,7 +254,11 @@ async def test_a_key_replaced_or_revoked_lets_nothing_in(
     revoked = await HeartbeatGroupCoreService.revoke_key(db, EDITOR, group_id)
     after = await job.post(f"{new}/a?create=1")
 
-    assert (refused.status_code, taken.status_code, after.status_code) == (404, 200, 404)
+    assert (refused.status_code, taken.status_code, after.status_code) == (
+        404,
+        200,
+        404,
+    )
     assert (revoked.has_key, revoked.ping_path) == (False, None)
     assert await _outcomes(db, group_id) == {"a": [True, True]}
 
@@ -359,7 +363,8 @@ async def test_first_calls_at_once_make_one_heartbeat_and_none_past_the_limit(
     async with worker_db() as db:
         group_id, path = await make_group(db, max_heartbeats=2)
         await db.commit()
-    calls = [f"{path}/{name}?create=1" for name in ("a", "a", "a", "b", "c")]
+    asked = ("a", "a", "a", "b", "c")
+    calls = [f"{path}/{name}?create=1" for name in asked]
     looked, original = 0, HeartbeatGroupCRUD.called
 
     async def called(*args: Any) -> Any:
@@ -381,7 +386,7 @@ async def test_first_calls_at_once_make_one_heartbeat_and_none_past_the_limit(
         held = (await read_group(db, group_id)).heartbeats
         outcomes = await _outcomes(db, group_id)
     assert len(held) == 2, codes
-    names = [name for name in ("a", "a", "a", "b", "c")]
+    names = list(asked)
     for name, code in zip(names, codes, strict=True):
         assert code == (200 if name in outcomes else 409)
     assert {name: len(found) for name, found in outcomes.items()} == {

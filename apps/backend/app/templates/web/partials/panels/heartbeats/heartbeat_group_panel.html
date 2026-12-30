@@ -1,7 +1,7 @@
 {# One heartbeat group: what its jobs call, the heartbeats its key made, and its key. An
    editor alone has the calls and the buttons (`calls` is empty for a viewer). #}
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import btn_edit_text, confirm_action_btn %}
+{% from 'macros/buttons.html' import btn_edit_text, btn_view_text, confirm_action_btn %}
 {% from 'macros/form_fields.html' import copy_value %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 {% set can_edit = current_user.role in ('admin', 'editor') %}
@@ -25,6 +25,10 @@
             {{ btn_edit_text(hx_get=urls.edit, hx_target='#panel-container', hx_swap='innerHTML') }}
             {% endif %}
         </div>
+
+        {% if group.parent_deleted %}
+        <p class="card p-3 text-sm text-yellow-300">The check that new heartbeats were to depend on was deleted, so they depend on none. Choose another under Edit.</p>
+        {% endif %}
 
         {% if not group.has_key %}
         <p class="card p-3 text-sm text-red-300">The key was revoked on {{ group.key_set_at | format_datetime(include_date=true) }}: no job of this group is heard by it.</p>
@@ -50,8 +54,11 @@
                 {% for row in members %}
                 <li class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
                     <div class="flex items-center justify-between gap-2">
-                        <button type="button" class="font-mono text-sm text-dark-text-primary hover:text-brand-400 text-left truncate" hx-get="{{ row.url }}" hx-target="#panel-container" hx-swap="innerHTML">{{ row.beat.called_as }}</button>
-                        {{ badge(*row.badge) }}
+                        <span class="font-mono text-sm text-dark-text-primary truncate">{{ row.beat.called_as }}</span>
+                        <span class="flex items-center gap-2 shrink-0">
+                            {{ badge(*row.badge) }}
+                            {{ btn_view_text(label='Open', size='sm', attrs={'hx-get': row.url, 'hx-target': '#panel-container', 'hx-swap': 'innerHTML', 'aria-label': 'Open ' ~ row.beat.called_as}) }}
+                        </span>
                     </div>
                     <p class="text-xs text-dark-text-muted">
                         {% if row.beat.display_name != row.beat.called_as %}Shown as {{ row.beat.display_name }}. {% endif %}

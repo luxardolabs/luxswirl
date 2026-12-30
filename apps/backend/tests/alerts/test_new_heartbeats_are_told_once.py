@@ -61,7 +61,9 @@ async def test_a_groups_new_heartbeats_are_one_notification(db: AsyncSession) ->
         context = notification_from_payload(row.payload)
         said[context.check_name] = context
     assert said.keys() == {"backups", "updates"}
-    assert said["backups"].subject.startswith("🆕 NEW HEARTBEAT: backups - web07, web08")
+    assert said["backups"].subject.startswith(
+        "🆕 NEW HEARTBEAT: backups - web07, web08"
+    )
     assert "mistyped name" in said["backups"].headline
     # Nothing holds it back, and the log names the group.
     await deliver_in(db)

@@ -18,6 +18,7 @@ from app.core.exceptions import (
 )
 from app.crud._request_wait import refused_past_request_wait
 from app.models.check_model import Check
+from app.models.enum_model import CheckType
 from app.models.heartbeat_group_model import HeartbeatGroup, HeartbeatGroupMember
 from app.models.heartbeat_model import Heartbeat
 
@@ -91,7 +92,7 @@ class HeartbeatGroupCRUD:
             .where(HeartbeatGroupMember.group_id.in_(group_ids))
             .group_by(HeartbeatGroupMember.group_id)
         )
-        return {group_id: count for group_id, count in rows}
+        return dict(rows.all())
 
     @staticmethod
     async def members(db: AsyncSession, group_id: UUID) -> list[MemberRow]:
@@ -128,6 +129,19 @@ class HeartbeatGroupCRUD:
             )
         ).first()
         return (row[0], row[1]) if row is not None else None
+
+    @staticmethod
+    async def parents_there(db: AsyncSession, check_ids: Collection[UUID]) -> set[UUID]:
+        """Those of `check_ids` a heartbeat can depend on: stored still, and no
+        heartbeat themselves."""
+        if not check_ids:
+            return set()
+        rows = await db.scalars(
+            select(Check.id).where(
+                Check.id.in_(check_ids), Check.check_type != CheckType.HEARTBEAT
+            )
+        )
+        return set(rows.all())
 
     # ── Holding one ──────────────────────────────────────────────────────────
 

@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import Form
 
@@ -18,6 +19,7 @@ class HeartbeatGroupFields:
     # Blank for a group whose jobs run on a schedule, which then stays.
     period: Annotated[int | None, Form(ge=1, le=100_000)] = None
     tags: Annotated[str, Form()] = ""
+    depends_on_check_id: Annotated[UUID | None, Form()] = None
     description: Annotated[str, Form()] = ""
 
     def as_dict(self) -> dict[str, Any]:

@@ -31,9 +31,7 @@ def upgrade() -> None:
             unique=True,
             comment="What the group is called",
         ),
-        sa.Column(
-            "description", sa.Text(), nullable=True, comment="What its jobs are"
-        ),
+        sa.Column("description", sa.Text(), nullable=True, comment="What its jobs are"),
         sa.Column(
             "key_hash",
             sa.String(64),

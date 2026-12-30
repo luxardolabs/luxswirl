@@ -348,14 +348,14 @@ curl -fsSG -H "Authorization: Bearer $TOKEN" https://luxswirl.example.com/api/v1
 
 A [group](heartbeats.md#the-same-job-on-many-hosts) gives the jobs of many hosts one key, which makes a heartbeat for each name on its first call:
 
-| Method   | Path                                              | Does                                                                                                     |
-| -------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/api/v1/admin/heartbeat-groups`                  | One page, by name                                                                                        |
-| `GET`    | `/api/v1/admin/heartbeat-groups/{id}`             | One, with every heartbeat its key made                                                                   |
-| `POST`   | `/api/v1/admin/heartbeat-groups`                  | Make one, with its key (`201`)                                                                           |
-| `PATCH`  | `/api/v1/admin/heartbeat-groups/{id}`             | Change the fields sent; `defaults` is replaced whole. The heartbeats it has stay as they are             |
-| `POST`   | `/api/v1/admin/heartbeat-groups/{id}/replace-key` | A new key; the old one is refused at once                                                                |
-| `POST`   | `/api/v1/admin/heartbeat-groups/{id}/revoke-key`  | No key: its heartbeats go down as their next calls are missed                                            |
+| Method   | Path                                              | Does                                                                                                        |
+| -------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/heartbeat-groups`                  | One page, by name                                                                                           |
+| `GET`    | `/api/v1/admin/heartbeat-groups/{id}`             | One, with every heartbeat its key made                                                                      |
+| `POST`   | `/api/v1/admin/heartbeat-groups`                  | Make one, with its key (`201`)                                                                              |
+| `PATCH`  | `/api/v1/admin/heartbeat-groups/{id}`             | Change the fields sent; `defaults` is replaced whole. The heartbeats it has stay as they are                |
+| `POST`   | `/api/v1/admin/heartbeat-groups/{id}/replace-key` | A new key; the old one is refused at once                                                                   |
+| `POST`   | `/api/v1/admin/heartbeat-groups/{id}/revoke-key`  | No key: its heartbeats go down as their next calls are missed                                               |
 | `DELETE` | `/api/v1/admin/heartbeat-groups/{id}`             | Delete the group and its key (`204`). Its heartbeats stay, each at the address `GET /heartbeats/{id}` gives |
 
 ```json

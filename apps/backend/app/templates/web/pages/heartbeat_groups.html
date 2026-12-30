@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import btn_back, btn_create, btn_next, btn_prev %}
+{% from 'macros/buttons.html' import btn_back, btn_create, btn_next, btn_prev, btn_view_text %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/tables.html' import data_table %}
 
@@ -27,7 +27,7 @@
         {% set group = row.group %}
         <tr id="heartbeat-group-{{ group.id }}">
             <td>
-                <button type="button" class="font-medium text-dark-text-primary hover:text-brand-400 text-left" hx-get="{{ row.url }}" hx-target="#panel-container" hx-swap="innerHTML">{{ group.name }}</button>
+                <span class="font-medium text-dark-text-primary">{{ group.name }}</span>
                 {% if group.description %}
                 <p class="text-xs text-dark-text-muted line-clamp-1">{{ group.description }}</p>
                 {% endif %}
@@ -43,6 +43,7 @@
                 {% endif %}
             </td>
             <td class="text-sm">{% if group.has_key %}Since {{ group.key_set_at | format_datetime(include_date=true) }}{% else %}{{ badge('Revoked', 'danger') }}{% endif %}</td>
+            <td class="text-right">{{ btn_view_text(label='Open', size='sm', attrs={'hx-get': row.url, 'hx-target': '#panel-container', 'hx-swap': 'innerHTML', 'aria-label': 'Open ' ~ group.name}) }}</td>
         </tr>
         {% endfor %}
     {% endcall %}

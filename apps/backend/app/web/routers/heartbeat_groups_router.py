@@ -48,14 +48,15 @@ async def heartbeat_groups_page(
     "/heartbeat-groups/new", response_class=HTMLResponse, name="heartbeat_groups.new"
 )
 async def new_heartbeat_group(
-    request: Request, current_user: EditorUserWeb
+    request: Request,
+    current_user: EditorUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The empty form."""
-    return templates.TemplateResponse(
-        request,
-        _FORM,
-        HeartbeatGroupsViewService.build_new_context(request, current_user),
+    context = await HeartbeatGroupsViewService.build_new_context(
+        db, request, current_user
     )
+    return templates.TemplateResponse(request, _FORM, context)
 
 
 @router.post(

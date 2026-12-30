@@ -19,6 +19,9 @@ from app.schemas.heartbeat_group_schema import (
     HeartbeatGroupUpdate,
 )
 from app.schemas.heartbeat_schema import DEFAULT_GRACE_SECONDS
+from app.services.core.check_dependency_core_service import (
+    CheckDependencyCoreService,
+)
 from app.services.core.heartbeat_core_service import span_text
 from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
 from app.services.views._heartbeat_spans import SPAN_UNITS, span_seconds, typed_span
@@ -92,6 +95,7 @@ class HeartbeatGroupsViewService:
                 {"label": "Heartbeats"},
                 {"label": "A new one runs"},
                 {"label": "Key"},
+                {"label": ""},
             ],
             "groups": [
                 {
@@ -179,7 +183,9 @@ class HeartbeatGroupsViewService:
         )
 
     @staticmethod
-    def _form(action: str, group: HeartbeatGroupResponse | None) -> dict[str, Any]:
+    async def _form(
+        db: AsyncSession, action: str, group: HeartbeatGroupResponse | None
+    ) -> dict[str, Any]:
         defaults = (
             group.defaults
             if group
@@ -210,6 +216,11 @@ class HeartbeatGroupsViewService:
             "description": (group.description if group else None) or "",
             "max_heartbeats": group.max_heartbeats if group else DEFAULT_MAX_HEARTBEATS,
             "tags": ", ".join(defaults.tags or []),
+            "parent_deleted": bool(group and group.parent_deleted),
+            "depends_on_check_id": defaults.depends_on_check_id,
+            "eligible_parent_checks": (
+                await CheckDependencyCoreService.list_eligible_parent_rows(db)
+            ),
             "units": list(SPAN_UNITS),
             "spans": [
                 {
@@ -225,12 +236,16 @@ class HeartbeatGroupsViewService:
         }
 
     @staticmethod
-    def build_new_context(request: Request, current_user: AuthedUser) -> dict[str, Any]:
+    async def build_new_context(
+        db: AsyncSession, request: Request, current_user: AuthedUser
+    ) -> dict[str, Any]:
         """The empty form."""
         return {
             "current_user": current_user,
-            "form": HeartbeatGroupsViewService._form(
-                request.url_for("heartbeat_groups.create").path, None
+            "form": await HeartbeatGroupsViewService._form(
+                db,
+                request.url_for("heartbeat_groups.create").path,
+                None,
             ),
         }
 
@@ -242,7 +257,8 @@ class HeartbeatGroupsViewService:
         group = await HeartbeatGroupCoreService.get_group(db, UserRole.EDITOR, group_id)
         return {
             "current_user": current_user,
-            "form": HeartbeatGroupsViewService._form(
+            "form": await HeartbeatGroupsViewService._form(
+                db,
                 request.url_for("heartbeat_groups.update", group_id=group_id).path,
                 group,
             ),
@@ -260,6 +276,7 @@ class HeartbeatGroupsViewService:
         return {
             **others,
             "grace_seconds": span_seconds(form, "grace"),
+            "depends_on_check_id": form["depends_on_check_id"],
             "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],
         }
 

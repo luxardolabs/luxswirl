@@ -178,17 +178,18 @@ To be told of a failure at once, send the job's exit status after the name. Keep
 curl -fsS -m 10 --retry 5 -X POST "https://luxswirl.example.com/api/v1/ping/<key>/$(hostname)/$ended?create=1"
 ```
 
-| Address                                         | Says                                                       |
-| ----------------------------------------------- | ---------------------------------------------------------- |
-| `<key>/<name>`                                  | The job ended well                                         |
-| `<key>/<name>/fail`, `<key>/<name>/<1 to 255>`  | It failed. `/0` is a good end                              |
-| `<key>/<name>/start`, `<key>/<name>/log`        | It began, or has something to note. Neither says it ran    |
+| Address                                        | Says                                                    |
+| ---------------------------------------------- | ------------------------------------------------------- |
+| `<key>/<name>`                                 | The job ended well                                      |
+| `<key>/<name>/fail`, `<key>/<name>/<1 to 255>` | It failed. `/0` is a good end                           |
+| `<key>/<name>/start`, `<key>/<name>/log`       | It began, or has something to note. Neither says it ran |
 
 - **`?create=1`** makes the heartbeat when the group has none of this name. Without it such a call is a `404`, so a job whose name must be there already leaves it out.
 - **A call can say what the new heartbeat starts with**, in place of the group's defaults: `?create=1&period_seconds=604800&grace_seconds=7200&tags=nas,weekly`. It changes nothing of one that is made already, so the line can stay as it is.
 - **A name is one of a kind among all heartbeats.** One that a heartbeat outside the group has is refused (`409`). With two groups on the same hosts, put the job in the name: `$(hostname)-backup` and `$(hostname)-updates`.
 - **`start`, `fail`, `log` and a bare number are no names** (`422`): that is what an empty `$(hostname)` or a forgotten name looks like.
 - **A renamed heartbeat is still called by the name its job uses.** The group shows both.
+- **What every host needs can be set once**: the group's **Depends On** is what each new heartbeat depends on, a router or the backup server. When that check is deleted, new heartbeats depend on none, the group's page says so, and no job's call fails for it.
 - **Changing the group's defaults** changes the next heartbeats, not those it has.
 
 **A new heartbeat is told of once**, by the alerts [about LuxSwirl itself](alerting.md#alerts-about-luxswirl-itself): a mistyped hostname makes one as a real one does. Delete one that is no job of yours, or it goes down when its next call does not come. Those of one minute come in one notification.

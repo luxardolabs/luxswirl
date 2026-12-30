@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
+    CheckBusyException,
     CheckNameTakenException,
     DuplicateResourceException,
     HeartbeatBusyException,
@@ -38,6 +39,7 @@ from app.core.heartbeat_group_key import (
 from app.core.route_urls import route_path
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.crud.heartbeat_group_crud import HeartbeatGroupCRUD, MemberRow
+from app.models.check_model import Check
 from app.models.enum_model import CheckHealthStatus, UserRole
 from app.models.heartbeat_group_model import HeartbeatGroup, HeartbeatGroupMember
 from app.models.heartbeat_model import Heartbeat
@@ -50,6 +52,7 @@ from app.schemas.heartbeat_group_schema import (
     HeartbeatGroupSummary,
     HeartbeatGroupUpdate,
 )
+from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.schemas.pagination_schema import build_pagination
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.shared.credential_mask import mask_credentials
@@ -71,16 +74,38 @@ class HeartbeatGroupCoreService:
     # ── What people do ───────────────────────────────────────────────────────
 
     @staticmethod
-    def _summary(group: HeartbeatGroup, count: int, role: UserRole) -> dict[str, object]:
-        """A group as `role` reads it."""
+    def _parent(group: HeartbeatGroup) -> UUID | None:
+        """The check a new heartbeat of the group was set to depend on."""
+        return HeartbeatGroupDefaults.stored(group.defaults).depends_on_check_id
+
+    @staticmethod
+    async def _parents_there(
+        db: AsyncSession, groups: Sequence[HeartbeatGroup]
+    ) -> set[UUID]:
+        parents = {HeartbeatGroupCoreService._parent(group) for group in groups}
+        return await HeartbeatGroupCRUD.parents_there(
+            db, [parent for parent in parents if parent is not None]
+        )
+
+    @staticmethod
+    def _summary(
+        group: HeartbeatGroup, count: int, role: UserRole, parents_there: set[UUID]
+    ) -> dict[str, object]:
+        """A group as `role` reads it. A check it names that is gone reads as none."""
         viewer = role == UserRole.VIEWER
+        defaults = HeartbeatGroupDefaults.stored(group.defaults)
+        parent = defaults.depends_on_check_id
+        lost = parent is not None and parent not in parents_there
+        if lost:
+            defaults = defaults.model_copy(update={"depends_on_check_id": None})
         return {
             "id": group.id,
             "name": group.name,
             "description": (
                 mask_credentials(group.description) if viewer else group.description
             ),
-            "defaults": HeartbeatGroupDefaults.stored(group.defaults),
+            "defaults": defaults,
+            "parent_deleted": lost,
             "max_heartbeats": group.max_heartbeats,
             "heartbeat_count": count,
             "has_key": group.key is not None,
@@ -104,11 +129,12 @@ class HeartbeatGroupCoreService:
             db, skip=(page - 1) * per_page, limit=per_page
         )
         counts = await HeartbeatGroupCRUD.counts(db, [group.id for group in groups])
+        there = await HeartbeatGroupCoreService._parents_there(db, groups)
         return HeartbeatGroupPage.of(
             [
                 HeartbeatGroupSummary.model_validate(
                     HeartbeatGroupCoreService._summary(
-                        group, counts.get(group.id, 0), role
+                        group, counts.get(group.id, 0), role, there
                     )
                 )
                 for group in groups
@@ -135,9 +161,10 @@ class HeartbeatGroupCoreService:
         db: AsyncSession, role: UserRole, group: HeartbeatGroup
     ) -> HeartbeatGroupResponse:
         rows: Sequence[MemberRow] = await HeartbeatGroupCRUD.members(db, group.id)
+        there = await HeartbeatGroupCoreService._parents_there(db, [group])
         return HeartbeatGroupResponse.model_validate(
             {
-                **HeartbeatGroupCoreService._summary(group, len(rows), role),
+                **HeartbeatGroupCoreService._summary(group, len(rows), role, there),
                 "heartbeats": [
                     HeartbeatGroupMemberResponse(
                         check_id=row.member.check_id,
@@ -167,6 +194,22 @@ class HeartbeatGroupCoreService:
         group.key_set_at = utc_now()
 
     @staticmethod
+    async def _stored_defaults(
+        db: AsyncSession, defaults: HeartbeatGroupDefaults
+    ) -> dict[str, object]:
+        """The defaults as a row holds them.
+
+        Raises:
+            ValidationException: No heartbeat can depend on the check they name.
+        """
+        parent = defaults.depends_on_check_id
+        if parent and not await HeartbeatGroupCRUD.parents_there(db, [parent]):
+            raise ValidationException(
+                f"A heartbeat cannot depend on {parent}: it is no check, or a heartbeat"
+            )
+        return defaults.model_dump(mode="json", exclude_none=True)
+
+    @staticmethod
     async def create_group(
         db: AsyncSession, role: UserRole, data: HeartbeatGroupCreate
     ) -> HeartbeatGroupResponse:
@@ -174,11 +217,14 @@ class HeartbeatGroupCoreService:
 
         Raises:
             DuplicateResourceException: Another has its name.
+            ValidationException: See `_stored_defaults`.
         """
         group = HeartbeatGroup(
             name=data.name,
             description=data.description,
-            defaults=data.defaults.model_dump(mode="json", exclude_none=True),
+            defaults=await HeartbeatGroupCoreService._stored_defaults(
+                db, data.defaults
+            ),
             max_heartbeats=data.max_heartbeats,
         )
         HeartbeatGroupCoreService._give_key(group, new_group_key())
@@ -194,13 +240,16 @@ class HeartbeatGroupCoreService:
         Raises:
             NotFoundException: No group has this id.
             DuplicateResourceException: Another has the name.
+            ValidationException: See `_stored_defaults`.
         """
         group = await HeartbeatGroupCoreService._held(db, group_id)
         sent = data.model_dump(exclude_unset=True, exclude={"defaults"})
         for field, value in sent.items():
             setattr(group, field, value)
         if data.defaults is not None:
-            group.defaults = data.defaults.model_dump(mode="json", exclude_none=True)
+            group.defaults = await HeartbeatGroupCoreService._stored_defaults(
+                db, data.defaults
+            )
         await HeartbeatGroupCRUD.save(db, group)
         return await HeartbeatGroupCoreService._whole(db, role, group)
 
@@ -342,13 +391,7 @@ class HeartbeatGroupCoreService:
             raise ValidationException(
                 f"No heartbeat was made: {value_error_message(e)}"
             ) from None
-        try:
-            check, _ = await HeartbeatCoreService.create(db, data)
-        except CheckNameTakenException:
-            raise DuplicateResourceException(
-                f"A heartbeat outside this group is called {name} already, so none was "
-                "made: give the job another name"
-            ) from None
+        check = await HeartbeatGroupCoreService._create(db, data)
         now = utc_now()
         await HeartbeatGroupCRUD.add_member(
             db,
@@ -372,3 +415,30 @@ class HeartbeatGroupCoreService:
         if found is None:
             raise HeartbeatBusyException()
         return found
+
+    @staticmethod
+    async def _create(db: AsyncSession, data: HeartbeatCreate) -> Check:
+        """The check of a new heartbeat. One that cannot depend on the check the group
+        names (deleted since, or its chain as long as one may be) depends on none: the
+        group's page says so, and a job's first call never fails for it."""
+        try:
+            async with db.begin_nested():
+                check, _ = await HeartbeatCoreService.create(db, data)
+        except CheckNameTakenException:
+            raise DuplicateResourceException(
+                f"A heartbeat outside this group is called {data.display_name} already, "
+                "so none was made: give the job another name"
+            ) from None
+        except CheckBusyException:
+            # As its own busy: a job's client sends a 503 again, and gives a 409 up.
+            raise HeartbeatBusyException() from None
+        except ValidationException as refused:
+            if data.depends_on_check_id is None:
+                raise
+            logger.warning(
+                "A group's new heartbeat depends on no check: %s", refused.message
+            )
+            return await HeartbeatGroupCoreService._create(
+                db, data.model_copy(update={"depends_on_check_id": None})
+            )
+        return check
