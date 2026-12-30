@@ -23,6 +23,8 @@ What it looks at, and why each line is where it is:
   test work.
 - A scheduler job that failed several times in a row, was switched off for it, or is
   long overdue.
+- TimescaleDB's policies that failed several times in a row, as one problem: they mostly
+  fail together, and of one cause.
 - Alerting stuck: a queue whose oldest row stays, or a loop of this process that ends no
   pass.
 """
@@ -47,9 +49,10 @@ from app.models.enum_model import PlatformProblemKind, SchedulerExecutionStatus
 from app.models.notification_provider_model import NotificationProvider
 from app.models.scheduler_model import JobConfiguration
 from app.schemas.alert_trigger_config_schema import tells_of_a_failure
-from app.schemas.platform_health_schema import Finding, ProviderSends
+from app.schemas.platform_health_schema import POLICIES_KEY, Finding, ProviderSends
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.core.timescale_policy_core_service import TimescalePolicyCoreService
 from app.shared.credential_mask import mask_url_paths
 
 # Where an agent's figure is near its limit, and where it is well below it again.
@@ -128,6 +131,7 @@ class PlatformHealthCoreService:
                 )
         for job in await PlatformProblemCRUD.jobs(db):
             found += PlatformHealthCoreService._of_job(job, now)
+        found += await PlatformHealthCoreService._policies(db)
         return found + await PlatformHealthCoreService.stuck(db, now)
 
     # ── Agents ───────────────────────────────────────────────────────────────
@@ -367,6 +371,27 @@ class PlatformHealthCoreService:
                 detail,
                 lasting=lasting,
                 in_between=in_between,
+            )
+        ]
+
+    @staticmethod
+    async def _policies(db: AsyncSession) -> list[Finding]:
+        """The jobs of the database's own: what TimescaleDB deletes, compresses and
+        brings up to date by itself."""
+        trouble = await TimescalePolicyCoreService.trouble(db)
+        if trouble is None:
+            return []
+        most = max(policy.failures for policy in trouble.policies)
+        return [
+            Finding(
+                PlatformProblemKind.JOB_FAILING,
+                POLICIES_KEY,
+                "TimescaleDB's policies",
+                f"{trouble.stops}. Failed {most:,} times in a row. {trouble.remedy}"
+                if trouble.lasts
+                else "Failed when they last ran",
+                since=trouble.since,
+                in_between=not trouble.lasts,
             )
         ]
 

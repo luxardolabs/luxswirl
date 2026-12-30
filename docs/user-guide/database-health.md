@@ -4,7 +4,7 @@ The Database Health page provides monitoring and metrics for TimescaleDB perform
 
 **Access:** **Database Health** in the sidebar, or `/database-health`. Requires an **admin** account.
 
-The page has six parts: a **Storage Breakdown** grid (a card per hypertable/table with size, chunk count, and compression status — `check_results`, `check_results_hourly`/`_daily`, `agent_metrics`, `check_artifacts`, and a Total Database summary), an **Active Retention Policies** section, a **Data Growth Over Time** chart, what [maintenance](#the-two-charts) finds wasted and gives back, the [**Slowest Statements**](#slowest-statements), and a **Refresh** button (top-right) to re-pull all metrics after maintenance.
+When TimescaleDB's own jobs keep failing, the page begins with [**Policies That Fail**](#policies-that-fail). It has six more parts: a **Storage Breakdown** grid (a card per hypertable/table with size, chunk count, and compression status — `check_results`, `check_results_hourly`/`_daily`, `agent_metrics`, `check_artifacts`, and a Total Database summary), an **Active Retention Policies** section, a **Data Growth Over Time** chart, what [maintenance](#the-two-charts) finds wasted and gives back, the [**Slowest Statements**](#slowest-statements), and a **Refresh** button (top-right) to re-pull all metrics after maintenance.
 
 ______________________________________________________________________
 
@@ -45,6 +45,16 @@ Effect: data older than 90 days is automatically deleted
 ```
 
 > ⚠️ Retention is permanent — deleted data cannot be recovered. Keep backups if you need the history.
+
+______________________________________________________________________
+
+## Policies that fail
+
+TimescaleDB deletes old rows, compresses and brings the hourly and daily figures up to date by itself, in jobs called policies. While each works, the page says nothing of them. Once one of LuxSwirl's has failed three times in a row, with no success since, it is listed with its table, how often and since when it has failed, and its last error. The lines above the table say what is not done meanwhile, and what to run.
+
+The usual cause is a TimescaleDB in the database that is older than its server's: `./setup.sh` updates it, after a backup. Without `setup.sh`: [TimescaleDB's version](../deployment/server.md#timescaledbs-version). For any other error the database's log says more: `docker compose logs timescaledb`.
+
+It is told of as well: on the [Alerting page](alerting.md), and by an alert about LuxSwirl itself that has **A scheduler job that fails** ticked. Policies that fail together are one problem. A policy you switched off is none.
 
 ______________________________________________________________________
 

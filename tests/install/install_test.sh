@@ -17,6 +17,7 @@
 #   install_test.sh neighbours   a second LuxSwirl beside the first, its volume copied and put back, a move behind a proxy
 #   install_test.sh hostagent    the agent moved to the machine's own network, and back
 #   install_test.sh role         the server's own database role: an upgrade, a deploy, a rollback, an older backup
+#   install_test.sh timescale    a database whose TimescaleDB is older than its image: setup, a deploy, restores
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
@@ -69,8 +70,9 @@ cleanup() {
     docker volume rm "$v" >/dev/null 2>&1 || :
   done
   docker network rm "$proxy" >/dev/null 2>&1 || :
+  [ -z "${database_image:-}" ] || docker image rm "$database_image" >/dev/null 2>&1 || :
   # The agent's data belongs to the container's user, so a container removes it.
-  docker run --rm --user 0 --entrypoint rm -v "$work:/work" "$server_image" -rf /work/luxswirl /work/second >/dev/null 2>&1 || :
+  docker run --rm --user 0 --entrypoint rm -v "$work:/work" "$server_image" -rf /work/luxswirl /work/second /work/registry >/dev/null 2>&1 || :
   rm -rf "$work" || :
   exit "$status"
 }
@@ -918,6 +920,169 @@ PY
   drive survives
   cd /
   echo "PASS  the server has a role of its own after an install, an upgrade, a deploy and a restore, and goes back to $earlier"
+  ;;
+
+timescale)
+  # The image of the database, in a registry of this run's own, where a newer one takes the place
+  # of an older under the same name, as latest-pg16 does.
+  older=2.22.1
+  registry=$(free_port)
+  database_image="127.0.0.1:$registry/timescaledb:latest-pg16"
+  mkdir "$work/registry"
+  docker run -d --name "luxswirl-registry-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
+    -p "127.0.0.1:$registry:5000" -v "$work/registry:/var/lib/registry" registry:2 >/dev/null
+  publish() {
+    docker pull -q "$1" >/dev/null
+    docker tag "$1" "$database_image"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do if docker push -q "$database_image" >/dev/null 2>&1; then return; fi; sleep 1; done
+    fail "the registry of this run took no image"
+  }
+  publish "timescale/timescaledb:$older-pg16"
+
+  git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
+  cd "$work/luxswirl"
+  printf 'services:\n  timescaledb:\n    image: %s\n' "$database_image" > compose.override.yml
+  has() { query -c "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" </dev/null; }
+  newest() { query -c "SELECT default_version FROM pg_available_extensions WHERE name = 'timescaledb'" </dev/null; }
+  backups() { find backups -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l; }
+  # Has TimescaleDB run the policy that deletes old results now, by itself; how that ended.
+  retention() {
+    local job began ended
+    job=$(query -c "SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'check_results'" </dev/null)
+    began=$(query -c "SELECT clock_timestamp()" </dev/null)
+    query -c "SELECT alter_job($job, next_start => now())" </dev/null >/dev/null
+    for _ in $(seq 1 90); do
+      ended=$(query -c "SELECT last_run_status FROM timescaledb_information.job_stats WHERE job_id = $job AND last_run_started_at > '$began'" </dev/null)
+      [ -z "$ended" ] || { echo "$ended"; return; }
+      sleep 1
+    done
+    echo "did not run"
+  }
+  old_results() { query -c "SELECT count(*) FROM check_results WHERE timestamp < now() - interval '100 days'" </dev/null; }
+  # What the server says of its database's own jobs, signed in as its own role.
+  told() {
+    docker compose exec -T luxswirl_server python - <<'PY'
+import asyncio
+import logging
+
+from app.core.datetime_utils import utc_now
+from app.db.database import worker_session
+from app.services.core.platform_health_core_service import PlatformHealthCoreService
+
+logging.disable()
+
+
+async def main() -> None:
+    async with worker_session() as db:
+        for finding in await PlatformHealthCoreService.findings(db, utc_now()):
+            if finding.subject_key == "timescaledb_policies" and not finding.in_between:
+                print(finding.detail)
+
+
+asyncio.run(main())
+PY
+  }
+  current() {
+    [ "$(has)" = "$(newest)" ] && [ "$(has)" != "$older" ] || fail "$1: TimescaleDB in the database is $(has), and its image has $(newest)"
+    ended=$(retention)
+    [ "$ended" = Success ] || fail "$1: the policy that deletes old results: $ended"
+    [ "$(old_results)" = 0 ] || fail "$1: old results are still there"
+    said=$(told); [ -z "$said" ] || fail "$1: the server still tells of a failing policy: $said"
+    drive survives
+    restricted "$1"
+  }
+
+  echo "== an install made with TimescaleDB $older"
+  ./setup.sh 127.0.0.1.example.com > "$work/first.log" 2>&1 || { tail -20 "$work/first.log"; fail "it did not install"; }
+  domain=127.0.0.1.example.com
+  key=$(drive admin "$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)")
+  ./setup.sh agent "$key" >/dev/null 2>&1
+  drive check
+  [ "$(has)" = "$older" ] || fail "the install has TimescaleDB $(has), so this shows nothing"
+  ./setup.sh > "$work/same.log" 2>&1 || { tail -20 "$work/same.log"; fail "setup did not run again"; }
+  ! grep -q 'Updating TimescaleDB' "$work"/*.log || fail "setup updated a TimescaleDB that is its image's"
+  [ "$(backups)" = 0 ] || fail "setup made a backup with nothing to update"
+  query -c "CREATE TEMP TABLE one AS SELECT * FROM check_results LIMIT 1" \
+    -c "DO \$\$ BEGIN FOR n IN 101..130 LOOP UPDATE one SET id = gen_random_uuid(), timestamp = now() - n * interval '1 day'; INSERT INTO check_results SELECT * FROM one; END LOOP; END \$\$" </dev/null
+  [ "$(old_results)" = 30 ] || fail "there are no old results to delete"
+
+  echo "== a newer image is published: a deploy's pull leaves the one there is"
+  was=$(docker image inspect --format '{{.Id}}' "$database_image")
+  publish timescale/timescaledb:latest-pg16
+  docker tag "timescale/timescaledb:$older-pg16" "$database_image"
+  docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+  [ "$(docker image inspect --format '{{.Id}}' "$database_image")" = "$was" ] || fail "a plain pull took the newer image of the database"
+
+  echo "== on the newer image, not updated: the policy fails, and the server tells"
+  docker compose pull --policy always --quiet timescaledb
+  docker compose up -d --wait timescaledb 2>/dev/null
+  [ "$(has)" = "$older" ] && [ "$(newest)" != "$older" ] || fail "the image is no newer, so this shows nothing"
+  for n in 1 2 3; do
+    [ -z "$(told)" ] || fail "the server told of the policy after $((n - 1)) failures"
+    ended=$(retention)
+    [ "$ended" = Failed ] || fail "the policy did not fail on TimescaleDB $older ($ended), so this shows nothing"
+  done
+  query -c "SELECT DISTINCT err_message FROM timescaledb_information.job_errors" </dev/null
+  told | tee "$work/told"
+  grep -q "Old check results are not deleted.*still $older, and its server has $(newest): run ./setup.sh" "$work/told" || fail "the server does not say what stops, and what to do"
+  [ "$(old_results)" = 30 ] || fail "old results went without the policy"
+
+  echo "== a backup and a copy of it as it is"
+  ./backup.sh "$work/mine" >/dev/null
+  ./volume.sh copy "$work/copy" >/dev/null 2>&1 || fail "the volume was not copied"
+  drive survives
+
+  echo "== an update that fails leaves the install running, and says what to do"
+  query -c "CREATE FUNCTION public.no() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN RAISE EXCEPTION 'not today'; END \$\$" \
+    -c "CREATE EVENT TRIGGER no ON ddl_command_start WHEN TAG IN ('ALTER EXTENSION') EXECUTE FUNCTION public.no()" </dev/null
+  cp .env "$work/env"
+  if ./setup.sh > "$work/refused.log" 2>&1; then fail "setup went on without the update"; fi
+  grep -q "not today" "$work/refused.log" && grep -q "ALTER EXTENSION timescaledb UPDATE" "$work/refused.log" || { cat "$work/refused.log"; fail "setup did not say why, and what to do"; }
+  cmp .env "$work/env" || fail "an update that failed changed .env"
+  [ "$(has)" = "$older" ] || fail "an update that failed left TimescaleDB $(has)"
+  [ "$(backups)" = 1 ] || fail "setup made $(backups) backups before the update"
+  drive survives
+  query -c "DROP EVENT TRIGGER no" -c "DROP FUNCTION public.no()" </dev/null
+
+  echo "== a deploy updates it beside the server that runs"
+  started=$(docker inspect --format '{{.State.StartedAt}}' "luxswirl_server$STACK_SUFFIX")
+  docker compose run --rm --no-deps -T luxswirl_migrate alembic -c /app/alembic.ini upgrade head > "$work/deploy.log" 2>&1 </dev/null || { tail -20 "$work/deploy.log"; fail "the deploy's migration failed"; }
+  soon=$(query -c "SELECT count(*) FROM timescaledb_information.job_stats WHERE last_run_status = 'Failed' AND job_id >= 1000 AND next_start > now() + interval '6 minutes'" </dev/null)
+  [ "$soon" = 0 ] || fail "$soon failed policies wait on after the update"
+  [ "$started" = "$(docker inspect --format '{{.State.StartedAt}}' "luxswirl_server$STACK_SUFFIX")" ] || fail "the server was restarted, so this shows nothing"
+  current "after a deploy"
+
+  echo "== the older backup goes back onto it, and is brought up to date"
+  ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go back"; }
+  current "after a restore"
+  echo "== and onto a new machine"
+  docker compose down 2>/dev/null
+  docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
+  docker compose up -d --wait timescaledb 2>/dev/null
+  ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go onto a new machine"; }
+  current "after a restore onto a new machine"
+
+  echo "== the older copy of the volume goes back, and setup updates it with no second backup"
+  ./volume.sh restore "$work/copy" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy did not go back"; }
+  grep -q "Updating TimescaleDB from $older to $(newest)" "$work/volume.log" || fail "the copy was of a TimescaleDB that needed nothing"
+  [ "$(backups)" = 1 ] || fail "a restored copy was backed up again"
+  current "after a volume's restore"
+
+  echo "== setup alone takes the newer image, makes a backup and updates"
+  docker compose stop 2>/dev/null
+  docker run --rm --network none -v "luxswirl_${VOLUME_PREFIX}db_data:/db" -v "$work/copy:/copy:ro" "$database_image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf /copy/db_data.tar'
+  docker tag "timescale/timescaledb:$older-pg16" "$database_image"
+  docker compose up -d --wait luxswirl_server 2>/dev/null
+  [ "$(has) $(newest)" = "$older $older" ] || fail "the install is not on the older image, so this shows nothing"
+  rm -rf backups
+  ./setup.sh > "$work/upgrade.log" 2>&1 || { tail -20 "$work/upgrade.log"; fail "the upgrade failed"; }
+  [ "$(backups)" = 1 ] || fail "setup made $(backups) backups before the update"
+  [ "$(cat backups/*/timescaledb-version)" = "$older" ] || fail "the backup was made after the update"
+  current "after an upgrade"
+  ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not run again"; }
+  [ "$(backups)" = 1 ] && ! grep -q 'Updating TimescaleDB' "$work/again.log" || fail "a second run updated it again"
+  cd /
+  echo "PASS  a TimescaleDB older than its image is told of, and updated by setup, a deploy and both restores"
   ;;
 
 settings)

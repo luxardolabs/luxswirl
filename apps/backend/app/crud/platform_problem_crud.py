@@ -22,7 +22,7 @@ from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.models.platform_problem_model import PlatformProblem
 from app.models.scheduler_model import JobConfiguration
-from app.schemas.platform_health_schema import AGENT_KINDS
+from app.schemas.platform_health_schema import AGENT_KINDS, POLICIES_KEY
 
 # When a delivery ended; one still tried, or from before that was recorded, when it was
 # decided.
@@ -194,7 +194,7 @@ class PlatformProblemCRUD:
                 NotificationProvider.id == UUID(subject_key),
                 NotificationProvider.is_enabled.is_(True),
             )
-        elif kind == PlatformProblemKind.JOB_FAILING:
+        elif kind == PlatformProblemKind.JOB_FAILING and subject_key != POLICIES_KEY:
             query = select(JobConfiguration.id).where(
                 JobConfiguration.job_key == subject_key,
                 JobConfiguration.enabled.is_(True),

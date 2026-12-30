@@ -17,7 +17,8 @@ _CONDITIONS = (
     "What it tells of: agent_near_limit (processes, open files, memory), "
     "agent_losing_results (reports refused for good, or stamped ahead of time), "
     "agent_backlog (results that stay on its disk), provider_failing (told through the "
-    "alert's other providers), job_failing (a scheduler job), alerting_stuck (results "
+    "alert's other providers), job_failing (a scheduler job, or "
+    "TimescaleDB's own that delete and compress old results), alerting_stuck (results "
     "nobody judges, notifications nobody sends)"
 )
 

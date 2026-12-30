@@ -20,6 +20,8 @@ AGENT_KINDS = frozenset(
         PlatformProblemKind.AGENT_BACKLOG,
     }
 )
+# What a problem of TimescaleDB's policies is about, in place of a scheduler job's key.
+POLICIES_KEY = "timescaledb_policies"
 
 
 @dataclass(frozen=True, slots=True)

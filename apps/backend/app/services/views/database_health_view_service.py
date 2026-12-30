@@ -12,17 +12,47 @@ from app.models.enum_model import StatementSort, options_for
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.database_maintenance_schema import MaintenanceTrend
 from app.schemas.setting_schema import DatabaseGrowthResponse
+from app.schemas.timescale_policy_schema import PolicyTrouble
+from app.services.core.maintenance_job_core_service import MaintenanceJobCoreService
 from app.services.core.maintenance_trend_core_service import (
     MaintenanceTrendCoreService,
 )
 from app.services.core.statement_stats_core_service import StatementStatsCoreService
 from app.services.core.timescale_core_service import TimescaleCoreService
+from app.services.core.timescale_policy_core_service import (
+    COMPRESSION,
+    REFRESH,
+    RETENTION,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.web.services.database_health")
 
 # A statement longer than this is cut, and opens whole on a click.
 _SUMMARY_LENGTH = 160
+
+
+_POLICY_DOES = {
+    RETENTION: "Delete old rows",
+    COMPRESSION: "Compress",
+    REFRESH: "Bring up to date",
+}
+
+
+def _policy_rows(trouble: PolicyTrouble | None) -> list[dict[str, Any]]:
+    """TimescaleDB's policies that fail, a row each."""
+    return [
+        {
+            "does": _POLICY_DOES[policy.proc],
+            "relation": policy.relation,
+            "failures": f"{policy.failures:,}",
+            "since": policy.since,
+            "error": MaintenanceJobCoreService.readable_error(policy.error)
+            if policy.error
+            else "The database recorded no reason",
+        }
+        for policy in (trouble.policies if trouble else ())
+    ]
 
 
 def _chart_data_url(request: Request) -> str:
@@ -97,6 +127,7 @@ class DatabaseHealthViewService:
             "request": request,
             "current_user": current_user,
             "health": health,
+            "policy_rows": _policy_rows(health["policy_trouble"]),
             "page_title": "Database Health & Metrics",
             "refresh_url": str(request.app.url_path_for("database_health.refresh")),
             "chart_data_url": _chart_data_url(request),
@@ -114,6 +145,7 @@ class DatabaseHealthViewService:
             "request": request,
             "current_user": current_user,
             "health": health,
+            "policy_rows": _policy_rows(health["policy_trouble"]),
             "chart_data_url": _chart_data_url(request),
             **await _maintenance(db, request),
             "statements_url": _statements_url(request),

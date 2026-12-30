@@ -16,6 +16,9 @@ from app.services.core.aggregate_refresh_core_service import (
     RESULTS,
     AggregateRefreshCoreService,
 )
+from app.services.core.timescale_policy_core_service import (
+    TimescalePolicyCoreService,
+)
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.timescale")
@@ -268,6 +271,7 @@ class TimescaleCoreService:
             "hypertables": await TimescaleCoreService.get_hypertable_stats(db),
             "compression": await TimescaleCoreService.get_compression_stats(db),
             "retention_policies": await TimescaleCoreService.get_retention_info(db),
+            "policy_trouble": await TimescalePolicyCoreService.trouble(db),
             "row_counts": await TimescaleCoreService.get_table_row_counts(db),
             "daily_growth": await TimescaleCoreService.get_daily_growth_rate(
                 db, days=7

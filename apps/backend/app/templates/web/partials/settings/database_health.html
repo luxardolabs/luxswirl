@@ -2,6 +2,33 @@
 {% from 'macros/tables.html' import data_table %}
 <!-- Database Health Dashboard -->
 <div class="space-y-4">
+    {% if health.policy_trouble and health.policy_trouble.lasts %}
+    <!-- TimescaleDB's own jobs that fail -->
+    <div class="card" id="policy-trouble">
+        <div class="p-4 border-b border-dark-border">
+            <h2 class="font-semibold text-dark-text-primary">Policies That Fail</h2>
+            <p class="text-sm text-red-400">{{ health.policy_trouble.stops }}.</p>
+            <p class="text-sm text-dark-text-secondary">{{ health.policy_trouble.remedy }}.</p>
+        </div>
+        {% call data_table([
+            {'label': 'Policy'},
+            {'label': 'Table'},
+            {'label': 'Failed in a row', 'align': 'right'},
+            {'label': 'Since'},
+            {'label': 'Last error'},
+        ]) %}
+            {% for policy in policy_rows %}
+            <tr>
+                <td class="whitespace-nowrap">{{ policy.does }}</td>
+                <td class="font-mono text-xs">{{ policy.relation }}</td>
+                <td class="text-right font-mono">{{ policy.failures }}</td>
+                <td class="whitespace-nowrap">{{ policy.since | format_datetime(include_date=True) }}</td>
+                <td class="text-xs break-words">{{ policy.error }}</td>
+            </tr>
+            {% endfor %}
+        {% endcall %}
+    </div>
+    {% endif %}
     <!-- Storage Breakdown Grid - All Hypertables -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <!-- All Hypertables -->

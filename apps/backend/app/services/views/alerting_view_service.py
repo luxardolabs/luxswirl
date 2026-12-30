@@ -66,7 +66,7 @@ CONDITION_LABELS = {
     ),
     PlatformProblemKind.JOB_FAILING: (
         "A scheduler job that fails",
-        "Three times in a row, or switched off for it",
+        "Three times in a row, or switched off for it; TimescaleDB's own jobs too",
     ),
     PlatformProblemKind.ALERTING_STUCK: (
         "Alerting that is stuck",
