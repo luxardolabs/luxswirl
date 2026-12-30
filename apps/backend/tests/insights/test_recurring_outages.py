@@ -48,8 +48,11 @@ async def _found(db: AsyncSession, **asked: Any) -> list[dict[str, Any]]:
 
 
 async def test_a_check_that_fails_every_twelve_hours_is_named(db: AsyncSession) -> None:
+    # About six hours from now, both ways: one due just now would be missed.
+    hour = (utc_now().hour + 6) % 12
+    first, second = f"{hour:02}:11", f"{hour + 12}:11"
     agent, check = await setup_agent_with_check(db)
-    starts = [*_past("06:11", 7), *_past("18:11", 7)]
+    starts = [*_past(first, 7), *_past(second, 7)]
     db.add_all(outages(check, agent, starts, minutes=4))
     await db.flush()
 
@@ -59,9 +62,9 @@ async def test_a_check_that_fails_every_twelve_hours_is_named(db: AsyncSession) 
         "check_id": str(check.id),
         "check_name": check.display_name,
         "check_type": "ping",
-        "schedule": "every 12 h at 06:11 and 18:11",
+        "schedule": f"every 12 h at {first} and {second}",
         "period_minutes": 720,
-        "times": ["06:11", "18:11"],
+        "times": [first, second],
         "time_zone": "UTC",
         "outages": len(starts),
         "missed": 0,
