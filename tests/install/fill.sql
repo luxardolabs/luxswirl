@@ -20,7 +20,7 @@ GRANT SELECT ON checks TO reader;
 ALTER ROLE reader IN DATABASE luxswirl SET statement_timeout = '5s';
 CREATE DATABASE "an 'odd=name" OWNER reader;
 ALTER DATABASE "an 'odd=name" SET search_path TO mine, "Yours too";
-CREATE EXTENSION pg_stat_statements;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 GRANT EXECUTE ON FUNCTION pg_stat_statements_reset TO reader;
 CREATE SEQUENCE counted;
 SELECT nextval('counted'), nextval('counted');

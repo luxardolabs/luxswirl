@@ -2,7 +2,7 @@
 # Which database of a volume is LuxSwirl's own: every state database.sh and the health check of
 # compose.yml can find one in, by the table at the top of database.sh.
 #
-#   states_test.sh <a clone> [GROUP...]
+#   states_test.sh <a clone> [GROUP...]      a group stands alone; with none, all
 #
 # The database alone is started, as compose.yml has it, with a few tables like LuxSwirl's, so a move
 # takes seconds. Each row says who recorded it, so what a database holds says which one it is.
@@ -10,7 +10,7 @@
 set -euo pipefail
 
 clone=$(cd "${1:?give a clone of the repository}" && pwd); shift
-groups=${*:-copies moved gone cut hba behind}
+groups=${*:-copies moved chosen gone cut killed hba behind}
 name=${STATES_NAME:-luxswirl-states-$$}
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-states.XXXXXX")
 export COMPOSE_PROJECT_NAME=$name STACK_SUFFIX="_$name" VOLUME_PREFIX="${name}_"
@@ -35,7 +35,8 @@ trap cleanup EXIT
 mkdir "$work/install"; cd "$work/install"
 cp "$clone"/{compose.yml,database.sh,backup.sh,volume.sh} .
 printf 'TAG=1\nPOSTGRES_PASSWORD=the-password\nFRONT_NGINX_ADDRESS=192.0.2.10\n' > .env
-printf 'services:\n  timescaledb:\n    mem_limit: 2g\n' > compose.override.yml
+# The health check itself is compose.yml's, asked more often.
+printf 'services:\n  timescaledb:\n    healthcheck: {interval: 1s, retries: 30}\n    mem_limit: 2g\n' > compose.override.yml
 cp compose.override.yml "$work/override"
 # A release on PostgreSQL 16, as far as its database goes. OLD_IMAGE and OLD_PGDATA vary it.
 older() {
@@ -186,6 +187,9 @@ moved)
     in_vol "for c in \$(ls -d copy*); do [ -s \$c/global/pg_control ] || [ -s \$c/docker/global/pg_control ] || exit 1; done" || fail "remove-old took a copy"
   done
 
+  ;;
+
+chosen)
   echo "== used again on 16 since, beside both copies: each choice printed keeps what it says"
   make_moved
   for choice in 'move-again' 'remove-old recorded-on-16'; do
@@ -271,6 +275,9 @@ mv moving 18/docker||old
 mv moving 18/docker|docker "$@"|new
 held && sync|docker "$@"|new
 CUTS
+  ;;
+
+killed)
   make_moved
   echo "== killed in move-again, and in remove-old, and a restore cut off after that"
   for at in '|both' 'docker "$@"|old'; do

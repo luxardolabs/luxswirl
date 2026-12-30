@@ -1988,7 +1988,14 @@ pgdeploy)
 
 pgstates)
   git clone -q "$work/origin.git" "$work/luxswirl"
-  STATES_NAME="luxswirl-install-$run" "$repo/tests/install/states_test.sh" "$work/luxswirl"
+  # Each group has a volume and containers of its own, so they go side by side.
+  red=0 kids=
+  for group in copies moved chosen gone cut killed hba behind; do
+    STATES_NAME="luxswirl-install-$run-$group" "$repo/tests/install/states_test.sh" "$work/luxswirl" "$group" > "$work/$group.log" 2>&1 & kids+=" $group=$!"
+  done
+  for kid in $kids; do wait "${kid#*=}" || { red=1; echo "--- ${kid%=*}"; cat "$work/${kid%=*}.log"; }; done
+  [ "$red" = 0 ] || fail "a database in the volume is taken for another"
+  echo "PASS  LuxSwirl's own database is known from any other in its volume, whatever lies there"
   ;;
 
 settings)

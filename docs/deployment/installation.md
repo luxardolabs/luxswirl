@@ -920,7 +920,7 @@ sudo git checkout v<old version>
 sudo ./setup.sh
 ```
 
-If you come back to a newer release later, `./setup.sh` finds two databases that both went on, says when each was last written, and asks which one to keep:
+If you come back to a newer release later, do it with `./setup.sh`, never with `docker compose up` alone, which starts the database on PostgreSQL 18 as it was when you left it. `./setup.sh` finds two databases that both went on, says when each was last written, and asks which one to keep:
 
 - `./database.sh move-again` keeps what was recorded on PostgreSQL 16. The other is set aside in the volume, until `./database.sh remove-old set-aside`.
 - `./database.sh remove-old recorded-on-16` keeps what was recorded on PostgreSQL 18, and deletes the other for good. Stop the older release first: a database in use is never deleted.
