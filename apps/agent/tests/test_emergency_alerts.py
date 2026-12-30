@@ -113,8 +113,9 @@ DOWN = httpx.ConnectError("refused")
 # LuxSwirl's own answer while it is busy, as its error handler builds it.
 BUSY = json.dumps(
     {
-        "error": "SERVICE_UNAVAILABLE",
-        "message": "Busy, send it again",
+        "error": "AGENT_BUSY",
+        "message": "This agent is being changed by another request, so nothing was "
+        "taken. Send it again.",
         "errors": [],
         "request_id": "0197f6a0",
     }
