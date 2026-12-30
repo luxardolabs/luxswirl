@@ -276,11 +276,18 @@ def _first_check(page: Page) -> tuple[Locator, str]:
 
 
 @pytest.mark.parametrize("role", ["viewer", "editor"])
-def test_a_check_opens_its_panel(role: str, page_as: Callable[[str], Page]) -> None:
+def test_a_check_opens_its_panel_and_shows_another_range(
+    role: str, page_as: Callable[[str], Page]
+) -> None:
     page = page_as(role)
     row, name = _first_check(page)
     row.click()
     panel = page.locator("#check-detail-panel")
+    expect(panel.get_by_role("heading", name=name, exact=True)).to_be_visible()
+    for hours in ("8", "24"):
+        with page.expect_response(lambda got: "/check/" in got.url):
+            panel.get_by_label("Range:").select_option(hours)
+        expect(panel.get_by_label("Range:")).to_have_value(hours)
     expect(panel.get_by_role("heading", name=name, exact=True)).to_be_visible()
 
 

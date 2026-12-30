@@ -131,7 +131,7 @@
                 <!-- Time range selector -->
                 <div class="flex items-center gap-2">
                     <label class="text-xs text-dark-text-muted" for="hours">Range:</label>
-                    {% call select(name="hours", id="hours", hx_get=check_urls.detail_base, hx_target="#check-detail-panel", hx_trigger="change", hx_include="#run", hx_swap="innerHTML", class="input text-xs py-1 px-2") %}
+                    {% call select(name="hours", id="hours", hx_get=check_urls.detail_base, hx_target="#check-detail-panel", hx_trigger="change", hx_include=("#run" if run else ""), hx_swap="innerHTML", class="input text-xs py-1 px-2") %}
                         {% set ranges = {4: '4h', 8: '8h', 24: '24h', 72: '3d', 168: '7d'} %}
                         {% if hours not in ranges %}
                         <option value="{{ hours }}" selected>{{ hours }}h</option>

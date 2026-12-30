@@ -40,3 +40,5 @@ async def test_a_checks_detail_slides_over_where_there_is_no_split_screen(
     assert markup.count('id="check-detail-panel"') == int(slides_over)
     assert 'data-ajax-target="#check-detail-panel"' in markup
     assert markup.count('id="check-detail-v2-content"') == 1
+    # htmx reports an element it is told to include and does not find as an error.
+    assert ("#run" in markup) is ('id="run"' in markup)

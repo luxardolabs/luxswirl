@@ -140,6 +140,7 @@ async def test_the_newest_run_is_shown_and_every_recent_one_offered(
     assert options[0][1] and not options[1][1]
     assert re.search(r'<label[^>]*for="run"', html)
     assert 'hx-include="#hours"' in html
+    assert 'hx-include="#run"' in html
     assert "newest-step.png" in html and "older-step.png" not in html
 
 
