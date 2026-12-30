@@ -17,13 +17,9 @@ cp "$clone/backup.sh" "$clone/volume.sh" "$clone/compose.yml" "$work/install/"
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *"pg_restore -l"*) [ -z "${LISTED:-}" ] || { cat "$LISTED"; exit; }; echo "1; TABLE DATA public checks luxswirl";;
-  *luxswirl-restore.list\') cat > /dev/null;;
-  *"sh -c cat > /tmp/luxswirl-restore.list"*) cat > "$0.list";;
-  *pg_restore*--section=post-data*luxswirl*) echo "the dump is no good" >&2; exit 1;;
-  *pg_restore*-L*) sed "s/^/${*#*-U }: /; s/ -d [^:]*:/:/" "$0.list" >> "$0.restored";;
-  *pg_restore*) echo "all of it" >> "$0.restored"; echo "the dump is no good" >&2; exit 1;;
-  *"SELECT CASE WHEN rolsuper"*) printf '%s\n' "superuser luxswirl" ${ROLES:+"$ROLES"};;
+  *"pg_restore -l"*) echo "1; TABLE DATA public checks luxswirl";;
+  *"FROM pg_roles") echo "superuser luxswirl";;
+  *pg_restore*) echo "the dump is no good" >&2; exit 1;;
   "compose start luxswirl_server") [ -z "${START_FAILS:-}" ] || exit 1;;
   *pg_dump*) echo dump;;
   *extversion*) echo 2.17.2;;
@@ -90,4 +86,22 @@ for i in $(seq 1 "$n"); do
   ours=${ours//$'\t'/\\t}
   [[ "$as_compose" == *"\"V$i\": \"|$ours|\""* ]] || fail "line $i of .env is read as '$ours', and compose reads another value"
 done
+
+echo "== the database and the server look for what stands in TimescaleDB's way in the same words"
+# From the names in the update's script on: before that, the server is told the versions.
+python3 - "$clone" <<'PY' || fail "compose.yml and TimescaleUpdateCRUD.in_the_way differ"
+import re
+import sys
+from pathlib import Path
+
+clone = Path(sys.argv[1])
+asked = []
+for path in ("compose.yml", "apps/backend/app/crud/timescale_update_crud.py"):
+    text = (clone / path).read_text()
+    query = text[text.index("makes AS (") : text.index("AND objid = p.oid)")]
+    query = re.sub(r"--.*", "", query).replace("$$", "$")
+    asked.append(re.sub(r"\s+|'\s+'", "", query))
+if asked[0] != asked[1]:
+    sys.exit("\n".join(asked))
+PY
 echo "PASS  backup.sh and volume.sh say what they left, and read .env as compose does"

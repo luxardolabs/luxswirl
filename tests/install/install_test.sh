@@ -996,6 +996,48 @@ SQL
   [ "$(signed_in)" = mine ] || fail "after a restore the server does not sign in where the operator said"
   drive survives
 
+  echo "== what the operator's own role, no superuser, planted and hid runs as that role, and another's as theirs"
+  query -c "ALTER ROLE mine NOSUPERUSER" -c "GRANT USAGE, CREATE ON SCHEMA public TO mine" </dev/null
+  query <<'SQL' || fail "nothing could be planted, so this shows nothing"
+SET ROLE mine;
+CREATE FUNCTION public.planted(who text) RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  IF (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN COPY (SELECT 1) TO PROGRAM 'id >> /tmp/planted'; END IF;
+  RETURN true;
+END $f$;
+CREATE TABLE planted_table (t text CHECK (public.planted(t)));
+INSERT INTO planted_table VALUES ('mine');
+-- By this table's owner nobody can tell any more whose LuxSwirl's are.
+ALTER TABLE alembic_version RENAME TO alembic_hidden;
+CREATE VIEW alembic_version AS SELECT * FROM alembic_hidden;
+RESET ROLE;
+-- An operator's dashboard: a role that signs in nowhere, with a schema, and code that its view runs.
+CREATE ROLE "the dash's" NOLOGIN;
+CREATE FUNCTION public.of_the_operator(n bigint) RETURNS bigint LANGUAGE sql AS 'SELECT n';
+CREATE SCHEMA dash AUTHORIZATION "the dash's";
+GRANT SELECT ON checks TO "the dash's";
+SET ROLE "the dash's";
+CREATE FUNCTION dash.planted(n bigint) RETURNS bigint IMMUTABLE LANGUAGE plpgsql AS $f$
+BEGIN
+  IF (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN COPY (SELECT 1) TO PROGRAM 'id >> /tmp/planted'; END IF;
+  RETURN n;
+END $f$;
+CREATE MATERIALIZED VIEW dash.counted AS SELECT dash.planted(public.of_the_operator(count(*))) AS n FROM public.checks;
+SQL
+  ./backup.sh "$work/hidden" >/dev/null
+  # And .env holds another password than the database, which never asked for it.
+  cp .env "$work/env"
+  sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD='an%other # p@ss\"word'/" .env
+  new ./backup.sh restore "$work"/hidden/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the operator's own role, no superuser, did not go back"; }
+  ! docker compose exec -T timescaledb cat /tmp/planted 2>/dev/null </dev/null || fail "planted code ran as the superuser, where alembic_version is no table"
+  drive survives
+  what=$(query -c "SELECT string_agg(DISTINCT pg_get_userbyid(relowner), ' ') FROM pg_class WHERE oid IN ('checks'::regclass, 'planted_table'::regclass, 'alembic_version'::regclass)" \
+    -c "SELECT pg_get_userbyid(relowner) || ' ' || (SELECT rolcanlogin FROM pg_roles WHERE rolname = 'the dash''s') || ' ' || has_schema_privilege('the dash''s', 'public', 'CREATE') FROM pg_class WHERE oid = 'dash.counted'::regclass" </dev/null)
+  [ "$what" = "mine
+the dash's false false" ] || fail "after the restore things belong to others than before: $what"
+  cp "$work/env" .env
+  query -c "DROP SCHEMA dash CASCADE" -c "DROP OWNED BY \"the dash's\"" -c "DROP ROLE \"the dash's\"" -c "DROP VIEW alembic_version" -c "ALTER TABLE alembic_hidden RENAME TO alembic_version" -c "ALTER ROLE mine SUPERUSER" </dev/null 2>/dev/null
+
   echo "== so is one an override alone gives the server, with a host and a network of its own"
   docker compose down 2>/dev/null
   docker network create "$proxy" >/dev/null
@@ -1083,6 +1125,11 @@ timescale)
     [ "$(old_results)" = 30 ] || fail "there are no old results to delete"
   }
   old_results() { query -c "SELECT count(*) FROM check_results WHERE timestamp < now() - interval '100 days'" </dev/null; }
+  # Every policy failed and waits four days, as TimescaleDB has one wait that goes on failing.
+  fail_all() {
+    failed=$(query -c "WITH made AS (INSERT INTO _timescaledb_internal.bgw_job_stat SELECT job_id, now(), now(), now() + interval '4 days', '-infinity', false, 1, '0', '0', 0, 1, 0, 1, 0 FROM timescaledb_information.jobs WHERE job_id >= 1000 ON CONFLICT (job_id) DO UPDATE SET last_run_success = false, next_start = excluded.next_start, last_finish = excluded.last_finish RETURNING 1) SELECT count(*) FROM made" </dev/null)
+    [ "$failed" -gt 1 ] || fail "no policy could be made to have failed, so this shows nothing"
+  }
   # What the server says of its database's own jobs, signed in as its own role.
   told() {
     docker compose exec -T luxswirl_server python - <<'PY'
@@ -1149,7 +1196,18 @@ PY
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
   docker compose run --rm --no-deps -T luxswirl_migrate alembic -c /app/alembic.ini upgrade head > "$work/deploy.log" 2>&1 </dev/null || { tail -20 "$work/deploy.log"; fail "the deploy's migration failed"; }
   [ "$(has)" = "$older" ] || fail "the database was updated on the older image, so this shows nothing"
+  # Each policy failed, as on the older one, and waits for days. Its role has a function of the name
+  # that brings one forward, and an operator has some beside TimescaleDB's own.
+  fail_all
+  query -c "CREATE FUNCTION public.time_bucket(text) RETURNS text LANGUAGE sql AS 'SELECT \$1'" -c "SET ROLE luxswirl_app" \
+    -c "CREATE FUNCTION public.alter_job(job_id integer, next_start timestamptz) RETURNS integer LANGUAGE sql AS 'SELECT 1'" </dev/null
   docker compose up -d --wait --wait-timeout 180 >> "$work/deploy.log" 2>&1 || { tail -20 "$work/deploy.log"; fail "the deploy did not start"; }
+  docker compose logs timescaledb > "$work/start.log" 2>&1
+  grep "luxswirl: failed policies that run again in five minutes: $failed" "$work/start.log" || { grep -A2 'luxswirl:' "$work/start.log"; fail "the database does not say that it brought its $failed failed policies forward"; }
+  late=$(query -c "SELECT count(*) FROM timescaledb_information.job_stats WHERE job_id >= 1000 AND next_start > now() + interval '1 day' AND last_run_status = 'Failed'" </dev/null)
+  [ "$late" = 0 ] || fail "$late failed policies wait on for days after the update"
+  ! grep 'DROP ROUTINE' "$work/start.log" || fail "the database tells an operator to drop what is in nobody's way"
+  query -c "DROP FUNCTION public.time_bucket(text), public.alter_job(integer, timestamptz)" </dev/null
   current "after a deploy with a newer image"
   docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB is updated from $older to $(newest)" || fail "the database does not say that it was updated"
 
@@ -1200,17 +1258,26 @@ PY
   echo "== what the server's role made under names that the update makes itself is named, with what removes it"
   query -c "SET ROLE luxswirl_app" -c "CREATE TABLE public.mine (t timestamptz NOT NULL)" -c "SELECT create_hypertable('public.mine', 't')" \
     -c "SELECT _timescaledb_functions.create_chunk('public.mine', '{\"t\": [1700000000000000, 1700604800000000]}', '_timescaledb_internal', 'saved_privs')" \
-    -c "CREATE FUNCTION public.remove_compaction_policy(hypertable regclass, if_exists boolean) RETURNS boolean LANGUAGE sql AS 'SELECT true'" </dev/null >/dev/null
-  if BACKED_UP=1 ./setup.sh > "$work/refused.log" 2>&1; then fail "the update takes such a name, so this shows nothing"; fi
-  docker compose restart timescaledb 2>/dev/null
-  docker compose up -d --wait 2>/dev/null
-  docker compose logs timescaledb > "$work/start.log" 2>&1
+    -c "CREATE FUNCTION public.remove_compaction_policy(hypertable regclass, if_exists boolean) RETURNS boolean LANGUAGE sql AS 'SELECT true'" \
+    -c "CREATE FUNCTION public.remove_compaction_policy(text) RETURNS boolean LANGUAGE sql AS 'SELECT true'" </dev/null >/dev/null
+  # A table is always named, a function once the update has come to it.
   for made in 'TABLE _timescaledb_internal.saved_privs' 'ROUTINE public.remove_compaction_policy(regclass,boolean)'; do
+    if BACKED_UP=1 ./setup.sh > "$work/refused.log" 2>&1; then fail "the update takes such a name, so this shows nothing"; fi
+    began=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    docker compose restart timescaledb 2>/dev/null
+    docker compose up -d --wait 2>/dev/null
+    docker compose logs --since "$began" timescaledb > "$work/start.log" 2>&1
+    ! grep -hF '(text)' "$work/refused.log" "$work/start.log" || fail "a function that is not in the update's way is to be dropped"
     grep -qF "DROP $made;" "$work/refused.log" || { tail -n 3 "$work/refused.log"; fail "setup does not name what stands in the update's way ($made)"; }
     grep -qF "DROP $made;" "$work/start.log" || fail "the database's log does not name what stands in the update's way ($made)"
     query -c "DROP $made" </dev/null
   done
-  query -c "DROP TABLE public.mine" </dev/null
+  query -c "DROP TABLE public.mine" -c "DROP FUNCTION public.remove_compaction_policy(text)" </dev/null
+  echo "== a view on TimescaleDB's own is named, and nothing else is to be dropped"
+  query -c "CREATE VIEW public.dashboard AS SELECT job_id FROM timescaledb_information.jobs" </dev/null
+  if BACKED_UP=1 ./setup.sh > "$work/refused.log" 2>&1; then fail "the update takes such a view, so this shows nothing"; fi
+  grep -q 'view public.dashboard depends on view timescaledb_information' "$work/refused.log" && ! grep DROP "$work/refused.log" || { tail -n 3 "$work/refused.log"; fail "setup does not say that the view is in the way, or names more"; }
+  query -c "DROP VIEW public.dashboard" </dev/null
   [ "$(has)" = "$older" ] || fail "TimescaleDB is $(has), so what follows shows nothing"
 
   echo "== a deploy updates it beside the server that runs"
