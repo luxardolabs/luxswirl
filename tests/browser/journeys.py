@@ -6,29 +6,51 @@ deployed dev stack. A journey proves the browser half (a panel opens, a form pos
 permissions and data are the pytest suite's. Each leaves the stack as it found it, a failed one too.
 What they write is their own, by a name no person's has: a private status page, an agent that no
 process runs, its checks and jobs, a heartbeat under a maintenance window, a registration key, an API
-token; two settings are changed and put back. What is left is a record of each revoked key and token.
-An agent registers once a run, and a server takes 5 registrations an hour from one address.
+token, a user who is locked out; two settings are changed and put back. What is left is a record of each
+revoked key and token. An agent registers once a run, and a server takes 5 registrations an hour from one
+address; it takes 10 sign-ins in 15 minutes, and a run needs 8, the last 5 of them at its end.
 --playbook browser-smoke.
 """
 
 from __future__ import annotations
 
+import base64
 import os
 import re
+import secrets
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import pytest
+from own_agent import (
+    MADE,
+    NOWHERE,
+    OwnAgent,
+    agent_card,
+    confirm,
+    edit_agent,
+    key_card,
+    new_check,
+    open_check,
+    own_checks,
+    reloads,
+    revoke_key,
+    shown_after_reloads,
+    signed_in,
+)
 from playwright.sync_api import expect
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from playwright.sync_api import Browser, Locator, Page
+    from playwright.sync_api import Browser, Locator, Page, Route
+
+# The fixtures own_agent and own_check.
+pytest_plugins = ("own_agent",)
 
 # Dev-stack users of these roles alone (SMOKE_BROWSER_ENV_FILE holds their passwords).
 ROLES: tuple[str, ...] = ("viewer", "editor", "admin")
@@ -396,256 +418,6 @@ def test_a_check_forms_assertions_are_added_and_removed(
     expect(panel).to_have_count(0)
 
 
-# --- What a journey makes, and takes away again -----------------------------------------------------
-MADE = "browser-smoke"
-CONFIRMS = re.compile(r"^Delete (agent|anyway)$")
-AGENT_API = "/api/v1/agent"
-# What an agent says it can do for a check to be given it (app.shared.agent_protocol).
-FEATURES = ["accepted-statuses", "latency-limit", "request-settings"]
-# An address of the documentation's range: nothing answers there, and no agent asks it.
-NOWHERE = "192.0.2.10"
-
-
-def _confirm(button: Locator) -> None:
-    """The click that asks, and the one that confirms."""
-    button.click()
-    button.click()
-
-
-@contextmanager
-def _reloads(page: Page) -> Iterator[None]:
-    """The page loads again by itself."""
-    with page.expect_event("load", timeout=60_000):
-        yield
-
-
-def _shown_after_reloads(page: Page, wanted: Locator, seconds: int = 60) -> None:
-    """Load the page until it shows what a worker, or a list kept a while, is yet to."""
-    until = time.monotonic() + seconds
-    while not wanted.count():
-        assert time.monotonic() < until, f"not shown in {seconds} s: {wanted}"
-        page.reload(wait_until="networkidle")
-    expect(wanted.first).to_be_visible()
-
-
-@dataclass
-class OwnAgent:
-    """An agent this suite registered: the suite answers for it where a job needs it."""
-
-    id: str
-    key: str
-    page: Page
-
-    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        answer = self.page.request.post(
-            AGENT_API + path,
-            data=body,
-            headers={"Authorization": f"Bearer {self.key}"},
-        )
-        assert answer.ok, f"{path} answered {answer.status}"
-        data: dict[str, Any] = answer.json()["data"]
-        return data
-
-    def heartbeat(self) -> list[dict[str, Any]]:
-        """Say that it runs; answers the jobs that wait for it."""
-        given = self._post(
-            "/heartbeat",
-            {
-                "agent_id": self.id,
-                "timestamp": datetime.now(UTC).isoformat(),
-                "features": FEATURES,
-            },
-        )
-        jobs: list[dict[str, Any]] = given["jobs"]
-        return jobs
-
-    def run_scan(self, hosts: list[dict[str, Any]]) -> None:
-        """Take the one job that waits, and answer that it found `hosts`."""
-        (job,) = self.heartbeat()
-        self._post(f"/jobs/{job['job_id']}/start", {})
-        self._post(
-            f"/jobs/{job['job_id']}/results",
-            {
-                "status": "completed",
-                "result": {
-                    "hosts_scanned": 14,
-                    "hosts_responding": len(hosts),
-                    "discovered_hosts": hosts,
-                },
-            },
-        )
-
-
-@contextmanager
-def _signed_in(browser: Browser, state: str) -> Iterator[Page]:
-    """A page no watch judges: to make what the journeys need, and for a journey that
-    means to be refused."""
-    context = browser.new_context(
-        base_url=os.environ["SMOKE_URL"].rstrip("/"), storage_state=state
-    )
-    try:
-        yield context.new_page()
-    finally:
-        context.close()
-
-
-def _agent_card(page: Page) -> Locator:
-    return page.locator(".card").filter(
-        has=page.get_by_role("heading", name=MADE, exact=True)
-    )
-
-
-def _edit_agent(page: Page) -> Locator:
-    page.goto(f"/agents?search={MADE}")
-    _agent_card(page).get_by_role("button", name="Edit").click()
-    panel = page.get_by_role("dialog")
-    expect(panel.get_by_label("Agent Name")).to_be_visible()
-    return panel
-
-
-def _approve_agent(page: Page) -> None:
-    page.goto("/agents")
-    waiting = page.locator("[id^=pending-agent-]").filter(has_text=MADE)
-    if waiting.count():
-        waiting.get_by_role("button", name="Approve").click()
-        expect(waiting).to_have_count(0)
-
-
-def _remove_agent(page: Page) -> None:
-    """The agent and what it owns, checks and jobs, one left waiting too."""
-    _approve_agent(page)
-    page.goto(f"/agents?search={MADE}")
-    if not _agent_card(page).count():
-        return
-    panel = _edit_agent(page)
-    panel.get_by_role("button", name="Delete", exact=True).click()
-    expect(panel.get_by_text("This deletes the agent")).to_be_visible()
-    panel.get_by_label("to confirm").fill(MADE)
-    with _reloads(page):
-        panel.get_by_role("button", name=CONFIRMS).click()
-    page.goto(f"/agents?search={MADE}")
-    expect(_agent_card(page)).to_have_count(0)
-
-
-def _key_card(page: Page) -> Locator:
-    page.goto("/settings/registration-keys")
-    return page.locator("[id^=key-]").filter(
-        has=page.get_by_role("heading", name=MADE, exact=True)
-    )
-
-
-def _revoke_key(page: Page) -> None:
-    card = _key_card(page)
-    if card.count():
-        with _reloads(page):
-            _confirm(card.get_by_role("button", name="Revoke", exact=True))
-        expect(_key_card(page)).to_have_count(0)
-
-
-def _new_key(page: Page) -> str:
-    page.goto("/settings/registration-keys")
-    page.get_by_role("button", name="New Registration Key").click()
-    panel = page.get_by_role("dialog")
-    panel.get_by_placeholder("e.g., Production Agents").fill(MADE)
-    panel.get_by_role("button", name="Create Key").click()
-    shown = panel.locator("#registration-key-value")
-    expect(shown).to_be_visible()
-    return shown.inner_text().strip()
-
-
-def _register_agent(page: Page, key: str) -> OwnAgent:
-    asked = page.request.post(
-        f"{AGENT_API}/register",
-        data={"hostname": MADE, "version": "0"},
-        headers={"Authorization": f"Bearer {key}"},
-    )
-    assert asked.ok, f"the registration was answered {asked.status}"
-    given = asked.json()["data"]
-    _approve_agent(page)
-    recovered = page.request.post(
-        f"{AGENT_API}/{given['agent_id']}/recover-key",
-        headers={
-            "Authorization": f"Bearer {key}",
-            "X-Agent-Recovery-Secret": given["recovery_secret"],
-        },
-    )
-    assert recovered.ok, f"the key was answered {recovered.status}"
-    return OwnAgent(given["agent_id"], recovered.json()["data"]["api_key"], page)
-
-
-@pytest.fixture(scope="module")
-def own_agent(browser: Browser, auth_state: Callable[[str], str]) -> Iterator[OwnAgent]:
-    """An approved agent that no process runs, for every journey that needs one. It is
-    to be heard from every 10 minutes, so no alert says that it went silent meanwhile."""
-    with _signed_in(browser, auth_state("admin")) as page:
-        _remove_agent(page)
-        _revoke_key(page)
-        try:
-            agent = _register_agent(page, _new_key(page))
-            panel = _edit_agent(page)
-            panel.get_by_label("Agent Name").fill(MADE)
-            panel.locator("#heartbeat_interval").fill("600")
-            with _reloads(page):
-                panel.get_by_role("button", name="Save Changes").click()
-            agent.heartbeat()
-            yield agent
-        finally:
-            _remove_agent(page)
-            _revoke_key(page)
-
-
-def _new_check(page: Page, agent: OwnAgent, name: str, **fields: str) -> Locator:
-    """The form of a new http check of the suite's agent, filled in."""
-    page.goto("/dashboard")
-    page.get_by_role("button", name="New Check").click()
-    panel = page.get_by_role("dialog")
-    panel.get_by_label("Check Type").select_option("http")
-    panel.get_by_label("Agent", exact=True).select_option(agent.id)
-    panel.get_by_label("Display Name").fill(name)
-    panel.get_by_label("Interval (seconds)", exact=True).fill("3600")
-    panel.get_by_label("Target", exact=True).fill(f"https://{NOWHERE}/")
-    for label, value in fields.items():
-        panel.get_by_label(label, exact=True).fill(value)
-    return panel
-
-
-def _own_checks(page: Page, agent: OwnAgent) -> Locator:
-    page.goto(f"/dashboard?agent_id={agent.id}")
-    return page.locator("[data-check-id]").filter(has=page.get_by_role("heading"))
-
-
-def _open_check(page: Page, agent: OwnAgent, name: str) -> Locator:
-    _own_checks(page, agent).get_by_role("heading", name=name, exact=True).click()
-    panel = page.locator("#check-detail-panel")
-    expect(panel.get_by_role("heading", name=name, exact=True)).to_be_visible()
-    return panel
-
-
-@pytest.fixture
-def own_check(
-    page_as: Callable[[str], Page], own_agent: OwnAgent
-) -> Iterator[tuple[Page, str]]:
-    """The editor's browser, and the name of a check they made; it goes with its agent."""
-    page = page_as("editor")
-    name = f"{MADE}-check"
-    panel = _new_check(page, own_agent, name)
-    panel.get_by_placeholder("Type a tag").fill(MADE)
-    panel.get_by_role("button", name="Add", exact=True).click()
-    with _reloads(page):
-        panel.get_by_role("button", name="Create Check").click()
-    try:
-        yield page, name
-    finally:
-        detail = _open_check(page, own_agent, name)
-        with _reloads(page):
-            _confirm(detail.get_by_role("button", name="Delete"))
-        row = _own_checks(page, own_agent).get_by_role("heading", name=name, exact=True)
-        until = time.monotonic() + 60
-        while row.count() and time.monotonic() < until:
-            page.reload(wait_until="networkidle")
-        expect(row).to_have_count(0)
-
-
 # --- An agent, its jobs and its key -----------------------------------------------------------------
 def test_an_agents_actions_load_its_page_again(
     own_agent: OwnAgent, page_as: Callable[[str], Page]
@@ -657,10 +429,34 @@ def test_an_agents_actions_load_its_page_again(
         ("Disable", "Disabled"),
         ("Enable", "Active"),
     ):
-        panel = _edit_agent(page)
-        with _reloads(page):
-            _confirm(panel.get_by_role("button", name=action, exact=True))
-        expect(_agent_card(page).get_by_text(state, exact=True).first).to_be_visible()
+        panel = edit_agent(page)
+        with reloads(page):
+            confirm(panel.get_by_role("button", name=action, exact=True))
+        expect(agent_card(page).get_by_text(state, exact=True).first).to_be_visible()
+
+
+def test_a_button_shows_that_it_works_and_takes_no_second_click(
+    own_agent: OwnAgent, page_as: Callable[[str], Page]
+) -> None:
+    """While the answer is on its way, held here for as long as it is looked at: a
+    form's Save, and a button that asks twice."""
+    page = page_as("editor")
+    for wanted in ("Save Changes", "Pause", "Resume"):
+        panel = edit_agent(page)
+        button = panel.get_by_role("button", name=wanted, exact=True)
+        held: list[Route] = []
+        page.route(re.compile(own_agent.id), held.append)
+        if wanted == "Save Changes":
+            button.click()
+        else:
+            confirm(button)
+        expect(button.locator(".btn-busy-only")).to_be_visible()
+        expect(button.locator(".btn-idle-only")).to_be_hidden()
+        button.click(force=True)
+        assert len(held) == 1
+        with reloads(page):
+            held[0].continue_()
+        page.unroute_all()
 
 
 def test_an_agents_tags_are_pills_that_come_and_go(
@@ -668,7 +464,7 @@ def test_an_agents_tags_are_pills_that_come_and_go(
 ) -> None:
     page = page_as("editor")
     tag = f"{MADE}-tag"
-    panel = _edit_agent(page)
+    panel = edit_agent(page)
     typed = panel.get_by_placeholder("Type and press Enter...")
     for each in (tag, f"{MADE}-other"):
         typed.fill(each)
@@ -677,16 +473,16 @@ def test_an_agents_tags_are_pills_that_come_and_go(
     expect(pills).to_have_text([tag, f"{MADE}-other"])
     pills.nth(1).get_by_role("button").click()
     expect(pills).to_have_text([tag])
-    with _reloads(page):
+    with reloads(page):
         panel.get_by_role("button", name="Save Changes").click()
 
-    panel = _edit_agent(page)
+    panel = edit_agent(page)
     pills = panel.locator("#agent-tags-container > *")
     expect(pills).to_have_text([tag])
     pills.get_by_role("button").click()
-    with _reloads(page):
+    with reloads(page):
         panel.get_by_role("button", name="Save Changes").click()
-    expect(_agent_card(page).get_by_text(tag)).to_have_count(0)
+    expect(agent_card(page).get_by_text(tag)).to_have_count(0)
 
 
 def _new_scan(page: Page, agent: OwnAgent) -> Locator:
@@ -699,7 +495,7 @@ def _new_scan(page: Page, agent: OwnAgent) -> Locator:
     panel.get_by_label("Job Type").select_option("network_scan")
     panel.get_by_label("Subnet").fill("192.0.2.0/28")
     panel.get_by_label("Agent", exact=False).first.select_option(agent.id)
-    with _reloads(page):
+    with reloads(page):
         panel.get_by_role("button", name="Create Job").click()
     expect(rows).to_have_count(before + 1)
     return rows.first
@@ -708,8 +504,8 @@ def _new_scan(page: Page, agent: OwnAgent) -> Locator:
 def _delete_job(page: Page, row: Locator) -> None:
     left = page.locator("[id^=job-row-]").count() - 1
     row.click()
-    with _reloads(page):
-        _confirm(page.get_by_role("dialog").get_by_role("button", name="Delete Job"))
+    with reloads(page):
+        confirm(page.get_by_role("dialog").get_by_role("button", name="Delete Job"))
     expect(page.locator("[id^=job-row-]")).to_have_count(left)
 
 
@@ -719,8 +515,8 @@ def test_a_job_is_cancelled_and_deleted_and_the_page_loads_again(
     page = page_as("editor")
     row = _new_scan(page, own_agent)
     row.click()
-    with _reloads(page):
-        _confirm(page.get_by_role("dialog").get_by_role("button", name="Cancel Job"))
+    with reloads(page):
+        confirm(page.get_by_role("dialog").get_by_role("button", name="Cancel Job"))
     expect(row).to_contain_text(re.compile("cancelled", re.IGNORECASE))
     _delete_job(page, row)
 
@@ -762,13 +558,13 @@ def test_a_check_is_made_from_what_a_scan_found(
     # It says so on the button too, which takes no second click.
     expect(panel.get_by_title("Check created")).to_be_visible()
 
-    checks = _own_checks(page, own_agent)
+    checks = own_checks(page, own_agent)
     expect(checks).to_have_count(1)
     expect(checks).to_contain_text(MADE)
     name = checks.get_by_role("heading").inner_text().strip()
-    detail = _open_check(page, own_agent, name)
-    with _reloads(page):
-        _confirm(detail.get_by_role("button", name="Delete"))
+    detail = open_check(page, own_agent, name)
+    with reloads(page):
+        confirm(detail.get_by_role("button", name="Delete"))
     page.goto(f"/jobs?agent_id={own_agent.id}")
     _delete_job(page, row)
 
@@ -778,8 +574,8 @@ def test_a_revoked_registration_key_leaves_the_list(
 ) -> None:
     """The key the suite's agent registered with, which nothing uses any more."""
     page = page_as("admin")
-    expect(_key_card(page)).to_have_count(1)
-    _revoke_key(page)
+    expect(key_card(page)).to_have_count(1)
+    revoke_key(page)
 
 
 # --- A check, its form and its panel ----------------------------------------------------------------
@@ -787,7 +583,7 @@ def test_a_checks_switch_draws_its_panel_again(
     own_check: tuple[Page, str], own_agent: OwnAgent
 ) -> None:
     page, name = own_check
-    panel = _open_check(page, own_agent, name)
+    panel = open_check(page, own_agent, name)
     for said, then in (("Disable", "Enable"), ("Enable", "Disable")):
         panel.get_by_role("switch", name=f"{said} check").click()
         expect(panel.get_by_role("switch", name=f"{then} check")).to_be_visible()
@@ -805,17 +601,17 @@ def test_a_check_form_saves_all_it_holds_and_shows_it_again(
         "Down Over (ms)": "4000",
         "Resend Notification After": "7",
     }
-    edit = _open_check(page, own_agent, name).get_by_role("button", name="Edit")
+    edit = open_check(page, own_agent, name).get_by_role("button", name="Edit")
     edit.click()
     form = page.get_by_role("dialog")
     form.locator("[data-toggle-advanced-settings]").click()
     for label, value in settings.items():
         form.get_by_label(label, exact=True).fill(value)
     form.get_by_label("Keep Failed Answers").check()
-    with _reloads(page):
+    with reloads(page):
         form.get_by_role("button", name="Update Check").click()
 
-    _open_check(page, own_agent, name).get_by_role("button", name="Edit").click()
+    open_check(page, own_agent, name).get_by_role("button", name="Edit").click()
     form.locator("[data-toggle-advanced-settings]").click()
     for label, value in settings.items():
         expect(form.get_by_label(label, exact=True)).to_have_value(value)
@@ -843,7 +639,7 @@ def test_a_check_forms_own_buttons_send_nothing(
     own_agent: OwnAgent, page_as: Callable[[str], Page]
 ) -> None:
     page = page_as("editor")
-    form = _new_check(page, own_agent, "typed")
+    form = new_check(page, own_agent, "typed")
     sent = _writes(page)
     form.get_by_title("Auto-generate display name").click()
     expect(form.get_by_label("Display Name")).to_have_value("http_192_0_2_10")
@@ -867,7 +663,7 @@ def test_enter_in_a_form_is_never_its_cancel_nor_its_helper(
     """Enter presses a form's first submit button. Each form here is left with a field
     the browser asks for, so nothing is saved."""
     page = page_as("editor")
-    form = _new_check(page, own_agent, "typed", Target="")
+    form = new_check(page, own_agent, "typed", Target="")
     name = form.get_by_label("Display Name")
     name.press("Enter")
     expect(form.get_by_label("Target", exact=True)).to_be_focused()
@@ -922,7 +718,7 @@ def test_a_bulk_change_is_applied_and_its_cancel_sends_nothing(
     page, name = own_check
     sent = _writes(page)
     for button in ("Cancel", "Apply Changes"):
-        rows = _own_checks(page, own_agent)
+        rows = own_checks(page, own_agent)
         page.get_by_role("button", name="Toggle selection mode").click()
         rows.get_by_role("checkbox").check()
         page.get_by_role("button", name="Modify selected checks").click()
@@ -933,9 +729,9 @@ def test_a_bulk_change_is_applied_and_its_cancel_sends_nothing(
             expect(change).to_be_hidden()
             assert sent == []
         else:
-            with _reloads(page):
+            with reloads(page):
                 change.get_by_role("button", name=button).click()
-    expect(_open_check(page, own_agent, name).get_by_text("7200s")).to_be_visible()
+    expect(open_check(page, own_agent, name).get_by_text("7200s")).to_be_visible()
 
 
 def test_the_dashboards_filters_narrow_the_list_and_name_themselves(
@@ -1028,7 +824,7 @@ def test_a_status_pages_own_filter_holds_for_its_dynamic_groups(
     form = page.get_by_role("dialog")
     form.get_by_label("Checks of the agent").select_option(own_agent.id)
     form.get_by_label("Checks with any of the tags").fill(MADE)
-    with _reloads(page):
+    with reloads(page):
         form.get_by_role("button", name="Update Status Page").click()
 
     _manage(page)
@@ -1055,7 +851,7 @@ def test_a_check_is_put_on_a_page_and_taken_off(
     expect(items).to_contain_text([name])
     expect(offered.get_by_title("Already on dashboard")).to_be_visible()
     items.hover()
-    _confirm(items.get_by_role("button", name="Delete"))
+    confirm(items.get_by_role("button", name="Delete"))
     expect(page.get_by_text("No checks added yet")).to_be_visible()
     expect(offered.get_by_title("Add to dashboard")).to_be_visible()
 
@@ -1068,7 +864,7 @@ def test_a_delete_from_an_older_page_changes_nothing_and_draws_the_page_again(
     address = _manage(private_page)
     _add_group(private_page, "Container Group")
     reported: list[str] = []
-    with _signed_in(browser, auth_state("editor")) as older:
+    with signed_in(browser, auth_state("editor")) as older:
         older.goto(address)
         items = older.locator("#dashboard-items > .dashboard-item")
         expect(items).to_have_count(1)
@@ -1081,10 +877,177 @@ def test_a_delete_from_an_older_page_changes_nothing_and_draws_the_page_again(
 
         items.hover()
         with older.expect_response(lambda got: got.request.method == "DELETE") as sent:
-            _confirm(items.get_by_role("button", name="Delete"))
+            confirm(items.get_by_role("button", name="Delete"))
         assert sent.value.status == 409
         expect(items).to_have_count(2)
     assert all("409" in each for each in reported), reported
+
+
+@contextmanager
+def _editing(
+    browser: Browser, state: str, address: str, *kinds: str
+) -> Iterator[tuple[Page, list[str]]]:
+    """The editor on a page with a group of each of `kinds`, and the edits they send.
+    No watch judges it: an edit made on a list since drawn again is refused, and that
+    is what these journeys mean to meet."""
+    with signed_in(browser, state) as page:
+        page.goto(address)
+        for kind in kinds:
+            _add_group(page, kind)
+        _rest(page)
+        sent: list[str] = []
+        page.on(
+            "request",
+            lambda asked: (
+                sent.append(f"{asked.method} {asked.url}")
+                if asked.method in ("POST", "PATCH", "DELETE")
+                else None
+            ),
+        )
+        yield page, sent
+
+
+def _groups(page: Page) -> Locator:
+    return page.locator("#dashboard-items > .dashboard-item")
+
+
+def test_filters_typed_in_two_groups_at_once_are_saved_or_told_of(
+    private_page: Page, browser: Browser, auth_state: Callable[[str], str]
+) -> None:
+    address = _manage(private_page)
+    with _editing(
+        browser, auth_state("editor"), address, "Dynamic Group", "Dynamic Group"
+    ) as (page, _):
+        first, second = (
+            _groups(page).nth(at).get_by_placeholder("Tags", exact=True)
+            for at in (0, 1)
+        )
+        first.fill("typed-first")
+        second.fill("typed-second")
+        told = page.get_by_text(re.compile("Try again|Enter it again|try again"))
+        page.wait_for_timeout(1_000)
+        _rest(page)
+        was_told = told.count() > 0
+        page.goto(address)
+        expect(first).to_have_value("typed-first")
+        assert second.input_value() == "typed-second" or was_told
+
+
+def test_what_is_typed_is_saved_before_a_check_is_added(
+    own_agent: OwnAgent,
+    own_check: tuple[Page, str],
+    private_page: Page,
+    browser: Browser,
+    auth_state: Callable[[str], str],
+) -> None:
+    address = _manage(private_page)
+    with _editing(browser, auth_state("editor"), address, "Dynamic Group") as (page, _):
+        page.locator("#filter-agent").select_option(own_agent.id)
+        offered = page.locator("#available-checks-list .available-check")
+        expect(offered).to_have_count(1)
+        typed = _groups(page).first.get_by_placeholder("Tags", exact=True)
+        typed.fill("typed-before")
+        offered.get_by_title("Add to dashboard").click()
+        page.wait_for_timeout(1_000)
+        _rest(page)
+        page.goto(address)
+        expect(typed).to_have_value("typed-before")
+
+
+def test_a_name_lost_to_a_list_drawn_again_is_told_of(
+    private_page: Page, browser: Browser, auth_state: Callable[[str], str]
+) -> None:
+    address = _manage(private_page)
+    with _editing(browser, auth_state("editor"), address, "Container Group") as (
+        page,
+        _,
+    ):
+        # An edit of another tab draws the list again while a name is being typed.
+        group = _groups(page).first
+        group.hover()
+        group.locator(".rename-group-btn").click()
+        renamed = group.locator("input.w-48")
+        renamed.fill("Half a na")
+        page.evaluate(
+            """() => {
+                const list = document.getElementById('dashboard-items');
+                htmx.ajax('GET', list.dataset.itemsUrl, {
+                    source: list, target: '#dashboard-items', swap: 'innerHTML',
+                });
+            }"""
+        )
+        expect(
+            page.get_by_text("before your group name change was saved")
+        ).to_be_visible()
+
+
+def _drag(page: Page, handle: Locator, to: Locator, below: int = 0) -> None:
+    """Take `handle` to the middle of `to`, or to `below` pixels under it."""
+    box = to.bounding_box()
+    assert box
+    handle.hover()
+    page.mouse.down()
+    x, y = box["x"] + box["width"] / 4, box["y"] + box["height"] / 2 + below
+    page.mouse.move(x, y - 4, steps=8)
+    page.mouse.move(x, y, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+
+
+def test_an_item_dropped_in_its_place_sends_nothing_and_one_moved_is_saved(
+    private_page: Page, browser: Browser, auth_state: Callable[[str], str]
+) -> None:
+    address = _manage(private_page)
+    with _editing(
+        browser, auth_state("editor"), address, "Container Group", "Dynamic Group"
+    ) as (page, sent):
+        names = page.locator("#dashboard-items .group-name")
+        expect(names).to_have_text(["New Container Group", "New Dynamic Group"])
+        first = _groups(page).first
+        _drag(page, first.locator(".drag-handle").first, first)
+        assert sent == []
+
+        with page.expect_response(re.compile("/reorder")) as saved:
+            _drag(
+                page,
+                first.locator(".drag-handle").first,
+                _groups(page).last,
+                below=20,
+            )
+        assert saved.value.ok
+        _rest(page)
+        page.reload()
+        expect(names).to_have_text(["New Dynamic Group", "New Container Group"])
+
+
+# --- A recording's viewer ---------------------------------------------------------------------------
+def test_the_command_that_opens_a_recording_is_copied(
+    own_agent: OwnAgent, own_check: tuple[Page, str]
+) -> None:
+    """A recording of a run not reported, so no alert hears of one."""
+    page, name = own_check
+    row = own_checks(page, own_agent).filter(
+        has=page.get_by_role("heading", name=name, exact=True)
+    )
+    kept = own_agent.post(
+        "/artifacts",
+        {
+            "agent_id": own_agent.id,
+            "check_id": row.get_attribute("data-check-id"),
+            "check_result_id": str(uuid4()),
+            "check_result_timestamp": datetime.now(UTC).isoformat(),
+            "artifact_type": "trace",
+            "content_type": "application/zip",
+            "filename": "a run.zip",
+            "data_base64": base64.b64encode(b"PK\x05\x06" + bytes(18)).decode(),
+        },
+    )
+    page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+    page.goto(f"/artifacts/{kept['id']}/viewer")
+    page.get_by_role("button", name="Copy CLI Command").click()
+    expect(page.locator("#copied-message")).to_be_visible()
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert copied == "playwright show-trace 'a run.zip'"
 
 
 # --- Settings, changed and put back -----------------------------------------------------------------
@@ -1174,8 +1137,8 @@ def _remove_outage(page: Page) -> None:
     """The heartbeat first, so nothing of it is left to tell when its window goes."""
     if _heartbeats(page).count():
         _heartbeats(page).click()
-        with _reloads(page):
-            _confirm(
+        with reloads(page):
+            confirm(
                 page.locator("#check-detail-panel").get_by_role("button", name="Delete")
             )
         until = time.monotonic() + 60
@@ -1183,7 +1146,7 @@ def _remove_outage(page: Page) -> None:
             assert time.monotonic() < until, "the heartbeat is still there"
     row = _window_row(page)
     if row.count():
-        _confirm(row.get_by_role("button", name="Delete"))
+        confirm(row.get_by_role("button", name="Delete"))
         expect(row).to_have_count(0)
 
 
@@ -1211,7 +1174,7 @@ def own_outage(page_as: Callable[[str], Page]) -> Iterator[Page]:
         ends = datetime.now(UTC) + timedelta(hours=1)
         panel.get_by_label("Ends", exact=True).fill(ends.strftime("%Y-%m-%dT%H:%M"))
         panel.get_by_role("checkbox", name=JOB).check()
-        with _reloads(page):
+        with reloads(page):
             panel.get_by_role("button", name="Create Window").click()
         expect(_window_row(page).get_by_role("button", name="End now")).to_be_visible()
 
@@ -1222,11 +1185,21 @@ def own_outage(page_as: Callable[[str], Page]) -> Iterator[Page]:
         _remove_outage(page)
 
 
+def _outage_row(page: Page) -> Locator:
+    """The suite's own outage on the page of outages, whose list is kept a while: one of
+    a heartbeat an earlier journey deleted may be on it still, by the same name."""
+    page.goto(f"/dashboard?search={JOB}")
+    named = page.get_by_role("heading", name=JOB, exact=True)
+    check = page.locator("[data-check-id]").filter(has=named)
+    own = check.first.get_attribute("data-check-id")
+    page.goto("/outages")
+    return page.get_by_role("row").filter(has=page.locator(f"[hx-get*='{own}']"))
+
+
 def test_an_outage_is_listed_and_somebody_says_they_are_on_it(own_outage: Page) -> None:
     page = own_outage
-    page.goto("/outages")
-    row = page.get_by_role("row").filter(has_text=JOB)
-    _shown_after_reloads(page, row)
+    row = _outage_row(page)
+    shown_after_reloads(page, row)
     expect(row).to_contain_text("Down now")
     row.get_by_role("button", name=f"I'm on it: {JOB}").click()
     expect(row).to_contain_text(re.compile(r"since .*\d"), timeout=SLOW_LIST_MS)
@@ -1243,9 +1216,8 @@ def test_an_outage_is_listed_and_somebody_says_they_are_on_it(own_outage: Page) 
 
 def test_a_check_opened_from_an_outage_slides_over_and_closes(own_outage: Page) -> None:
     page = own_outage
-    page.goto("/outages")
-    row = page.get_by_role("row").filter(has_text=JOB)
-    _shown_after_reloads(page, row)
+    row = _outage_row(page)
+    shown_after_reloads(page, row)
     row.get_by_role("button", name=JOB, exact=True).click()
     panel = page.get_by_role("dialog")
     expect(panel.get_by_role("heading", name=JOB, exact=True)).to_be_visible()
@@ -1269,7 +1241,7 @@ def _revoke_tokens(page: Page) -> None:
     tokens = _my_tokens(page)
     mine = tokens.get_by_role("listitem").filter(has=page.get_by_text(MADE, exact=True))
     while left := mine.count():
-        _confirm(mine.first.get_by_role("button", name="Revoke"))
+        confirm(mine.first.get_by_role("button", name="Revoke"))
         expect(mine).to_have_count(left - 1)
 
 
@@ -1322,3 +1294,67 @@ def test_what_a_token_asked_is_read_under_api_activity(
     panel = page.get_by_role("dialog")
     expect(panel.get_by_role("heading", name="whoami")).to_be_visible()
     expect(panel.get_by_text(MADE, exact=True)).to_be_visible()
+
+
+# --- An account that is locked out, last: it spends most of the sign-ins a server takes -------------
+LOCKED = "browser_smoke_locked"
+WRONG_PASSWORDS = 5
+
+
+def _account(page: Page) -> Locator:
+    page.goto("/settings/users")
+    return page.get_by_role("row").filter(has=page.get_by_text(LOCKED, exact=True))
+
+
+def _remove_account(page: Page) -> None:
+    row = _account(page)
+    if row.count():
+        confirm(row.get_by_role("button", name="Delete User"))
+        expect(row).to_have_count(0)
+
+
+@pytest.fixture
+def locked_out(
+    page_as: Callable[[str], Page], browser: Browser
+) -> Iterator[tuple[Page, Locator]]:
+    """The admin's browser, and the row of a user who gave wrong passwords until the
+    server stopped listening."""
+    admin = page_as("admin")
+    _remove_account(admin)
+    try:
+        admin.get_by_role("button", name="Create User").click()
+        panel = admin.get_by_role("dialog")
+        panel.get_by_label("Username").fill(LOCKED)
+        panel.get_by_label("Password", exact=False).first.fill(
+            f"{secrets.token_urlsafe(18)}aA1!"
+        )
+        panel.get_by_label("Role").select_option("viewer")
+        with reloads(admin):
+            panel.get_by_role("button", name="Create User").click()
+        expect(_account(admin)).to_have_count(1)
+
+        context = browser.new_context(base_url=os.environ["SMOKE_URL"].rstrip("/"))
+        try:
+            guess = context.new_page()
+            for _ in range(WRONG_PASSWORDS):
+                guess.goto("/login")
+                guess.get_by_label("Username").fill(LOCKED)
+                guess.get_by_label("Password").fill("wrong")
+                guess.get_by_role("button", name="Sign In").click()
+                guess.wait_for_load_state("networkidle")
+        finally:
+            context.close()
+        row = _account(admin)
+        expect(row).to_contain_text("Locked")
+        yield admin, row
+    finally:
+        _remove_account(admin)
+
+
+def test_an_admin_unlocks_an_account(locked_out: tuple[Page, Locator]) -> None:
+    page, row = locked_out
+    with reloads(page):
+        row.get_by_title("Unlock Account").click()
+    expect(row).to_contain_text("Active")
+    expect(row).not_to_contain_text("Locked")
+    expect(row.get_by_title("Unlock Account")).to_have_count(0)
