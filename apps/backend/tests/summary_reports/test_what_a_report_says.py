@@ -180,7 +180,7 @@ async def test_a_job_that_never_called_and_one_waited_for(db: AsyncSession) -> N
     await stored_result(db, late, DAY)
     await set_calls(db, late, due=timedelta(minutes=5), called=-DAY)
     said = await _made(db)
-    assert _needs(said)["Never reported"]["backup"].startswith("No call since")
+    assert _needs(said)["Never reported"]["backup"].startswith("No run of its job")
     assert "sync" not in _needs(said)["Never reported"]
     assert {each.name: each.state for each in said.checks}["sync"] == "waiting"
     # As the dashboard has it: due, and still within its grace.

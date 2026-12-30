@@ -182,15 +182,15 @@ class SummaryReportContentCoreService:
             if heartbeat is not None:
                 called = heartbeat.last_call_at or last
                 state = ReportedState.WAITING if called else ReportedState.NEVER
-                noun = "call"
+                noun, never = "call", "No run of its job has ended"
             else:
                 called = last
                 old = last is not None or check.created_at < kept_from
                 state = ReportedState.SILENT if old else ReportedState.NEVER
-                noun = "result"
+                noun, never = "result", "No result"
             if state == ReportedState.NEVER:
                 made = words.moment(check.created_at, time_zone)
-                says = f"No {noun} since it was made, {made}"
+                says = f"{never} since it was made, {made}"
             elif called is not None:
                 says = f"Its last {noun} was {words.moment(called, time_zone)}"
             else:
@@ -244,7 +244,7 @@ class SummaryReportContentCoreService:
                     parts.append(shortened(one_line(error)))
             heartbeat = heartbeats.get(each.check.id)
             if heartbeat is not None and heartbeat.last_call_at is None:
-                parts.append("Its job has never called")
+                parts.append("No run of its job has ended yet")
             said.append(
                 NamedForALook(
                     check_id=each.check.id,

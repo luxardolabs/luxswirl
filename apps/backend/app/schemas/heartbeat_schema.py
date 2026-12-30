@@ -229,7 +229,9 @@ class HeartbeatResponse(BaseModel):
         "more. It is a credential: null for a viewer",
     )
     last_call_at: datetime | None = Field(
-        None, description="When the job last said that it ended"
+        None,
+        description="When the job last said that a run ended, well or not: a start and a "
+        "note are kept with its calls alone",
     )
     last_output: str | None = Field(
         None,

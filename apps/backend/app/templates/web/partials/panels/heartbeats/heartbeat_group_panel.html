@@ -65,7 +65,7 @@
                     </div>
                     <p class="text-xs text-dark-text-muted">
                         {% if row.beat.display_name != row.beat.called_as %}Shown as {{ row.beat.display_name }}. {% endif %}
-                        Last call {{ row.beat.last_call_at | format_datetime(include_date=true) if row.beat.last_call_at else 'never' }}. Made {{ row.beat.made_at | format_datetime(include_date=true) }}{% if row.beat.made_from %} from {{ row.beat.made_from }}{% endif %}
+                        Last run ended {{ row.beat.last_call_at | format_datetime(include_date=true) if row.beat.last_call_at else 'never' }}. Made {{ row.beat.made_at | format_datetime(include_date=true) }}{% if row.beat.made_from %} from {{ row.beat.made_from }}{% endif %}
                     </p>
                 </li>
                 {% endfor %}

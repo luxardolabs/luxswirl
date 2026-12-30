@@ -149,7 +149,9 @@ class HeartbeatGroupMemberResponse(BaseModel):
         False,
         description="Whether, up so far, its call is due and still within its grace",
     )
-    last_call_at: datetime | None
+    last_call_at: datetime | None = Field(
+        ..., description="When the job last said that a run ended, well or not"
+    )
     made_at: datetime = Field(..., description="When its first call made it")
     made_from: str | None = Field(
         None, description="The address that call came from. Null for a viewer"

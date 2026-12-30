@@ -1,4 +1,5 @@
 {% from 'macros/badges.html' import badge as _badge %}
+{% from 'macros/form_fields.html' import checkbox as _checkbox %}
 {% macro status_badge(status) %}
 {% if status == 'success' %}
 <span class="px-2 py-1 text-xs font-medium rounded-md bg-green-600/20 text-green-400 border border-green-600/30">
@@ -53,11 +54,7 @@
     <!-- Row 1: Checkbox (hidden by default) + Check name + 15-minute bars -->
     <div class="flex items-center justify-between mb-2 gap-3">
         <!-- Checkbox (hidden by default, shown in selection mode) -->
-        <input
-            type="checkbox"
-            class="check-select hidden rounded border-dark-border focus:ring-brand-500 focus:ring-offset-0 bg-dark-bg-secondary text-brand-600 flex-shrink-0"
-            data-check-id="{{ row.check_id }}"
-        >
+        {{ _checkbox(class='check-select hidden rounded border-dark-border focus:ring-brand-500 focus:ring-offset-0 bg-dark-bg-secondary text-brand-600 flex-shrink-0', attrs={'data-check-id': row.check_id}) }}
         <!-- Check name -->
         <h3 class="font-medium text-dark-text-primary truncate flex-1" title="{{ row.check_name }}">
             {{ row.check_name }}

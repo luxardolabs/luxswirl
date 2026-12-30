@@ -687,14 +687,18 @@ def test_enter_in_a_form_is_never_its_cancel_nor_its_helper(
     expect(name).to_have_value("typed")
 
 
+@pytest.mark.parametrize(
+    ("url", "button"),
+    [("/dashboard", "New Heartbeat"), ("/heartbeat-groups", "New Group")],
+)
 def test_a_schedule_shows_its_next_times_as_it_is_typed(
-    page_as: Callable[[str], Page],
+    page_as: Callable[[str], Page], url: str, button: str
 ) -> None:
-    """The heartbeat form asks for the fields of the choice made alone. Nothing is
-    saved."""
+    """The form of a heartbeat, and that of a group, asks for the fields of the choice
+    made alone. Nothing is saved."""
     page = page_as("editor")
-    page.goto("/dashboard")
-    page.get_by_role("button", name="New Heartbeat").click()
+    page.goto(url)
+    page.get_by_role("button", name=button).click()
     form = page.get_by_role("dialog")
     every = form.get_by_label("Runs every", exact=True)
     cron = form.get_by_label("Cron line", exact=True)

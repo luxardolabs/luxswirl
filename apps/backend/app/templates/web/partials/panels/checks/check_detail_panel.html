@@ -150,7 +150,7 @@
         <div class="card p-5 space-y-4">
             <div class="flex items-center justify-between gap-4">
                 <div class="text-sm text-dark-text-secondary">
-                    <p>Last call: {{ heartbeat.last_call_at | format_datetime(include_date=true) if heartbeat.last_call_at else 'never' }}</p>
+                    <p>Last run ended: {{ heartbeat.last_call_at | format_datetime(include_date=true) if heartbeat.last_call_at else 'never' }}</p>
                     {% if heartbeat.activity.running_since %}
                     <p>Running since {{ heartbeat.activity.running_since | format_datetime(include_date=true) }}</p>
                     {% endif %}
