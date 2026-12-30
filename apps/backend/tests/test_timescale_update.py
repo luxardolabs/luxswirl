@@ -29,7 +29,7 @@ from app.services.core.timescale_update_core_service import (
     is_older,
 )
 from fixtures._db_url import WORKER_DATABASE_URL
-from sqlalchemy import NullPool, make_url, text
+from sqlalchemy import NullPool, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 

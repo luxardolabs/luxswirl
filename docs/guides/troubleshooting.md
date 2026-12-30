@@ -776,7 +776,7 @@ Nothing was changed, and LuxSwirl runs on the TimescaleDB it had. The reason is 
 
 #### 1. `relation "saved_privs" already exists`, or `cannot change return type of existing function`
 
-The update makes tables and functions of its own, and something in the database has one of their names. The message and the log list each, with the statement that removes it. Run those as the database's superuser:
+The update makes tables and functions of its own, and something in the database has one of their names. The message and the log name it, with the statement that removes it: every such table, and of functions the one the update stopped at, so run it again afterwards, in case there is another. A function of your own beside TimescaleDB's, with other arguments, is in nobody's way. Run the statements as the database's superuser:
 
 ```bash
 docker compose exec timescaledb psql -X -U luxswirl -d luxswirl
@@ -793,7 +793,7 @@ LuxSwirl and TimescaleDB make nothing under these names. If you did not either, 
 
 #### 2. `cannot drop view timescaledb_information.jobs because other objects depend on it`
 
-A view of your own reads one of TimescaleDB's. The line after the error names it. Drop it, run `./setup.sh`, and make it again.
+A view of your own reads one of TimescaleDB's. The line after the error names it. Keep its definition (`\sv public.<its name>`), drop it, run `./setup.sh`, and make it again. The updates from TimescaleDB 2.30 on drop none of those views, so such a view stops only a step from before that.
 
 ______________________________________________________________________
 
