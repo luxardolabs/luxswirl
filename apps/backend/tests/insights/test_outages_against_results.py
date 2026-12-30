@@ -716,7 +716,12 @@ def _start_known(
 
 def _held_unseen(ran: Sequence[Ran], oldest: datetime, start: datetime) -> bool:
     """Whether an agent of a replicate check was failing as the results kept begin, and
-    ran it next after `start`: nothing kept says that it held an outage open until then."""
+    ran it next after `start`: nothing kept says that it held an outage open until then.
+
+    `test_every_list_says_one_thing_of_an_outages_start` leaves that case out: such a
+    start is said to be known, by the success another agent had before it, and is not
+    the first. It takes an agent that is silent for just the first runs after the oldest
+    result kept, and another that begins to fail within them."""
     for agent in {each.agent.id for each in ran}:
         own = [each for each in ran if each.agent.id == agent]
         before = [each for each in own if each.at < oldest]

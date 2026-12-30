@@ -18,7 +18,7 @@ from app.core.datetime_utils import utc_now
 from app.core.display_settings import current_display_settings
 from app.core.maintenance_schedule import read_time_zone
 from app.core.outage_span import OutageSpan
-from app.core.recurrence import Schedule, find_schedule
+from app.core.recurrence import MIN_REPEATS, Schedule, find_schedule
 from app.models.enum_model import CheckType
 from app.schemas.recurring_outage_schema import (
     MAX_RECURRING,
@@ -26,7 +26,7 @@ from app.schemas.recurring_outage_schema import (
     RecurringOutages,
     RecurringOutagesQuery,
 )
-from app.services.core.outage_core_service import OutageCoreService
+from app.services.core.outage_core_service import WINDOW_SECONDS, OutageCoreService
 
 # The most runs of failures one answer is made from.
 MAX_RUNS = 20_000
@@ -63,7 +63,8 @@ def _recurring(
 ) -> RecurringOutage | None:
     """The schedule a check's outages keep, if they do."""
     # When one that was going on before the window began is not known, nor is one's near
-    # the oldest failure read, where more had failed than were read.
+    # the oldest failure read, where more had failed than were read, or near the oldest
+    # result kept, where nothing says what came before it.
     spans = [span for span in of_check if span.dated]
     check = of_check[0].check
     schedule = find_schedule(
@@ -124,7 +125,18 @@ class RecurringOutageCoreService:
         now = utc_now()
         since = now - timedelta(days=asked.days)
         zone = read_time_zone(asked.time_zone or current_display_settings().timezone)
-        known = await OutageCoreService.begun_since(db, since, now, limit=MAX_RUNS)
+        stop = OutageCoreService.stop_after(WINDOW_SECONDS)
+        known = await OutageCoreService.begun_since(
+            db, since, now, limit=MAX_RUNS, stop=stop
+        )
+        # The checks with enough outages for a schedule: of no other is a start counted.
+        enough = [
+            of_check
+            for of_check in known.by_check.values()
+            if of_check[0].check.enabled
+            and sum(span.dated for span in of_check) >= MIN_REPEATS
+        ]
+        await OutageCoreService.judge_starts(db, enough, stop)
         # Off the event loop: a fleet that flaps has thousands of outages to compare.
         found = await asyncio.to_thread(_all_recurring, known.by_check, now, zone)
         return RecurringOutages(

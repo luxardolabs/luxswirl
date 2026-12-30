@@ -392,11 +392,14 @@ class OutageCoreService:
         spans: Sequence[OutageSpan],
         oldest: datetime,
         passed: Mapping[int, bool],
+        *,
+        stop: float | None = None,
     ) -> list[OutageSpan]:
         """Say of each outage dated from the first of its failures that are kept whether
         that was the first there was, and give those that may have begun before `oldest`,
         since when results are kept. `passed` says of some, by `id()`, whether a success
-        before it is kept.
+        before it is kept. After `stop` nothing more is asked, and one that would have
+        been is not known to be the first.
 
         A start is known when what came before it is: a success of the check, or of the
         agent that a replicate check's outage began at; or nothing at all, since that
@@ -405,24 +408,25 @@ class OutageCoreService:
         and the period that is listed has no part in it."""
         # Whatever found the others looked back past such a silence.
         near = [span for span in spans if span.started_at - oldest <= LOOKS_BACK]
+        if not near:
+            return []
         asked = [span for span in near if id(span) not in passed]
-        told = await LongReadCRUD.in_its_time(
-            db,
-            lambda: OutageHistoryCRUD.passed_between(
+        up = dict(passed)
+        in_time = stop is None or OutageCoreService.seconds_left(stop) > 0
+        if asked and in_time:
+            told = await LongReadCRUD.in_its_time(
                 db,
-                [
-                    (span.check.id, span.begun_by, oldest, span.started_at)
-                    for span in asked
-                ],
-            ),
-        )
-        up = {
-            **passed,
-            **{
-                id(span): was_up
-                for span, (was_up, _) in zip(asked, told or [], strict=told is not None)
-            },
-        }
+                lambda: OutageHistoryCRUD.passed_between(
+                    db,
+                    [
+                        (span.check.id, span.begun_by, oldest, span.started_at)
+                        for span in asked
+                    ],
+                ),
+            )
+            if told is not None:
+                for span, (was_up, _) in zip(asked, told, strict=True):
+                    up[id(span)] = was_up
         unsure = [span for span in near if not up.get(id(span))]
         begun_by = {span.begun_by for span in unsure if span.begun_by is not None}
         made_at = {
@@ -436,6 +440,30 @@ class OutageCoreService:
             ):
                 span.dated = False
         return unsure
+
+    @staticmethod
+    async def judge_starts(
+        db: AsyncSession, of_checks: Sequence[Sequence[OutageSpan]], stop: float
+    ) -> None:
+        """Say of these outages, as `begun_since` read them, whether their starts are
+        known (`_judge_starts`), for an answer that lists none: all of a check's in each,
+        newest first. Asks about one outage of a check that has one place: a success came
+        before each that followed another."""
+        oldest = await TimescaleCRUD.get_oldest_results_chunk_start(db)
+        if oldest is None:
+            return
+        await OutageCoreService._judge_starts(
+            db,
+            [span for of_check in of_checks for span in of_check if span.dated],
+            oldest,
+            {
+                id(span): True
+                for of_check in of_checks
+                for span in of_check[:-1]
+                if span.check.assignment_mode != AssignmentMode.REPLICATE
+            },
+            stop=stop,
+        )
 
     @staticmethod
     async def find_starts(

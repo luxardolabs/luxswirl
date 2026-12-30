@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
 from app.core.datetime_utils import utc_now
+from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.check_model import Check
+from app.models.enum_model import AssignmentMode
 from app.services.core import recurring_outage_core_service
 from app.services.core.outage_core_service import OutageCoreService
 from fixtures.factories import (
@@ -18,7 +21,8 @@ from fixtures.factories import (
     setup_agent_with_check,
 )
 from fixtures.mcp_client import make_mcp_token, mcp_client
-from fixtures.outages import MINUTE, admin_api, outage, outages
+from fixtures.outages import MINUTE, admin_api, keep_results_for, outage, outages
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -264,3 +268,110 @@ async def test_a_start_that_is_not_known_is_no_nights(
     # The four of the one agent, and the other check's.
     monkeypatch.setattr(recurring_outage_core_service, "MAX_RUNS", 5)
     assert await _found(db) == []
+
+
+# ── An outage cut by retention ────────────────────────────────────────────────
+
+
+async def _four_midnights(
+    db: AsyncSession,
+    *,
+    first_lasts: timedelta = timedelta(0),
+    days_before: int = 0,
+    mode: AssignmentMode = AssignmentMode.MANUAL,
+    new: bool = False,
+) -> None:
+    """A check that failed for five minutes at each of the last four midnights UTC, the
+    first time since `first_lasts` before that, with the results kept from the day of
+    that midnight on, or from `days_before` it. It is old, or `new`: made just before it
+    first failed, with no result before that one."""
+    nights = _past("00:00", 7)[:4]
+    first = nights[-1]
+    made = first - MINUTE if new else first - 100 * DAY
+    agent = make_agent(created_at=first - 100 * DAY)
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id,
+        assignment_mode=mode,
+        agent_selector=None
+        if mode == AssignmentMode.MANUAL
+        else {"agent_ids": [agent.agent_name]},
+        created_at=made,
+    )
+    # One whose results go further back.
+    other = make_check(agent_id=agent.id)
+    db.add_all([check, other])
+    await db.flush()
+    began = outage(check, agent, first - first_lasts, minutes=5 + first_lasts // MINUTE)
+    db.add_all(
+        [
+            *(began[1:] if new else began),
+            *outages(check, agent, nights[:-1]),
+            *(
+                make_check_result(
+                    check_id=other.id, agent_id=agent.id, timestamp=first - n * DAY
+                )
+                for n in range(60)
+            ),
+        ]
+    )
+    await db.flush()
+    await keep_results_for(db, (utc_now() - first) // DAY + days_before)
+
+
+@pytest.mark.parametrize("days", [7, 31])
+@pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, AssignmentMode.REPLICATE])
+async def test_an_outage_cut_by_retention_is_no_night(
+    db: AsyncSession, mode: AssignmentMode, days: int
+) -> None:
+    """It had gone on for two hours by midnight, and its results from before then are
+    dropped: three nights are no schedule."""
+    await _four_midnights(db, first_lasts=timedelta(hours=2), mode=mode)
+    assert await _found(db, days=days) == []
+
+
+@pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, AssignmentMode.REPLICATE])
+async def test_four_nights_whose_results_are_kept_are_a_schedule(
+    db: AsyncSession, mode: AssignmentMode
+) -> None:
+    await _four_midnights(db, days_before=1, mode=mode)
+    (found,) = await _found(db)
+    assert (found["schedule"], found["outages"]) == ("every day at 00:00", 4)
+
+
+@pytest.mark.parametrize("new", [True, False], ids=["made_since", "old"])
+async def test_the_first_outage_of_a_check_made_since_is_a_night(
+    db: AsyncSession, new: bool
+) -> None:
+    """The first result kept is a failure. Of an old check, there may have been more."""
+    await _four_midnights(db, days_before=2 if new else 0, new=new)
+    assert [each["outages"] for each in await _found(db)] == ([4] if new else [])
+
+
+async def test_a_night_that_could_not_be_judged_in_time_is_not_counted(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _four_midnights(db, days_before=1)
+
+    async def cut(session: AsyncSession, *_: Any) -> Any:
+        await session.execute(text("SET LOCAL statement_timeout = 1"))
+        await session.execute(text("SELECT pg_sleep(1)"))
+
+    monkeypatch.setattr(OutageHistoryCRUD, "passed_between", cut)
+    assert await _found(db) == []
+
+
+@pytest.mark.parametrize("days_before", [1, 50], ids=["near", "far"])
+async def test_what_came_before_is_asked_only_near_the_oldest_result(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, days_before: int
+) -> None:
+    """Once, for the first outage of a check with enough for a schedule: a success came
+    before each of the others."""
+    await _four_midnights(db, days_before=days_before)
+    asked = AsyncMock(wraps=OutageHistoryCRUD.passed_between)
+    monkeypatch.setattr(OutageHistoryCRUD, "passed_between", asked)
+    assert len(await _found(db)) == 1
+    assert [len(call.args[1]) for call in asked.await_args_list] == (
+        [1] if days_before == 1 else []
+    )
