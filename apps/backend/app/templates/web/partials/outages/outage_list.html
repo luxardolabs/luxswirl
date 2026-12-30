@@ -7,6 +7,9 @@
     {% if outages | length < outage_count or not counted_all %}
     The newest {{ outages | length }} are listed.
     {% endif %}
+    {% if not counted_all %}
+    There may be more: the rest were too many, or could not be read in time.
+    {% endif %}
 </p>
 
 <div class="card overflow-hidden">
@@ -22,8 +25,8 @@
                 <p class="text-xs text-dark-text-muted mt-1 break-words max-w-xl">{{ outage.error }}</p>
                 {% endif %}
             </td>
-            <td class="text-sm whitespace-nowrap">{{ outage.started_at | format_datetime(include_date=true) }}</td>
-            <td class="text-sm whitespace-nowrap">{{ outage.duration_seconds | humanize_seconds }}{% if outage.is_ongoing %} so far{% endif %}</td>
+            <td class="text-sm whitespace-nowrap">{% if not outage.start_known %}Before {% endif %}{{ outage.started_at | format_datetime(include_date=true) }}</td>
+            <td class="text-sm whitespace-nowrap">{% if not outage.start_known %}More than {% endif %}{{ outage.duration_seconds | humanize_seconds }}{% if outage.is_ongoing %} so far{% endif %}</td>
             <td class="text-sm">{{ outage.told }}</td>
             <td class="text-sm whitespace-nowrap">
                 {% if outage.acknowledgement %}
@@ -46,6 +49,11 @@
         </tr>
         {% endfor %}
     {% endcall %}
+</div>
+{% elif not counted_all %}
+<div class="card p-12 text-center">
+    <h3 class="text-lg font-semibold mb-2">Not known</h3>
+    <p class="text-dark-text-muted">The results of this time could not be read in time. Try again in a minute.</p>
 </div>
 {% else %}
 <div class="card p-12 text-center">

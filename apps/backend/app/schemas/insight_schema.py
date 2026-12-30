@@ -48,11 +48,16 @@ class Outage(BaseModel):
     check_name: str
     check_type: CheckType
     started_at: datetime = Field(
-        description="Its first failure, looked for in the last 14 days, and further back "
-        "as far as results are kept unless very many failed, or its first notification "
-        "when that was sent earlier still"
+        description="Its first failure, looked for as far back as results are kept; of a "
+        "replicate check, in the last 14 days, and further back unless very many failed. "
+        "Or its first notification when that was sent earlier still"
     )
     began_earlier: bool = Field(description="It was failing before the window too")
+    start_known: bool = Field(
+        True,
+        description="False when it began before `started_at`, and nothing says when: "
+        "its first results are no longer kept, or could not be read in time",
+    )
     ended_at: datetime | None = Field(
         None,
         description="The success that ended it; null on one over whose agent stopped "
@@ -103,8 +108,8 @@ class WhatHappened(BaseModel):
     outage_count: int = Field(description="How many there were; `outages` may be fewer")
     checks_affected: int
     counted_all: bool = Field(
-        description="False when there were too many to read: the counts and the "
-        "notices are of the newest"
+        description="False when there were too many to read, or to read in time: the "
+        "counts and the notices are of the newest"
     )
     outages: list[Outage]
     other_notices: list[SentNotice] = Field(

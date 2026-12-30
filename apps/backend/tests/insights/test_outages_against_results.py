@@ -539,6 +539,65 @@ async def test_an_outage_is_the_same_whatever_period_reads_it(
             ], f"{days} d, {check.assignment_mode}, every {check.interval_seconds} s"
 
 
+@pytest.mark.parametrize("seed", range(40))
+async def test_a_start_from_weeks_ago_is_the_one_the_results_hold(
+    db: AsyncSession, seed: int
+) -> None:
+    """Down for up to twelve weeks, at agents that took turns or ran it beside each
+    other once, silent for a while now and then: dated from its first failure, from the
+    last success before it or run by run."""
+    rng = random.Random(seed)
+    now = utc_now()
+    agents, checks = await _checks(
+        db,
+        [
+            (rng.choice([AssignmentMode.MANUAL, AssignmentMode.DISTRIBUTE]), 7200)
+            for _ in range(12)
+        ],
+    )
+    whole = {}
+    for check in checks:
+        first = now - rng.uniform(1.5, 84) * DAY
+        beside = agents[: rng.choice([1, 1, 2, 3])]
+        # Those that ran beside the first one stopped at some time.
+        stopped = {agent.id: first + rng.uniform(-2, 20) * DAY for agent in beside[1:]}
+        moves = rng.choice([0, 0, 0.02, 0.3])
+        ran: dict[datetime, Ran] = {}
+        for place, agent in enumerate(beside):
+            at, runs_at = first - rng.uniform(1, 5) * DAY + place * 7 * MINUTE, agent
+            while at < now and at < stopped.get(agent.id, now):
+                if place == 0 and rng.random() < moves:
+                    runs_at = rng.choice(agents)
+                up = at < first if place == 0 else rng.random() < 0.8
+                if place == 0 and rng.random() < 0.02:
+                    up = not up
+                ran.setdefault(at, Ran(at, up, runs_at))
+                at += rng.choice([1, 1, 1, 1, 1.5]) * 2 * HOUR
+                if rng.random() < 0.01:
+                    at += rng.uniform(1, 15) * DAY
+        await _store(db, check, list(ran.values()))
+        whole[check.id] = _outages(check, list(ran.values()), now)
+    if seed % 2:
+        await db.execute(
+            text(
+                "SELECT compress_chunk(c, true) FROM show_chunks("
+                "'check_results', older_than => INTERVAL '7 days') c"
+            )
+        )
+
+    known = await OutageCoreService.begun_since(db, now - DAY, now)
+    listed = [span for of_check in known.by_check.values() for span in of_check]
+    await OutageCoreService.find_starts(db, known, listed, now)
+
+    for check in checks:
+        assert [
+            (span.started_at, span.ended_at) for span in known.by_check.get(check.id, [])
+        ] == [
+            (each.whole.failed[0], each.ended_at)
+            for each in _seen(whole[check.id], now - DAY)
+        ]
+
+
 @pytest.mark.parametrize("seed", range(12))
 async def test_with_too_many_to_read_those_since_a_moment_are_all_there(
     db: AsyncSession, seed: int

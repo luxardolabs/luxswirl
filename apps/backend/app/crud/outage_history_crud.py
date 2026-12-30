@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     Integer,
+    Interval,
     Row,
     bindparam,
     column,
@@ -182,16 +183,23 @@ _RUNS = """
         FROM hours
         WHERE whole
         UNION ALL
-        SELECT r.check_id, r.agent_id, h.hour, r.timestamp, r.timestamp, 1, false
+        -- Hour by hour (OFFSET 0 keeps it so): the database expects many such hours, and
+        -- as a join it would read and sort every failure of the window for the few.
+        SELECT
+            h.check_id, h.agent_id, h.hour, failed.timestamp, failed.timestamp, 1, false
         FROM hours h
-        JOIN check_results r
-            ON r.check_id = h.check_id
-            AND r.agent_id = h.agent_id
-            AND r.timestamp >= h.first_at
-            AND r.timestamp <= h.last_at
-            AND r.timestamp >= :start
-            AND r.timestamp < :until
-        WHERE NOT h.whole AND NOT r.success
+        CROSS JOIN LATERAL (
+            SELECT r.timestamp FROM check_results r
+            WHERE r.check_id = h.check_id
+                AND r.agent_id = h.agent_id
+                AND r.timestamp >= h.first_at
+                AND r.timestamp <= h.last_at
+                AND r.timestamp >= :start
+                AND r.timestamp < :until
+                AND NOT r.success
+            OFFSET 0
+        ) failed
+        WHERE NOT h.whole
     ),
     newest AS MATERIALIZED (
         SELECT * FROM pieces ORDER BY last_at DESC LIMIT :most
@@ -521,20 +529,22 @@ class OutageHistoryCRUD:
             text(
                 """
                 SELECT
-                    EXISTS (
-                        SELECT 1 FROM check_results r
-                        WHERE w.agent_id IS NULL
-                            AND r.check_id = w.check_id AND r.success
+                    -- The newest first, never EXISTS: what is asked about began after a
+                    -- success, and months of failures may lie before that one.
+                    CASE WHEN w.agent_id IS NULL THEN (
+                        SELECT r.timestamp FROM check_results r
+                        WHERE r.check_id = w.check_id AND r.success
                             AND r.timestamp > w.since AND r.timestamp < w.until
-                            AND r.timestamp >= :oldest
-                    ) OR EXISTS (
-                        -- Its own question, so that a named agent's are read by index.
-                        SELECT 1 FROM check_results r
+                            AND r.timestamp >= :oldest AND r.timestamp < :newest
+                        ORDER BY r.timestamp DESC LIMIT 1
+                    ) ELSE (
+                        SELECT r.timestamp FROM check_results r
                         WHERE r.agent_id = w.agent_id
                             AND r.check_id = w.check_id AND r.success
                             AND r.timestamp > w.since AND r.timestamp < w.until
-                            AND r.timestamp >= :oldest
-                    ) AS passed,
+                            AND r.timestamp >= :oldest AND r.timestamp < :newest
+                        ORDER BY r.timestamp DESC LIMIT 1
+                    ) END IS NOT NULL AS passed,
                     EXISTS (
                         SELECT 1 FROM check_results r
                         WHERE r.check_id = w.check_id AND r.timestamp <= w.since
@@ -549,6 +559,7 @@ class OutageHistoryCRUD:
                 bindparam("since", type_=ARRAY(DateTime(timezone=True))),
                 bindparam("until", type_=ARRAY(DateTime(timezone=True))),
                 bindparam("oldest", type_=DateTime(timezone=True)),
+                bindparam("newest", type_=DateTime(timezone=True)),
             ),
             {
                 "check_ids": [check_id for check_id, _, _, _ in asked],
@@ -556,6 +567,7 @@ class OutageHistoryCRUD:
                 "since": [since for _, _, since, _ in asked],
                 "until": [until for _, _, _, until in asked],
                 "oldest": min(since for _, _, since, _ in asked),
+                "newest": max(until for _, _, _, until in asked),
             },
         )
         return [(row.passed, row.kept) for row in result]
@@ -676,27 +688,101 @@ class OutageHistoryCRUD:
 
     @staticmethod
     async def last_successes(
-        db: AsyncSession, check_ids: Sequence[UUID], since: datetime
-    ) -> dict[UUID, datetime]:
-        """When each of `check_ids` last succeeded, for those that did since `since`."""
+        db: AsyncSession,
+        check_ids: Collection[UUID],
+        since: datetime,
+        *,
+        until: datetime | None = None,
+    ) -> dict[UUID, tuple[datetime, UUID]]:
+        """When each of `check_ids` last succeeded, and at which agent, for those that
+        did since `since` (and before `until`)."""
         if not check_ids:
             return {}
         result = await db.execute(
             text(
                 """
-                SELECT wanted.check_id, newest.timestamp
+                SELECT wanted.check_id, newest.timestamp, newest.agent_id
                 FROM unnest(:check_ids) AS wanted(check_id)
                 JOIN LATERAL (
-                    SELECT r.timestamp FROM check_results r
-                    WHERE r.check_id = wanted.check_id
-                        AND r.success AND r.timestamp >= :since
+                    SELECT r.timestamp, r.agent_id FROM check_results r
+                    WHERE r.check_id = wanted.check_id AND r.success
+                        AND r.timestamp >= :since AND r.timestamp < :until
                     ORDER BY r.timestamp DESC LIMIT 1
                 ) newest ON true
                 """
             ).bindparams(_CHECK_IDS),
-            {"check_ids": list(check_ids), "since": since},
+            {"check_ids": list(check_ids), "since": since, "until": until or _NEVER},
         )
-        return {row.check_id: row.timestamp for row in result}
+        return {row.check_id: (row.timestamp, row.agent_id) for row in result}
+
+    @staticmethod
+    async def failing_since(
+        db: AsyncSession,
+        asked: Sequence[tuple[UUID, UUID | None, datetime]],
+        until: datetime,
+    ) -> dict[UUID, datetime]:
+        """The first result of each (check, agent, when) after that time, of a check that
+        has one place and has not passed from then to `until`: where its outage begins.
+
+        `agent` is the one that passed then, None where nothing did. It is left out when
+        that may not be so. A success ends nothing of an agent that ran beside it
+        (`_RUNS`): one that failed on both sides of it has a result among the next three,
+        else this agent ran more than three times between them. And an outage does not go
+        on through a silence longer than `_LOOKS_BACK`: one leaves a part half as long,
+        counted from that first result, with none."""
+        result = await db.execute(
+            text(
+                """
+                SELECT w.check_id, following.failed_at
+                FROM unnest(:check_ids, :agent_ids, :since)
+                    AS w(check_id, agent_id, since)
+                CROSS JOIN LATERAL (
+                    SELECT
+                        MIN(n.timestamp) AS failed_at,
+                        BOOL_OR(n.agent_id <> w.agent_id) AS others
+                    FROM (
+                        SELECT r.timestamp, r.agent_id FROM check_results r
+                        WHERE r.check_id = w.check_id
+                            AND r.timestamp > w.since AND r.timestamp > :oldest
+                        ORDER BY r.timestamp LIMIT 3
+                    ) n
+                ) following
+                WHERE following.failed_at < :until
+                    AND following.others IS NOT TRUE
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM generate_series(
+                            following.failed_at,
+                            CAST(:until AS timestamptz) - :silent,
+                            :silent
+                        ) AS slice(began)
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM check_results r
+                            WHERE r.check_id = w.check_id
+                                AND r.timestamp >= slice.began
+                                AND r.timestamp < slice.began + :silent
+                                AND r.timestamp >= :oldest AND r.timestamp < :until
+                        )
+                    )
+                """
+            ).bindparams(
+                _CHECK_IDS,
+                bindparam("agent_ids", type_=ARRAY(PG_UUID(as_uuid=True))),
+                bindparam("since", type_=ARRAY(DateTime(timezone=True))),
+                bindparam("until", type_=DateTime(timezone=True)),
+                bindparam("oldest", type_=DateTime(timezone=True)),
+                bindparam("silent", type_=Interval),
+            ),
+            {
+                "check_ids": [check_id for check_id, _, _ in asked],
+                "agent_ids": [agent_id for _, agent_id, _ in asked],
+                "since": [since for _, _, since in asked],
+                "until": until,
+                "oldest": min((since for _, _, since in asked), default=until),
+                "silent": _LOOKS_BACK / 2,
+            },
+        )
+        return {row.check_id: row.failed_at for row in result}
 
     @staticmethod
     async def response_times(

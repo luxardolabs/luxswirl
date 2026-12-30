@@ -6,7 +6,9 @@ An outage is a check's failing results in a row, from the first failure to the n
 
 The page lists the outages of the last 24 hours, 3 days or 7 days: those going on first, then the newest. Each has when it began, how long it lasted, its error, and whether anybody was notified of it. Choose a check's name to open its details. The list renews itself every minute and holds the newest 200. It is at most 15 seconds older than the results.
 
-An outage that began before the days listed is shown with its own start, the same in every list. That is looked for in the last 14 days, and further back as far as results are kept, unless very many failed; then the notifications sent about it say since when it is known.
+An outage that began before the days listed is shown with its own start, the same in every list. That is looked for as far back as results are kept; for a check that several agents run, in the last 14 days, and further back unless very many failed. Then the notifications sent about it say since when it is known. Where nothing does, the page says **Before** the oldest time known, and that it lasted **More than** the time since.
+
+When the database is too slow to read everything in time, the page still opens: it lists what it could read, and says that there may be more.
 
 | State     | Means                                                        |
 | --------- | ------------------------------------------------------------ |
@@ -88,7 +90,7 @@ ______________________________________________________________________
 
 A check with two tags counts in both. A status page's checks are those it shows now. A check with no result in the time has no uptime and is not counted as up or down.
 
-**How far back outages are known.** Uptime is kept by the hour for a year (at least 90 days, whatever you set). Outages are read from the results themselves, which are kept for the days set under **Settings** and dropped after. `outages_known_since` says since when outages and downtime are counted: with results kept for 30 days, a 90-day report has 90 days of uptime and the outages of the last 30. It is also later when there were more failures than a report reads (about 20,000 outages); then those that had not ended by that time are counted, and their downtime from it.
+**How far back outages are known.** Uptime is kept by the hour for a year (at least 90 days, whatever you set). Outages are read from the results themselves, which are kept for the days set under **Settings** and dropped after. `outages_known_since` says since when outages and downtime are counted: with results kept for 30 days, a 90-day report has 90 days of uptime and the outages of the last 30. It is also later when there were more failures than a report reads (about 20,000 outages), or could read in time; then those that had not ended by that time are counted, and their downtime from it.
 
 ______________________________________________________________________
 

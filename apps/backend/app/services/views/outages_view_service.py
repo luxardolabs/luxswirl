@@ -77,6 +77,7 @@ class OutagesViewService:
             "badge_variant": variant,
             "is_ongoing": outage.state == OutageState.ONGOING,
             "started_at": outage.started_at,
+            "start_known": outage.start_known,
             "duration_seconds": outage.duration_seconds,
             "error": outage.error,
             "told": _told(outage),

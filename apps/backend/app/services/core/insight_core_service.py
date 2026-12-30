@@ -29,6 +29,7 @@ from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, stopped_at
 from app.core.outage_span import OutageSpan
+from app.crud._long_read import in_its_time
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
@@ -380,9 +381,15 @@ class InsightCoreService:
             if not left:
                 break
             most = max(1, MAX_PIECES // len(left))
-            rows = await OutageHistoryCRUD.before_failures(
-                db, [each[1:] for each in left], most=most
+            asked_now = [each[1:] for each in left]
+            rows = await in_its_time(
+                db,
+                lambda asked_now=asked_now, most=most: (
+                    OutageHistoryCRUD.before_failures(db, asked_now, most=most)
+                ),
             )
+            if rows is None:
+                break
             further = []
             for (place, check_id, agent_id, since, before), row in zip(
                 left, rows, strict=True
@@ -445,6 +452,7 @@ class InsightCoreService:
             check_type=span.check.check_type,
             started_at=span.started_at,
             began_earlier=span.began_earlier,
+            start_known=span.dated,
             ended_at=span.ended_at,
             state=state,
             duration_seconds=max(0, int(length.total_seconds())),
@@ -509,8 +517,12 @@ class InsightCoreService:
         degraded_rows, degraded = await CheckCoreService.list_checks_with_health(
             db, enabled_only=True, degraded=True, limit=_LISTED
         )
-        succeeded = await OutageHistoryCRUD.last_successes(
-            db, [check.id for check, _, _, _ in down_rows], now - _LAST_SUCCESS_WITHIN
+        succeeded, _ = await OutageCoreService.last_up(
+            db,
+            [check.id for check, _, _, _ in down_rows],
+            now - _LAST_SUCCESS_WITHIN,
+            # A result may be stamped ahead of this server's clock.
+            now + _CLOCKS_APART,
         )
         flapping = await InsightCoreService._flapping(db, now)
         slow = await InsightCoreService._slow(db, now)
@@ -550,7 +562,9 @@ class InsightCoreService:
                 DownCheck(
                     check_id=check.id,
                     check_name=check.display_name,
-                    last_success_at=succeeded.get(check.id),
+                    last_success_at=(
+                        succeeded[check.id][0] if check.id in succeeded else None
+                    ),
                 )
                 for check, _, _, _ in down_rows
             ],
