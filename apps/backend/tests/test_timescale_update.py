@@ -1,0 +1,195 @@
+"""An install whose TimescaleDB is older than its image: `alembic upgrade head`, as a
+deploy runs it, brings the extension up to date first.
+
+The suite's database has one TimescaleDB, so here its age is said. A database really made
+with an older one is upgraded, deployed and restored in tests/install/ (`timescale`)."""
+
+from __future__ import annotations
+
+import asyncpg
+import pytest
+from alembic import command
+from alembic.config import Config
+from alembic.util import CommandError
+from app.core.config import settings
+from app.crud.timescale_update_crud import TimescaleUpdateCRUD, TimescaleVersions
+from app.db.database import one_off_session
+from app.services.core import timescale_update_core_service as update_service
+from app.services.core.timescale_update_core_service import (
+    TimescaleUpdateCoreService,
+    is_older,
+)
+from fixtures._db_url import WORKER_DATABASE_URL
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+pytestmark = pytest.mark.integration
+
+FAILED_WITH = asyncpg.InsufficientResourcesError("could not extend file")
+BUSY = asyncpg.LockNotAvailableError("canceling statement due to lock timeout")
+
+
+class Database:
+    """compose.yml's own database, with an extension that is older until it is updated."""
+
+    def __init__(self) -> None:
+        self.has = TimescaleVersions("2.22.1", "2.32.3", True)
+        self.did: list[str] = []
+        self.fails: list[Exception] = []
+
+    async def versions(self, db: AsyncSession) -> TimescaleVersions:
+        return self.has
+
+    async def update(self, url: str) -> None:
+        self.did.append("update")
+        if self.fails:
+            raise self.fails.pop(0)
+        self.has = self.has._replace(installed=self.has.available)
+
+    async def end_other_sessions(self, db: AsyncSession) -> int:
+        self.did.append("end sessions")
+        return 1
+
+    async def run_failed_policies_soon(self, db: AsyncSession, within: object) -> int:
+        self.did.append("policies soon")
+        return 1
+
+
+@pytest.fixture
+def database(real_commits: None, monkeypatch: pytest.MonkeyPatch) -> Database:
+    fake = Database()
+    for name in (
+        "versions",
+        "update",
+        "end_other_sessions",
+        "run_failed_policies_soon",
+    ):
+        monkeypatch.setattr(TimescaleUpdateCRUD, name, getattr(fake, name))
+    monkeypatch.setattr(update_service, "_OWN_HOST", make_url(WORKER_DATABASE_URL).host)
+    monkeypatch.setattr(update_service, "_BETWEEN_TRIES_SECONDS", 0)
+    monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
+    monkeypatch.setattr(settings.database, "app_url", "")
+    return fake
+
+
+def _deploy() -> None:
+    command.upgrade(Config("alembic.ini"), "head")
+
+
+def test_a_deploy_updates_an_older_one_once(database: Database) -> None:
+    """And ends the sessions that have the older one loaded: each gets nothing but
+    errors, a running server's too."""
+    _deploy()
+    assert database.did == ["update", "end sessions", "policies soon"]
+    _deploy()
+    assert database.did == ["update", "end sessions", "policies soon"]
+
+
+def test_one_that_fails_stops_the_migrations_and_says_what_to_do(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    migrated = []
+    monkeypatch.setattr(
+        "alembic.runtime.environment.EnvironmentContext.run_migrations",
+        lambda self, **kw: migrated.append(True),
+    )
+    database.fails = [FAILED_WITH]
+    with pytest.raises(CommandError, match=r"^the database was not migrated: ") as said:
+        _deploy()
+    for word in (
+        "TimescaleDB 2.22.1",
+        "2.32.3",
+        "could not extend file",
+        "goes on running",
+        update_service.UPDATE_COMMAND,
+    ):
+        assert word in str(said.value)
+    assert database.did == ["update"]
+    assert migrated == []
+
+
+def test_a_busy_one_is_tried_again_and_then_named(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database.fails = [BUSY, BUSY]
+    _deploy()
+    assert database.did[:4] == ["update", "update", "update", "end sessions"]
+
+    database.has = database.has._replace(installed="2.22.1")
+    monkeypatch.setattr(update_service, "_TRIES", 2)
+    database.fails = [BUSY, BUSY]
+    with pytest.raises(CommandError, match="due to lock timeout"):
+        _deploy()
+
+
+@pytest.mark.parametrize("ours", [True, False], ids=["no superuser", "another host"])
+def test_one_that_is_its_operators_to_update_is_named_and_migrated(
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    ours: bool,
+) -> None:
+    # Not caplog: a migration sets logging up afresh.
+    said: list[str] = []
+    monkeypatch.setattr(
+        update_service.logger, "warning", lambda message, **kw: said.append(message)
+    )
+    if ours:
+        database.has = database.has._replace(may_update=False)
+    else:
+        monkeypatch.setattr(update_service, "_OWN_HOST", "timescaledb.elsewhere")
+    _deploy()
+    assert database.did == []
+    (warning,) = said
+    assert "operator's to update" in warning
+
+
+async def test_the_versions_are_the_databases_own(real_commits: None) -> None:
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        has = await TimescaleUpdateCRUD.versions(db)
+        assert has is not None
+        assert has.installed == has.available
+        assert has.may_update
+        assert not await TimescaleUpdateCoreService.bring_up_to_date(
+            WORKER_DATABASE_URL
+        )
+
+
+async def test_only_a_failed_policy_is_brought_forward(db: AsyncSession) -> None:
+    due = text(
+        "SELECT job_id, next_start FROM _timescaledb_internal.bgw_job_stat "
+        "WHERE job_id >= 1000 ORDER BY 1"
+    )
+    await db.execute(
+        text(
+            """
+            INSERT INTO _timescaledb_internal.bgw_job_stat
+            SELECT job_id, now(), now(), now() + interval '4 days', now(),
+                   job_id % 2 = 0, 1, '0', '0', 1, 1, 0, 0, 0
+            FROM timescaledb_information.jobs WHERE job_id >= 1000
+            ON CONFLICT (job_id) DO UPDATE SET last_run_success = excluded.last_run_success,
+                next_start = excluded.next_start, last_finish = excluded.last_finish
+            """
+        )
+    )
+    before = dict((await db.execute(due)).all())
+    moved = await TimescaleUpdateCRUD.run_failed_policies_soon(
+        db, update_service._POLICIES_RUN_WITHIN
+    )
+    after = dict((await db.execute(due)).all())
+    sooner = {job for job in after if after[job] < before[job]}
+    assert sooner == {job for job in before if job % 2}
+    assert moved == len(sooner) > 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("version", "than", "older"),
+    [
+        ("2.9.3", "2.22.1", True),
+        ("2.22.1", "2.22.1", False),
+        ("2.32.3", "2.32.1", False),
+        ("2.32.3", "2.33.0-dev", True),
+    ],
+)
+def test_versions_are_compared_by_number(version: str, than: str, older: bool) -> None:
+    assert is_older(version, than) is older

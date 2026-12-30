@@ -904,6 +904,8 @@ sudo systemctl status luxswirl_server
 sudo journalctl -u luxswirl_server -f
 ```
 
+If the upgrade came with a newer TimescaleDB package, update the extension too, while the services are stopped: [TimescaleDB's version](server.md#timescaledbs-version).
+
 **Rollback** to 2026.12.1, keeping what was recorded since. First give every check with several expected statuses one: 2026.12.1 judges such a check by 200. The `downgrade` comes first, while the newer code is still in place:
 
 ```bash

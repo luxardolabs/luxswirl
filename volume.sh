@@ -201,7 +201,8 @@ run -i --mount "$(bind "$PWD/data" /install/data)" --mount "$(bind "$PWD/nginx" 
 trap 'ended "the copy is back, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right.${ran:+ These ran before it: $ran}" :' EXIT
 # Not `docker compose up`: setup.sh starts the agent only where there is one, and takes another
 # network range when .env's is in use on this machine.
-TAG=$tag ./setup.sh
+# This copy is the backup it would make before it updates an older TimescaleDB.
+BACKED_UP=1 TAG=$tag ./setup.sh
 trap - EXIT
 # setup.sh starts LuxSwirl's own services, and not one of another profile or of an override's.
 for s in $ran; do

@@ -19,6 +19,10 @@ from app.services.core.database_role_core_service import (
     DatabaseRoleRefusedError,
 )
 from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
+from app.services.core.timescale_update_core_service import (
+    TimescaleUpdateCoreService,
+    TimescaleUpdateRefusedError,
+)
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession, async_engine_from_config
@@ -97,6 +101,18 @@ def get_url() -> str:
         or settings.database.app_url
         or settings.database.url
     )
+
+
+async def update_timescaledb() -> bool:
+    """Bring TimescaleDB to the version its image has, where no caller chose an address:
+    the superuser's work, and before anything a migration does with it. Whether it was
+    older."""
+    if config.get_main_option("sqlalchemy.url"):
+        return False
+    try:
+        return await TimescaleUpdateCoreService.bring_up_to_date(settings.database.url)
+    except TimescaleUpdateRefusedError as refused:
+        raise CommandError(f"the database was not migrated: {refused}") from refused
 
 
 async def prepare_role() -> None:
@@ -181,7 +197,10 @@ def _refuse_several_steps() -> None:
 async def run_async_migrations() -> None:
     """Build a fresh async engine and run migrations against it."""
     _refuse_several_steps()
+    updated = await update_timescaledb()
     await prepare_role()
+    if updated:
+        await TimescaleUpdateCoreService.run_failed_policies_soon(get_url())
     configuration = config.get_section(config.config_ini_section) or {}
     # get_url() consults the Config first, so this assignment re-states the
     # caller's own value rather than overriding it.

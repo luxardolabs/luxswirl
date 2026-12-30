@@ -88,6 +88,12 @@ services:
   timescaledb:
     logging: *logging
     image: timescale/timescaledb:latest-pg16
+    # A newer image has a newer TimescaleDB, and the database has to be updated to it: until
+    # then what TimescaleDB does by itself (deleting old results, compressing) can fail. So a
+    # plain `docker compose pull`, a deploy's too, leaves the image there is. ./setup.sh takes
+    # the newer one and updates the database; without it: docs/deployment/server.md,
+    # "TimescaleDB's version".
+    pull_policy: missing
     container_name: luxswirl_timescaledb${STACK_SUFFIX:-}
     # pg_stat_statements counts each statement's runs and time, for the Database Health
     # page. A library loads only as PostgreSQL starts, and this line wins over one set with
@@ -179,7 +185,8 @@ services:
 
   # Brings the database to this release, once per deploy, and starts with nothing: run it with
   # `docker compose run --rm luxswirl_migrate`. ./setup.sh and the deploys do. The one place that
-  # signs in as the database's superuser (DATABASE__URL), to make the server's role
+  # signs in as the database's superuser (DATABASE__URL), to bring TimescaleDB in the database
+  # to the version its image has, and to make the server's role
   # (DATABASE__APP_URL) and hand it LuxSwirl's tables; it then migrates as that role.
   luxswirl_migrate:
     logging: *logging

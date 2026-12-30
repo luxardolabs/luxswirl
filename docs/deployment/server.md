@@ -407,6 +407,30 @@ Each migration is a transaction of its own, run while the release before still a
 
 A database a newer release migrated is another matter: the older server says `Database is ahead of this build` and goes on, but a column it reads may be gone (a release before 2027.01.0 ends there with `column job_configurations.average_duration does not exist`), and its own `alembic upgrade head`, and so `setup.sh`, stops at `Can't locate revision`. Go back with the newer release's `downgrade`, or a backup: [Upgrading](installation.md#upgrading).
 
+### TimescaleDB's version
+
+The database's image is updated apart from the TimescaleDB inside the database. An older one goes on running on a newer image, but its policies can fail there: old results are then not deleted, nothing is compressed, the hourly and daily figures fall behind, and the disk fills. The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) say so.
+
+- **`./setup.sh`** takes the newest image, makes a backup if the database's TimescaleDB is older, and updates it. If the update fails, nothing is changed, LuxSwirl goes on running, and setup says why.
+- **A deploy without `setup.sh`** updates TimescaleDB to the version of the image that runs, in its `luxswirl_migrate` step. `docker compose pull` leaves the database's image alone. To take a newer one, run this (add `--env-file .env.prod` after `docker compose` where the install has that file). The database restarts, which takes a few seconds:
+
+```bash
+./backup.sh     # with .env.prod: the pg_dump of "Update Server", above
+docker compose pull --policy always timescaledb
+docker compose up -d --wait timescaledb
+docker compose run --rm luxswirl_migrate
+```
+
+- **A database of your own, and an install without Docker:** LuxSwirl never updates TimescaleDB there, and starts whatever its version. After you installed a newer TimescaleDB package and restarted PostgreSQL, make a backup, stop the server and the agent, and run this as a superuser. `-X` matters: it has to be the first statement of its session.
+
+```bash
+psql -X -d luxswirl -c 'ALTER EXTENSION timescaledb UPDATE'
+```
+
+A backup made under an older TimescaleDB can be restored: `./backup.sh restore` and `./volume.sh restore` put it back as it was and then update it.
+
+After an update the policies that failed run again within about five minutes, and by themselves from then on. What they left undone is done at that run: every result older than the retention setting is deleted, and all that is older than the compression setting is compressed.
+
 ### The server's database role
 
 The server's role owns LuxSwirl's tables, so it does all that the server does: migrations, TimescaleDB's policies, `VACUUM`, the retention settings and the [statement figures](../user-guide/database-health.md#slowest-statements). It is no superuser: a statement smuggled into the server runs no program and reads no file on the database's machine, and touches no other database or role there.

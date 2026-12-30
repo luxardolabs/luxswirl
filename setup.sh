@@ -306,14 +306,33 @@ version=${TAG:-$(cat VERSION)}
 if [ -n "$was" ] && [ "$was" != "$version" ]; then
   say "Upgrading from $was to $version. First, a backup:"
   ./backup.sh
+  BACKED_UP=1
 fi
 # Until the database is migrated, .env goes on naming the version that runs.
 export TAG=$version
 docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+# The database's own is pulled by nothing else (compose.yml).
+docker compose pull --policy always --quiet --ignore-pull-failures timescaledb 2>/dev/null || :
 server=$(image SERVER_IMAGE luxswirl-backend)
 agent=$(image AGENT_IMAGE luxswirl-agent)
 docker image inspect "$server" >/dev/null 2>&1 || die "could not pull $server"
 docker image inspect "$agent" >/dev/null 2>&1 || die "could not pull $agent"
+
+# ── TimescaleDB's version ────────────────────────────────────────────────────
+# A newer image can have a newer TimescaleDB than the database. The migrations below update it, on
+# the image they find running, so that is the new one from here on. The older LuxSwirl goes on
+# running on it. A backup is made first, unless this run made one, or volume.sh has a copy (BACKED_UP).
+if [ -n "$was" ]; then
+  message=$(docker compose up -d --wait --wait-timeout 180 timescaledb 2>&1) || die "the database did not start (docker compose logs timescaledb), and nothing was upgraded:
+$(printf '%s\n' "$message" | tail -n 5)"
+  case "$(value DATABASE__URL)" in *@timescaledb[:/]*)
+    newer=$(docker compose exec -T timescaledb psql -X -U luxswirl -d luxswirl -tAc "SELECT 'from ' || installed_version || ' to ' || default_version FROM pg_available_extensions WHERE name = 'timescaledb' AND installed_version <> default_version" 2>/dev/null </dev/null) || newer=
+    if [ -n "$newer" ]; then
+      [ -n "${BACKED_UP:-}" ] || { say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh; }
+      say "Updating TimescaleDB $newer"
+    fi;;
+  esac
+fi
 
 # ── the front's certificate and site ─────────────────────────────────────────
 # Which certificate setup made, and for what name: one put in its place is not setup's to remake.
