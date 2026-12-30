@@ -559,9 +559,10 @@ async def test_a_siblings_flood_slows_no_upload(
     worker_db: Any, client: AsyncClient
 ) -> None:
     """Ten failed runs' uploads at once take about as long beside 30,000 undecided
-    artifacts of another agent as beside none."""
-    took = []
-    for many in (0, 30_000):
+    artifacts of another agent as beside none: in one of three tries, since what a
+    flood costs is there in each, and what a busy machine costs is not."""
+
+    async def seconds_beside(many: int) -> float:
         async with worker_db() as s:
             flooding, sibling, check = await _two_agents(s)
             await _planted(s, check.id, flooding.id, many)
@@ -577,8 +578,12 @@ async def test_a_siblings_flood_slows_no_upload(
                 for run, at in runs
             )
         )
-        took.append(time.monotonic() - began)
-    assert took[1] < took[0] + 1.5, took
+        return time.monotonic() - began
+
+    took: list[tuple[float, float]] = []
+    while len(took) < 3 and not any(flood < none + 1.5 for none, flood in took):
+        took.append((await seconds_beside(0), await seconds_beside(30_000)))
+    assert any(flood < none + 1.5 for none, flood in took), took
 
 
 async def test_an_agents_undecided_ones_are_bounded_for_it_alone(
