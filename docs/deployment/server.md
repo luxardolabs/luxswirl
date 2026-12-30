@@ -467,7 +467,7 @@ docker compose logs luxswirl_server
    - Verify `DATABASE__APP_URL`, or `DATABASE__URL` where there is none (host, port, credentials, db name)
    - `password authentication failed for user "luxswirl_app"`: the database has no such role yet, or another password for it. Run `./setup.sh`, which sets both right
    - Check database is running: `docker compose ps timescaledb`
-   - Check database health: `docker compose exec timescaledb pg_isready`
+   - Check database health: `docker compose exec timescaledb pg_isready -h 127.0.0.1` (over the network: as the database starts it answers on its socket first, and ends once more)
 
 1. **CORS configuration error:**
 

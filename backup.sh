@@ -69,11 +69,13 @@ if [ "${1:-}" = restore ]; then
   [ "$tag" = "$version" ] || die "this backup is of LuxSwirl $version and this is $tag. Go to that release first: git checkout v$version, and set TAG=$version in .env"
 
   # Asked itself, not by its health: that needs the database named luxswirl, which a restore
-  # stopped halfway may have left without.
+  # stopped halfway may have left without. Over the network, as that does: on its socket alone a
+  # server answers that updates TimescaleDB and then ends (compose.yml), and would end this too.
   docker compose up -d timescaledb
-  for try in $(seq 1 60); do
-    if sql postgres "SELECT 1" > /dev/null 2>&1; then break; fi
-    [ "$try" != 60 ] || die "the database did not start: docker compose logs timescaledb. Nothing was changed"
+  waits=$((SECONDS + 300))
+  # shellcheck disable=SC2016  # for the container's shell
+  until docker compose exec -T timescaledb sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -X -h 127.0.0.1 -U luxswirl -d postgres -c "SELECT 1"' > /dev/null 2>&1 < /dev/null; do
+    [ "$SECONDS" -lt "$waits" ] || die "the database did not start in five minutes: docker compose logs timescaledb. Nothing was changed"
     sleep 1
   done
   case ",$(value COMPOSE_PROFILES)," in *,proxy,*) front=nginx_proxy;; *) front=nginx;; esac

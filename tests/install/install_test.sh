@@ -663,7 +663,7 @@ EOF
   grep -q 'newer than the copy' "$work"/second/nginx/before-restore-*/nginx.conf || fail "a restore kept no copy of nginx.conf"
   beside_runs || fail "the restore left the operator's own service down"
   [ "$(sql "_$second" 'SELECT word FROM marked')" = copied ] || fail "the copy was not put back"
-  docker inspect -f '{{.State.Health.Status}}' "luxswirl_server_$second" | grep -qx healthy || fail "the second server is not running on its copy"
+  docker inspect -f '{{.State.Health.Status}}' "luxswirl_server_$second" | grep -x healthy >/dev/null || fail "the second server is not running on its copy"
   [ -z "$(docker ps -aq --filter "name=luxswirl_agent_$second")" ] || fail "an agent was started where there was none"
   [ "$before" = "$(first_is)" ] || fail "the first install was touched: it was $before and is $(first_is)"
   drive survives
@@ -1014,7 +1014,7 @@ EOF
   [ "$(own 'SELECT version_num FROM alembic_version')" != "$earlier_head" ] || fail "the operator's database is not behind, so this shows nothing"
   git checkout -q install-test
   new ./setup.sh > "$work/own.log" 2>&1 || { tail -20 "$work/own.log"; fail "the upgrade did not run on an override's database"; }
-  docker exec "luxswirl_server$STACK_SUFFIX" alembic -c /app/alembic.ini current 2>/dev/null | grep -q '(head)' || fail "the operator's database was not migrated"
+  docker exec "luxswirl_server$STACK_SUFFIX" alembic -c /app/alembic.ini current 2>/dev/null | grep '(head)' >/dev/null || fail "the operator's database was not migrated"
   [ "$(own "SELECT count(*) > 0 FROM pg_stat_activity WHERE client_addr IS NOT NULL AND usename = 'mine' AND pid <> pg_backend_pid() AND client_addr <> '127.0.0.1'")" = t ] || fail "the server is not on the operator's database"
   ! grep -q '^DATABASE__APP_URL=' .env || fail "setup wrote a role the operator's database has not got"
 
@@ -1193,6 +1193,15 @@ PY
   echo "== the older backup goes back onto it, and is brought up to date"
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go back"; }
   current "after a restore"
+  echo "== and onto a database that is still updating itself as the restore begins"
+  as_then
+  query -c "CREATE FUNCTION public.slow() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN PERFORM pg_sleep(20); END \$\$" \
+    -c "CREATE EVENT TRIGGER slow ON ddl_command_start WHEN TAG IN ('ALTER EXTENSION') EXECUTE FUNCTION public.slow()" </dev/null
+  docker compose stop 2>/dev/null
+  docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+  ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log" | cut -c1-600; fail "the restore did not wait for the database's own update"; }
+  docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB is updated from $older" >/dev/null || fail "the database had nothing to update, so this shows nothing"
+  current "after a restore onto a database that updated itself"
   echo "== and onto a new machine"
   # Its networks stay: another part of this test would be given their ranges.
   docker compose rm -sf >/dev/null 2>&1
