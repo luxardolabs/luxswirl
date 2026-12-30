@@ -6,12 +6,15 @@ with an older one is upgraded, deployed and restored in tests/install/ (`timesca
 
 from __future__ import annotations
 
+from datetime import timedelta
+from unittest.mock import AsyncMock
+
 import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.util import CommandError
-from app.core.config import settings
+from app.core.config import DatabaseSettings, settings
 from app.crud.timescale_update_crud import TimescaleUpdateCRUD, TimescaleVersions
 from app.db.database import one_off_session
 from app.services.core import timescale_update_core_service as update_service
@@ -20,7 +23,7 @@ from app.services.core.timescale_update_core_service import (
     is_older,
 )
 from fixtures._db_url import WORKER_DATABASE_URL
-from sqlalchemy import make_url, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -65,8 +68,8 @@ def database(real_commits: None, monkeypatch: pytest.MonkeyPatch) -> Database:
         "run_failed_policies_soon",
     ):
         monkeypatch.setattr(TimescaleUpdateCRUD, name, getattr(fake, name))
-    monkeypatch.setattr(update_service, "_OWN_HOST", make_url(WORKER_DATABASE_URL).host)
-    monkeypatch.setattr(update_service, "_BETWEEN_TRIES_SECONDS", 0)
+    monkeypatch.setattr(DatabaseSettings, "is_own", True)
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
     monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
     monkeypatch.setattr(settings.database, "app_url", "")
     return fake
@@ -108,16 +111,13 @@ def test_one_that_fails_stops_the_migrations_and_says_what_to_do(
     assert migrated == []
 
 
-def test_a_busy_one_is_tried_again_and_then_named(
-    database: Database, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_busy_one_is_tried_again_and_then_named(database: Database) -> None:
     database.fails = [BUSY, BUSY]
     _deploy()
     assert database.did[:4] == ["update", "update", "update", "end sessions"]
 
     database.has = database.has._replace(installed="2.22.1")
-    monkeypatch.setattr(update_service, "_TRIES", 2)
-    database.fails = [BUSY, BUSY]
+    database.fails = [BUSY] * 1000
     with pytest.raises(CommandError, match="due to lock timeout"):
         _deploy()
 
@@ -136,7 +136,7 @@ def test_one_that_is_its_operators_to_update_is_named_and_migrated(
     if ours:
         database.has = database.has._replace(may_update=False)
     else:
-        monkeypatch.setattr(update_service, "_OWN_HOST", "timescaledb.elsewhere")
+        monkeypatch.setattr(DatabaseSettings, "is_own", False)
     _deploy()
     assert database.did == []
     (warning,) = said
@@ -150,7 +150,7 @@ async def test_the_versions_are_the_databases_own(real_commits: None) -> None:
         assert has.installed == has.available
         assert has.may_update
         assert not await TimescaleUpdateCoreService.bring_up_to_date(
-            WORKER_DATABASE_URL
+            WORKER_DATABASE_URL, own=True
         )
 
 
@@ -172,13 +172,21 @@ async def test_only_a_failed_policy_is_brought_forward(db: AsyncSession) -> None
         )
     )
     before = dict((await db.execute(due)).all())
-    moved = await TimescaleUpdateCRUD.run_failed_policies_soon(
-        db, update_service._POLICIES_RUN_WITHIN
-    )
+    moved = await TimescaleUpdateCRUD.run_failed_policies_soon(db, timedelta(minutes=5))
     after = dict((await db.execute(due)).all())
     sooner = {job for job in after if after[job] < before[job]}
     assert sooner == {job for job in before if job % 2}
     assert moved == len(sooner) > 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("host", "own"),
+    [("timescaledb", True), ("localhost", False), ("timescaledb.lan", False)],
+)
+def test_compose_ymls_own_database_is_known_by_its_name(host: str, own: bool) -> None:
+    address = f"postgresql+asyncpg://luxswirl:x@{host}:5432/luxswirl"
+    assert DatabaseSettings(url=address).is_own is own
 
 
 @pytest.mark.unit

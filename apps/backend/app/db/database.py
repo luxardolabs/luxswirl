@@ -181,6 +181,14 @@ async def one_off_session(url: str) -> AsyncGenerator[AsyncSession]:
         await own.dispose()
 
 
+@asynccontextmanager
+async def one_off_transaction(url: str) -> AsyncGenerator[AsyncSession]:
+    """`one_off_session` for one piece of work, committed as it ends well."""
+    async with one_off_session(url) as session:
+        yield session
+        await session.commit()
+
+
 async def init_db() -> None:
     """
     Initialize TimescaleDB hypertables, compression, retention, continuous aggregates.

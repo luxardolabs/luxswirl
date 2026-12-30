@@ -147,7 +147,9 @@ async def test_policies_that_keep_failing_are_one_problem_told_once_and_ended(
     await platform.watch(1)
     assert wire.told() == ["down"]
     detail = (await platform.problem()).detail
-    assert "Old check results may not be deleted; check results may not be compr" in detail
+    assert (
+        "Old check results may not be deleted; check results may not be compr" in detail
+    )
     assert "Failed 3 times in a row" in detail
     assert "still 2.22.1, and its server has 2.32.3: run ./setup.sh" in detail
     assert PORTAL not in detail
@@ -223,13 +225,13 @@ async def test_views_the_role_may_not_read_cost_nothing(
 
 
 async def test_a_timescaledb_without_such_a_view_costs_nothing(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession,
 ) -> None:
     await _fails(db, RETENTION, "check_results", times=3)
     assert await TimescalePolicyCoreService.trouble(db) is not None
-    monkeypatch.setattr(
-        "app.crud.timescale_policy_crud._VIEWS", ("jobs", "a_later_view")
-    )
+    view = "VIEW timescaledb_information.job_errors"
+    await db.execute(text(f"ALTER EXTENSION timescaledb DROP {view}"))
+    await db.execute(text(f"DROP {view}"))
     assert await TimescalePolicyCoreService.trouble(db) is None
 
 

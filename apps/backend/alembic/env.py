@@ -110,7 +110,9 @@ async def update_timescaledb() -> bool:
     if config.get_main_option("sqlalchemy.url"):
         return False
     try:
-        return await TimescaleUpdateCoreService.bring_up_to_date(settings.database.url)
+        return await TimescaleUpdateCoreService.bring_up_to_date(
+            settings.database.url, own=settings.database.is_own
+        )
     except TimescaleUpdateRefusedError as refused:
         raise CommandError(f"the database was not migrated: {refused}") from refused
 

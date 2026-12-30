@@ -11,17 +11,14 @@ import re
 from datetime import timedelta
 
 import asyncpg
-from sqlalchemy import make_url
 
 from app.crud.database_role_crud import DatabaseRoleCRUD
 from app.crud.timescale_update_crud import TimescaleUpdateCRUD, TimescaleVersions
-from app.db.database import one_off_session
+from app.db.database import one_off_session, one_off_transaction
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.timescale_update")
 
-# compose.yml's own database. Any other is its operator's to update.
-_OWN_HOST = "timescaledb"
 UPDATE_COMMAND = (
     "docker compose exec timescaledb psql -X -U luxswirl -d luxswirl "
     "-c 'ALTER EXTENSION timescaledb UPDATE'"
@@ -49,9 +46,10 @@ class TimescaleUpdateCoreService:
     """Updates the TimescaleDB of a database."""
 
     @staticmethod
-    async def bring_up_to_date(url: str) -> bool:
-        """Update the extension where the database at `url` is compose.yml's own and has
-        an older one than its image; whether it did. Safe beside a running server.
+    async def bring_up_to_date(url: str, *, own: bool) -> bool:
+        """Update the extension of the database at `url` where it is older than its
+        image's, and the database is compose.yml's `own`; whether it did. Safe beside a
+        running server.
 
         A database of the operator's own is left as it is, and so is one whose role may
         not update it: the log says so, and the migrations go on.
@@ -65,7 +63,7 @@ class TimescaleUpdateCoreService:
         if has is None or not is_older(has.installed, has.available):
             return False
         versions = {"installed": has.installed, "available": has.available}
-        if make_url(url).host != _OWN_HOST or not has.may_update:
+        if not own or not has.may_update:
             logger.warning(
                 "The database's TimescaleDB is older than its server's, and is its "
                 "operator's to update: as a superuser, with psql -X, "
@@ -88,11 +86,10 @@ class TimescaleUpdateCoreService:
         """Have the policies that failed on the older version run in a few minutes. As
         the server's own role, whose they are, and never as the superuser: that role may
         make a function of the name this calls."""
-        async with one_off_session(url) as db:
+        async with one_off_transaction(url) as db:
             policies = await TimescaleUpdateCRUD.run_failed_policies_soon(
                 db, _POLICIES_RUN_WITHIN
             )
-            await db.commit()
         logger.info("Failed policies run again soon", extra={"policies": policies})
 
     @staticmethod

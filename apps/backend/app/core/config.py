@@ -41,6 +41,11 @@ class DatabaseSettings(BaseSettings):
         default=True, description="Verify connections before use"
     )
 
+    @property
+    def is_own(self) -> bool:
+        """Whether the database is compose.yml's own service, and no operator's."""
+        return make_url(self.url).host == "timescaledb"
+
     @field_validator("url", "app_url")
     @classmethod
     def validate_url(cls, v: str, info: ValidationInfo) -> str:
