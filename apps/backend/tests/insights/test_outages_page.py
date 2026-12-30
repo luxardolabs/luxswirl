@@ -6,10 +6,10 @@ import asyncio
 import html
 import re
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from app.core.datetime_utils import utc_now
@@ -379,15 +379,24 @@ async def test_a_list_the_database_fails_at_makes_no_stored_one_fail(
 async def test_one_that_could_not_be_stored_is_not_said_to_be(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The database fails as the name is committed, before any list is read."""
+    """The database fails as the name is committed, before any list is read: the error
+    goes on as it is, never as that of a list that was not read."""
     await _fleet(db)
     async with web_client_as(db, "viewer") as http:
         path, values = _button((await http.get(LIST)).text)
-        fails = AsyncMock(side_effect=DBAPIError("COMMIT", None, _Gone()))
-        monkeypatch.setattr(outages_view_service, "end_request_transaction", fails)
-        pressed = await http.post(path, data=values)
-    assert pressed.status_code == 500
-    assert "You are on it" not in pressed.headers.get("HX-Trigger", "")
+    fails = AsyncMock(side_effect=DBAPIError("COMMIT", None, _Gone()))
+    monkeypatch.setattr(outages_view_service, "end_request_transaction", fails)
+    viewer = MagicMock(role=UserRole.VIEWER, username="viewer")
+    with pytest.raises(DBAPIError):
+        await OutagesViewService.acknowledge(
+            db,
+            MagicMock(),
+            viewer,
+            UUID(path.split("/")[2]),
+            datetime.fromisoformat(values["started_at"]),
+            24,
+            str,
+        )
 
 
 async def test_a_stored_one_waits_for_anothers_reading_no_longer_than_it_may(

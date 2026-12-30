@@ -65,6 +65,7 @@ from app.core.display_settings import update_display_settings
 from app.core.exceptions import (
     LuxSwirlException,
     SessionEndedException,
+    StoredListUnreadException,
     value_error_message,
 )
 from app.core.form_charset import require_utf8_form_body
@@ -115,6 +116,7 @@ from app.web.exception_handlers import (
     http_exception_handler,
     install_error_handlers,
 )
+from app.web.hx_responses import hx_done_without_list
 from app.web.render import render_error_response, render_web_error
 from app.web.routers.admin_bootstrap_router import router as admin_bootstrap_router
 from app.web.routers.agents_router import router as agents_router
@@ -474,6 +476,15 @@ async def session_ended_handler(
     """A request whose session ended while it ran wrote nothing: the visitor is signed
     out."""
     return await http_exception_handler(request, await signed_out_meanwhile(request))
+
+
+@app.exception_handler(StoredListUnreadException)
+async def stored_list_unread_handler(
+    _request: Request, exc: StoredListUnreadException
+) -> Response:
+    """Raised, so that the request's own transaction, which the database may have failed,
+    is rolled back; what was asked for was committed before it."""
+    return hx_done_without_list(exc.message)
 
 
 @app.exception_handler(SQLAlchemyError)

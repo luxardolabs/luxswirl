@@ -143,6 +143,7 @@ class _CopiedRows:
             return
         try:
             self._read(chunk)
+        # swallowed-exceptions: whoever began the copy raises it once the copy has ended.
         except Exception as error:
             self.failed = error
             self._rest.clear()

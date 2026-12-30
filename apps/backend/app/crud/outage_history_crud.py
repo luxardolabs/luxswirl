@@ -125,7 +125,8 @@ _TOOK_TURNS = """
     WHERE other.turns BETWEEN 1 AND 3
 """
 
-_RUNS = """
+_RUNS = (
+    """
     WITH failed_hours AS MATERIALIZED (
         SELECT
             check_id,
@@ -388,7 +389,9 @@ _RUNS = """
                                 AND s.success
                                 AND s.agent_id <> l.agent_id
                         ) passed_by
-                        WHERE NOT ({TOOK_TURNS})
+                        WHERE NOT ("""
+    + _TOOK_TURNS
+    + """)
                     )
             ) OVER (
                 PARTITION BY l.check_id, l.agent_id ORDER BY l.first_at
@@ -409,12 +412,14 @@ _RUNS = """
         GROUP BY check_id, agent_id, run
         HAVING NOT BOOL_AND(side = 1)
     )
-""".replace("{TOOK_TURNS}", _TOOK_TURNS)
+"""
+)
 
 # Whether each check passed between two times, by the success that would have ended an
 # outage going on then: its agent's own, or, for a check that has one place, one of an
 # agent that took no turns with it (`_RUNS`), since the last result kept of its own.
-_PASSED = """
+_PASSED = (
+    """
     SELECT
         CASE
             -- The newest first, never EXISTS: what is asked about began after a
@@ -437,7 +442,9 @@ _PASSED = """
                         AND s.timestamp >= :start AND s.timestamp < :until
                     ORDER BY s.timestamp DESC OFFSET 0
                 ) passed_by
-                WHERE NOT ({TOOK_TURNS})
+                WHERE NOT ("""
+    + _TOOK_TURNS
+    + """)
                 LIMIT 1
             ) IS NOT NULL
         END AS passed
@@ -473,7 +480,8 @@ _PASSED = """
         OFFSET 0
     ) l
     ORDER BY l.place
-""".replace("{TOOK_TURNS}", _TOOK_TURNS)
+"""
+)
 
 
 class OutageHistoryCRUD:

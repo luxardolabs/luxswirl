@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.display_settings import current_display_settings
+from app.core.exceptions import StoredListUnreadException
 from app.core.render_cache import RenderCache
 from app.db import end_request_transaction
 from app.models.enum_model import OutageState
@@ -192,22 +193,24 @@ class OutagesViewService:
         hours: int,
         draw: DrawList,
         stop: float,
-    ) -> str | None:
-        """The list as it is once something was stored; None when it could not be read by
-        `stop`, or the database failed at it: what was stored is stored.
+        said: str,
+    ) -> str:
+        """The list as it is once what `said` tells of was stored, which is committed
+        first.
 
         Raises:
             SQLAlchemyError: It could not be stored
+            StoredListUnreadException: It is stored, and the list could not be read by
+                `stop`, or the database failed at it
         """
         await end_request_transaction(db)
         try:
             return await OutagesViewService.draw_list(
                 db, request, current_user, hours, draw, stop=stop
             )
-        except TimeoutError, SQLAlchemyError:
+        except (TimeoutError, SQLAlchemyError) as exc:
             logger.warning("The outages could not be read again", exc_info=True)
-            await db.rollback()
-            return None
+            raise StoredListUnreadException(said) from exc
 
     @staticmethod
     async def acknowledge(
@@ -218,9 +221,9 @@ class OutagesViewService:
         started_at: datetime,
         hours: int,
         draw: DrawList,
-    ) -> tuple[str, str | None]:
-        """Say that the user is on it: what to tell them, and the list as it is now, if
-        it could be read in the time both have."""
+    ) -> tuple[str, str]:
+        """Say that the user is on it: what to tell them, and the list as it is now,
+        which both have one time for."""
         stop = OutageCoreService.stop_after(REQUEST_SECONDS)
         given = await OutageAcknowledgementCoreService.acknowledge(
             db,
@@ -233,7 +236,7 @@ class OutagesViewService:
         if given.acknowledged_by != current_user.username:
             said = f"{given.acknowledged_by} is on it already"
         return said, await OutagesViewService._list_after(
-            db, request, current_user, hours, draw, stop
+            db, request, current_user, hours, draw, stop, said
         )
 
     @staticmethod
@@ -245,7 +248,7 @@ class OutagesViewService:
         started_at: datetime,
         hours: int,
         draw: DrawList,
-    ) -> tuple[str, str | None]:
+    ) -> tuple[str, str]:
         """Say that nobody is on it, and the rest as `acknowledge` does."""
         stop = OutageCoreService.stop_after(REQUEST_SECONDS)
         await OutageAcknowledgementCoreService.withdraw(
@@ -255,6 +258,7 @@ class OutagesViewService:
             started_at,
             stop=OutageCoreService.stop_after(_ONE_OUTAGE_SECONDS, stop),
         )
-        return "Nobody is on it now", await OutagesViewService._list_after(
-            db, request, current_user, hours, draw, stop
+        said = "Nobody is on it now"
+        return said, await OutagesViewService._list_after(
+            db, request, current_user, hours, draw, stop, said
         )

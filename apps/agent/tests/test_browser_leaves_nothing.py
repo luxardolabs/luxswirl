@@ -104,7 +104,12 @@ def _files(directory: Path) -> list[Path]:
 
 
 async def _none_alive(within: float = 3.0) -> bool:
+    """Whether every one ends in time, and the runs that wait for them with it: a run
+    left behind waits in a task of its own, and a loop closed before it has seen its
+    process end leaves the process's pipe open."""
     until = time.monotonic() + within
+    if others := asyncio.all_tasks() - {asyncio.current_task()}:
+        await asyncio.wait(others, timeout=within)
     while _alive() and time.monotonic() < until:
         await asyncio.sleep(0.05)
     return not _alive()

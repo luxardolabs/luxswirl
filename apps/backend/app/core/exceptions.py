@@ -462,6 +462,13 @@ class NothingCreatedException(ValidationException):
     """Raised when a bulk create is refused before it made any check."""
 
 
+class StoredListUnreadException(LuxSwirlException):
+    """Raised once what the request asked for is stored and its page's list could not be
+    read again: the request did what it was asked, and `message` says what."""
+
+    status_code = 200
+
+
 class UnsupportedMediaTypeException(LuxSwirlException):
     """Raised when a request body is in a format or charset the app does not take."""
 
