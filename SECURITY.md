@@ -220,13 +220,15 @@ ______________________________________________________________________
 
 ## Database Access
 
-In an install made with `setup.sh`, the server signs in to its database as a role that is no superuser. It owns LuxSwirl's tables and nothing else: it can run no program and read no file on the database's machine (`COPY ... TO PROGRAM`, `pg_read_file`), create no role or database, and load no extension. The superuser's password is in `.env` and in the `luxswirl_migrate` container, which runs only while a release's migrations do, and not in the server's. The role can read and change everything LuxSwirl stores, so this limits what a compromised server can reach, not what it holds. An install whose `.env` names a database or a role of its own keeps it: give it one that is no superuser ([The server's database role](docs/deployment/server.md#the-servers-database-role)).
+In an install made with `setup.sh`, the server signs in to its database as a role that is no superuser, and a member of no other role. It owns LuxSwirl's tables and nothing else: it can run no program and read no file on the database's machine (`COPY ... TO PROGRAM`, `pg_read_file`), create no role or database, load no extension, and read no other role's statements. The superuser's password is in `.env` and in the one-off container that migrates the database, which runs only while a release's migrations do, and not in the server's. The role can read and change everything LuxSwirl stores, so this limits what a compromised server can reach, not what it holds. An install whose `.env` names a database or a role of its own keeps it: give it one that is no superuser ([The server's database role](docs/deployment/server.md#the-servers-database-role)).
+
+The role can also leave functions in LuxSwirl's database, and tie them to its tables. `setup.sh`, `backup.sh`, `volume.sh` and the migrations never run one as the superuser: a restore puts back what the role owns as that role, and names the functions it finds, since LuxSwirl makes none. A person can: a query of these tables typed at `psql -U luxswirl`, or a `pg_restore` by hand, runs with every right. On a database whose server may have been broken into, use `psql -U luxswirl_app`, and `./backup.sh restore`.
 
 ______________________________________________________________________
 
 ## Database Migrations
 
-Schema is managed by Alembic. A deploy applies the migrations once, in a one-off container of the new server image, before the server starts on it (`docker compose run --rm luxswirl_migrate`; the repository's `make dev-deploy` and `make prod-deploy` do it themselves). The server's own start never migrates, so two replicas starting together never race a migration.
+Schema is managed by Alembic. A deploy applies the migrations once, in a one-off container of the new server image, before the server starts on it (`./setup.sh`, or `docker compose run --rm luxswirl_migrate`; the repository's `make dev-deploy` and `make prod-deploy` do it themselves). The server's own start never migrates, so two replicas starting together never race a migration.
 
 **For new deployments:** the one-off `run` populates the empty database from the baseline migration; the server's start then sets up the TimescaleDB-specific parts (hypertables, compression, retention).
 
