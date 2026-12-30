@@ -39,6 +39,9 @@ _START_RUNS = 20_000
 # While a statement finds fewer hours of failures than this, the next reads twice as
 # much: the hours, since a check that stays down has one run however much is read.
 _FEW_PIECES = 15_000
+# The shortest part of that time worth reading again in place of one that held more than
+# a statement gives.
+_READ_LEAST = timedelta(hours=1)
 _NEXT = timedelta(microseconds=1)
 # How much of a window the first statement reads, and any other at most: each reads
 # twice as much as the one before it while it finds fewer than this many runs.
@@ -238,6 +241,10 @@ class OutageCoreService:
                 until=until,
                 others=checks,
             )
+            if not whole and stretch > _READ_LEAST:
+                # Going on from the oldest run read may be going on from a minute ago.
+                stretch = max(stretch / 4, _READ_LEAST)
+                continue
             if until <= always:
                 further += sum(run.failures for run in read)
             cut = (

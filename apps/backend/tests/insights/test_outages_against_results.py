@@ -27,12 +27,14 @@ import pytest
 from app.core.datetime_utils import utc_now
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, outage_spans
+from app.crud import outage_history_crud
 from app.crud.outage_history_crud import OutageHistoryCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import AssignmentMode
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
+from app.services.core import outage_core_service
 from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
@@ -46,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
+SECOND = timedelta(seconds=1)
 HOUR = timedelta(hours=1)
 DAY = timedelta(days=1)
 REPLICATE = AssignmentMode.REPLICATE
@@ -677,6 +680,31 @@ async def test_an_agent_that_ran_beside_another_ends_nothing_of_its(
     await _store(db, check, ran)
     known = await OutageCoreService.begun_since(db, now - 7 * DAY, now)
     assert [span.failures for span in known.by_check[check.id]] == [72 * 6]
+
+
+async def test_a_start_is_found_in_few_statements_however_many_failed_then(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Down for twelve days, at one agent of late and at all three before, with more
+    failures in some days than one statement gives: each is read again in shorter parts,
+    never run by run."""
+    monkeypatch.setattr(outage_history_crud, "MAX_PIECES", 100)
+    monkeypatch.setattr(outage_core_service, "_FEW_PIECES", 100)
+    agents, (check,) = await _checks(db, [(REPLICATE, 600)])
+    now = utc_now()
+    ran = [
+        Ran(now - 10 * n * MINUTE - place * SECOND, n > 12 * 144, agent)
+        for place, agent in enumerate(agents)
+        for n in range(1 + 144 * 2 * bool(place), 13 * 144)
+    ]
+    await _store(db, check, ran)
+    known = await OutageCoreService.begun_since(db, now - DAY, now)
+    (span,) = known.by_check[check.id]
+    read = AsyncMock(wraps=OutageHistoryCRUD.failure_runs)
+    monkeypatch.setattr(OutageHistoryCRUD, "failure_runs", read)
+    assert await OutageCoreService.find_starts(db, known, [span], now) == []
+    assert span.started_at == min(each.at for each in ran if not each.passed)
+    assert read.await_count < 40
 
 
 async def test_a_few_days_are_read_without_opening_the_old_ones(
