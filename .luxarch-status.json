@@ -797,7 +797,7 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/crud/check_result_crud.py:202"
+            "apps/backend/app/crud/check_result_crud.py:204"
           ],
           "fix": "",
           "example": ""
@@ -2540,8 +2540,8 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:430",
-            "apps/backend/app/main.py:464"
+            "apps/backend/app/main.py:435",
+            "apps/backend/app/main.py:478"
           ],
           "fix": "",
           "example": ""
@@ -2814,7 +2814,7 @@
         "XPASS": 0,
         "INERT": 25
       },
-      "unrendered_bodies": 167
+      "unrendered_bodies": 165
     },
     {
       "kind": "collector",
@@ -4384,6 +4384,6 @@
     "XPASS": 0,
     "INERT": 46
   },
-  "commit": "ecd89fdb10051ad96fb435ac2bb36cdc483dd729",
-  "generated_at": "2026-12-29T17:51:40Z"
+  "commit": "0e5b34833476b6640c53f6d8a3f96edde13ab95b",
+  "generated_at": "2026-12-30T00:22:41Z"
 }

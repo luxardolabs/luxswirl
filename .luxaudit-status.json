@@ -7,8 +7,7 @@
   "summary": {
     "PASS": 236,
     "FAIL": 0,
-    "XFAIL": 0,
-    "INERT": 1
+    "XFAIL": 0
   },
   "vulnerable": [],
   "deferred": [],
@@ -20,14 +19,28 @@
   "warnings": [],
   "image": {
     "ref": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.0, ghcr.io/luxardolabs/luxswirl-agent:2027.01.0",
-    "inert": true,
-    "inert_reason": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.0, ghcr.io/luxardolabs/luxswirl-agent:2027.01.0: not in the registry, so nothing was released at this VERSION. A deploy that pins `:sha-\u2026` is not visible from the mount; name it in `[image] refs`",
+    "inert": false,
+    "inert_reason": "",
     "error": "",
-    "not_released": [
-      "ghcr.io/luxardolabs/luxswirl-backend:2027.01.0",
-      "ghcr.io/luxardolabs/luxswirl-agent:2027.01.0"
+    "not_released": [],
+    "os": [
+      {
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.0",
+        "declared": "ghcr.io/luxardolabs/luxswirl-backend:{version}",
+        "title": "LuxSwirl Backend",
+        "family": "debian",
+        "name": "13.8",
+        "eosl": false
+      },
+      {
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2027.01.0",
+        "declared": "ghcr.io/luxardolabs/luxswirl-agent:{version}",
+        "title": "LuxSwirl Agent",
+        "family": "debian",
+        "name": "13.8",
+        "eosl": false
+      }
     ],
-    "os": [],
     "vulnerable": [],
     "kernel_headers": [],
     "deferred": []
@@ -37,6 +50,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "ecd89fdb10051ad96fb435ac2bb36cdc483dd729",
-  "generated_at": "2026-12-29T17:51:40Z"
+  "commit": "0e5b34833476b6640c53f6d8a3f96edde13ab95b",
+  "generated_at": "2026-12-30T00:22:41Z"
 }
