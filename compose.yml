@@ -110,35 +110,57 @@ services:
           if as pg_ctl -D "$$PGDATA" -s -w -o "$$(printf '%q ' "$${@:2}" -c timescaledb.max_background_workers=0 -c listen_addresses=)" start; then
             versions=$$(ask -U "$$POSTGRES_USER" -c "SELECT format('from %s to %s', e.extversion, a.default_version) FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extname = 'timescaledb' AND e.extversion <> a.default_version::text") || versions=
             if [ -n "$$versions" ]; then
-              # What somebody made under a name that the update makes itself, read from the update's
-              # own script. The server asks the same (TimescaleUpdateCRUD.in_the_way).
-              found=$$(ask -U "$$POSTGRES_USER" -c "
-                WITH script AS (
-                  SELECT e.extnamespace AS home, pg_read_file(format('%s/extension/timescaledb--%s--%s.sql', s.setting, e.extversion, a.default_version), true) AS body
-                  FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname JOIN pg_config s ON s.name = 'SHAREDIR'
-                  WHERE e.extname = 'timescaledb'
-                ), makes AS (
-                  SELECT DISTINCT home, m[6] AS name, upper(m[3]) IN ('FUNCTION', 'PROCEDURE', 'AGGREGATE') AS code
-                  FROM script, regexp_matches(body, '\mCREATE\s+(OR\s+REPLACE\s+)?(UNIQUE\s+|UNLOGGED\s+)?(TABLE|VIEW|SEQUENCE|INDEX|TYPE|FUNCTION|PROCEDURE|AGGREGATE)\s+(IF\s+NOT\s+EXISTS\s+)?(_timescaledb_internal\.|@extschema@\.)?(\w+)', 'gi') AS m
-                ), member AS (SELECT classid, objid FROM pg_depend WHERE deptype = 'e')
-                SELECT format('DROP %s _timescaledb_internal.%I;', CASE c.relkind WHEN 'i' THEN 'INDEX' WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END, c.relname)
-                FROM pg_class c LEFT JOIN pg_index i ON i.indexrelid = c.oid
-                WHERE c.relnamespace = to_regnamespace('_timescaledb_internal') AND c.relname::text IN (SELECT name FROM makes WHERE NOT code)
-                  AND NOT EXISTS (SELECT 1 FROM member WHERE classid = 'pg_class'::regclass AND objid = COALESCE(i.indrelid, c.oid))
-                UNION ALL
-                SELECT CASE WHEN p.oid::regprocedure::text ~ '^[A-Za-z0-9_., ()[\]]+$$' THEN format('DROP ROUTINE %s;', p.oid::regprocedure) ELSE format('\df+ %s.%I', p.pronamespace::regnamespace, p.proname) END
-                FROM pg_proc p JOIN makes m ON m.code AND m.name = p.proname::text AND m.home = p.pronamespace
-                WHERE NOT EXISTS (SELECT 1 FROM member WHERE classid = 'pg_proc'::regclass AND objid = p.oid)") || found=
-              [ -z "$$found" ] || printf 'luxswirl: %s\n' "TimescaleDB's update makes things of these names itself, and can fail while they are there. LuxSwirl makes none of them: somebody did, as its database role. Remove them as the database's superuser (docs/guides/troubleshooting.md):" "$$found" >&2
               # Alone, as TimescaleDB wants it: the first statement of its session.
-              if ask -U "$$POSTGRES_USER" -c "ALTER EXTENSION timescaledb UPDATE"; then
+              if failed=$$(ask -U "$$POSTGRES_USER" -c "ALTER EXTENSION timescaledb UPDATE" 2>&1); then
                 echo "luxswirl: TimescaleDB is updated $$versions"
-                # The policies that failed on the older one run again soon, not in days. As whoever
-                # they belong to: that role may have made a function of this name.
-                owner=$$(ask -U "$$POSTGRES_USER" -c "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'alembic_version'") || owner=
-                [ -z "$$owner" ] || PGOPTIONS= as psql -X -q -tA -h /var/run/postgresql -d "$$POSTGRES_DB" -U "$$owner" -c "SELECT count(alter_job(j.job_id, next_start => now() + interval '5 minutes')) || ' failed policies run again in five minutes' FROM timescaledb_information.jobs j JOIN timescaledb_information.job_stats s USING (job_id) WHERE j.job_id >= 1000 AND j.scheduled AND j.owner::text = quote_ident(current_user) AND s.last_run_status = 'Failed' AND s.next_start > now() + interval '5 minutes'" < /dev/null || :
+                # The policies that failed on the older one run again soon, not in days: each as the
+                # role whose it is. That role may have made a function of this name, so it is called
+                # with every argument, each of its type (TimescaleUpdateCRUD.alter_job).
+                again="
+                  SELECT format('SELECT %I.%I(%s);', n.nspname, p.proname, string_agg(format('CAST(%s AS %s)',
+                    CASE p.proargnames[a.place] WHEN 'job_id' THEN quote_literal(j.job_id::text) WHEN 'next_start' THEN quote_literal((now() + interval '5 minutes')::text)
+                      ELSE COALESCE(pg_get_function_arg_default(p.oid, a.place::int), 'NULL') END,
+                    format_type(a.type, NULL)), ', ' ORDER BY a.place))
+                  FROM timescaledb_information.jobs j JOIN timescaledb_information.job_stats s ON s.job_id = j.job_id
+                  CROSS JOIN pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                  JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'
+                  JOIN pg_extension e ON d.refclassid = 'pg_extension'::regclass AND e.oid = d.refobjid
+                  CROSS JOIN LATERAL unnest(p.proargtypes) WITH ORDINALITY AS a(type, place)
+                  WHERE e.extname = 'timescaledb' AND p.proname = 'alter_job'
+                    AND j.job_id >= 1000 AND j.scheduled AND pg_get_userbyid(j.owner::oid) = current_user
+                    AND s.last_run_status = 'Failed' AND s.next_start > now() + interval '5 minutes'
+                  GROUP BY n.nspname, p.oid, p.proname, j.job_id"
+                ask -U "$$POSTGRES_USER" -c "SELECT DISTINCT pg_get_userbyid(owner::oid) FROM timescaledb_information.jobs WHERE job_id >= 1000" | while IFS= read -r owner; do
+                  if calls=$$(ask -U "$$owner" -c "$$again") && { [ -z "$$calls" ] || ask -U "$$owner" -c "$$calls" > /dev/null; }; then
+                    [ -z "$$calls" ] || echo "luxswirl: failed policies that run again in five minutes: $$(echo "$$calls" | wc -l)"
+                  else
+                    echo "luxswirl: the failed policies of $$owner could not be brought forward (the ERROR above): each runs again in its own time, which can be days" >&2
+                  fi
+                done
               else
+                printf '%s\n' "$$failed" >&2
                 echo "luxswirl: TimescaleDB could not be updated $$versions (the ERROR above). The database starts with the older one" >&2
+                # What somebody made under a name that the update makes itself, read from the update's
+                # own script; of functions, the one that the ERROR names. The server asks the same
+                # (TimescaleUpdateCRUD.in_the_way).
+                found=$$(ask -U "$$POSTGRES_USER" -c "
+                  WITH script AS (
+                    SELECT e.extnamespace AS home, pg_read_file(format('%s/extension/timescaledb--%s--%s.sql', s.setting, e.extversion, a.default_version), true) AS body
+                    FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname JOIN pg_config s ON s.name = 'SHAREDIR'
+                    WHERE e.extname = 'timescaledb'
+                  ), makes AS (
+                    SELECT DISTINCT home, m[6] AS name, upper(m[3]) IN ('FUNCTION', 'PROCEDURE', 'AGGREGATE') AS code
+                    FROM script, regexp_matches(body, '\mCREATE\s+(OR\s+REPLACE\s+)?(UNIQUE\s+|UNLOGGED\s+)?(TABLE|VIEW|SEQUENCE|INDEX|TYPE|FUNCTION|PROCEDURE|AGGREGATE)\s+(IF\s+NOT\s+EXISTS\s+)?(_timescaledb_internal\.|@extschema@\.)?(\w+)', 'gi') AS m
+                  ), member AS (SELECT classid, objid FROM pg_depend WHERE deptype = 'e')
+                  SELECT '', format('DROP %s _timescaledb_internal.%I;', CASE c.relkind WHEN 'i' THEN 'INDEX' WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END, c.relname)
+                  FROM pg_class c LEFT JOIN pg_index i ON i.indexrelid = c.oid
+                  WHERE c.relnamespace = to_regnamespace('_timescaledb_internal') AND c.relname::text IN (SELECT name FROM makes WHERE NOT code)
+                    AND NOT EXISTS (SELECT 1 FROM member WHERE classid = 'pg_class'::regclass AND objid = COALESCE(i.indrelid, c.oid))
+                  UNION ALL
+                  SELECT replace(p.oid::regprocedure::text, p.pronamespace::regnamespace::text || '.', ''), CASE WHEN p.oid::regprocedure::text ~ '^[A-Za-z0-9_., ()[\]]+$$' THEN format('DROP ROUTINE %s;', p.oid::regprocedure) ELSE format('\df+ %s.%I', p.pronamespace::regnamespace, p.proname) END
+                  FROM pg_proc p JOIN makes m ON m.code AND m.name = p.proname::text AND m.home = p.pronamespace
+                  WHERE NOT EXISTS (SELECT 1 FROM member WHERE classid = 'pg_proc'::regclass AND objid = p.oid)" | while IFS='|' read -r named remove; do case "$$failed" in *"$$named"*) printf '%s\n' "$$remove";; esac; done) || found=
+                [ -z "$$found" ] || printf 'luxswirl: %s\n' "The update makes things of these names itself. LuxSwirl makes none of them: somebody did, as its database role. Remove them as the database's superuser (docs/guides/troubleshooting.md):" "$$found" >&2
               fi
             fi
             as pg_ctl -D "$$PGDATA" -s -w -m fast stop

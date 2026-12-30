@@ -17,7 +17,11 @@ from datetime import timedelta
 import asyncpg
 
 from app.crud.database_role_crud import DatabaseRoleCRUD
-from app.crud.timescale_update_crud import TimescaleUpdateCRUD, TimescaleVersions
+from app.crud.timescale_update_crud import (
+    InTheWay,
+    TimescaleUpdateCRUD,
+    TimescaleVersions,
+)
 from app.db.database import one_off_session, one_off_transaction
 from app.shared.logger import get_logger
 
@@ -100,7 +104,7 @@ class TimescaleUpdateCoreService:
         logger.info("Failed policies run again soon", extra={"policies": policies})
 
     @staticmethod
-    async def _update(url: str, has: TimescaleVersions, in_the_way: list[str]) -> None:
+    async def _update(url: str, has: TimescaleVersions, in_the_way: list[InTheWay]) -> None:
         for left in reversed(range(_TRIES)):
             try:
                 await TimescaleUpdateCRUD.update(url)
@@ -122,15 +126,17 @@ class TimescaleUpdateCoreService:
 
     @staticmethod
     def _refused(
-        has: TimescaleVersions, error: asyncpg.PostgresError, in_the_way: list[str]
+        has: TimescaleVersions, error: asyncpg.PostgresError, in_the_way: list[InTheWay]
     ) -> TimescaleUpdateRefusedError:
         # The detail names what depends on something that the update replaces.
         said = ". ".join(part for part in (str(error.args[0]), error.detail) if part)
+        named = f"{said} {error.hint or ''}"
+        found = [thing.remove for thing in in_the_way if thing.named in named]
         remove = (
             "The update makes things of these names itself, and LuxSwirl makes none of "
             "them: somebody did, as its database role. Remove them as the database's "
-            f"superuser (docs/guides/troubleshooting.md): {' '.join(in_the_way)} "
-            if in_the_way
+            f"superuser (docs/guides/troubleshooting.md): {' '.join(found)} "
+            if found
             else ""
         )
         return TimescaleUpdateRefusedError(

@@ -22,6 +22,16 @@ class TimescaleVersions(NamedTuple):
     may_update: bool
 
 
+class InTheWay(NamedTuple):
+    """Something under a name of the update's own."""
+
+    # A function as an error of PostgreSQL's names it, since the update makes only some of
+    # each name's: it is in the way where the error does. "" for a table, which always is.
+    named: str
+    # The statement that removes it.
+    remove: str
+
+
 class TimescaleUpdateCRUD:
     """Statements about the version of the extension."""
 
@@ -46,15 +56,17 @@ class TimescaleUpdateCRUD:
         return None if row is None else TimescaleVersions(*row)
 
     @staticmethod
-    async def in_the_way(db: AsyncSession, versions: TimescaleVersions) -> list[str]:
-        """What somebody made under a name that the update makes itself, and can fail on:
-        the statement that removes each.
+    async def in_the_way(
+        db: AsyncSession, versions: TimescaleVersions
+    ) -> list[InTheWay]:
+        """What somebody made under a name that the update makes itself, and can fail on.
 
         The names are the update script's own. The server's role can have TimescaleDB
         make a chunk of any name among TimescaleDB's own tables, and can make a function
-        in the extension's schema. compose.yml asks the same as its database starts.
+        in the extension's schema. compose.yml asks the same as its database starts, in
+        the same words (tests/install/scripts_test.sh holds them to each other).
         """
-        found = await db.scalars(
+        found = await db.execute(
             text(
                 r"""
                 WITH script AS (
@@ -78,7 +90,7 @@ class TimescaleUpdateCRUD:
                 ), member AS (
                     SELECT classid, objid FROM pg_depend WHERE deptype = 'e'
                 )
-                SELECT format(
+                SELECT '', format(
                     'DROP %s _timescaledb_internal.%I;',
                     CASE c.relkind WHEN 'i' THEN 'INDEX' WHEN 'S' THEN 'SEQUENCE'
                                    WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END,
@@ -90,10 +102,11 @@ class TimescaleUpdateCRUD:
                                   WHERE classid = 'pg_class'::regclass
                                     AND objid = COALESCE(i.indrelid, c.oid))
                 UNION ALL
-                -- Somebody named its arguments' types too, and a person types this: where
-                -- those are more than words, what lists it, with its owner.
-                SELECT CASE
-                    WHEN p.oid::regprocedure::text ~ '^[A-Za-z0-9_., ()[\]]+$'
+                SELECT replace(p.oid::regprocedure::text,
+                               p.pronamespace::regnamespace::text || '.', ''),
+                    -- Somebody named its arguments' types too, and a person types this:
+                    -- where those are more than words, what lists it, with its owner.
+                    CASE WHEN p.oid::regprocedure::text ~ '^[A-Za-z0-9_., ()[\]]+$'
                     THEN format('DROP ROUTINE %s;', p.oid::regprocedure)
                     ELSE format('\df+ %s.%I', p.pronamespace::regnamespace, p.proname)
                 END
@@ -106,7 +119,7 @@ class TimescaleUpdateCRUD:
             ),
             {"installed": versions.installed, "available": versions.available},
         )
-        return list(found.all())
+        return [InTheWay(*row) for row in found]
 
     @staticmethod
     async def update(url: str) -> None:

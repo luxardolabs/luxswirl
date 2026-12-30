@@ -17,8 +17,13 @@ cp "$clone/backup.sh" "$clone/volume.sh" "$clone/compose.yml" "$work/install/"
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *"pg_restore -l"*) echo "1; TABLE DATA public checks luxswirl";;
-  *pg_restore*) echo "the dump is no good" >&2; exit 1;;
+  *"pg_restore -l"*) [ -z "${LISTED:-}" ] || { cat "$LISTED"; exit; }; echo "1; TABLE DATA public checks luxswirl";;
+  *luxswirl-restore.list\') cat > /dev/null;;
+  *"sh -c cat > /tmp/luxswirl-restore.list"*) cat > "$0.list";;
+  *pg_restore*--section=post-data*luxswirl*) echo "the dump is no good" >&2; exit 1;;
+  *pg_restore*-L*) sed "s/^/${*#*-U }: /; s/ -d [^:]*:/:/" "$0.list" >> "$0.restored";;
+  *pg_restore*) echo "all of it" >> "$0.restored"; echo "the dump is no good" >&2; exit 1;;
+  *"SELECT CASE WHEN rolsuper"*) printf '%s\n' "superuser luxswirl" ${ROLES:+"$ROLES"};;
   "compose start luxswirl_server") [ -z "${START_FAILS:-}" ] || exit 1;;
   *pg_dump*) echo dump;;
   *extversion*) echo 2.17.2;;

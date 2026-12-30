@@ -71,10 +71,10 @@ if [ "${1:-}" = restore ]; then
   # Asked itself, not by its health: that needs the database named luxswirl, which a restore
   # stopped halfway may have left without. Over the network, as that does: on its socket alone a
   # server answers that updates TimescaleDB and then ends (compose.yml), and would end this too.
+  # Whether it answers, and not whether a password is right: .env can hold another than the database.
   docker compose up -d timescaledb
   waits=$((SECONDS + 300))
-  # shellcheck disable=SC2016  # for the container's shell
-  until docker compose exec -T timescaledb sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql -X -h 127.0.0.1 -U luxswirl -d postgres -c "SELECT 1"' > /dev/null 2>&1 < /dev/null; do
+  until docker compose exec -T timescaledb pg_isready -q -h 127.0.0.1 > /dev/null 2>&1 < /dev/null; do
     [ "$SECONDS" -lt "$waits" ] || die "the database did not start in five minutes: docker compose logs timescaledb. Nothing was changed"
     sleep 1
   done
@@ -83,7 +83,10 @@ if [ "${1:-}" = restore ]; then
   agent=luxswirl_agent; [ "$(value BUNDLED_AGENT)" != 0 ] || agent=luxswirl_agent_standalone
   # Beside the live database, which is dropped only once the backup is in whole. Until then a
   # failure starts the server and its agent again on the data they had.
+  lent=()
+  give_back() { local owner; for owner in ${lent[@]+"${lent[@]}"}; do sql postgres "ALTER ROLE $(named "$owner") NOLOGIN"; done; lent=(); }
   undo() {
+    give_back
     sql postgres "DROP DATABASE IF EXISTS luxswirl_restoring WITH (FORCE)"
     # Stopped whole first: compose starts none that is still stopping, as a Ctrl-C can leave one.
     local down=0
@@ -110,39 +113,76 @@ if [ "${1:-}" = restore ]; then
   new=luxswirl_restoring
   # Restored is what each role had, as that role. The server's could have been told to make a
   # function, and to have it run by a constraint, an index or a trigger of its tables: restored by
-  # the superuser, it would run a program on this machine.
-  role_in() { value DATABASE__APP_URL "$1" | sed -nE 's#^[^:]*://([A-Za-z0-9_-]+):.*#\1#p' | grep -vx luxswirl || :; }
+  # the superuser, it would run a program on this machine. Whose a thing is decides that alone: a
+  # role can rename its own things, and put others in their place.
+  role_in() { value "$1" "$2" | sed -nE 's#^[^:]*://([A-Za-z0-9_-]+):.*#\1#p' | grep -vx luxswirl || :; }
+  # The one that DATABASE__APP_URL names, and whom the server signs in as: the operator's own, where
+  # there is no such line.
+  was=$(role_in DATABASE__APP_URL "$from/env")
+  role=$(role_in DATABASE__APP_URL .env); role=${role:-$was}
+  server=${role:-$(role_in DATABASE__URL .env)}
   list=$(db pg_restore -l < "$from/database.dump" | grep -v '^;') || die "the backup's database cannot be read. Nothing was changed"
-  # The last word of a line is whose it is. Whoever had LuxSwirl's own table is the server's role.
-  had=$(printf '%s\n' "$list" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ TABLE public alembic_version ([A-Za-z0-9_-]+)$/\1/p' | grep -vx luxswirl || :)
-  role=$(role_in .env); role=${role:-$(role_in "$from/env")}
-  # The operator's own, where no DATABASE__APP_URL names one. A superuser's is restored as luxswirl's
-  # is, and one that is not here could not sign in to what is restored.
-  if [ -z "$role" ] && [ -n "$had" ]; then
-    case "$(sql postgres "SELECT rolsuper FROM pg_roles WHERE rolname = '$had'")" in
-      f) role=$had;;
-      '') die "the backup's tables belong to the role $had, and this database has none of that name. Make it first (docker compose exec timescaledb psql -U luxswirl -c 'CREATE ROLE ...'), then run this again";;
-    esac
-  fi
-  servers=$(printf '%s\n' luxswirl_app "$role" "$(role_in "$from/env")" "$had" | sort -u | tr '\n' ' ')
-  # What belongs to nobody is an extension, the superuser's, or a cast, which the role can make.
-  whose() {
-    printf '%s\n' "$list" | awk -v servers=" $servers" -v want="$1" '
-      { owner = $0; sub(/.* /, "", owner); its = owner != "" ? index(servers, " " owner " ") > 0 : $0 !~ /^[0-9]+; [0-9]+ [0-9]+ (EXTENSION|COMMENT) - / }
-      its == (want == "role")'
-  }
-  restore() {
-    local as=luxswirl own=
-    [ "$1" != role ] || { as=$role own=--no-owner; }
-    whose "$1" | db sh -c 'cat > /tmp/luxswirl-restore.list'
-    # shellcheck disable=SC2086  # an option, or none
-    docker compose exec -T timescaledb pg_restore -U "$as" -d "$new" $own --exit-on-error -L /tmp/luxswirl-restore.list "${@:2}" < "$from/database.dump"
-  }
   # A new machine may not have the role yet. Its password and rights come with the migrations below;
   # until then it signs in from inside the database's container alone.
   [ -z "$role" ] || {
     [ -n "$(sql postgres "SELECT 1 FROM pg_roles WHERE rolname = '$role'")" ] || sql postgres "CREATE ROLE \"$role\" LOGIN"
     [ "$(sql postgres "SELECT rolsuper FROM pg_roles WHERE rolname = '$role'")" = f ] || die "DATABASE__APP_URL names $role, which is a superuser. Name a role of LuxSwirl's own (luxswirl_app), then run this again"
+  }
+  # The list again, each line with who restores it before it, and a tab: `as` and a role's name,
+  # luxswirl's for every superuser's; `first`, luxswirl before anybody else, for schemas and
+  # extensions, in which no role has code; `missing` and the name of one that is not here. A line
+  # ends with whose it is. A name can hold a space: of two that fit, the one that is no superuser's,
+  # and then the longer.
+  list=$(printf '%s\n' "$list" | server=$server role=$role servers="luxswirl_app $was" \
+    roles=$(sql postgres "SELECT CASE WHEN rolsuper THEN 'superuser' WHEN rolname ~ '^pg_' THEN 'postgres' ELSE 'as' END || ' ' || rolname FROM pg_roles") awk '
+    BEGIN {
+      n = split(ENVIRON["roles"], line, "\n")
+      for (i = 1; i <= n; i++) { at = index(line[i], " "); is[substr(line[i], at + 1)] = substr(line[i], 1, at - 1) }
+      # Whatever the role of the server was called where the backup was made, here it is this one.
+      n = split(ENVIRON["servers"], line, " ")
+      if (ENVIRON["role"] != "") for (i = 1; i <= n; i++) is[line[i]] = "server"
+    }
+    {
+      what = $0; sub(/^[0-9]+; [0-9]+ [0-9]+ /, "", what)
+      owner = ""; kind = ""
+      for (name in is) {
+        at = length($0) - length(name)
+        if (at < 1 || substr($0, at) != " " name) continue
+        if (kind == "" || (kind == "superuser" && is[name] != kind) || ((kind == "superuser") == (is[name] == "superuser") && length(name) > length(owner))) { owner = name; kind = is[name] }
+      }
+      if (what ~ /^EXTENSION / || what ~ /^(SCHEMA - public|(ACL|COMMENT) - SCHEMA public) pg_database_owner$/) who = "first"
+      # Nobody is said to own a comment on an extension, nor a cast, which a role can make.
+      else if (what ~ / $/) who = what ~ /^COMMENT / ? "as luxswirl" : "server"
+      else if (kind == "") { who = $0; sub(/.* /, "missing ", who) }
+      else if (what ~ /^(SCHEMA - |ACL - SCHEMA )/) who = "first"
+      else if (kind == "superuser") who = "as luxswirl"
+      else who = kind == "as" ? "as " owner : "server"
+      whose[NR] = who; entry[NR] = $0
+      if (any == "" && kind == "as" && who == "as " owner) any = who
+    }
+    END {
+      main = ENVIRON["role"] != "" ? "as " ENVIRON["role"] : is[ENVIRON["server"]] == "as" ? "as " ENVIRON["server"] : any != "" ? any : "as luxswirl"
+      for (i = 1; i <= NR; i++) print (whose[i] == "server" ? main : whose[i]) "\t" entry[i]
+    }')
+  missing=$(printf '%s\n' "$list" | awk -F '\t' 'sub(/^missing /, "", $1) { print $1; exit }')
+  [ -z "$missing" ] || die "some of the backup's tables belong to the role $missing, and this database has none of that name. Make it first (docker compose exec timescaledb psql -U luxswirl -c 'CREATE ROLE ...'), then run this again"
+  entries() { printf '%s\n' "$list" | awk -F '\t' -v want="$1" '$1 == want { sub(/^[^\t]*\t/, ""); print }'; }
+  # Those who are no superuser, and the order that all have their turn in: others have views of the
+  # server's tables, and use what a superuser made.
+  owners=()
+  while IFS= read -r owner; do [ -z "$owner" ] || owners+=("$owner"); done < <(printf '%s\n' "$list" | awk -F '\t' '$1 ~ /^as / && $1 != "as luxswirl" && !seen[$1]++ { print substr($1, 4) }')
+  turns=(luxswirl)
+  for owner in ${owners[@]+"${owners[@]}"}; do
+    if [ "$owner" = "$server" ]; then turns=("$owner" "${turns[@]}"); else turns+=("$owner"); fi
+  done
+  # A role's name in a statement.
+  named() { printf '"%s"' "${1//\"/\"\"}"; }
+  # Restores the entries it reads, signed in as that role, whose they then are. Only the superuser
+  # can give things away.
+  restore() {
+    [ "$1" = luxswirl ] || set -- "$@" --no-owner
+    db sh -c 'cat > /tmp/luxswirl-restore.list'
+    docker compose exec -T timescaledb pg_restore -U "$1" -d "$new" --exit-on-error -L /tmp/luxswirl-restore.list "${@:2}" < "$from/database.dump"
   }
   sql postgres "DROP DATABASE IF EXISTS $new WITH (FORCE)"
   sql postgres "CREATE DATABASE $new OWNER luxswirl"
@@ -150,17 +190,31 @@ if [ "${1:-}" = restore ]; then
   # TimescaleDB restores into the version the dump was made with.
   sql "$new" "CREATE EXTENSION timescaledb SCHEMA public VERSION '$(cat "$from/timescaledb-version")'"
   sql "$new" "SELECT public.timescaledb_pre_restore()" > /dev/null
-  if [ -z "$role" ] || [ -z "$(whose role | grep -v ' $')" ]; then
-    # Of a release whose server was the superuser: all of it is luxswirl's.
+  if [ "${#owners[@]}" = 0 ]; then
+    # Of a release whose server was the superuser, or with an operator's own who is one: all of it is.
     db pg_restore -U luxswirl -d "$new" --exit-on-error < "$from/database.dump"
   else
-    # TimescaleDB makes the parts of the role's tables there itself, and a restore makes them again.
-    sql "$new" "GRANT USAGE, CREATE ON SCHEMA public, _timescaledb_internal TO \"$role\""
-    for section in pre-data data post-data; do
-      for who in role luxswirl; do restore "$who" "--section=$section"; done
+    entries first | restore luxswirl
+    for owner in "${owners[@]}"; do
+      # TimescaleDB makes the parts of the role's tables there itself, and a restore makes them again.
+      sql "$new" "GRANT USAGE, CREATE ON SCHEMA public, _timescaledb_internal TO $(named "$owner")"
+      # One that owns things and signs in nowhere does so here, until this is done.
+      if [ "$(sql "$new" "SELECT rolcanlogin FROM pg_roles WHERE rolname = '${owner//\'/\'\'}'")" = f ]; then
+        lent+=("$owner")
+        sql "$new" "ALTER ROLE $(named "$owner") LOGIN"
+      fi
     done
-    sql "$new" "REVOKE CREATE ON SCHEMA _timescaledb_internal FROM \"$role\""
-    found=$(sql "$new" "SELECT string_agg(name, ', ') FROM (SELECT oid::regprocedure::text AS name, pronamespace AS place, proowner AS owner FROM pg_proc UNION ALL SELECT oid::regoperator::text, oprnamespace, oprowner FROM pg_operator) AS made WHERE place = '_timescaledb_internal'::regnamespace AND owner = '\"$role\"'::regrole")
+    for section in pre-data data post-data; do
+      for owner in "${turns[@]}"; do entries "as $owner" | restore "$owner" "--section=$section"; done
+    done
+    give_back
+    for owner in "${owners[@]}"; do
+      sql "$new" "REVOKE CREATE ON SCHEMA _timescaledb_internal FROM $(named "$owner")"
+      [ "$owner" = "$server" ] || sql "$new" "REVOKE CREATE ON SCHEMA public FROM $(named "$owner")"
+    done
+    # What each had there, once more.
+    entries first | { grep ' ACL - SCHEMA ' || :; } | restore luxswirl
+    found=$(sql "$new" "SELECT string_agg(name, ', ') FROM (SELECT oid::regprocedure::text AS name, pronamespace AS place, proowner AS owner FROM pg_proc UNION ALL SELECT oid::regoperator::text, oprnamespace, oprowner FROM pg_operator) AS made WHERE place = '_timescaledb_internal'::regnamespace AND NOT (SELECT rolsuper FROM pg_roles WHERE oid = owner)")
     [ -z "$found" ] || die "code in the backup made functions among TimescaleDB's own as it was restored ($found): somebody has been in the server. Restore an older backup"
   fi
   sql "$new" "SELECT public.timescaledb_post_restore()" > /dev/null || die "TimescaleDB could not end the restore, for the reason above. Where that is a function of its own name that is not its own, somebody has been in the server: restore an older backup"
@@ -215,7 +269,7 @@ if [ "${1:-}" = restore ]; then
   done
   trap - EXIT
   echo "Restored $from. nginx's files from before it are in $kept"
-  made=$(whose role | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ (FUNCTION|PROCEDURE|AGGREGATE) (.*) [^ ]+$/\2/p' | tr '\n' ';')
+  made=$(entries "as $server" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ (FUNCTION|PROCEDURE|AGGREGATE) (.*) [^ ]+$/\2/p' | tr '\n' ';')
   [ -z "$made" ] || echo "The server's database role made functions in it, and LuxSwirl makes none: ${made%;}. If you did not, somebody has been in the server"
   ! sed 's/#.*//' nginx/conf.d/luxswirl.conf | tr ';{}' '\n\n\n' | grep -E '^[[:space:]]*set_real_ip_from' >/dev/null || echo "Its nginx site trusts a proxy by address (set_real_ip_from). Run ./setup.sh: it says when a proxy on this machine arrives from another one here"
   exit 0

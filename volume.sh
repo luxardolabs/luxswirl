@@ -117,8 +117,8 @@ if [ "$what" = try ]; then
     [ "$(docker inspect --format '{{.State.Running}}' "$helper")" = true ] || { docker logs --tail 20 "$helper" >&2; die "the database in $dir does not start"; }
     sleep 1
   done
-  # As the role whose tables they are: one of them can be a view, and run what that role made.
-  owner=$(ask -tAc "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'alembic_version'")
+  # As whoever has what is read: it can be a view, and run what that role made.
+  owner=$(ask -tAc "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = to_regclass('public.check_results')")
   docker exec "$helper" psql -X -U "${owner:-luxswirl}" -d luxswirl -c "SELECT max(timestamp) AS newest_result FROM check_results" \
     -c "SELECT hypertable_name, num_chunks FROM timescaledb_information.hypertables ORDER BY 1"
   docker rm -fv "$helper" > /dev/null

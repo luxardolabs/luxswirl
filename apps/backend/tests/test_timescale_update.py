@@ -15,7 +15,11 @@ from alembic import command
 from alembic.config import Config
 from alembic.util import CommandError
 from app.core.config import DatabaseSettings, settings
-from app.crud.timescale_update_crud import TimescaleUpdateCRUD, TimescaleVersions
+from app.crud.timescale_update_crud import (
+    InTheWay,
+    TimescaleUpdateCRUD,
+    TimescaleVersions,
+)
 from app.db.database import one_off_session
 from app.services.core import timescale_update_core_service as update_service
 from app.services.core.timescale_update_core_service import (
@@ -39,14 +43,14 @@ class Database:
         self.has = TimescaleVersions("2.22.1", "2.32.3", True)
         self.did: list[str] = []
         self.fails: list[Exception] = []
-        self.blocked_by: list[str] = []
+        self.blocked_by: list[InTheWay] = []
 
     async def versions(self, db: AsyncSession) -> TimescaleVersions:
         return self.has
 
     async def in_the_way(
         self, db: AsyncSession, versions: TimescaleVersions
-    ) -> list[str]:
+    ) -> list[InTheWay]:
         return self.blocked_by
 
     async def update(self, url: str) -> None:
@@ -135,7 +139,10 @@ def test_what_stands_in_its_way_is_named_with_what_removes_it(
     refused = asyncpg.DuplicateTableError('relation "saved_privs" already exists')
     refused.detail = "view public.mine depends on view timescaledb_information.jobs"
     database.fails = [refused]
-    database.blocked_by = ["DROP TABLE _timescaledb_internal.saved_privs;"]
+    database.blocked_by = [
+        InTheWay("", "DROP TABLE _timescaledb_internal.saved_privs;"),
+        InTheWay("time_bucket(text)", "DROP ROUTINE public.time_bucket(text);"),
+    ]
     with pytest.raises(CommandError) as said:
         _deploy()
     for words in (
@@ -145,6 +152,24 @@ def test_what_stands_in_its_way_is_named_with_what_removes_it(
         "DROP TABLE _timescaledb_internal.saved_privs;",
     ):
         assert words in str(said.value)
+    # An operator's own, beside TimescaleDB's of the same name: the update takes that.
+    assert "time_bucket" not in str(said.value)
+
+
+def test_a_function_is_named_where_the_error_names_it(database: Database) -> None:
+    refused = asyncpg.InvalidFunctionDefinitionError(
+        "cannot change return type of existing function"
+    )
+    refused.hint = "Use DROP FUNCTION run_job(integer) first."
+    database.fails = [refused]
+    database.blocked_by = [
+        InTheWay("run_job(integer)", "DROP ROUTINE public.run_job(integer);"),
+        InTheWay("run_job(text)", "DROP ROUTINE public.run_job(text);"),
+    ]
+    with pytest.raises(CommandError, match=r"DROP ROUTINE public\.run_job\(integer\);"
+    ) as said:
+        _deploy()
+    assert "run_job(text)" not in str(said.value)
 
 
 @pytest.mark.parametrize("ours", [True, False], ids=["no superuser", "another host"])
@@ -205,9 +230,9 @@ async def test_what_the_servers_role_made_under_the_updates_names_is_found(
     ):
         await db.execute(text(statement))
     assert sorted(await TimescaleUpdateCRUD.in_the_way(db, older)) == [
-        "DROP ROUTINE alter_job(integer);",
-        "DROP TABLE _timescaledb_internal.saved_privs;",
-        "\\df+ public.run_job",
+        ("", "DROP TABLE _timescaledb_internal.saved_privs;"),
+        ("alter_job(integer)", "DROP ROUTINE alter_job(integer);"),
+        ("""run_job("a'; $(id)")""", "\\df+ public.run_job"),
     ]
 
 
