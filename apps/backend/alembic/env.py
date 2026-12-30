@@ -2,10 +2,12 @@
 
 import asyncio
 import logging
+import re
 import time
 
 from alembic import context
 from alembic.migration import MigrationContext
+from alembic.util import CommandError
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
@@ -238,8 +240,21 @@ def only_reads() -> bool:
     return command is not None and command[0].__name__ in _READS
 
 
+def _refuse_several_steps() -> None:
+    """A run counts such steps from where the database is, and one that missed a lock
+    after the first is run again from there: it would go too far."""
+    asked = str(getattr(config.cmd_opts, "revision", ""))
+    if re.fullmatch(r"[+-]\d+", asked) and abs(int(asked)) > 1:
+        raise CommandError(
+            f"{asked} counts from where the database is, which is not safe to run again "
+            "after a lock it did not get. Name the revision to end at, or go one step "
+            "at a time"
+        )
+
+
 async def run_async_migrations() -> None:
     """Build a fresh async engine and run migrations against it."""
+    _refuse_several_steps()
     configuration = config.get_section(config.config_ini_section) or {}
     # get_url() consults the Config first, so this assignment re-states the
     # caller's own value rather than overriding it.
@@ -258,14 +273,17 @@ async def run_async_migrations() -> None:
         # A revision that rewrites an encrypted column writes under the key
         # configured now, so a key that cannot read what is stored stops the
         # upgrade here, before any revision runs, as it stops the server. A command
-        # that only reads (which revision is this database at?) needs no key.
+        # that only reads (which revision is this database at?) needs no key, and
+        # waits for no run that migrates.
         if not only_reads():
             async with AsyncSession(bind=connection) as session:
                 await FieldEncryptionCoreService.require_readable_before_migrating(
                     session
                 )
             await connection.rollback()
-        await connection.run_sync(do_run_migrations)
+            await connection.run_sync(do_run_migrations)
+        else:
+            await connection.run_sync(_run_migrations_once)
 
     await connectable.dispose()
 

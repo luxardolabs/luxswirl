@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from alembic import command
-from alembic.config import Config
+from alembic.config import CommandLine, Config
 from app.db.database import engine
 from fixtures._db_url import WORKER_DATABASE_URL
 from sqlalchemy import make_url, text
@@ -295,3 +295,36 @@ async def test_a_run_whose_database_goes_away_is_finished_by_the_next(
     assert kept == "r1"
     assert again == 0, said_again
     assert await _at(small) == "r3"
+
+
+@pytest.mark.parametrize(
+    ("start", "typed", "ends_at"),
+    [
+        ("r4", ("downgrade", "-1"), "r3"),
+        ("r4", ("downgrade", "r2"), "r2"),
+        ("r4", ("downgrade", "-2"), None),
+        ("r1", ("upgrade", "+2"), None),
+    ],
+    ids=["one-back", "back-to-a-name", "two-back", "two-on"],
+)
+async def test_several_steps_from_here_are_refused(
+    small: AsyncEngine,
+    tmp_path: Path,
+    start: str,
+    typed: tuple[str, ...],
+    ends_at: str | None,
+) -> None:
+    """A run that missed a lock after the first of them counts them again from there."""
+    config = _chain(small, tmp_path, ["SELECT 1"] * 4)
+    for revision in (tmp_path / "versions").iterdir():
+        revision.write_text(revision.read_text() + "def downgrade():\n    pass\n")
+    await asyncio.to_thread(command.upgrade, config, start)
+    line = CommandLine()
+    config.cmd_opts = line.parser.parse_args(typed)
+    run = asyncio.to_thread(line.run_cmd, config, config.cmd_opts)
+    if ends_at is None:
+        with pytest.raises(SystemExit):
+            await run
+    else:
+        await run
+    assert await _at(small) == (ends_at or start)

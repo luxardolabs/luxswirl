@@ -15,7 +15,7 @@ a run that ends between two leaves the rest to the next one. The downgrade leave
 as they are now: the release before reads neither.
 
 Revision ID: c8b05e2d9f41
-Revises: a4d7183f6e2c
+Revises: a7c05e1d94b3
 Create Date: 2026-12-28
 
 """
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "c8b05e2d9f41"
-down_revision = "a4d7183f6e2c"
+down_revision = "a7c05e1d94b3"
 branch_labels = None
 depends_on = None
 

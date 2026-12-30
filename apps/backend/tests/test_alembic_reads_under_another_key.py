@@ -19,9 +19,11 @@ from alembic import command
 from alembic.config import CommandLine, Config
 from app.core.config import settings
 from app.core.exceptions import UnreadableEncryptedValuesException
+from app.db.database import engine
 from cryptography.fernet import Fernet
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check
+from sqlalchemy import text
 
 pytestmark = pytest.mark.integration
 
@@ -65,6 +67,18 @@ def _typed(*words: str) -> str:
 )
 async def test_a_command_that_reads_answers(words: tuple[str, ...]) -> None:
     assert "(head)" in await asyncio.to_thread(_typed, *words)
+
+
+async def test_a_command_that_reads_waits_for_no_migration() -> None:
+    """A run that migrates holds this lock to its end."""
+    async with engine.connect() as migrating:
+        await migrating.execute(text("SELECT pg_advisory_lock(1826301600, 0)"))
+        asking = asyncio.create_task(asyncio.to_thread(_typed, "current"))
+        done, _ = await asyncio.wait({asking}, timeout=15)
+        await migrating.execute(text("SELECT pg_advisory_unlock_all()"))
+        said = await asking
+    assert done, "it waited"
+    assert "(head)" in said
 
 
 @pytest.mark.parametrize(
