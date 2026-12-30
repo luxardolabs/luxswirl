@@ -52,7 +52,7 @@ ______________________________________________________________________
 
 TimescaleDB deletes old rows, compresses and brings the hourly and daily figures up to date by itself, in jobs called policies. While each works, the page says nothing of them. Once one of LuxSwirl's has failed three times in a row, with no success since, it is listed with its table, how often and since when it has failed, and its last error. The lines above the table say what may be left undone meanwhile, and what to run. A policy can fail after it did its work: the number of chunks and the table sizes on this page show whether old data goes.
 
-The usual cause is a TimescaleDB in the database that is older than its server's: `./setup.sh` updates it, after a backup. Without `setup.sh`: [TimescaleDB's version](../deployment/server.md#timescaledbs-version). For any other error the database's log says more: `docker compose logs timescaledb`.
+The usual cause is a TimescaleDB in the database that is older than its server's. The database of `compose.yml` updates it as it starts, and its log says when it could not; `./setup.sh` tries again, after a backup. A database of your own is yours to update: [TimescaleDB's version](../deployment/server.md#timescaledbs-version). For any other error the database's log says more: `docker compose logs timescaledb`.
 
 It is told of as well: on the [Alerting page](alerting.md), and by an alert about LuxSwirl itself that has **A scheduler job that fails** ticked. Policies that fail together are one problem. A policy you switched off is none.
 
@@ -152,6 +152,7 @@ The 20 statements that cost the database most, from PostgreSQL's own [pg_stat_st
   - A query (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`, `WITH`) is shown with its keywords and the names in it: tables, columns, and any alias somebody gave. `$1` stands for a value PostgreSQL took out itself, and `***` for a string or number it left in. Comments are left out.
   - Any other command is shown by its name alone, such as `ALTER ROLE`, `SET`, `VACUUM` or `CALL`, since PostgreSQL keeps those as they were typed, a password among them. So several lines can read the same: each is a different command, on another table for one. Which tables a maintenance run vacuumed is in its history on the **Scheduler** page.
   - A statement of another database on the server is not listed.
+  - LuxSwirl reads what its own database role ran: the server's statements, and TimescaleDB's policies. What another role ran, such as you at `psql` as `luxswirl`, is one line without its text, `(another role's statement)`: PostgreSQL keeps some as they were typed, a new password among them.
 
 **"The database does not count its statements yet"** means PostgreSQL was started without `pg_stat_statements`, or the extension is not in LuxSwirl's database. The page names the steps. Nothing else depends on it. An install made with `setup.sh` has it.
 

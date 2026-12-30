@@ -409,17 +409,11 @@ A database a newer release migrated is another matter: the older server says `Da
 
 ### TimescaleDB's version
 
-The database's image is updated apart from the TimescaleDB inside the database. An older one goes on running on a newer image, but its policies can fail there. Old results may then stay, uncompressed, until the disk is full, and the hourly and daily figures may fall behind. The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) say so.
+The database's image (`timescale/timescaledb:latest-pg16`) brings newer versions of TimescaleDB, and a database keeps the one it was made with until it is updated. An older one goes on running on a newer image, but its policies can fail there: old results may then stay, uncompressed, until the disk is full, and the hourly and daily figures may fall behind. So the database of `compose.yml` updates itself: each time it starts, before anything can connect, it brings TimescaleDB to its image's version. A newer image arrives with `./setup.sh`, a deploy, or `docker compose pull && docker compose up -d`. An update takes seconds.
 
-- **`./setup.sh`** takes the newest image, makes a backup if the database's TimescaleDB is older, and updates it. If the update fails, nothing is changed, LuxSwirl goes on running, and setup says why.
-- **A deploy without `setup.sh`** updates TimescaleDB to the version of the image that runs, in its `luxswirl_migrate` step. `docker compose pull` leaves the database's image alone. To take a newer one, run this (add `--env-file .env.prod` after `docker compose` where the install has that file). The database restarts, which takes a few seconds:
+- **`./setup.sh`** makes a backup first when the newer image has another TimescaleDB. If the update fails, nothing is changed, LuxSwirl goes on running on the older one, and setup says why.
 
-```bash
-./backup.sh     # with .env.prod: the pg_dump of "Update Server", above
-docker compose pull --policy=always timescaledb
-docker compose up -d --wait timescaledb
-docker compose run --rm luxswirl_migrate
-```
+- **A pull or a deploy without `setup.sh`** makes no backup: run `./backup.sh` before it (with `.env.prod`, the `pg_dump` of "Update Server", above). If the update fails, the database starts as it was, and LuxSwirl on it; `docker compose logs timescaledb` says `TimescaleDB could not be updated` and why, and each later start tries again. The [Alerting page](../user-guide/alerting.md) and [Database Health](../user-guide/database-health.md#policies-that-fail) tell of policies that keep failing.
 
 - **A database of your own, and an install without Docker:** LuxSwirl never updates TimescaleDB there, and starts whatever its version. After you installed a newer TimescaleDB package and restarted PostgreSQL, make a backup, stop the server and the agent, and run this as a superuser. `-X` matters: it has to be the first statement of its session.
 
@@ -427,18 +421,23 @@ docker compose run --rm luxswirl_migrate
 psql -X -d luxswirl -c 'ALTER EXTENSION timescaledb UPDATE'
 ```
 
-A backup made under an older TimescaleDB can be restored: `./backup.sh restore` and `./volume.sh restore` put it back as it was and then update it.
+A backup made under an older TimescaleDB can be restored: `./backup.sh restore` and `./volume.sh restore` put it back as it was and then update it. An `entrypoint:` that a `compose.override.yml` gives `timescaledb` takes the place of the update.
 
 After an update the policies that failed run again within about five minutes, and by themselves from then on. Whatever they left undone is done at that run: every result older than the retention setting is deleted, and all that is older than the compression setting is compressed.
 
 ### The server's database role
 
-The server's role owns LuxSwirl's tables, so it does all that the server does: migrations, TimescaleDB's policies, `VACUUM`, the retention settings and the [statement figures](../user-guide/database-health.md#slowest-statements). It is no superuser: a statement smuggled into the server runs no program and reads no file on the database's machine, and touches no other database or role there.
+The server's role owns LuxSwirl's tables, so it does all that the server does: migrations, TimescaleDB's policies, `VACUUM`, the retention settings and the [statement figures](../user-guide/database-health.md#slowest-statements). It is no superuser: a statement smuggled into the server runs no program and reads no file on the database's machine, and touches no other database or role there. A role of that name that exists already is taken over: it gets the password in `DATABASE__APP_URL`, loses the rights to make roles and databases and every membership in another role, and has no end (`VALID UNTIL`). One that is a superuser is refused.
 
 `./setup.sh` makes it, on a new install and in an upgrade. It leaves an address of your own alone:
 
-- **`DATABASE__URL` names a database or a role of your own.** Nothing changes, and the server signs in there. To have a role made there too, let `DATABASE__URL` name a superuser and add `DATABASE__APP_URL`, the same address with another role and password. It is made when `luxswirl_migrate` runs, which `./setup.sh` does. A hosted PostgreSQL that gives you no superuser needs no second role.
-- **An address the server is given in `compose.override.yml`** has to stand there under `environment:`. One in an `env_file:` is passed over for `.env`'s.
+- **`DATABASE__URL` names a database or a role of your own.** Nothing changes, and the server signs in there. To have a role made there too, let `DATABASE__URL` name a superuser and add `DATABASE__APP_URL`, the same address with another role and password. `./setup.sh`, or `luxswirl_migrate`, makes it before the migrations. A hosted PostgreSQL that gives you no superuser needs no second role.
+- **An address the server is given in `compose.override.yml`**, under `environment:` of `luxswirl_server`, stays the server's, and `./setup.sh` migrates that database, with the hosts, networks, volumes and keys the override gives the server. No role is made there. An address in an `env_file:` there is passed over for `.env`'s: `./setup.sh` stops before it changes anything and asks you to move the line to `environment:`. Without `setup.sh`, `luxswirl_migrate` has only what the override gives `luxswirl_migrate` itself. Migrate in the server's container instead:
+
+```bash
+FRONT_SERVER_ADDRESS='' docker compose run --rm luxswirl_server alembic -c /app/alembic.ini upgrade head
+```
+
 - **An install set up by hand, with `.env.prod`**, goes on as the superuser until `.env.prod` has the line. Add it before the `luxswirl_migrate` step of the upgrade:
 
 ```bash
