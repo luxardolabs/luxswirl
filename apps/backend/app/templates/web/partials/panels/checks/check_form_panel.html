@@ -249,6 +249,14 @@
                             <p class="text-xs text-dark-text-muted mt-1">Wait time between retries</p>
                         </div>
                     </div>
+                    {% set retry_fields = ['check-interval', 'check-timeout-seconds', 'check-retry-attempts', 'check-retry-interval-seconds'] %}
+                    <div id="retry-room" aria-live="polite"
+                         hx-get="{{ create_urls.retry_room }}"
+                         hx-trigger="{% for id in retry_fields %}change from:#{{ id }}{{ '' if loop.last else ', ' }}{% endfor %}"
+                         hx-include="{% for id in retry_fields %}#{{ id }}{{ '' if loop.last else ', ' }}{% endfor %}"
+                         hx-target="this" hx-swap="innerHTML">
+                        {% include 'partials/checks/retry_room.html' %}
+                    </div>
                 </div>
 
                 <!-- Latency limits -->

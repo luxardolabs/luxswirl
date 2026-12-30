@@ -34,6 +34,7 @@ def build_check_create_urls(request: Request) -> CheckCreateUrls:
     return CheckCreateUrls(
         create=u("checks.create"),
         assignment_mode_selector=u("checks.assignment_mode_selector"),
+        retry_room=u("checks.retry_room"),
         bulk_preview=u("checks.bulk_preview"),
         test=u("checks.test"),
     )

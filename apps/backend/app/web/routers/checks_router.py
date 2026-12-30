@@ -82,6 +82,36 @@ async def assignment_mode_selector(
 
 # route-smoke: requested by the route-table sweep (tests/route_smoke)
 @router.get(
+    "/checks/retry-room",
+    response_class=HTMLResponse,
+    include_in_schema=False,
+    name="checks.retry_room",
+)
+async def retry_room(
+    request: Request,
+    current_user: EditorUserWeb,
+    interval: Annotated[str, Query()] = "",
+    timeout_seconds: Annotated[str, Query()] = "",
+    retry_attempts: Annotated[str, Query()] = "",
+    retry_interval_seconds: Annotated[str, Query()] = "",
+) -> HTMLResponse:
+    """How many retries the values in the check form leave room for."""
+    return templates.TemplateResponse(
+        request,
+        "partials/checks/retry_room.html",
+        ChecksViewService.build_retry_room_context(
+            request,
+            current_user,
+            interval=interval,
+            timeout=timeout_seconds,
+            retries=retry_attempts,
+            retry_interval=retry_interval_seconds,
+        ),
+    )
+
+
+# route-smoke: requested by the route-table sweep (tests/route_smoke)
+@router.get(
     "/checks/create-form",
     response_class=HTMLResponse,
     include_in_schema=False,

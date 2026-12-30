@@ -65,6 +65,7 @@ from app.services.views._check_form_urls import (
 )
 from app.services.views._job_status import build_job_status_context
 from app.services.views._request_form import request_form_context
+from app.services.views._retry_room import retry_room
 from app.shared.logger import get_logger
 from app.web.check_form_data import (
     build_bulk_requests,
@@ -125,7 +126,8 @@ class ChecksViewService:
 
         Returns:
             Dict with check_defaults, alert_defaults, http_methods, what an agent
-            uses for a setting a stored check has none of (unset_runs_as), and the
+            uses for a setting a stored check has none of (unset_runs_as), how many
+            retries the values shown leave room for (retry_room), and the
             Expected Status field's text: what `check` is judged by, or, for a new
             one, the default
         """
@@ -144,7 +146,39 @@ class ChecksViewService:
             "http_methods": [method.value for method in HttpMethod],
             "unset_runs_as": UNSET_RUNS_AS,
             "expected_status_text": status_text,
+            "retry_room": (
+                retry_room(
+                    check_defaults.interval_seconds,
+                    check_defaults.timeout_seconds,
+                    check_defaults.retry_attempts,
+                    check_defaults.retry_interval_seconds,
+                )
+                if check is None
+                else retry_room(
+                    check.interval_seconds,
+                    check.timeout_seconds,
+                    check.retry_attempts,
+                    check.retry_interval_seconds,
+                )
+            ),
             **ChecksViewService._assertion_rows(check),
+        }
+
+    @staticmethod
+    def build_retry_room_context(
+        request: Request,
+        current_user: AuthedUser,
+        *,
+        interval: str,
+        timeout: str,
+        retries: str,
+        retry_interval: str,
+    ) -> dict[str, Any]:
+        """How many retries the values in the form leave room for, as they change."""
+        return {
+            "request": request,
+            "current_user": current_user,
+            "retry_room": retry_room(interval, timeout, retries, retry_interval),
         }
 
     @staticmethod

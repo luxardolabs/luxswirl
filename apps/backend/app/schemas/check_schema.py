@@ -864,6 +864,7 @@ class CheckCreateUrls:
 
     create: str
     assignment_mode_selector: str
+    retry_room: str
     bulk_preview: str
     test: str
 
