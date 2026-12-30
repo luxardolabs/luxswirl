@@ -18,6 +18,7 @@ from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fixtures.envelope import api_body
@@ -85,3 +86,11 @@ def outages(
     return [
         result for began in starts for result in outage(check, agent, began, minutes)
     ]
+
+
+async def keep_results_for(db: AsyncSession, days: int) -> None:
+    """Drop the results of older days, as retention does."""
+    await db.execute(
+        text("SELECT drop_chunks('check_results', CAST(:kept AS interval))"),
+        {"kept": timedelta(days=days)},
+    )

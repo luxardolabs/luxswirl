@@ -6,7 +6,9 @@ An outage is a check's failing results in a row, from the first failure to the n
 
 The page lists the outages of the last 24 hours, 3 days or 7 days: those going on first, then the newest. Each has when it began, how long it lasted, its error, and whether anybody was notified of it. Choose a check's name to open its details. The list renews itself every minute and holds the newest 200. It is at most 15 seconds older than the results.
 
-An outage that began before the days listed is shown with its own start, the same in every list. That is looked for as far back as results are kept; for a check that several agents run, in the last 14 days, and further back unless very many failed. Then the notifications sent about it say since when it is known. Where nothing does, the page says **Before** the oldest time known, and that it lasted **More than** the time since.
+An outage that began before the days listed is shown with its own start, the same in every list. That is looked for as far back as results are kept; for a check that several agents run, in the last 14 days, and further back unless very many failed. Then the notifications sent about it say since when it is known.
+
+**When a start is known.** A start is known when what came before it is: a success of the check (for a check that several agents run, of the agent the outage began at), or nothing at all, because the check or that agent was added after the oldest result kept, or had not run for 40 days. Every list goes by that, however many days it shows. Where a start is not known, the page says **Before** the oldest time known, and that it lasted **More than** the time since.
 
 When the database is too slow to read everything in time, the page still opens: it lists what it could read, and says that there may be more.
 
@@ -23,6 +25,7 @@ ______________________________________________________________________
 Choose **I'm on it** beside an outage that goes on, and everybody who opens the page sees your name and since when. Anyone signed in may, as anyone may snooze an alert. The first one to say so stays; **Nobody is** takes it back, whoever said it. A page drawn before that outage ended changes nothing: it says that the outage is over.
 
 - **It is said of that outage alone.** Once the check has passed, the name stays with the outage in the list, and the check's next outage is nobody's until somebody takes it.
+- **Once said, it is stored.** When the database is too slow to read the list again after it, the page says so and keeps the list it has for up to a minute.
 - **It lasts as long as the outage does.** Results are dropped after the days set under **Settings**, and the name stays on an outage that goes on for longer.
 - **It holds nothing back.** Reminders and the recovery are sent as they would be. To stop them for a while, [snooze the alert](alerts.md#snooze) or open a [maintenance window](maintenance.md).
 

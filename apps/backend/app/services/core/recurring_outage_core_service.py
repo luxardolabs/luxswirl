@@ -29,7 +29,7 @@ from app.schemas.recurring_outage_schema import (
 from app.services.core.outage_core_service import OutageCoreService
 
 # The most runs of failures one answer is made from.
-_MAX_RUNS = 20_000
+MAX_RUNS = 20_000
 _UTC = ZoneInfo("UTC")
 _HOUR = timedelta(hours=1)
 _DAY = timedelta(days=1)
@@ -62,8 +62,9 @@ def _recurring(
     of_check: Sequence[OutageSpan], now: datetime, zones: Sequence[ZoneInfo]
 ) -> RecurringOutage | None:
     """The schedule a check's outages keep, if they do."""
-    # When one that was going on before the window began is not known.
-    spans = [span for span in of_check if not span.began_earlier]
+    # When one that was going on before the window began is not known, nor is one's near
+    # the oldest failure read, where more had failed than were read.
+    spans = [span for span in of_check if span.dated]
     check = of_check[0].check
     schedule = find_schedule(
         [span.started_at for span in spans],
@@ -123,7 +124,7 @@ class RecurringOutageCoreService:
         now = utc_now()
         since = now - timedelta(days=asked.days)
         zone = read_time_zone(asked.time_zone or current_display_settings().timezone)
-        known = await OutageCoreService.begun_since(db, since, now, limit=_MAX_RUNS)
+        known = await OutageCoreService.begun_since(db, since, now, limit=MAX_RUNS)
         # Off the event loop: a fleet that flaps has thousands of outages to compare.
         found = await asyncio.to_thread(_all_recurring, known.by_check, now, zone)
         return RecurringOutages(

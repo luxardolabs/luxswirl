@@ -100,7 +100,11 @@ from app.services.core.notification_log_core_service import NotificationLogCoreS
 from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
-from app.services.core.outage_core_service import OutageCoreService
+from app.services.core.outage_core_service import (
+    REQUEST_SECONDS,
+    STARTS_SECONDS,
+    OutageCoreService,
+)
 from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
 
@@ -199,18 +203,23 @@ class InsightCoreService:
         *,
         limit: int,
         reads_agents: bool = True,
+        stop: float | None = None,
     ) -> WhatHappened:
         """The outages of the last `hours`, those going on first and then the newest,
-        `limit` of them listed, and what alerts sent about each and besides."""
+        `limit` of them listed, and what alerts sent about each and besides. What could
+        not be read by `stop` (`OutageCoreService`) is said to be missing."""
         now = utc_now()
         since = now - timedelta(hours=hours)
-        known = await OutageCoreService.begun_since(db, since, now)
+        stop = OutageCoreService.stop_after(REQUEST_SECONDS, stop)
+        known = await OutageCoreService.begun_since(
+            db, since, now, stop=stop - STARTS_SECONDS
+        )
         spans = known.by_check
         spans |= await OutageCoreService.down_since_before(db, spans, since, now)
         every = [span for of_check in spans.values() for span in of_check]
         every.sort(key=lambda span: (span.until is None, span.started_at), reverse=True)
         listed = every[:limit]
-        older = await OutageCoreService.find_starts(db, known, listed, now)
+        older = await OutageCoreService.find_starts(db, known, listed, now, stop=stop)
         by_check = {
             check_id: [_Outage(span) for span in of_check]
             for check_id, of_check in spans.items()
@@ -232,7 +241,10 @@ class InsightCoreService:
             id(each.span): each for of_check in by_check.values() for each in of_check
         }
         told_before = await InsightCoreService._tell_older(
-            db, [outages[id(span)] for span in older], now
+            db,
+            [(outages[id(span)], before) for span, before in older],
+            now,
+            stop,
         )
         taken_on = await OutageAcknowledgementCoreService.of_outages(db, spans, ids)
         recent = await NotificationLogCoreService.outage_news(
@@ -299,6 +311,25 @@ class InsightCoreService:
         )
 
     @staticmethod
+    async def what_happened_unless_cut_off(
+        db: AsyncSession, role: UserRole, hours: int, *, limit: int, stop: float | None
+    ) -> WhatHappened:
+        """`what_happened`, for a caller that goes on when it cannot be read.
+
+        Raises:
+            TimeoutError: A statement was cut off; the transaction is as it was before
+        """
+        happened = await LongReadCRUD.unless_cut_off(
+            db,
+            lambda: InsightCoreService.what_happened(
+                db, role, hours, limit=limit, stop=stop
+            ),
+        )
+        if happened is None:
+            raise TimeoutError("The outages could not be read in time")
+        return happened
+
+    @staticmethod
     def _held_by(span: OutageSpan, holds: Sequence[HeldByWindow]) -> list[str]:
         """The maintenance windows that held a notification about an outage: while
         it lasted, or its end."""
@@ -318,18 +349,21 @@ class InsightCoreService:
 
     @staticmethod
     async def _tell_older(
-        db: AsyncSession, older: Sequence[_Outage], now: datetime
+        db: AsyncSession,
+        older: Sequence[tuple[_Outage, datetime]],
+        now: datetime,
+        stop: float,
     ) -> int:
-        """Add to each outage that began before its start was looked for what alerts
-        decided about it before then: back to the last time the check was up, as a
-        result or one of them says. It is dated from the oldest of them, a failure too.
-        How many were read."""
+        """Add to each outage that may have begun earlier than its results say what
+        alerts decided about it before the moment given with it: back to the last time
+        the check was up, as a result or one of them says. It is dated from the oldest
+        of them, a failure too. How many were read."""
         if not older:
             return 0
         read = await NotificationLogCoreService.outage_news(
             db,
             now - _OLDEST_NEWS,
-            check_ids=[each.span.check.id for each in older],
+            check_ids=[each.span.check.id for each, _ in older],
             limit=_MAX_NEWS,
         )
         before = [
@@ -337,19 +371,20 @@ class InsightCoreService:
                 news
                 for news in read
                 if news.check_id == each.span.check.id
-                and _decided_on(news) < each.span.started_at
+                and _decided_on(news) < min(until, each.span.started_at)
             ]
-            for each in older
+            for each, until in older
         ]
         ups = await InsightCoreService._last_up(
             db,
             {
-                place: (older[place].span, min(map(_decided_on, news)))
+                place: (older[place][0].span, min(map(_decided_on, news)))
                 for place, news in enumerate(before)
                 if news
             },
+            stop,
         )
-        for place, outage in enumerate(older):
+        for place, (outage, _) in enumerate(older):
             up = ups.get(place)
             for news in before[place]:
                 if news.recovery:
@@ -366,12 +401,14 @@ class InsightCoreService:
 
     @staticmethod
     async def _last_up(
-        db: AsyncSession, asked: Mapping[int, tuple[OutageSpan, datetime]]
+        db: AsyncSession,
+        asked: Mapping[int, tuple[OutageSpan, datetime]],
+        stop: float,
     ) -> dict[int, datetime | None]:
         """When the check of each outage was last up before the start known, looked for
         back to the time given with it: of a replicate check's failing agents, the one
         that was up longest ago. One that never was, was not down before it registered.
-        None where no result says, as after `_UP_READS` reads."""
+        None where no result says, as after `_UP_READS` reads or past `stop`."""
         found: dict[int, list[datetime | None]] = defaultdict(list)
         left = [
             (place, span.check.id, agent_id, since, span.started_at)
@@ -379,7 +416,7 @@ class InsightCoreService:
             for agent_id in span.earlier or [span.begun_by]
         ]
         for _ in range(_UP_READS):
-            if not left:
+            if not left or not OutageCoreService.seconds_left(stop):
                 break
             most = max(1, MAX_PIECES // len(left))
             asked_now = [each[1:] for each in left]

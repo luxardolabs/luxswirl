@@ -60,16 +60,17 @@ class OutageAcknowledgementCoreService:
 
     @staticmethod
     async def _going_on(
-        db: AsyncSession, check_id: UUID, started_at: datetime
+        db: AsyncSession, check_id: UUID, started_at: datetime, stop: float | None
     ) -> OutageSpan:
-        """The outage of the check that began at `started_at` and goes on.
+        """The outage of the check that began at `started_at` and goes on, looked for
+        until `stop` (`OutageCoreService`).
 
         Raises:
             OutageNotOngoingException: It is over, or was another
             CheckNotFoundException: The check is gone
         """
         await CheckCoreService.get_check_by_id(db, check_id)
-        span = await OutageCoreService.going_on(db, check_id, utc_now())
+        span = await OutageCoreService.going_on(db, check_id, utc_now(), stop=stop)
         if span is None or started_at > span.last_failed_at:
             raise OutageNotOngoingException()
         if started_at < span.started_at:
@@ -101,7 +102,12 @@ class OutageAcknowledgementCoreService:
 
     @staticmethod
     async def acknowledge(
-        db: AsyncSession, username: str, check_id: UUID, started_at: datetime
+        db: AsyncSession,
+        username: str,
+        check_id: UUID,
+        started_at: datetime,
+        *,
+        stop: float | None = None,
     ) -> OutageAcknowledged:
         """Say that `username` is on the outage of the check that began at `started_at`
         and goes on. One that somebody is on already stays theirs.
@@ -112,7 +118,7 @@ class OutageAcknowledgementCoreService:
             CheckBusyException: Another transaction is deleting the check
         """
         span = await OutageAcknowledgementCoreService._going_on(
-            db, check_id, started_at
+            db, check_id, started_at, stop
         )
         given = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
         if given:
@@ -137,7 +143,12 @@ class OutageAcknowledgementCoreService:
 
     @staticmethod
     async def withdraw(
-        db: AsyncSession, username: str, check_id: UUID, started_at: datetime
+        db: AsyncSession,
+        username: str,
+        check_id: UUID,
+        started_at: datetime,
+        *,
+        stop: float | None = None,
     ) -> None:
         """Say that nobody is on the outage of the check that began at `started_at` and
         goes on, whoever said that they were; nothing to do when nobody did.
@@ -147,7 +158,7 @@ class OutageAcknowledgementCoreService:
             CheckNotFoundException: The check is gone
         """
         span = await OutageAcknowledgementCoreService._going_on(
-            db, check_id, started_at
+            db, check_id, started_at, stop
         )
         found = await OutageAcknowledgementCoreService._of_each(db, {check_id: [span]})
         given = found.get(id(span), [])

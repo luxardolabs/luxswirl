@@ -21,6 +21,11 @@ from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
+from app.services.core.outage_core_service import REQUEST_SECONDS, OutageCoreService
+
+# Of the time a request has, how much finding the one outage somebody is on may take: the
+# list that is drawn after it needs the rest.
+_ONE_OUTAGE_SECONDS = 20
 
 # How far back the page offers to look, in hours.
 PERIODS = ((24, "Last 24 hours"), (72, "Last 3 days"), (168, "Last 7 days"))
@@ -94,6 +99,8 @@ class OutagesViewService:
         current_user: AuthedUser,
         hours: int,
         draw: DrawList,
+        *,
+        stop: float | None = None,
     ) -> str:
         """The outages of the last `hours`, those going on first and then the newest,
         drawn by `draw`.
@@ -105,11 +112,15 @@ class OutagesViewService:
 
         What the request has done is committed first: one that waits for another's
         reading holds no connection meanwhile.
+
+        Raises:
+            TimeoutError: A statement was cut off, whoever's reading it was, or
+                another's went on past `stop`
         """
 
         async def render() -> str:
-            happened = await InsightCoreService.what_happened(
-                db, current_user.role, hours, limit=MAX_OUTAGES
+            happened = await InsightCoreService.what_happened_unless_cut_off(
+                db, current_user.role, hours, limit=MAX_OUTAGES, stop=stop
             )
             return draw(
                 {
@@ -139,7 +150,9 @@ class OutagesViewService:
         taken_on = await OutageAcknowledgementCoreService.version(db)
         await end_request_transaction(db)
         return await kept_lists.get(
-            (current_user.role, hours, current_display_settings(), taken_on), render
+            (current_user.role, hours, current_display_settings(), taken_on),
+            render,
+            wait=None if stop is None else OutageCoreService.seconds_left(stop),
         )
 
     @staticmethod
@@ -168,23 +181,69 @@ class OutagesViewService:
         }
 
     @staticmethod
+    async def _list_after(
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        hours: int,
+        draw: DrawList,
+        stop: float,
+    ) -> str | None:
+        """The list as it is once something was stored; None when it could not be read by
+        `stop`, or a statement of it was cut off: what was stored is stored."""
+        try:
+            return await OutagesViewService.draw_list(
+                db, request, current_user, hours, draw, stop=stop
+            )
+        except TimeoutError:
+            return None
+
+    @staticmethod
     async def acknowledge(
-        db: AsyncSession, current_user: AuthedUser, check_id: UUID, started_at: datetime
-    ) -> str:
-        """Say that the user is on it, and what to tell them."""
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        check_id: UUID,
+        started_at: datetime,
+        hours: int,
+        draw: DrawList,
+    ) -> tuple[str, str | None]:
+        """Say that the user is on it: what to tell them, and the list as it is now, if
+        it could be read in the time both have."""
+        stop = OutageCoreService.stop_after(REQUEST_SECONDS)
         given = await OutageAcknowledgementCoreService.acknowledge(
-            db, current_user.username, check_id, started_at
+            db,
+            current_user.username,
+            check_id,
+            started_at,
+            stop=OutageCoreService.stop_after(_ONE_OUTAGE_SECONDS, stop),
         )
+        said = "You are on it"
         if given.acknowledged_by != current_user.username:
-            return f"{given.acknowledged_by} is on it already"
-        return "You are on it"
+            said = f"{given.acknowledged_by} is on it already"
+        return said, await OutagesViewService._list_after(
+            db, request, current_user, hours, draw, stop
+        )
 
     @staticmethod
     async def withdraw(
-        db: AsyncSession, current_user: AuthedUser, check_id: UUID, started_at: datetime
-    ) -> str:
-        """Say that nobody is on it."""
+        db: AsyncSession,
+        request: Request,
+        current_user: AuthedUser,
+        check_id: UUID,
+        started_at: datetime,
+        hours: int,
+        draw: DrawList,
+    ) -> tuple[str, str | None]:
+        """Say that nobody is on it, and the rest as `acknowledge` does."""
+        stop = OutageCoreService.stop_after(REQUEST_SECONDS)
         await OutageAcknowledgementCoreService.withdraw(
-            db, current_user.username, check_id, started_at
+            db,
+            current_user.username,
+            check_id,
+            started_at,
+            stop=OutageCoreService.stop_after(_ONE_OUTAGE_SECONDS, stop),
         )
-        return "Nobody is on it now"
+        return "Nobody is on it now", await OutagesViewService._list_after(
+            db, request, current_user, hours, draw, stop
+        )

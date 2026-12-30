@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from app.core.datetime_utils import utc_now
 from app.models.check_model import Check
+from app.services.core import recurring_outage_core_service
 from app.services.core.outage_core_service import OutageCoreService
 from fixtures.factories import (
     make_agent,
@@ -230,3 +231,36 @@ async def test_more_outages_than_one_answer_holds(db: AsyncSession) -> None:
     assert len(known.by_check[check.id]) == 12
     # Of the twelfth, the last failure is the oldest read.
     assert known.known_since == starts[11] + 4 * MINUTE
+
+
+async def test_a_start_that_is_not_known_is_no_nights(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One agent of a check failed at one time on three nights. On the night before, it
+    joined another that had been failing for an hour, which the last failures read say
+    nothing of: three starts at one time are no schedule."""
+    one, two = make_agent(tags=["edge"]), make_agent(tags=["edge"])
+    db.add_all([one, two])
+    await db.flush()
+    check = make_check(
+        agent_id=one.id, assignment_mode="replicate", agent_selector={"tags": ["edge"]}
+    )
+    other = make_check(agent_id=one.id)
+    db.add_all([check, other])
+    await db.flush()
+    nights = sorted(_past("02:30", 7))[-4:]
+    joined = nights[0]
+    seconds = timedelta(seconds=20)
+    db.add_all(
+        [
+            *outages(check, one, nights),
+            *outage(check, two, joined - 60 * MINUTE + seconds, minutes=60),
+            # Fails last a few seconds after that one did.
+            *outage(other, one, joined - MINUTE + 2 * seconds, minutes=1),
+        ]
+    )
+    await db.flush()
+    assert await _found(db) == []
+    # The four of the one agent, and the other check's.
+    monkeypatch.setattr(recurring_outage_core_service, "MAX_RUNS", 5)
+    assert await _found(db) == []

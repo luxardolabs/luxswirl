@@ -55,8 +55,8 @@ class Outage(BaseModel):
     began_earlier: bool = Field(description="It was failing before the window too")
     start_known: bool = Field(
         True,
-        description="False when it began before `started_at`, and nothing says when: "
-        "its first results are no longer kept, or could not be read in time",
+        description="False when it may have begun before `started_at`: the results that "
+        "would say so are no longer kept, or could not be read in time",
     )
     ended_at: datetime | None = Field(
         None,

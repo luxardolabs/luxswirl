@@ -80,3 +80,14 @@ def hx_close_panel_and_refresh() -> HTMLResponse:
             "HX-Trigger": hx_trigger({"closeSidePanel": None, "refreshPage": None})
         },
     )
+
+
+def hx_list_with_toast(message: str, listed: str | None) -> HTMLResponse:
+    """What was done, and the list it was done in as it is now. With none, the page keeps
+    the one it has, which it asks for again by itself each minute."""
+    if listed is not None:
+        return HTMLResponse(listed, headers={"HX-Trigger": hx_toast_trigger(message)})
+    return hx_toast_without_swap(
+        f"{message}. The list could not be read in time: it is renewed within a minute.",
+        kind="success",
+    )

@@ -20,13 +20,16 @@ from app.models.outage_acknowledgement_model import OutageAcknowledgement
 from app.schemas.auth_schema import CurrentUserDTO
 from app.schemas.insight_schema import WhatHappened
 from app.services.core.insight_core_service import InsightCoreService
+from app.services.core.notification_log_core_service import (
+    NotificationLogCoreService,
+)
 from app.services.views import outages_view_service
 from app.services.views.outages_view_service import OutagesViewService, kept_lists
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.outages import MINUTE, outage
 from fixtures.web_client import web_client_as
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -311,3 +314,88 @@ async def test_who_is_on_it_shows_at_once_to_everybody(db: AsyncSession) -> None
             await _press(viewer)
         given = (await db.execute(select(OutageAcknowledgement))).scalar_one()
         assert given.acknowledged_by in (await editor.get(LIST)).text
+
+
+# ── What was stored is answered as stored ─────────────────────────────────────
+
+
+async def _acknowledged(db: AsyncSession) -> int:
+    count = select(func.count()).select_from(OutageAcknowledgement)
+    return (await db.execute(count)).scalar_one()
+
+
+async def test_a_list_that_is_cut_off_makes_no_stored_one_fail(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A statement of the list ends at its limit, once the name is stored: the page is
+    left as it is, and says so."""
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        path, values = _button((await http.get(LIST)).text)
+
+        async def cut(session: AsyncSession, *_: Any, **__: Any) -> Any:
+            await session.execute(text("SET LOCAL statement_timeout = 1"))
+            await session.execute(text("SELECT pg_sleep(1)"))
+
+        with monkeypatch.context() as patch:
+            patch.setattr(NotificationLogCoreService, "outage_news", cut)
+            pressed = await http.post(path, data=values)
+        assert pressed.status_code == 200, pressed.text
+        assert pressed.headers["HX-Reswap"] == "none"
+        assert "You are on it" in pressed.headers["HX-Trigger"]
+        assert "a minute" in pressed.headers["HX-Trigger"]
+        assert await _acknowledged(db) == 1
+        assert "Nobody is" in (await http.get(LIST)).text
+
+
+async def test_a_stored_one_waits_for_anothers_reading_no_longer_than_it_may(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        path, values = _button((await http.get(LIST)).text)
+        get = kept_lists.get
+
+        async def begun_by_another(key: Any, draw: Any, **named: Any) -> str:
+            theirs = asyncio.create_task(get(key, asyncio.Event().wait))
+            await asyncio.sleep(0)
+            try:
+                return await asyncio.wait_for(get(key, draw, **named), 5)
+            finally:
+                theirs.cancel()
+
+        monkeypatch.setattr(kept_lists, "get", begun_by_another)
+        monkeypatch.setattr(outages_view_service, "REQUEST_SECONDS", 1)
+        pressed = await http.post(path, data=values)
+    assert pressed.status_code == 200, pressed.text
+    assert pressed.headers["HX-Reswap"] == "none"
+    assert await _acknowledged(db) == 1
+
+
+async def test_a_stored_one_that_waited_for_a_reading_that_was_cut_off(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reading is of somebody who only opened the page."""
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        path, values = _button((await http.get(LIST)).text)
+        get = kept_lists.get
+
+        async def cut(session: AsyncSession, *_: Any, **__: Any) -> Any:
+            await session.execute(text("SET LOCAL statement_timeout = 1"))
+            await session.execute(text("SELECT pg_sleep(1)"))
+
+        async def begun_by_another(key: Any, draw: Any, **named: Any) -> str:
+            # Its own error is what everyone who waits for it is given.
+            monkeypatch.setattr(kept_lists, "get", get)
+            with pytest.raises(TimeoutError) as failed:
+                viewer = MagicMock(role=UserRole.VIEWER)
+                await OutagesViewService.draw_list(db, MagicMock(), viewer, 24, str)
+            raise failed.value
+
+        with monkeypatch.context() as patch:
+            patch.setattr(NotificationLogCoreService, "outage_news", cut)
+            monkeypatch.setattr(kept_lists, "get", begun_by_another)
+            pressed = await http.post(path, data=values)
+    assert pressed.status_code == 200, pressed.text
+    assert await _acknowledged(db) == 1

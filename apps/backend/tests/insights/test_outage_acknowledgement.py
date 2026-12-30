@@ -465,8 +465,8 @@ async def test_a_check_deleted_while_it_is_acknowledged(
     (listed,) = await _outages(db)
     look = OutageCoreService.going_on
 
-    async def deleted_since(*asked: Any) -> OutageSpan | None:
-        found = await look(*asked)
+    async def deleted_since(*asked: Any, **named: Any) -> OutageSpan | None:
+        found = await look(*asked, **named)
         await asked[0].execute(delete(Check).where(Check.id == check.id))
         return found
 

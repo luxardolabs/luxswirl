@@ -33,14 +33,26 @@ class RenderCache:
         self._kept: dict[Hashable, tuple[float, str]] = {}
         self._drawing: dict[Hashable, asyncio.Future[str]] = {}
 
-    async def get(self, key: Hashable, draw: Callable[[], Awaitable[str]]) -> str:
+    async def get(
+        self,
+        key: Hashable,
+        draw: Callable[[], Awaitable[str]],
+        *,
+        wait: float | None = None,
+    ) -> str:
         """The HTML kept for `key`, or `draw`'s, kept from now. A failed draw
-        fails every request waiting for it; one cut off leaves it to the next."""
+        fails every request waiting for it; one cut off leaves it to the next.
+
+        Raises:
+            TimeoutError: Another request's draw went on for `wait` seconds
+        """
         while (html := self._fresh(key)) is None:
             drawing = self._drawing.get(key)
             if drawing is None:
                 return await self._draw(key, draw)
-            await asyncio.wait({drawing})
+            done, _ = await asyncio.wait({drawing}, timeout=wait)
+            if not done:
+                raise TimeoutError("Another request still draws it")
             if not drawing.cancelled():
                 return drawing.result()
         return html

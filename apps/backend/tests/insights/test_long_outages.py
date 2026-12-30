@@ -23,10 +23,17 @@ from app.services.core import outage_core_service
 from app.services.core.insight_core_service import InsightCoreService
 from app.services.core.outage_core_service import OutageCoreService
 from app.services.views.outages_view_service import kept_lists
-from fixtures.factories import make_agent, make_check, make_check_result
-from fixtures.outages import MINUTE, admin_api
+from fixtures.factories import (
+    make_agent,
+    make_alert,
+    make_check,
+    make_check_result,
+    make_notification_log,
+    make_notification_provider,
+)
+from fixtures.outages import MINUTE, admin_api, keep_results_for
 from fixtures.web_client import web_client_as
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -278,6 +285,160 @@ async def test_one_that_never_passed_began_with_its_first_result(
     assert outage["start_known"]
 
 
+async def _down_daily(db: AsyncSession, *, days: int) -> datetime:
+    """A check run once a day, made long ago, that has failed for so many days, with the
+    results of seven kept: when it first failed. It runs later in the day than it is
+    now, so the oldest result kept is within the last seven days."""
+    now = utc_now()
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + DAY
+    first = now + min(HOUR, (midnight - now) / 2) - days * DAY
+    agent = make_agent(created_at=now - 100 * DAY)
+    db.add(agent)
+    await db.flush()
+    check = make_check(
+        agent_id=agent.id, interval_seconds=86_400, created_at=now - 100 * DAY
+    )
+    db.add(check)
+    await db.flush()
+    db.add_all(
+        make_check_result(
+            check_id=check.id,
+            agent_id=agent.id,
+            timestamp=first + n * DAY,
+            success=n < 0,
+        )
+        for n in range(days - 40, days)
+    )
+    await db.flush()
+    await keep_results_for(db, 7)
+    return first
+
+
+@pytest.mark.parametrize("hours", [24, 72, 168])
+@pytest.mark.parametrize("days", [4, 30], ids=["kept", "dropped"])
+async def test_a_list_as_long_as_results_are_kept_knows_no_more_than_a_short_one(
+    db: AsyncSession, days: int, hours: int
+) -> None:
+    """The oldest failure kept is in the list of seven days, with nothing before it."""
+    first = await _down_daily(db, days=days)
+    async with admin_api(db) as api:
+        (outage,) = (await api.get("checks/outages", hours=hours))["outages"]
+    kept = days == 4
+    assert outage["start_known"] is kept
+    assert (datetime.fromisoformat(outage["started_at"]) == first) is kept
+
+
+async def test_the_page_of_seven_days_says_before_as_the_others_do(
+    db: AsyncSession,
+) -> None:
+    await _down_daily(db, days=30)
+    kept_lists.clear()
+    async with web_client_as(db, "viewer") as http:
+        page = await http.get("/outages?hours=168")
+    kept_lists.clear()
+    row = page.text.split("<tbody>")[1]
+    assert "Before" in row
+    assert "More than" in row
+
+
+async def _down_three_days(
+    db: AsyncSession, case: str, kept_days: int
+) -> tuple[UUID, UUID, datetime]:
+    """A check that has failed for three days, on an install of a hundred with results
+    kept for `kept_days`: it, the agent it fails at, and when it first failed. Before
+    that it `passed`; it is replicate, and that agent was given it then (`given_to`);
+    or it had not run (`had_not_run`)."""
+    now = utc_now()
+    old = now - 100 * DAY
+    agents = [make_agent(created_at=old, first_seen=old) for _ in range(2)]
+    db.add_all(agents)
+    await db.flush()
+    replicate = case == "given_to"
+    check = make_check(
+        agent_id=agents[0].id,
+        interval_seconds=1800,
+        created_at=old,
+        assignment_mode="replicate" if replicate else "manual",
+        agent_selector={"agent_ids": [agent.agent_name for agent in agents]}
+        if replicate
+        else None,
+    )
+    other = make_check(agent_id=agents[0].id, interval_seconds=86_400, created_at=old)
+    db.add_all([check, other])
+    await db.flush()
+    failing = agents[1 if replicate else 0]
+    first = now - 3 * DAY + MINUTE
+    ran = [(other, agents[0], now - (n + 0.5) * DAY, True) for n in range(kept_days)]
+    ran += [(check, failing, first + n * HOUR / 2, False) for n in range(3 * 48)]
+    if replicate:
+        up = timedelta(seconds=7)
+        ran += [(check, agents[0], now - n * HOUR - up, True) for n in range(20 * 24)]
+    if case == "passed":
+        ran.append((check, failing, first - HOUR / 2, True))
+    db.add_all(
+        make_check_result(
+            check_id=each.id, agent_id=agent.id, timestamp=at, success=passed
+        )
+        for each, agent, at, passed in ran
+    )
+    await db.flush()
+    return check.id, failing.id, first
+
+
+@pytest.mark.parametrize("kept_days", [90, 30])
+@pytest.mark.parametrize("case", ["passed", "given_to", "had_not_run"])
+async def test_each_list_says_the_same_of_one_start(
+    db: AsyncSession, case: str, kept_days: int
+) -> None:
+    """Known by the success before it, or since nothing at all came before it for longer
+    than an outage goes on through a silence; with fewer days kept, it is not."""
+    _, _, first = await _down_three_days(db, case, kept_days)
+    said = set()
+    async with admin_api(db) as api:
+        for hours in (24, 72, 168):
+            (outage,) = (await api.get("checks/outages", hours=hours))["outages"]
+            said.add((outage["started_at"], outage["start_known"]))
+    ((started_at, start_known),) = said
+    assert datetime.fromisoformat(started_at) == first
+    assert start_known is (case == "passed" or kept_days == 90)
+
+
+@pytest.mark.parametrize("hours", [24, 168])
+@pytest.mark.parametrize("notice_days", [20, 45], ids=["results_kept", "dropped"])
+async def test_a_notification_dates_a_start_only_from_before_the_results_kept(
+    db: AsyncSession, notice_days: int, hours: int
+) -> None:
+    """The results of the last thirty days are all there: one sent in those about the
+    check is of another outage, whose results say so. One from before may be of this."""
+    check_id, _, first = await _down_three_days(db, "given_to", 30)
+    alert, provider = make_alert(), make_notification_provider()
+    db.add_all([alert, provider])
+    await db.flush()
+    told_at = utc_now() - notice_days * DAY
+    db.add(
+        make_notification_log(
+            alert_id=alert.id,
+            notification_provider_id=provider.id,
+            check_result_id=None,
+            check_result_timestamp=told_at,
+            check_id=check_id,
+            check_success=False,
+            sent_at=told_at,
+            notification_hash="status:down",
+            reached=True,
+        )
+    )
+    await db.flush()
+    async with admin_api(db) as api:
+        (outage,) = (await api.get("checks/outages", hours=hours))["outages"]
+    dropped = notice_days == 45
+    assert outage["told"] is dropped
+    assert datetime.fromisoformat(outage["started_at"]) == (
+        told_at if dropped else first
+    )
+    assert not outage["start_known"]
+
+
 # ── A database that is slow throughout ────────────────────────────────────────
 
 
@@ -286,25 +447,35 @@ class _CutOff(Exception):
 
 
 class _SlowDatabase:
-    """Takes two seconds for each hour of results a statement reads, which one may take
-    three for, on a clock of its own."""
+    """Takes two seconds for each hour of results a statement by one of `readers` reads,
+    which one may take three for, on a clock of its own. One about a single check is
+    quick unless `one_check`."""
 
-    def __init__(self, patch: pytest.MonkeyPatch, reader: str) -> None:
+    def __init__(
+        self, patch: pytest.MonkeyPatch, *readers: str, one_check: bool = True
+    ) -> None:
         self.spent = 0.0
+        self.one_check = one_check
+        for reader in readers:
+            self._slow(patch, reader)
+        patch.setattr(
+            outage_core_service, "time", SimpleNamespace(monotonic=lambda: self.spent)
+        )
+
+    def _slow(self, patch: pytest.MonkeyPatch, reader: str) -> None:
         read = getattr(OutageHistoryCRUD, reader)
 
         async def slow(session: AsyncSession, *args: Any, **named: Any) -> Any:
             start = named["start"] if reader == "failure_runs" else args[-1]
             takes = 2 * (((named["until"] or utc_now()) - start) / HOUR)
+            if named.get("check_ids") and not self.one_check:
+                takes = 0.05
             self.spent += min(takes, 3)
             if takes > 3:
                 raise DBAPIError("SELECT", None, _CutOff())
             return await read(session, *args, **named)
 
         patch.setattr(OutageHistoryCRUD, reader, slow)
-        patch.setattr(
-            outage_core_service, "time", SimpleNamespace(monotonic=lambda: self.spent)
-        )
 
 
 async def test_a_window_is_read_for_so_long_and_the_answer_says_that_it_was_cut(
@@ -333,6 +504,45 @@ async def test_a_last_success_is_looked_for_no_longer_than_that(
     assert slow.spent < 15
     # Neither found nor said to have none.
     assert found == ({}, set())
+
+
+@pytest.mark.parametrize("one_too", [True, False], ids=["all_slow", "one_is_fast"])
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+async def test_a_request_that_reads_twice_has_one_time_for_both(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, method: str, one_too: bool
+) -> None:
+    """The outage somebody is on, then the list: nginx gives them a minute together.
+    What was stored is answered as stored, and the list holds what could be read."""
+    down, began = await _fleet(db, AssignmentMode.MANUAL)
+    if method == "DELETE":
+        db.add(
+            OutageAcknowledgement(
+                check_id=down,
+                failed_at=began + 70 * HOUR,
+                acknowledged_at=utc_now(),
+                acknowledged_by="ada",
+            )
+        )
+        await db.flush()
+    slow = _SlowDatabase(
+        monkeypatch, "failure_runs", "last_successes", one_check=one_too
+    )
+    kept_lists.clear()
+    async with web_client_as(db, "viewer") as http:
+        asked = {"started_at": (began + 70 * HOUR).isoformat()}
+        answer = await http.request(
+            method,
+            f"/outages/{down}/acknowledgement",
+            params={"hours": 168, **(asked if method == "DELETE" else {})},
+            data=asked if method == "POST" else None,
+        )
+    kept_lists.clear()
+    assert answer.status_code == 200, answer.text
+    assert slow.spent < 50
+    stored = await db.scalar(select(func.count()).select_from(OutageAcknowledgement))
+    assert stored == (method == "POST")
+    assert "could not be read in time" in answer.text
+    assert "1 going on now" in answer.text
 
 
 # ── A statement that is cut off all the same ──────────────────────────────────
@@ -501,7 +711,9 @@ async def test_the_search_for_starts_ends_in_its_time(
     known = await OutageCoreService.begun_since(db, now - HOUR, now)
     (span,) = known.by_check[down]
     monkeypatch.setattr(outage_core_service, "STARTS_SECONDS", 0)
-    assert await OutageCoreService.find_starts(db, known, [span], now) == [span]
+    assert await OutageCoreService.find_starts(db, known, [span], now) == [
+        (span, span.started_at)
+    ]
     assert span.started_at > began and not span.dated
 
 

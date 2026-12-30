@@ -43,7 +43,7 @@ _NEVER = datetime(9999, 1, 1, tzinfo=UTC)
 
 # How long before a window the last result of an agent is looked for: a check that runs
 # once a month has one by then. An outage goes on through a silence no longer than that.
-_LOOKS_BACK = timedelta(days=40)
+LOOKS_BACK = timedelta(days=40)
 
 _CHECK_IDS = bindparam("check_ids", type_=ARRAY(PG_UUID(as_uuid=True)))
 
@@ -431,7 +431,7 @@ class OutageHistoryCRUD:
         were: check_id, agent_id, started_at, last_failed_at,
         failures, ended_at (None when nothing ended it yet), goes_on_at (its next failure,
         past `until`, when it goes on there), failed_before (the last failure before the
-        window that it goes on from, looked for as long as `_LOOKS_BACK`) and
+        window that it goes on from, looked for as long as `LOOKS_BACK`) and
         behind_seconds (its agent's clock's).
 
         Beside them, with no `started_at`, are the runs of those checks that were going on
@@ -502,7 +502,7 @@ class OutageHistoryCRUD:
             ).bindparams(_CHECK_IDS),
             {
                 "start": start,
-                "oldest": start - _LOOKS_BACK,
+                "oldest": start - LOOKS_BACK,
                 "others": None if others is None else list(others),
                 "until": until or _NEVER,
                 "limit": limit,
@@ -728,7 +728,7 @@ class OutageHistoryCRUD:
         that may not be so. A success ends nothing of an agent that ran beside it
         (`_RUNS`): one that failed on both sides of it has a result among the next three,
         else this agent ran more than three times between them. And an outage does not go
-        on through a silence longer than `_LOOKS_BACK`: one leaves a part half as long,
+        on through a silence longer than `LOOKS_BACK`: one leaves a part half as long,
         counted from that first result, with none."""
         result = await db.execute(
             text(
@@ -781,7 +781,7 @@ class OutageHistoryCRUD:
                 "since": [since for _, _, since in asked],
                 "until": until,
                 "oldest": min((since for _, _, since in asked), default=until),
-                "silent": _LOOKS_BACK / 2,
+                "silent": LOOKS_BACK / 2,
             },
         )
         return {row.check_id: row.failed_at for row in result}

@@ -30,6 +30,7 @@ from app.core.outage_span import OutageSpan, outage_spans
 from app.crud import outage_history_crud
 from app.crud.long_read_crud import LongReadCRUD
 from app.crud.outage_history_crud import OutageHistoryCRUD
+from app.crud.timescale_crud import TimescaleCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -41,8 +42,8 @@ from app.services.core.outage_acknowledgement_core_service import (
 )
 from app.services.core.outage_core_service import OutageCoreService
 from fixtures.factories import make_agent, make_check
-from fixtures.outages import MINUTE, admin_api
-from sqlalchemy import bindparam, insert, text
+from fixtures.outages import MINUTE, admin_api, keep_results_for
+from sqlalchemy import bindparam, insert, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -653,10 +654,7 @@ async def test_a_start_said_to_be_known_is_the_first_failure_there_was(
     now = utc_now()
     whole = await _of_every_age(db, rng, now)
     if kept_days:
-        await db.execute(
-            text("SELECT drop_chunks('check_results', CAST(:kept AS interval))"),
-            {"kept": timedelta(days=kept_days)},
-        )
+        await keep_results_for(db, kept_days)
     read = LongReadCRUD.in_its_time
 
     async def cut_at_times(session: AsyncSession, reading: Any) -> Any:
@@ -680,6 +678,115 @@ async def test_a_start_said_to_be_known_is_the_first_failure_there_was(
             assert each.started_at == of_check[-1].failed[0], each
         if said.counted_all:
             assert each.ended_at == of_check[-1].ended_at, each
+
+
+async def _stored(db: AsyncSession, agents: dict[UUID, Agent]) -> dict[UUID, list[Ran]]:
+    """Every result there is of each check, oldest first."""
+    ran = defaultdict(list)
+    for row in await db.execute(
+        text(
+            "SELECT check_id, agent_id, timestamp, success FROM check_results "
+            "ORDER BY timestamp"
+        )
+    ):
+        ran[row.check_id].append(Ran(row.timestamp, row.success, agents[row.agent_id]))
+    return ran
+
+
+def _start_known(
+    check: Check, down: Down, kept: Sequence[Ran], oldest: datetime
+) -> bool:
+    """Whether the first failure kept of an outage is known to be its first: by a
+    success before it, of the check or of the agent a replicate one's began at, or
+    since there was nothing to keep, of a check or agent made after `oldest` or that had
+    not run for forty days."""
+    first = next(each for each in kept if each.at == down.failed[0])
+    replicate = check.assignment_mode == REPLICATE
+    passed = any(
+        each.passed
+        and each.at < first.at
+        and (not replicate or each.agent.id == first.agent.id)
+        for each in kept
+    )
+    new = check.created_at >= oldest or (
+        replicate and oldest <= first.agent.created_at <= first.at
+    )
+    return passed or new or first.at - oldest > 40 * DAY
+
+
+def _held_unseen(ran: Sequence[Ran], oldest: datetime, start: datetime) -> bool:
+    """Whether an agent of a replicate check was failing as the results kept begin, and
+    ran it next after `start`: nothing kept says that it held an outage open until then."""
+    for agent in {each.agent.id for each in ran}:
+        own = [each for each in ran if each.agent.id == agent]
+        before = [each for each in own if each.at < oldest]
+        since = any(oldest <= each.at <= start for each in own)
+        if before and not before[-1].passed and not since:
+            return True
+    return False
+
+
+@pytest.mark.parametrize("kept_days", [None, 30, 7])
+@pytest.mark.parametrize("seed", range(16))
+async def test_every_list_says_one_thing_of_an_outages_start(
+    db: AsyncSession, seed: int, kept_days: int | None
+) -> None:
+    """Over a day, seven and thirty, however long results are kept: its first failure
+    that is, and whether that is known to be the first there was."""
+    rng = random.Random(77_000 + seed)
+    now = utc_now()
+    whole = await _of_every_age(db, rng, now)
+    checks = {check.id: check for check in await db.scalars(select(Check))}
+    agents = {agent.id: agent for agent in await db.scalars(select(Agent))}
+    every = await _stored(db, agents)
+    # Some were made just before their first result.
+    for check in checks.values():
+        if rng.random() < 0.4:
+            check.created_at = every[check.id][0].at
+    for agent in agents.values():
+        ran = [
+            r.at for of_check in every.values() for r in of_check if r.agent is agent
+        ]
+        if ran and rng.random() < 0.3:
+            agent.created_at = min(ran)
+    await db.flush()
+    if kept_days:
+        await keep_results_for(db, kept_days)
+    kept = await _stored(db, agents)
+    oldest = await TimescaleCRUD.get_oldest_results_chunk_start(db)
+    assert oldest is not None
+
+    said = Counter[bool]()
+    for days in (1, 7, 30):
+        happened = await InsightCoreService.what_happened(
+            db, UserRole.VIEWER, days * 24, limit=5000
+        )
+        assert happened.counted_all
+        told = defaultdict(list)
+        for each in happened.outages:
+            told[each.check_id].append((each.started_at, each.start_known))
+        for check_id, check in checks.items():
+            named = f"{days} d, {check.assignment_mode}"
+            assert sorted(told[check_id]) == [
+                (down.failed[0], _start_known(check, down, kept[check_id], oldest))
+                for down in _outages(check, kept[check_id], now)
+                if down.failed[-1] >= happened.since
+            ], named
+            if check.assignment_mode != REPLICATE and _beside(every[check_id]):
+                # That its agents took turns once is not known when the results that
+                # say so are dropped.
+                continue
+            first = {down.failed[0] for down in whole[check_id]}
+            for started_at, start_known in told[check_id]:
+                said[start_known] += 1
+                assert (
+                    not start_known
+                    or started_at in first
+                    or check.assignment_mode == REPLICATE
+                    and _held_unseen(every[check_id], oldest, started_at)
+                ), named
+    assert said[True]
+    assert said[False] or kept_days is None
 
 
 @pytest.mark.parametrize("seed", range(12))

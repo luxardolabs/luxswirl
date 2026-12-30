@@ -16,7 +16,7 @@ from app.db import get_db
 from app.schemas.outage_acknowledgement_schema import OutageStart
 from app.services.views.outages_view_service import OutagesViewService, offered_period
 from app.web.deps import CurrentUserWeb
-from app.web.hx_responses import hx_toast_trigger
+from app.web.hx_responses import hx_list_with_toast
 from app.web.render import draw_outage_list
 from app.web.templates import templates
 
@@ -68,12 +68,10 @@ async def acknowledge_outage(
     hours: Hours = 24,
 ) -> HTMLResponse:
     """Say that the user is on the check's outage; answers the list as it is now."""
-    said = await OutagesViewService.acknowledge(db, current_user, check_id, started_at)
-    return HTMLResponse(
-        await OutagesViewService.draw_list(
-            db, request, current_user, hours, draw_outage_list
-        ),
-        headers={"HX-Trigger": hx_toast_trigger(said)},
+    return hx_list_with_toast(
+        *await OutagesViewService.acknowledge(
+            db, request, current_user, check_id, started_at, hours, draw_outage_list
+        )
     )
 
 
@@ -91,10 +89,8 @@ async def withdraw_outage_acknowledgement(
     hours: Hours = 24,
 ) -> HTMLResponse:
     """Say that nobody is on it; answers the list as it is now."""
-    said = await OutagesViewService.withdraw(db, current_user, check_id, started_at)
-    return HTMLResponse(
-        await OutagesViewService.draw_list(
-            db, request, current_user, hours, draw_outage_list
-        ),
-        headers={"HX-Trigger": hx_toast_trigger(said)},
+    return hx_list_with_toast(
+        *await OutagesViewService.withdraw(
+            db, request, current_user, check_id, started_at, hours, draw_outage_list
+        )
     )
