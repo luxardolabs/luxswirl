@@ -484,14 +484,15 @@ class AlertCRUD:
     async def last_agent_words(
         db: AsyncSession, alert_id: UUID
     ) -> list[tuple[NotificationLog, datetime | None]]:
-        """The alert's last row for each agent it has one for, and when that
-        agent was last heard from."""
+        """The alert's last row for each agent it has one for, a parent's outage over
+        it aside, and when that agent was last heard from."""
         result = await db.execute(
             select(NotificationLog, Agent.last_seen)
             .join(Agent, Agent.id == NotificationLog.agent_id)
             .where(
                 NotificationLog.alert_id == alert_id,
                 NotificationLog.status.in_(DEDUP_RELEVANT_STATUSES),
+                NotificationLog.notification_hash.is_distinct_from(PARENT_DOWN),
             )
             .ext(distinct_on(NotificationLog.agent_id))
             .order_by(
@@ -501,6 +502,23 @@ class AlertCRUD:
             )
         )
         return [(row, last_seen) for row, last_seen in result.all()]
+
+    @staticmethod
+    async def held_for_parent_since(
+        db: AsyncSession, alert_id: UUID, agent_id: UUID, since: datetime
+    ) -> bool:
+        """Whether a row since `since` says that a check above the agent held it."""
+        row = await db.scalar(
+            select(NotificationLog.id)
+            .where(
+                NotificationLog.alert_id == alert_id,
+                NotificationLog.agent_id == agent_id,
+                NotificationLog.notification_hash == PARENT_DOWN,
+                NotificationLog.sent_at >= since,
+            )
+            .limit(1)
+        )
+        return row is not None
 
     @staticmethod
     async def list_enabled_alerts_by_trigger(
@@ -540,8 +558,8 @@ class AlertCRUD:
         agent_ids: Sequence[UUID] = (),
     ) -> dict[UUID, NotificationLog]:
         """The newest dedup-relevant notification row per check (or per agent)
-        for one alert, in one round-trip: the bulk form of
-        `get_last_notification_for_dedup`.
+        for one alert, a parent's outage over it aside, in one round-trip: the bulk
+        form of `get_last_notification_for_dedup`.
 
         Pass `check_ids` for a check alert or `agent_ids` for an agent alert;
         the result is keyed by that id.
@@ -568,6 +586,7 @@ class AlertCRUD:
                     NotificationLog.alert_id == alert_id,
                     subject.in_(ids),
                     NotificationLog.status.in_(DEDUP_RELEVANT_STATUSES),
+                    NotificationLog.notification_hash.is_distinct_from(PARENT_DOWN),
                 )
             )
             .subquery()

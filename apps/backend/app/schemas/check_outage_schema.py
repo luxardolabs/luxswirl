@@ -31,15 +31,18 @@ class DownAncestor:
     check: Check
     # What the muted check itself depends on: `check`, or the way to it.
     through: Check
+    # It is up again, though it was not yet for what it mutes.
+    is_back: bool = False
 
     def told(self) -> str:
         """What is down, as the muted notification's log row says it."""
         name = self.check.display_name
+        state = "has only just come back" if self.is_back else "is down"
         if self.check.id == self.through.id:
-            return f"parent check '{name}' is down"
+            return f"parent check '{name}' {state}"
         return (
             f"'{name}', which it depends on through "
-            f"'{self.through.display_name}', is down"
+            f"'{self.through.display_name}', {state}"
         )
 
 

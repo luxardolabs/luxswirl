@@ -2,12 +2,23 @@
 Agent CRUD - database queries for agent operations.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, or_, select, update
+from sqlalchemy import (
+    ARRAY,
+    Uuid,
+    any_,
+    case,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +31,7 @@ from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.crud._request_wait import (
     refused_past_request_wait,
     refused_past_statement_timeout,
+    within_request_wait,
 )
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
@@ -295,6 +307,56 @@ class AgentCRUD:
             )
             .execution_options(synchronize_session=False)
         )
+
+    @staticmethod
+    async def parents_among(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> dict[UUID, UUID]:
+        """The agents that depend on one of these checks, each with that check."""
+        if not check_ids:
+            return {}
+        # unbounded-reads: a delete moves every agent that depends on what it removes
+        rows = await db.execute(
+            select(Agent.id, Agent.depends_on_check_id).where(
+                Agent.depends_on_check_id == any_(literal(list(check_ids), ARRAY(Uuid)))
+            )
+        )
+        return {agent_id: check_id for agent_id, check_id in rows if check_id}
+
+    @staticmethod
+    async def hold_parents_among(
+        db: AsyncSession, check_ids: Collection[UUID]
+    ) -> dict[UUID, UUID] | None:
+        """`parents_among`, each agent held in id order FOR NO KEY UPDATE. A request
+        waits at most part of its statement timeout; None when that wait ran out."""
+
+        async def take() -> dict[UUID, UUID]:
+            # unbounded-reads: a delete moves every agent that depends on what it removes
+            rows = await db.execute(
+                select(Agent.id, Agent.depends_on_check_id)
+                .where(
+                    Agent.depends_on_check_id
+                    == any_(literal(list(check_ids), ARRAY(Uuid)))
+                )
+                .order_by(Agent.id)
+                .with_for_update(key_share=True)
+            )
+            return {agent_id: check_id for agent_id, check_id in rows if check_id}
+
+        return await within_request_wait(db, take)
+
+    @staticmethod
+    async def move_parents(db: AsyncSession, parents: Mapping[UUID, UUID]) -> None:
+        """Have each agent, its row held, depend on what `parents` gives it."""
+        if parents:
+            await db.execute(
+                update(Agent),
+                [
+                    {"id": agent_id, "depends_on_check_id": check_id}
+                    for agent_id, check_id in parents.items()
+                ],
+                execution_options={"synchronize_session": None},
+            )
 
     @staticmethod
     async def list_stale_ids(db: AsyncSession, cutoff: datetime) -> list[UUID]:

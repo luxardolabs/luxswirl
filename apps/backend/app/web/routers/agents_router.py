@@ -160,6 +160,7 @@ async def update_agent_web(
     watchdog_interval: Annotated[str | None, Form()] = None,
     watchdog_stall_threshold: Annotated[str | None, Form()] = None,
     log_level: Annotated[str | None, Form()] = None,
+    depends_on_check_id: Annotated[str | None, Form()] = None,
 ) -> Response:
     """Update agent via web form: a field posted blank is cleared, one not
     posted is left as it is. A blank one is read as None above, so which were
@@ -181,6 +182,7 @@ async def update_agent_web(
         "watchdog_interval": watchdog_interval,
         "watchdog_stall_threshold": watchdog_stall_threshold,
         "log_level": log_level,
+        "depends_on_check_id": depends_on_check_id,
     }
     kind, message, status = await AgentsViewService.handle_update_agent_form(
         db,

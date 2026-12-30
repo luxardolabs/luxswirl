@@ -27,6 +27,10 @@ delivery worker sends (`NotificationDeliveryCoreService`), so a pass never
 waits on a provider, and a pass cut short (the job's runtime limit) keeps the
 rows it already recorded, which the next pass does not record again.
 
+An agent may depend on a check another agent runs. Its silence is not told while that
+check, or one above it, is down, nor until it has had time for a heartbeat once the check
+is back (`ParentOutageCoreService.of_silence`): one suppressed row says what held it.
+
 A silence, or its end, of what a maintenance window covers is not recorded as a
 notification: the pass notes that it was held (`MaintenanceHold`), and the first pass
 after the window tells what still is.
@@ -45,6 +49,7 @@ from app.core.alert_state import (
     CHECK_REPORTING,
     CHECK_SILENT,
     CHECK_SUPPRESSED,
+    PARENT_DOWN,
     RECOVERY_NOT_ANNOUNCED,
     told_as,
 )
@@ -82,6 +87,7 @@ from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
 from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreService
+from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from app.shared.credential_mask import mask_credentials
 from app.shared.logger import get_logger
 
@@ -716,6 +722,22 @@ class SilenceAlertCoreService:
                         db, alert, told_offline, recovery, None
                     )
                 )
+            above = await ParentOutageCoreService.of_silence(db, agent, now)
+            if above is not None:
+                # One row a silence; none for one told of, whose reminders wait.
+                if not in_episode and not await AlertCRUD.held_for_parent_since(
+                    db, alert.id, agent.id, agent.last_seen
+                ):
+                    notices.append(
+                        _Notice(
+                            alert_id=alert.id,
+                            state_key=PARENT_DOWN,
+                            counter="suppressed",
+                            agent_id=agent.id,
+                            suppressed=f"Suppressed: {above.told()}",
+                        )
+                    )
+                continue
 
             notices.append(
                 _Notice(

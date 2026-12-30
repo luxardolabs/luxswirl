@@ -949,8 +949,7 @@ class CheckCoreService:
         # writes its dependents' parent, so it must not cross one of them. And on
         # its dependents, for a delete that removes them and what is above it
         # (`hold_where_dependents_go`).
-        up = await CheckDependencyCoreService.where_dependents_go(db, [check_id])
-        moves_to = {parent for parent in up.values() if parent is not None}
+        up, moves_to = await CheckDependencyCoreService.where_all_go(db, [check_id])
         check = await CheckCoreService._get_check_to_change(
             db,
             check_id,

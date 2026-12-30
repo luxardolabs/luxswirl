@@ -140,6 +140,17 @@ The history begins with the run each agent is in when the server is upgraded to 
 
 A synthetic check runs a script on the agent's host, so an agent change that moves or removes one needs an admin. An editor can't rename or retag an agent into or out of a synthetic check's selector, approve an agent that one already matches, or delete an agent that owns one; every other agent change stays an editor's.
 
+### Depends On
+
+An agent on another site falls silent when the site's link does, though nothing is wrong with the agent. **Depends On**, in the agent's **Edit** panel, names a check of that link (a ping of the site's gateway, say) that another agent runs. While the check, or one it depends on, is down, the [Agent Offline](alerts.md#agent-offline) alert for this agent is held: the notification log gets one `suppressed` row that names the check, and the outage is told once, by the check.
+
+- **Told after all:** once the check is up again the agent has one heartbeat interval and a minute to be heard. Still silent then, it is told as offline. A check that comes back three times during the silence, and fails again each time, holds it no longer.
+- **Which checks:** any but a heartbeat, and but one that this agent alone runs, which says nothing while the agent is silent (`422`). Of a check several agents run, what this agent says is left out. A check that is disabled or stopped reporting holds nothing.
+- **Deleting the check:** the agent moves up to what the check depended on, or depends on nothing, as a dependent check does.
+- **No Data alerts** need no such setting: a check whose agents are all offline is the agent's silence, and is not told.
+
+The admin API's `PATCH /api/v1/admin/agents/{id}` and the MCP tool `update_agent` take it as `depends_on_check_id`; null clears it. It is a setting of the agent, so an export of its checks does not carry it.
+
 ### Deleting an agent
 
 **Delete** is at the bottom of the agent's **Edit** panel. Deleting removes the agent, every check it owns and their stored results, plus any results it reported for other agents' checks, and it cannot be undone. A replicate or distribute check the agent owns stops on every other agent that runs it too. Another agent's check that depends on one of its checks moves up to the nearest check above that stays, and the confirmation says how many do. Clicking **Delete** shows how many checks and stored results go with it, and how many of those checks other agents run now, then asks for the agent's name (its hostname if it has no name); the delete runs only when the typed name matches. To stop an agent while keeping its checks and history, **Pause**, **Disable** or **Archive** it instead.

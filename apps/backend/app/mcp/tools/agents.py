@@ -139,7 +139,9 @@ TOOLS: list[Tool] = [
             "Change an agent's name, tags or configuration: `changes` is the same "
             "body as PATCH /api/v1/admin/agents/{id}, and a field left out is "
             "unchanged. `tags` replaces the whole list, so send the ones to keep "
-            "too. A name or tags that bring a synthetic check onto the agent, or "
+            "too. `depends_on_check_id` names a check of the agent's connection that "
+            "another agent runs: while it, or a check above it, is down, the alert that "
+            "this agent is offline is held back; null clears it. A name or tags that bring a synthetic check onto the agent, or "
             "take one off it, need an admin's token that grants checks:admin."
         ),
         inputSchema={

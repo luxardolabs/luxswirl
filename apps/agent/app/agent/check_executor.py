@@ -25,6 +25,7 @@ from app.checks.base import BaseCheck, CheckConfigError
 from app.core.telemetry import record_exception_in_span, spanned
 from app.core.tracing import finish_run, name_run
 from app.shared.check_error import CheckFailureKind, result_error_fields
+from app.shared.check_retry import retry_fits
 from app.shared.logger import get_logger
 from app.shared.secret_mask import SecretMask
 from app.shared.ssrf import SsrfBlockedError
@@ -187,7 +188,7 @@ class CheckExecutor:
             return (
                 not result["success"]
                 and attempts <= retries
-                and time.monotonic() + retry_interval + longest <= next_run
+                and retry_fits(next_run - time.monotonic(), retry_interval, longest)
             )
 
         if on_first is not None:
@@ -221,7 +222,7 @@ class CheckExecutor:
         far, this one included.
         """
         async with self.semaphore:
-            if time.monotonic() + longest > finish_by:
+            if not retry_fits(finish_by - time.monotonic(), 0, longest):
                 return None, longest
             return await self._run(check, timeout, longest)
 

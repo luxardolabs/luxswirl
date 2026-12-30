@@ -89,10 +89,7 @@ class AgentCoreService:
     @staticmethod
     def to_response(agent: Agent) -> AgentResponse:
         """
-        Convert Agent model to AgentResponse schema.
-
-        This helper method encapsulates the logic for building an AgentResponse
-        from an Agent model, including computed fields like check_count.
+        The agent in its API shape, with what is computed (check_count, is_online).
 
         Args:
             agent: Agent model instance
@@ -118,6 +115,7 @@ class AgentCoreService:
             has_api_key=bool(agent.api_key_hash),
             heartbeat_interval=agent.heartbeat_interval,
             check_sync_interval=agent.check_sync_interval,
+            depends_on_check_id=agent.depends_on_check_id,
             max_concurrent_checks=agent.max_concurrent_checks,
             log_level=agent.log_level,
             report_batch_size=agent.report_batch_size,

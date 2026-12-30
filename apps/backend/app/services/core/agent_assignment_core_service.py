@@ -17,14 +17,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent_features import CHECK_FEATURES, can_judge
 from app.core.check_placement import Placement, selects, unreadable
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import AgentNotFoundException, CheckBusyException
+from app.core.exceptions import (
+    AgentNotFoundException,
+    CheckBusyException,
+    ValidationException,
+)
 from app.core.liveness import handed_off, handed_off_at
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
-from app.models.enum_model import AssignmentMode
+from app.models.enum_model import AssignmentMode, CheckType
 from app.shared.agent_protocol import FEATURE_SECRETS
 from app.shared.logger import get_logger
 
@@ -263,9 +267,13 @@ class AgentAssignmentCoreService:
         judged = not actor_is_admin and AgentAssignmentCoreService._renames_or_retags(
             agent, update_data
         )
+        if judged and not await CheckCRUD.hold_placement(db):
+            raise CheckBusyException()
+        # A check's row before an agent's, as a delete of the check takes them.
+        parent_id = update_data.get("depends_on_check_id")
+        if parent_id is not None and parent_id != agent.depends_on_check_id:
+            await AgentAssignmentCoreService._hold_parent(db, agent, parent_id)
         if judged:
-            if not await CheckCRUD.hold_placement(db):
-                raise CheckBusyException()
             if not await CheckCRUD.hold_agent_for_placement(db, agent.id):
                 raise CheckBusyException()
             stored = await AgentCRUD.get_by_id_with_checks(db, agent.id)
@@ -288,6 +296,28 @@ class AgentAssignmentCoreService:
         ):
             require_admin_actor(actor_is_admin=actor_is_admin)
         return agent
+
+    @staticmethod
+    async def _hold_parent(db: AsyncSession, agent: Agent, parent_id: UUID) -> None:
+        """Hold the check `agent` is to depend on, FOR KEY SHARE, once it may.
+
+        Raises:
+            CheckBusyException: A delete holds the check past a request's wait.
+            ValidationException: There is no such check, it is a heartbeat, or no other
+                agent runs it: it would say nothing while the agent is silent.
+        """
+        if not await CheckCRUD.hold_existing(db, [parent_id]):
+            raise ValidationException(f"Parent check {parent_id} not found")
+        parent = await CheckCRUD.get_as_stored(db, parent_id)
+        if parent is None or parent.check_type == CheckType.HEARTBEAT:
+            raise ValidationException("An agent cannot depend on a heartbeat")
+        if set(await AgentAssignmentCoreService.agents_running(db, parent)) == {
+            agent.id
+        }:
+            raise ValidationException(
+                f"'{parent.display_name}' runs on this agent alone, so it says nothing "
+                "while the agent is silent: choose a check another agent runs"
+            )
 
     @staticmethod
     async def placement_candidates(db: AsyncSession, agent: Agent) -> list[Check]:

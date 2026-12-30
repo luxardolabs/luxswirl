@@ -7,12 +7,12 @@ chain never loops and holds at most `MAX_DEPENDENCY_CHAIN` checks.
 """
 
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependency_chain import chain_refusal, told_moves
+from app.core.dependency_chain import DependencyLinks, chain_refusal, told_moves
 from app.core.exceptions import (
     CheckBusyException,
     ValidationException,
@@ -21,11 +21,12 @@ from app.core.synthetic_guard import (
     SYNTHETIC,
     require_admin_actor,
 )
+from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.models.check_model import Check
-from app.models.enum_model import CheckType
+from app.models.enum_model import AssignmentMode, CheckType
 from app.schemas.check_dependency_schema import DependencyInfo
 from app.schemas.check_schema import (
     CheckInDB,
@@ -252,12 +253,34 @@ class CheckDependencyCoreService:
         async with CheckDependencyCRUD.dependency_held_for(db, linked):
             return await CheckCRUD.get_locked_by_ids(db, check_ids)
 
+    async def where_agents_go(
+        db: AsyncSession, deleted: Collection[UUID]
+    ) -> dict[UUID, UUID | None]:
+        """Each agent that depends on one of `deleted`, and the check their delete
+        leaves it depending on, read unheld."""
+        parents = await AgentCRUD.parents_among(db, deleted)
+        if not parents:
+            return {}
+        links = await CheckDependencyCRUD.links(db)
+        return links.agents_moved_up(parents, set(deleted))
+
+    @staticmethod
+    async def where_all_go(
+        db: AsyncSession, deleted: Collection[UUID]
+    ) -> tuple[dict[UUID, UUID | None], set[UUID]]:
+        """`where_dependents_go`, and every check that a dependent, or an agent, of
+        `deleted` moves to."""
+        up = await CheckDependencyCoreService.where_dependents_go(db, deleted)
+        agents = await CheckDependencyCoreService.where_agents_go(db, deleted)
+        to = {*up.values(), *agents.values()}
+        return up, {parent for parent in to if parent is not None}
+
     @staticmethod
     async def hold_where_dependents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> set[UUID]:
         """Hold, FOR KEY SHARE, the checks that a delete of `deleted` moves its
-        dependents to (`move_dependents_up`); returns them. It comes before the
+        dependents, agents included, to (`move_dependents_up`); returns them. It comes before the
         delete holds any row: a delete holds what is above a check before the check,
         so two that meet in one chain wait for each other in one direction.
 
@@ -272,8 +295,7 @@ class CheckDependencyCoreService:
         """
         await CheckDependencyCoreService.hold_chained(db, deleted, in_bulk_write=True)
         # Read again: a delete that was waited for moved the dependents of its own.
-        up = await CheckDependencyCoreService.where_dependents_go(db, deleted)
-        kept = {parent for parent in up.values() if parent is not None}
+        _, kept = await CheckDependencyCoreService.where_all_go(db, deleted)
         if kept and await CheckCRUD.hold_rows(db, (), key_share_ids=kept) is None:
             raise CheckBusyException()
         return kept
@@ -284,7 +306,7 @@ class CheckDependencyCoreService:
     ) -> int:
         """Have each check that depends on one of `deleted`, whose rows are held for
         their delete, depend on the nearest check above it that stays; how many moved.
-        One with none above it is left to the foreign key, which clears its parent.
+        An agent that depends on one is moved the same way, and is not counted. One with none above it is left to the foreign key, which clears its parent.
 
         A chain only loses checks by it, so it is judged by nobody and needs no chain
         lock: whatever another write adds meanwhile was judged on the longer chain.
@@ -304,11 +326,22 @@ class CheckDependencyCoreService:
         # Read once every row a link of these chains is written on is held.
         up = (await CheckDependencyCRUD.links(db)).moved_up(deleted)
         parents = {child: parent for child, parent in up.items() if parent is not None}
+        # The agents' rows come after every check's, as in each write of both.
+        agents = await AgentCRUD.hold_parents_among(db, deleted)
+        if agents is None:
+            raise CheckBusyException()
+        links = await CheckDependencyCRUD.links(db) if agents else DependencyLinks({})
+        moved_agents = {
+            agent_id: parent
+            for agent_id, parent in links.agents_moved_up(agents, set(deleted)).items()
+            if parent is not None
+        }
         if not parents.keys() <= dependents.keys() or not (
-            set(parents.values()) <= set(held)
+            {*parents.values(), *moved_agents.values()} <= set(held)
         ):
             raise CheckBusyException()
         await CheckDependencyCRUD.move(db, parents)
+        await AgentCRUD.move_parents(db, moved_agents)
         if parents:
             logger.info(
                 "Moved the dependents of deleted checks up",
@@ -356,8 +389,8 @@ class CheckDependencyCoreService:
         agent_id: UUID | None = None,
         actor_is_admin: bool,
     ) -> str | None:
-        """What a delete of `check_ids`, or of an agent's checks, does to those that
-        depend on them, for its confirmation; None when none does. Synthetic checks
+        """What a delete of `check_ids`, or of an agent's checks, does to the checks and
+        the agents that depend on them, for its confirmation; None when none does. Synthetic checks
         only an admin's delete removes are left out for anyone else."""
         deleted = (
             await CheckCRUD.ids_of_agents(db, [agent_id])
@@ -366,16 +399,25 @@ class CheckDependencyCoreService:
         )
         if not actor_is_admin:
             deleted -= await CheckDependencyCRUD.synthetic_among(db, deleted)
-        counts = Counter(
+        checks = Counter(
             (await CheckDependencyCRUD.links(db)).moved_up(deleted).values()
         )
-        names = await CheckDependencyCoreService.names_of(db, counts)
-        return told_moves(
-            [
-                (names.get(parent) if parent is not None else None, count)
-                for parent, count in counts.items()
-            ]
+        agents = await CheckDependencyCoreService.where_agents_go(db, deleted)
+        of_agents = Counter(
+            parent for each, parent in agents.items() if each != agent_id
         )
+        names = await CheckDependencyCoreService.names_of(db, {*checks, *of_agents})
+        said = [
+            told_moves(
+                [
+                    (names.get(parent) if parent is not None else None, count)
+                    for parent, count in counts.items()
+                ],
+                who,
+            )
+            for counts, who in ((checks, "Dependents"), (of_agents, "Agents"))
+        ]
+        return " ".join(filter(None, said)) or None
 
     @staticmethod
     async def ancestors(db: AsyncSession, check_id: UUID) -> list[Check]:
@@ -505,10 +547,32 @@ class CheckDependencyCoreService:
         relationship: the rows are eager-loaded inside this session, and a
         schema that carried the relationship would lazy-load it outside one.
         """
+        return CheckDependencyCoreService._by_agent(
+            await CheckDependencyCoreService.list_eligible_parents(
+                db, exclude_check_id=exclude_check_id
+            )
+        )
+
+    @staticmethod
+    async def list_agent_parent_rows(
+        db: AsyncSession, agent_id: UUID, parent_id: UUID | None
+    ) -> dict[str, list[CheckInDB]]:
+        """The checks an agent may depend on, grouped by agent name: all but
+        heartbeats and those it alone runs; the one it has is always among them."""
+        return CheckDependencyCoreService._by_agent(
+            [
+                check
+                for check in await CheckDependencyCRUD.list_linkable(db)
+                if check.id == parent_id
+                or check.agent_id != agent_id
+                or check.assignment_mode != AssignmentMode.MANUAL
+            ]
+        )
+
+    @staticmethod
+    def _by_agent(checks: Iterable[Check]) -> dict[str, list[CheckInDB]]:
         grouped: dict[str, list[CheckInDB]] = {}
-        for c in await CheckDependencyCoreService.list_eligible_parents(
-            db, exclude_check_id=exclude_check_id
-        ):
+        for c in checks:
             agent_name = (
                 c.agent.agent_name if c.agent and c.agent.agent_name else "unknown"
             )

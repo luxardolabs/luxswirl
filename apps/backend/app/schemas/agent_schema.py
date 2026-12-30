@@ -138,6 +138,13 @@ class AgentUpdate(BaseSchema):
         None, ge=1, le=600, description="Check sync interval in seconds"
     )
 
+    depends_on_check_id: UUID | None = Field(
+        None,
+        description="The check the agent's connection depends on, run by another "
+        "agent: while it, or a check above it, is down, the agent's silence is not "
+        "told. Null clears it",
+    )
+
     # Reporter configuration
     report_interval: int | None = Field(
         None, ge=1, le=300, description="Reporter batch send interval in seconds"
@@ -216,6 +223,8 @@ class AgentInDB(AgentBase, TimestampSchema):
     # UndefinedError the moment the route-smoke sweep actually reached it.
     heartbeat_interval: int | None = None
     check_sync_interval: int | None = None
+    # The check whose outage holds back the alert of this agent's silence.
+    depends_on_check_id: UUID | None = None
     max_concurrent_checks: int | None = None
     log_level: str | None = None
     report_batch_size: int | None = None

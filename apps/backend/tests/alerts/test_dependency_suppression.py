@@ -20,7 +20,9 @@ pytestmark = pytest.mark.unit  # all tests in this module are pure-logic
 
 
 def _alert():
-    return SimpleNamespace(id=uuid4(), name="alert-x")
+    return SimpleNamespace(
+        id=uuid4(), name="alert-x", trigger_type="status_change", trigger_config={}
+    )
 
 
 def _check(parent_id=None, name="child", **kw):
@@ -83,7 +85,7 @@ async def test_suppression_parent_not_down_returns_false(written):
     db = AsyncMock()
     check = _check(parent_id=uuid4())
     with patch(
-        "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+        "app.services.core.alert_evaluation_core_service.ParentOutageCoreService.of_result",
         AsyncMock(return_value=None),
     ):
         result = await AlertEvaluationCoreService._handle_parent_suppression(
@@ -107,7 +109,7 @@ async def test_suppression_parent_down_first_occurrence_writes_log_per_provider(
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+            "app.services.core.alert_evaluation_core_service.ParentOutageCoreService.of_result",
             AsyncMock(return_value=_down()),
         ),
         patch(
@@ -142,7 +144,7 @@ async def test_suppression_parent_down_steady_state_dedups(monkeypatch, written)
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+            "app.services.core.alert_evaluation_core_service.ParentOutageCoreService.of_result",
             AsyncMock(return_value=_down()),
         ),
         patch(
@@ -169,7 +171,7 @@ async def test_suppression_transition_from_other_state_writes_log(written):
 
     with (
         patch(
-            "app.services.core.alert_evaluation_core_service.CheckOutageCoreService.down_above",
+            "app.services.core.alert_evaluation_core_service.ParentOutageCoreService.of_result",
             AsyncMock(return_value=_down()),
         ),
         patch(

@@ -12,7 +12,7 @@ from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.heartbeat_model import Heartbeat
 from app.models.notification_log_model import NotificationLog
-from app.services.core.check_outage_core_service import CheckOutageCoreService
+from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from fixtures.alert_scene import Scene, Wire, make_scene, open_wire
 from fixtures.factories import make_alert_check_mapping, make_check
 from sqlalchemy import event, select
@@ -278,7 +278,7 @@ async def test_a_long_chain_is_read_in_as_many_statements_as_a_short_one(
         )
         assert result is not None
         counted.clear()
-        down = await CheckOutageCoreService.down_above(db, check, result)
+        down = await ParentOutageCoreService.of_result(db, check, result)
         assert down is not None and down.check.display_name == "switch"
         return len(counted)
 
@@ -289,4 +289,4 @@ async def test_a_long_chain_is_read_in_as_many_statements_as_a_short_one(
     finally:
         event.remove(connection.sync_connection, "before_cursor_execute", count)
     assert short == long, counted
-    assert long <= 6, counted
+    assert long <= 7, counted

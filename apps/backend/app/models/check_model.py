@@ -231,6 +231,7 @@ class Check(UUIDBaseModel):
     agent: Mapped[Agent] = relationship(
         "Agent",
         back_populates="checks",
+        foreign_keys=[agent_id],
         lazy="selectin",
     )
 

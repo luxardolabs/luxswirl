@@ -73,11 +73,26 @@ class DependencyLinks:
         gone = set(deleted)
         moved: dict[UUID, UUID | None] = {}
         for each in gone & self._children.keys():
-            stay = [check for check in self.ancestors(each) if check not in gone]
+            stay = self._staying(each, gone)
             for child in self._children[each] - gone:
                 # Never the child itself, which a loop stored by hand has above it.
                 moved[child] = next((check for check in stay if check != child), None)
         return moved
+
+    def _staying(self, check_id: UUID, gone: Collection[UUID]) -> list[UUID]:
+        """What `check_id` depends on but what is in `gone`, nearest first."""
+        return [check for check in self.ancestors(check_id) if check not in gone]
+
+    def agents_moved_up(
+        self, parents: Mapping[UUID, UUID], deleted: Collection[UUID]
+    ) -> dict[UUID, UUID | None]:
+        """Where a delete of `deleted` leaves each agent that depends on one of them
+        (`parents`, by agent): as `moved_up` leaves a check."""
+        return {
+            agent_id: next(iter(self._staying(check_id, deleted)), None)
+            for agent_id, check_id in parents.items()
+            if check_id in deleted
+        }
 
     def cut(self, check_id: UUID) -> None:
         """Have `check_id` depend on nothing."""
@@ -102,10 +117,12 @@ class DependencyLinks:
 _MOVES_NAMED = 3
 
 
-def told_moves(moves: Sequence[tuple[str | None, int]]) -> str | None:
-    """What a delete does to the checks that depend on what it removes, for its
-    confirmation: how many go to each check, by name (None for those left with no
-    parent). None when it moves none."""
+def told_moves(
+    moves: Sequence[tuple[str | None, int]], who: str = "Dependents"
+) -> str | None:
+    """What a delete does to the checks (or the agents, as `who` calls them) that depend
+    on what it removes, for its confirmation: how many go to each check, by name (None
+    for those left with no parent). None when it moves none."""
     to = sorted(
         ((name, count) for name, count in moves if name is not None),
         key=lambda move: (-move[1], move[0]),
@@ -116,10 +133,10 @@ def told_moves(moves: Sequence[tuple[str | None, int]]) -> str | None:
         if rest := to[_MOVES_NAMED:]:
             others = "another" if len(rest) == 1 else f"{len(rest)} others"
             named.append(f"{sum(count for _, count in rest)} to {others}")
-        said.append(f"Dependents that move up: {', '.join(named)}.")
+        said.append(f"{who} that move up: {', '.join(named)}.")
     alone = sum(count for name, count in moves if name is None)
     if alone:
-        said.append(f"Dependents left with no parent: {alone}.")
+        said.append(f"{who} left with no parent: {alone}.")
     return " ".join(said) or None
 
 

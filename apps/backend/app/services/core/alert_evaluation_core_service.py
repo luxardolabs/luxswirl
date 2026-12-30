@@ -41,7 +41,7 @@ from app.core.certificate import (
     days_left,
 )
 from app.core.datetime_utils import utc_now
-from app.core.latency_threshold import threshold_for
+from app.core.latency_threshold import latency_breaches, threshold_for
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -83,6 +83,10 @@ from app.services.core.maintenance_hold_core_service import MaintenanceHoldCoreS
 from app.services.core.notification_core_service import (
     NotificationCoreService,
     check_notification,
+)
+from app.services.core.parent_outage_core_service import (
+    EndsRun,
+    ParentOutageCoreService,
 )
 from app.shared.credential_mask import mask_credentials
 from app.shared.logger import get_logger
@@ -1204,9 +1208,14 @@ class AlertEvaluationCoreService:
         check: Check,
         check_result: CheckResult,
     ) -> bool:
-        """Suppress while a check it depends on, at any distance, is down
-        (`CheckOutageCoreService.down_above`)."""
-        down = await CheckOutageCoreService.down_above(db, check, check_result)
+        """Suppress what a check it depends on, at any distance, was down for
+        (`ParentOutageCoreService.of_result`)."""
+        down = await ParentOutageCoreService.of_result(
+            db,
+            check,
+            check_result,
+            AlertEvaluationCoreService._ends_run(alert, check),
+        )
         if down is None:
             return False
 
@@ -1262,6 +1271,19 @@ class AlertEvaluationCoreService:
                 },
             )
         return True
+
+    @staticmethod
+    def _ends_run(alert: Alert, check: Check) -> EndsRun:
+        """Which runs of the check end what the alert found: a success; for a latency
+        alert, a latency on the safe side; for a certificate's, none."""
+        if alert.trigger_type == AlertTriggerType.SSL_CERT_EXPIRY:
+            return lambda _passed, _latency_ms: False
+        if alert.trigger_type == AlertTriggerType.THRESHOLD:
+            config = threshold_for(alert.trigger_config, check.latency_warn_ms)
+            return lambda _passed, latency_ms: (
+                latency_ms is not None and not latency_breaches(latency_ms, config)
+            )
+        return lambda passed, _latency_ms: passed
 
     @staticmethod
     async def _should_log_suppression(

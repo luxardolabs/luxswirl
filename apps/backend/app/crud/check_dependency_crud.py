@@ -78,6 +78,14 @@ class CheckDependencyCRUD:
         return list(dict.fromkeys(rows))
 
     @staticmethod
+    async def with_ancestors(db: AsyncSession, check_id: UUID) -> list[Check]:
+        """The check and what it depends on, nearest first."""
+        check = await db.get(Check, check_id)
+        if check is None:
+            return []
+        return [check, *await CheckDependencyCRUD.ancestors(db, check_id)]
+
+    @staticmethod
     def _up(check_id: UUID) -> CTE:
         """What the check depends on, each with its distance."""
         up = (

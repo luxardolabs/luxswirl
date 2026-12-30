@@ -180,6 +180,19 @@
             "description": "Check sync interval in seconds",
             "title": "Check Sync Interval"
           },
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The check the agent's connection depends on, run by another agent: while it, or a check above it, is down, the agent's silence is not told. Null clears it",
+            "title": "Depends On Check Id"
+          },
           "heartbeat_interval": {
             "anyOf": [
               {
@@ -7259,6 +7272,18 @@
               }
             ],
             "title": "Dead Letter Count"
+          },
+          "depends_on_check_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depends On Check Id"
           },
           "first_seen": {
             "description": "When agent was first seen",

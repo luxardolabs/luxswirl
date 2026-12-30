@@ -675,6 +675,9 @@ class AgentsViewService:
             "default_heartbeat": settings.server.default_heartbeat_interval,
             "default_check_sync": settings.server.default_check_sync_interval,
             "available_agent_tags": available_agent_tags,
+            "eligible_parent_checks": await CheckDependencyCoreService.list_agent_parent_rows(
+                db, agent_id, agent.depends_on_check_id
+            ),
             "agent_urls": build_agent_urls(request, agent_id),
         }
 
@@ -755,6 +758,10 @@ class AgentsViewService:
                 # is left out: a tag change waits for the placement lock.
                 if parsed_tags or agent.tags:
                     update_dict["tags"] = parsed_tags or None
+
+            parent = form_kwargs.get("depends_on_check_id")
+            if parent is not None:
+                update_dict["depends_on_check_id"] = parent.strip() or None
 
             # Blank or 0 clears the setting (stored as unset); any
             # other value goes to AgentUpdate, whose bounds refuse it if out of

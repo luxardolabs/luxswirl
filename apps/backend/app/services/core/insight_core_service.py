@@ -20,6 +20,7 @@ from app.core.alert_state import (
     AGENT_OFFLINE,
     AGENT_ONLINE,
     OUTAGE_TRIGGERS,
+    PARENT_DOWN,
     shown_as,
     told_before,
 )
@@ -31,6 +32,7 @@ from app.core.outage_span import OutageSpan
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
+from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.outage_history_crud import (
     MAX_PIECES,
     AggregateRow,
@@ -40,6 +42,7 @@ from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
 from app.models.alert_model import Alert
 from app.models.check_model import Check
+from app.models.check_result_model import CheckResult
 from app.models.enum_model import (
     AgentApprovalStatus,
     AlertTriggerType,
@@ -96,6 +99,7 @@ from app.services.core.outage_acknowledgement_core_service import (
     OutageAcknowledgementCoreService,
 )
 from app.services.core.outage_core_service import OutageCoreService
+from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
 
 # The most notifications one answer is made from.
@@ -139,12 +143,15 @@ _LAST_SUCCESS_WITHIN = timedelta(days=LAST_SUCCESS_DAYS)
 
 def _subject_line(entry: NotificationLogEntry) -> str:
     """What a notification with no message kept was about, and the status it had."""
-    kind = "agent" if entry.notification_hash in _AGENT_STATES else "check"
+    state = entry.notification_hash
+    if state == PARENT_DOWN and entry.agent_name:
+        state = AGENT_OFFLINE  # as it was found, and held
+    kind = "agent" if state in _AGENT_STATES else "check"
     if entry.platform_subject:
         over = "is over" if entry.success else "goes on"
         return f"{entry.platform_subject}: the problem {over}"
     subject = entry.display_name or entry.agent_name
-    status = shown_as(entry.notification_hash, entry.success)
+    status = shown_as(state, entry.success)
     if status is None:
         return f"About {subject or f'a deleted {kind}'}"
     return f"{subject or f'A deleted {kind}'} is {status}"
@@ -761,6 +768,22 @@ class InsightCoreService:
             held.append("No active agent runs the check")
         elif not any(agent_live(agent, utc_now()) for agent in runners):
             held.append("Every agent that runs the check is offline")
+        latest = current.get(check.id)
+        if above and latest is not None and not latest.success:
+            # It is failing: what holds that failure is what held its alerts.
+            failing = await InsightCoreService._result_of(db, check.id, latest)
+            by = (
+                await ParentOutageCoreService.of_result(db, check, failing)
+                if failing is not None
+                else None
+            )
+            if by is None:
+                return held
+            if by.is_back:
+                held.append(
+                    f"The check it depends on, {by.check.display_name}, has only just "
+                    "come back: told at its next result, if that one fails too"
+                )
         for each in above:
             result = current.get(each.id)
             if result is None or result.success:
@@ -772,6 +795,17 @@ class InsightCoreService:
                 f"{above[0].display_name}, is down"
             )
         return held
+
+    @staticmethod
+    async def _result_of(
+        db: AsyncSession, check_id: UUID, row: AggregateRow
+    ) -> CheckResult | None:
+        """The stored result `row` was read from; None once it is gone."""
+        found = await CheckResultCRUD.list_for_check_at(db, check_id, [row.timestamp])
+        if not found:
+            return None
+        await AlertCRUD.load_result_check_and_agent(db, found[0])
+        return found[0]
 
     @staticmethod
     async def _runners(db: AsyncSession, check: Check) -> list[Agent]:

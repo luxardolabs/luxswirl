@@ -4,12 +4,14 @@ Agent model - represents monitoring agents.
 
 from datetime import datetime
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy import (
     ARRAY,
     BigInteger,
     Boolean,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -41,6 +43,7 @@ class Agent(UUIDBaseModel):
     __table_args__ = (
         Index("idx_agents_agent_name", "agent_name"),
         Index("idx_agents_last_seen", "last_seen"),
+        Index("idx_agents_depends_on_check_id", "depends_on_check_id"),
         # One built-in row at most.
         Index(
             "uq_agents_is_server",
@@ -75,6 +78,18 @@ class Agent(UUIDBaseModel):
         String(255),
         nullable=True,
         comment="Current run ID (UUID), changes on agent restart",
+    )
+
+    # The constraint is made after both tables: a check belongs to an agent.
+    depends_on_check_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey(
+            "checks.id",
+            ondelete="SET NULL",
+            name="fk_agents_depends_on_check_id",
+            use_alter=True,
+        ),
+        nullable=True,
+        comment="Parent check: the agent's silence is not told while it is down",
     )
 
     # When agent was first seen
@@ -491,6 +506,7 @@ class Agent(UUIDBaseModel):
     checks: Mapped[list[Check]] = relationship(
         "Check",
         back_populates="agent",
+        foreign_keys="Check.agent_id",
         cascade="all, delete-orphan",
         lazy="selectin",
     )
