@@ -416,7 +416,7 @@ The database's image is updated apart from the TimescaleDB inside the database. 
 
 ```bash
 ./backup.sh     # with .env.prod: the pg_dump of "Update Server", above
-docker compose pull --policy always timescaledb
+docker compose pull --policy=always timescaledb
 docker compose up -d --wait timescaledb
 docker compose run --rm luxswirl_migrate
 ```
