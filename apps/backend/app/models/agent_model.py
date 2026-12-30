@@ -508,13 +508,16 @@ class Agent(UUIDBaseModel):
         back_populates="agent",
         foreign_keys="Check.agent_id",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="selectin",
     )
 
+    # Left to the database (ON DELETE CASCADE): a delete reads none of them first.
     check_results: Mapped[list[CheckResult]] = relationship(
         "CheckResult",
         back_populates="agent",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="raise_on_sql",  # refuse a lazy load — could be millions of rows
     )
 
@@ -522,6 +525,7 @@ class Agent(UUIDBaseModel):
         "AgentMetric",
         back_populates="agent",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="raise_on_sql",  # refuse a lazy load — time-series data
     )
 

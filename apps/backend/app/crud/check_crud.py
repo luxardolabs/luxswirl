@@ -550,15 +550,25 @@ class CheckCRUD:
 
     @staticmethod
     async def delete_check(db: AsyncSession, check: Check) -> None:
-        """Delete the check and its alert mappings.
+        """Delete the check, and with it all the database keeps of it.
 
         The check's row is locked first: a transaction that holds it FOR SHARE
         (an alert change judging it) finishes before the mappings are deleted,
-        so the two never wait on each other's rows.
+        so the two never wait on each other's rows. The delete itself waits for more
+        than rows: a day's results while the database compresses them, and the table
+        while a report that is the first of its day is stored. A request waits for
+        those as for any lock.
+
+        Raises:
+            CheckBusyException: Its wait, or its time, ran out; nothing was changed,
+                and the transaction is over.
         """
-        await db.execute(select(Check.id).where(Check.id == check.id).with_for_update())
-        await db.delete(check)
-        await db.flush()
+        async with refused_past_request_wait(db, CheckBusyException):
+            await db.execute(
+                select(Check.id).where(Check.id == check.id).with_for_update()
+            )
+            await db.delete(check)
+            await db.flush()
 
     @staticmethod
     async def exists(db: AsyncSession, check_id: UUID) -> bool:

@@ -254,10 +254,13 @@ class Check(UUIDBaseModel):
         passive_deletes=True,
     )
 
+    # What a check has goes with it in the database (ON DELETE CASCADE); without
+    # `passive_deletes` a delete reads every result first, and deletes each by itself.
     check_results: Mapped[list[CheckResult]] = relationship(
         "CheckResult",
         back_populates="check",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="raise_on_sql",  # refuse a lazy load — could be millions of rows
     )
 
@@ -265,6 +268,7 @@ class Check(UUIDBaseModel):
         "AlertCheckMapping",
         back_populates="check",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="raise_on_sql",
     )
 
@@ -272,6 +276,7 @@ class Check(UUIDBaseModel):
         "CheckArtifact",
         back_populates="check",
         cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy="raise_on_sql",
     )
 
