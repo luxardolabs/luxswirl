@@ -277,9 +277,9 @@ def _reserve_refusal_count(keys: tuple[str, ...]) -> CredentialAttempt | int:
 # that is let through, or leaves, wakes the next.
 _waiting: dict[tuple[str, ...], deque[asyncio.Future[None]]] = {}
 
-# How long a request waits for that room: longer than a check waits for a database
-# connection (30 s) and runs its statements, each cut at 5 s, and shorter than nginx
-# waits for an answer (60 s). A database slower than that for several rounds of checks
+# How long a request waits for that room, or for its token's turn: longer than a check
+# waits for a database connection (30 s) and runs its statements, each cut at 5 s, and
+# shorter than nginx waits for an answer (60 s). A database slower than that for several rounds of checks
 # can still make it run out.
 CREDENTIAL_WAIT_SECONDS = 45.0
 
@@ -448,55 +448,81 @@ class KeyedLimiter:
         self.storage.reset()
 
 
+@dataclass
+class _Turn:
+    """The uses of one credential, one at a time in the order they came, and how many
+    share it: the one whose turn it is and those that wait."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    sharing: int = 0
+
+
 class KnownCredentials:
     """The credentials a surface has let through, so that one of them is told from a
-    guess before it is looked up: a client at its limit on wrong ones is not kept from
-    using a right one. Known is not accepted: each is looked up at every use, one use
-    at a time, and forgotten once refused, so however many uses of a revoked one come
-    at once, one alone is looked up as known. Only digests are kept, of each holder's
-    `each` used last: nobody's push out another's.
+    guess before it is looked up. Known is not accepted: each is looked up at every
+    use, one use at a time (`turn`), and forgotten once refused. Only digests are kept,
+    of each holder's `each` used last: nobody's push out another's. One that was never
+    let through is kept while it is in use, and no longer.
     """
 
     def __init__(self, each: int) -> None:
         self._each = each
-        self._uses: dict[bytes, asyncio.Lock] = {}
+        self._known: dict[bytes, UUID] = {}
         self._of: dict[UUID, OrderedDict[bytes, None]] = {}
+        self._turns: dict[bytes, _Turn] = {}
 
     @staticmethod
     def _digest(credential: str) -> bytes:
         return hashlib.sha256(b"known:" + credential.encode("utf-8")).digest()
 
     def __contains__(self, credential: str) -> bool:
-        return self._digest(credential) in self._uses
+        return self._digest(credential) in self._known
+
+    def token_id_of(self, credential: str) -> UUID | None:
+        """The id `credential` was let through as, or None when it is not known."""
+        return self._known.get(self._digest(credential))
 
     @asynccontextmanager
-    async def use(self, credential: str) -> AsyncIterator[bool]:
-        """Whether `credential` is known, once the uses of it before this one are
-        judged; those after wait until this one is."""
+    async def turn(self, credential: str) -> AsyncIterator[bool]:
+        """Wait until the uses of `credential` before this one are over, known or not;
+        those after wait until this one is. False when that took longer than
+        CREDENTIAL_WAIT_SECONDS: then there is no turn."""
         digest = self._digest(credential)
-        turn = self._uses.get(digest)
-        if turn is None:
-            yield False
-            return
-        async with turn:
-            if self._uses.get(digest) is turn:
-                yield True
-                return
-        yield False
+        turn = self._turns.setdefault(digest, _Turn())
+        turn.sharing += 1
+        try:
+            reached = await self._reach(turn.lock)
+            try:
+                yield reached
+            finally:
+                if reached:
+                    turn.lock.release()
+        finally:
+            turn.sharing -= 1
+            if not turn.sharing:
+                del self._turns[digest]
 
-    def add(self, credential: str, holder: UUID) -> None:
+    @staticmethod
+    async def _reach(lock: asyncio.Lock) -> bool:
+        try:
+            async with asyncio.timeout(CREDENTIAL_WAIT_SECONDS):
+                return await lock.acquire()
+        except TimeoutError:
+            return False
+
+    def add(self, credential: str, holder: UUID, token_id: UUID) -> None:
         digest = self._digest(credential)
-        self._uses.setdefault(digest, asyncio.Lock())
+        self._known[digest] = token_id
         held = self._of.setdefault(holder, OrderedDict())
         held[digest] = None
         held.move_to_end(digest)
         if len(held) > self._each:
             oldest, _ = held.popitem(last=False)
-            self._uses.pop(oldest, None)
+            self._known.pop(oldest, None)
 
     def forget(self, credential: str) -> None:
         digest = self._digest(credential)
-        if self._uses.pop(digest, None) is None:
+        if self._known.pop(digest, None) is None:
             return
         for holder, held in self._of.items():
             if digest in held:
@@ -505,9 +531,13 @@ class KnownCredentials:
                     del self._of[holder]
                 return
 
+    def held(self) -> tuple[int, int]:
+        """How many credentials are known, and how many are in use now."""
+        return len(self._known), len(self._turns)
+
     def reset(self) -> None:
-        """Forget every one (the test suite's reset)."""
-        self._uses.clear()
+        """Forget every one (the test suite's reset). One in use keeps its turn."""
+        self._known.clear()
         self._of.clear()
 
 
@@ -519,6 +549,10 @@ credential_attempts = KeyedLimiter("10/minute", by_address=True)
 # The API tokens /mcp has let through since this process started: of each user, more
 # than the live ones they may hold.
 mcp_known_tokens = KnownCredentials(each=50)
+# Those the admin API has let through. Each surface keeps its own: a token not seen yet
+# can wait at /mcp for the room its address's wrong ones hold, and must not keep its
+# requests to the admin API waiting meanwhile.
+admin_known_tokens = KnownCredentials(each=50)
 # Requests one API token may make over the whole admin API, whatever route each names
 # and whatever it is answered. The routes' own decorators count only a request that
 # passed its dependencies, each route apart; they stay for the stricter ones.

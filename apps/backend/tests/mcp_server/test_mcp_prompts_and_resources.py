@@ -23,6 +23,7 @@ from app.models.status_page_model import StatusPage
 from fixtures.envelope import api_body
 from fixtures.factories import make_agent, make_check
 from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
+from limits import RateLimitItemPerMinute
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -309,7 +310,7 @@ async def test_prompts_and_resources_spend_the_tokens_budget(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        rate_limit, "mcp_token_calls", rate_limit.KeyedLimiter("3/minute")
+        rate_limit.mcp_token_calls, "limits", (RateLimitItemPerMinute(3),)
     )
     async with _caller(db, "viewer", ["*"]) as caller:
         await caller.rpc("prompts/list")

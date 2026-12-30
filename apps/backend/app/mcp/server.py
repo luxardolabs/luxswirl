@@ -86,6 +86,7 @@ from app.core.api_credential import bearer_value, refusal
 from app.core.described_arguments import shown_name, unknown_name
 from app.core.exceptions import LuxSwirlException, TokenScopeException
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
+from app.core.token_gate import TokenGate, TooManyCalls, TooManyGuesses
 from app.db import worker_session
 from app.mcp.authorization import (
     AuthorizationError,
@@ -549,10 +550,15 @@ def _replaying(messages: list[Message], receive: Receive) -> Receive:
     return replay
 
 
-# The failed-credential limiter's name for this surface.
-_MCP_AUTH_SURFACE = "mcp-auth"
-# The per-token call limit's name for this surface.
-_MCP_TOKEN_CALLS_SURFACE = "mcp-token-calls"
+# A client that has presented too many refused tokens this minute is refused before its
+# token is looked up; only a refused token counts against it, so valid tokens from a
+# shared address never do (FLEET-RATE-LIMIT-STANDARD §3).
+_gate = TokenGate(
+    "mcp",
+    rate_limit.mcp_token_calls,
+    rate_limit.mcp_known_tokens,
+    guesses=rate_limit.credential_attempts,
+)
 # The streamable-HTTP methods this stateless, JSON-only server answers.
 _METHODS = frozenset({"POST"})
 
@@ -625,12 +631,18 @@ class MCPAuthMiddleware:
             return
 
         client_ip = client_ip_from_request(request)
-        principal = await self._authenticated(token, client_ip)
-        if isinstance(principal, int):
+        try:
+            principal = await _gate.admit(token, client_ip, self._looked_up)
+        except (TooManyCalls, TooManyGuesses) as exc:
+            if isinstance(exc, TooManyCalls):
+                logger.info(
+                    "MCP request refused: token over its call limit",
+                    extra={"token_id": exc.token_id and str(exc.token_id)},
+                )
             response = JSONResponse(
-                {"error": "Too many authentication attempts"},
+                {"error": str(exc)},
                 status_code=429,
-                headers={"Retry-After": str(principal)},
+                headers={"Retry-After": str(exc.wait)},
             )
             await response(scope, receive, send)
             return
@@ -638,23 +650,6 @@ class MCPAuthMiddleware:
             # Deliberately indistinguishable across unknown/revoked/expired/inactive
             # user — don't help an attacker enumerate valid tokens.
             await _unauthorized(request)(scope, receive, send)
-            return
-
-        # The token's own call budget: caps what a leaked token can pull.
-        retry_after = rate_limit.mcp_token_calls.retry_after(
-            _MCP_TOKEN_CALLS_SURFACE, str(principal.token_id)
-        )
-        if retry_after is not None:
-            logger.info(
-                "MCP request refused: token over its call limit",
-                extra={"token_id": str(principal.token_id)},
-            )
-            response = JSONResponse(
-                {"error": "Too many requests for this API token"},
-                status_code=429,
-                headers={"Retry-After": str(retry_after)},
-            )
-            await response(scope, receive, send)
             return
 
         # The token's room, taken before any of the body is read: a client may hold a
@@ -718,7 +713,7 @@ class MCPAuthMiddleware:
         # its user demoted or disabled, while the client held it back.
         principal = await self._looked_up(token)
         if principal is None:
-            self._refuse_known(token, client_ip)
+            _gate.refuse_known(token, client_ip)
             await _unauthorized(request)(scope, receive, send)
             return
 
@@ -769,53 +764,11 @@ class MCPAuthMiddleware:
             await _audit_refused(judged.audited_as, f"HTTP {answered}", start)
 
     @staticmethod
-    async def _authenticated(token: str, client_ip: str) -> ApiPrincipal | int | None:
-        """Who the token acts as, None when it is refused, or the seconds to wait.
-
-        A client that has presented too many refused tokens this minute is refused
-        before its token is looked up; only a refused token counts against it, so
-        valid tokens from a shared address never do (FLEET-RATE-LIMIT-STANDARD §3).
-        The lookup holds room in the limit until it is answered, so wrong tokens sent
-        at once are held to it as those sent in turn are. A token let through before
-        is no guess: it neither waits for room nor stops at a spent limit.
-        """
-        known_tokens = rate_limit.mcp_known_tokens
-        async with known_tokens.use(token) as known:
-            if known:
-                principal = await MCPAuthMiddleware._looked_up(token)
-                if principal is None:
-                    MCPAuthMiddleware._refuse_known(token, client_ip)
-                else:
-                    known_tokens.add(token, principal.user.id)
-                return principal
-        attempt = await rate_limit.credential_attempts.reserve(
-            _MCP_AUTH_SURFACE, client_ip
-        )
-        if isinstance(attempt, int):
-            return attempt
-        refused = False
-        try:
-            principal = await MCPAuthMiddleware._looked_up(token)
-            refused = principal is None
-        finally:
-            attempt.settle(refused=refused)
-        if principal is not None:
-            known_tokens.add(token, principal.user.id)
-        return principal
-
-    @staticmethod
     async def _looked_up(token: str) -> ApiPrincipal | None:
         """Who the token acts as now, in a short transaction of its own: the
         last_used_at stamp is committed, so no row lock on the token outlives it."""
         async with worker_session() as db:
             return await ApiTokenCoreService.authenticate(db, token)
-
-    @staticmethod
-    def _refuse_known(token: str, client_ip: str) -> None:
-        """Count the refusal of a token let through before, which held no room in the
-        limit, and hold its next use to the limit as any wrong one."""
-        rate_limit.mcp_known_tokens.forget(token)
-        rate_limit.credential_attempts.count(_MCP_AUTH_SURFACE, client_ip)
 
     @staticmethod
     def _extract_token(request: Request) -> str | None:

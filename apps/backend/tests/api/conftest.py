@@ -10,3 +10,4 @@ from app.core import rate_limit
 def _fresh_token_budgets() -> None:
     """No admin API request of another test counts against this one's tokens."""
     rate_limit.admin_token_calls.reset()
+    rate_limit.admin_known_tokens.reset()

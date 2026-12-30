@@ -34,6 +34,7 @@ from app.core.heartbeat_token import heartbeat_digest
 from app.core.query_params import TestedCheckFilter
 from app.core.rate_limit import (
     CredentialAttempt,
+    admin_known_tokens,
     admin_token_calls,
     count_ping,
     count_ping_guess,
@@ -48,6 +49,7 @@ from app.core.security import (
     verify_recovery_registration_key,
     verify_registration_token,
 )
+from app.core.token_gate import TokenGate, TooManyCalls
 from app.db import Conditions, conditions_of, get_db, worker_session
 from app.models.enum_model import UptimeGroupBy, UserRole
 from app.schemas.admin_check_schema import AdminBulkCreate, AdminBulkModify
@@ -405,9 +407,15 @@ UploadingAgentId = Annotated[VerifiedAgent, Depends(require_uploading_agent)]
 # refusal. An authenticated request spends its token's one budget
 # (`admin_token_calls`), whatever its route then answers. There is no
 # auth-disabled mode here: a request with no token acts as nobody.
+_admin_gate = TokenGate("admin-api", admin_token_calls, admin_known_tokens)
 
-# The admin token budget's name in its limiter.
-_ADMIN_CALLS_SURFACE = "admin-api-token-calls"
+
+async def _look_up_api_token(token: str) -> ApiPrincipal | None:
+    """Who the token acts as now, in a session of its own, committed before the route
+    runs: in the route's transaction the stamp of the token's last use would hold its
+    row for as long as the route takes."""
+    async with worker_session() as own:
+        return await ApiTokenCoreService.authenticate(own, token)
 
 
 async def require_api_user(
@@ -417,11 +425,10 @@ async def require_api_user(
 ) -> ApiPrincipal:
     """The user whose unrevoked, unexpired API token authenticated this request.
 
-    Authenticated in a session of its own, as `/mcp` does: it stamps the token's
-    last use, and in the route's transaction that would hold the token's row for
-    as long as the route takes, so the token's next request would wait on it. The
-    route's own transaction is judged by the token again as it commits (`db`, which
-    takes no connection here).
+    Looked up at every request, one of the token's at a time and once its budget has
+    room (`TokenGate`); one that waits holds no database connection. The route's own
+    transaction is judged by the token again as it commits (`db`, which takes no
+    connection here).
 
     The request is marked for its audit row (`app/api/audit_middleware.py`), so
     every authenticated call is recorded, whatever its route answers. One past
@@ -430,20 +437,20 @@ async def require_api_user(
     token = bearer_value(authorization)
     principal = None
     if token:
-        async with worker_session() as own:
-            principal = await ApiTokenCoreService.authenticate(own, token)
+        client = client_ip_from_request(request)
+        try:
+            principal = await _admin_gate.admit(token, client, _look_up_api_token)
+        except TooManyCalls as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+                headers={"Retry-After": str(exc.wait)},
+            ) from exc
     if principal is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=refusal(authorization, token),
             headers={"WWW-Authenticate": "Bearer"},
-        )
-    wait = admin_token_calls.retry_after(_ADMIN_CALLS_SURFACE, str(principal.token_id))
-    if wait is not None:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many requests for this API token",
-            headers={"Retry-After": str(wait)},
         )
     mark_authenticated(request, principal)
     ApiTokenCoreService.hold_to_token(db, principal)

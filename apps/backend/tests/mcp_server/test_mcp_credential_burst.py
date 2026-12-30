@@ -299,9 +299,9 @@ async def test_a_revoked_token_sent_many_times_at_once_is_held_to_the_limit(
 def test_each_holders_longest_unused_make_room_and_nobody_elses() -> None:
     known = KnownCredentials(each=2)
     one, other = uuid4(), uuid4()
-    known.add("theirs", other)
+    known.add("theirs", other, uuid4())
     for name in ("a", "b", "a", "c"):
-        known.add(name, one)
+        known.add(name, one, uuid4())
     names = ("a", "b", "c", "theirs")
     assert [n in known for n in names] == [True, False, True, True]
     known.forget("a")
@@ -309,18 +309,17 @@ def test_each_holders_longest_unused_make_room_and_nobody_elses() -> None:
     assert "a" not in known
 
 
-async def test_uses_of_a_known_credential_are_judged_one_at_a_time() -> None:
-    """One that waited for a use that was refused, or left, is told how it stands."""
+async def test_a_credentials_uses_are_judged_one_at_a_time() -> None:
+    """One that waited for a use that was refused, or left, finds how it stands."""
     known = KnownCredentials(each=2)
-    known.add("a", uuid4())
+    known.add("a", uuid4(), uuid4())
     told: list[bool] = []
 
     async def use() -> None:
-        async with known.use("a") as is_known:
-            told.append(is_known)
+        async with known.turn("a"):
+            told.append("a" in known)
 
-    async with known.use("a") as first:
-        assert first
+    async with known.turn("a"):
         gone, kept = asyncio.create_task(use()), asyncio.create_task(use())
         await asyncio.sleep(0)
         assert told == []
@@ -330,6 +329,7 @@ async def test_uses_of_a_known_credential_are_judged_one_at_a_time() -> None:
 
     assert gone.cancelled()
     assert told == [False]
+    assert known.held() == (0, 0)
 
 
 async def test_a_lookup_that_fails_counts_nothing_and_frees_its_room(
@@ -347,7 +347,7 @@ async def test_a_lookup_that_fails_counts_nothing_and_frees_its_room(
             )
     assert all(isinstance(f, RuntimeError) for f in failed), failed
     assert buckets_in_flight() == 0
-    assert rate_limit.credential_attempts.over_limit("mcp-auth", "127.0.0.1") is None
+    assert rate_limit.credential_attempts.over_limit("mcp", "127.0.0.1") is None
 
 
 async def _held(limiter: KeyedLimiter, count: int) -> list[CredentialAttempt]:

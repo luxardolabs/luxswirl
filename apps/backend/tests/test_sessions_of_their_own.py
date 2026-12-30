@@ -32,8 +32,8 @@ NOT_A_REQUEST = ("background/", "db/", "scripts/", "main.py")
 # Let a request in, or answer one already refused: before there is anything to hold to.
 SIGN_IN = {
     "api/deps.py": {
+        "_look_up_api_token",
         "require_agent_in_own_session",
-        "require_api_user",
         "require_heartbeat_token",
     },
     "core/security.py": {"signed_out_meanwhile"},
