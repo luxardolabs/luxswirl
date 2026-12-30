@@ -65,5 +65,4 @@ def test_a_jobs_address_takes_its_calls_and_no_get() -> None:
         # A group's key and the job's name.
         ("POST", "/api/v1/ping/{key:group_key}/{name}"),
         ("POST", "/api/v1/ping/{key:group_key}/{name}/{ending}"),
-        ("POST", "/api/v1/ping/{key:group_key}/{name}/{exit_status:int}"),
     }

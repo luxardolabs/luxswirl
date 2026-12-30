@@ -9,7 +9,7 @@ own address, it takes POST alone.
 
 import asyncio
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -84,6 +84,16 @@ JobName = Annotated[
         min_length=1,
         max_length=255,
         description="The job's name in its group, a hostname for one",
+    ),
+]
+# One route for them all: two whose paths differ by a parameter's name alone are one
+# operation to a client.
+Ending = Annotated[
+    str,
+    Path(
+        pattern=r"^(start|fail|log|25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])$",
+        description="`start`, `fail`, `log`, or the job's exit status, 0 to 255, where 0 "
+        "is a good end",
     ),
 ]
 MayCreate = Annotated[
@@ -178,42 +188,9 @@ async def ping_group(
 
 
 @router.post(
-    "/{key:group_key}/{name}/{exit_status:int}",
-    response_model=DataResponse[GroupPingAnswer],
-    summary="Say how a group's job ended, by its exit status",
-    name="api.ping.group.exit.store",
-    openapi_extra=_BODY,
-)
-async def ping_group_exit(
-    request: Request,
-    response: Response,
-    key: HeartbeatGroupKey,
-    name: JobName,
-    exit_status: Annotated[int, Path(ge=0, le=255, description="0 is a good end")],
-    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    said: SaidByCall,
-    create: MayCreate = False,
-    rid: RunId = None,
-) -> DataResponse[GroupPingAnswer]:
-    """The job of this name ended with this exit status."""
-    return await _take(
-        request,
-        response,
-        db,
-        key,
-        name,
-        HeartbeatCallKind.EXIT,
-        create=create,
-        said=said,
-        run_id=rid,
-        exit_status=exit_status,
-    )
-
-
-@router.post(
     "/{key:group_key}/{name}/{ending}",
     response_model=DataResponse[GroupPingAnswer],
-    summary="Say that a group's job began, failed or has something to note",
+    summary="Say that a group's job began, how it ended, or something to note",
     name="api.ping.group.ending.store",
     openapi_extra=_BODY,
 )
@@ -222,21 +199,24 @@ async def ping_group_ending(
     response: Response,
     key: HeartbeatGroupKey,
     name: JobName,
-    ending: Literal["start", "fail", "log"],
+    ending: Ending,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     said: SaidByCall,
     create: MayCreate = False,
     rid: RunId = None,
 ) -> DataResponse[GroupPingAnswer]:
-    """The job of this name began, failed, or sends a note."""
+    """The job of this name began, failed, sends a note, or ended with this exit
+    status."""
+    by_status = ending.isdigit()
     return await _take(
         request,
         response,
         db,
         key,
         name,
-        HeartbeatCallKind(ending),
+        HeartbeatCallKind.EXIT if by_status else HeartbeatCallKind(ending),
         create=create,
         said=said,
         run_id=rid,
+        exit_status=int(ending) if by_status else None,
     )
