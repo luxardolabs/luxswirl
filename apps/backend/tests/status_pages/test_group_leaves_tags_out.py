@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
 from app.models.status_page_model import StatusPage
+from app.schemas.admin_status_page_schema import PageFilter
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.status_page_core_service import StatusPageCoreService
 from app.services.views._dashboard_render import DashboardRender
@@ -72,6 +73,21 @@ async def test_past_the_cut_the_count_leaves_them_out_too(
         db, {"tags": ["web"], "exclude_tags": ["dev"]}
     )
     assert (len(match.checks), match.more) == (1, 1)
+
+
+@pytest.mark.parametrize("most", [1_000, 1])
+async def test_the_whole_pages_filter_holds_beside_it(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, most: int
+) -> None:
+    """A check must have one of the page's tags, and none that the group leaves out."""
+    await _fleet(db)
+    monkeypatch.setattr("app.services.views._dashboard_render.MAX_GROUP_CHECKS", most)
+    match = await DashboardRender.get_checks_matching_filter(
+        db, {"exclude_tags": ["dev"]}, page=PageFilter(tags=["web"])
+    )
+    names = {check.display_name for check in match.checks}
+    assert names <= {"home web", "store web"}
+    assert len(names) + match.more == 2
 
 
 async def _stored(db: AsyncSession) -> list[dict[str, Any]]:

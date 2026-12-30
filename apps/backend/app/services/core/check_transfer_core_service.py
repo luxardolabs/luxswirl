@@ -542,9 +542,9 @@ class CheckTransferCoreService:
         # guard from its start, before any entry's row is written.
         if makes_synthetic and not await CheckCRUD.hold_synthetic_guard(db, {agent_id}):
             raise CheckBusyException()
-        existing = await CheckCoreService.list_checks_for_agent(db, agent_id)
-        # Their ids alone: an entry refused in its savepoint expires every row read.
-        existing_map = {c.display_name: c.id for c in existing}
+        # As they are now that they are held, whatever `_looked_up` read. Their ids
+        # alone: an entry refused in its savepoint expires every row read.
+        existing_map = await CheckCRUD.ids_by_name(db, agent_id)
         # Before any entry's row: the dependency lock on every parent its
         # entries name, as a single delete of one takes it before its row,
         # so the link pass never waits for a parent's lock while holding an

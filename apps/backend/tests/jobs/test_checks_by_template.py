@@ -528,7 +528,102 @@ async def test_each_rule_the_docs_show_makes_the_check_it_should(
     )
     assert (made["created"], made["refused"]) == (len(template["rules"]), 0), made
     targets = {check["target"] for check in made["checks"]}
-    assert targets == {ip, f"{ip}:22", f"https://{ip}:443", f"https://{ip}:8006"}
+    other = {f"{ip}:9100"} if _SERVICE["other"] in ports else set[str]()
+    assert (
+        targets == {ip, f"{ip}:22", f"https://{ip}:443", f"https://{ip}:8006"} | other
+    )
+
+
+async def test_a_dns_server_is_asked_unless_the_rule_says_tcp(
+    db: AsyncSession,
+) -> None:
+    named = {"ip": "10.0.0.53", "hostname": "ns.example.com", "open_ports": [53, 1883]}
+    job, agent = await _scan(db, [named])
+    rules = [{"category": "host"}, {"category": "other", "tags": ["infra"]}]
+    template = {"rules": rules}
+
+    told = await _make(db, job, agent, template=template, dry_run=True)
+    made = await _make(db, job, agent, template=template)
+
+    assert {**told, "dry_run": None} == {**made, "dry_run": None}
+    checks = await _checks(db, agent)
+    assert set(checks) == {
+        "ping_ns_example_com",
+        "dns_10_0_0_53_53",
+        "tcp_ns_example_com_1883",
+    }
+    dns = checks["dns_10_0_0_53_53"]
+    assert (dns.check_type, dns.target) == ("dns", "example.com")
+    assert (dns.nameserver, dns.record_type) == ("10.0.0.53", "A")
+    assert (dns.tags, dns.depends_on_check_id) == (
+        ["infra"],
+        checks["ping_ns_example_com"].id,
+    )
+
+    # The kind that makes the same check passes it over, as the template does its own.
+    for body in ({"template": template}, {"kind": "dns"}):
+        assert (await _make(db, job, agent, **body))["created"] == 0
+
+    asked = {"rules": [{"ports": [53], "check_type": "tcp"}]}
+    assert (await _make(db, job, agent, template=asked))["created"] == 1
+    assert (await _checks(db, agent))["tcp_ns_example_com_53"].check_type == "tcp"
+
+
+async def test_a_dns_server_known_by_name_alone_gets_a_tcp_check(
+    db: AsyncSession,
+) -> None:
+    job, agent = await _scan(
+        db, [{"ip": None, "hostname": "ns.example.com", "open_ports": [53]}]
+    )
+    await _make(db, job, agent, template={"rules": [{"category": "other"}]})
+    checks = await _checks(db, agent)
+    assert {name: c.check_type for name, c in checks.items()} == {
+        "tcp_ns_example_com_53": "tcp"
+    }
+
+
+async def test_a_tcp_check_of_a_known_service_stands_for_its_own(
+    db: AsyncSession,
+) -> None:
+    host = {"ip": "10.0.0.8", "hostname": None, "open_ports": [8006, 53]}
+    job, agent = await _scan(db, [host])
+    db.add_all(
+        make_check(
+            agent_id=agent,
+            display_name=f"tcp_10_0_0_8_{port}",
+            check_type="tcp",
+            target=f"10.0.0.8:{port}",
+        )
+        for port in (8006, 53)
+    )
+    await db.flush()
+    by_category = {"rules": [{"category": "web"}, {"category": "other"}]}
+    left = await _make(db, job, agent, template=by_category)
+    assert (left["created"], left["skipped"]) == (0, 2)
+
+    # A rule that names the type asks for that check, whatever else watches the port.
+    named = {"rules": [{"ports": [8006], "check_type": "http"}]}
+    made = await _make(db, job, agent, template=named)
+    assert [check["target"] for check in made["checks"]] == ["https://10.0.0.8:8006"]
+
+
+async def test_the_name_a_dns_check_asks_for_is_looked_up_before_anything_is_held(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked_up: list[str] = []
+
+    def getaddrinfo(host: str, *_: Any, **__: Any) -> list[Any]:
+        looked_up.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    hosts = [
+        {"ip": f"10.0.0.{n}", "hostname": None, "open_ports": [53]} for n in range(1, 6)
+    ]
+    job, agent = await _scan(db, hosts)
+    made = await _make(db, job, agent, template={"rules": [{"category": "other"}]})
+    assert made["created"] == 5
+    assert looked_up.count("example.com") == 1
 
 
 async def test_a_rule_names_its_scheme(db: AsyncSession) -> None:

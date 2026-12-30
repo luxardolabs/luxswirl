@@ -34,7 +34,8 @@ Run `network_discover` on the agent, then `network_scan` on the network it sugge
       {"category": "host"},
       {"ports": [8006], "check_type": "http", "scheme": "https", "tags": ["proxmox"], "verify_ssl": false},
       {"category": "web"},
-      {"category": "ssh", "interval_seconds": 300}
+      {"category": "ssh", "interval_seconds": 300},
+      {"category": "other"}
     ]
   }
 }
@@ -42,6 +43,7 @@ Run `network_discover` on the agent, then `network_scan` on the network it sugge
 
 - The first rule that names a port takes it, so a rule for one port goes before its category's. What no rule names gets no check.
 - A web check asks over `https` on a port known to speak it, and over `http` on any other: name the `scheme` where that is wrong.
+- A DNS server gets a DNS check, asked for `example.com`; every other port of `other` a TCP check.
 - Each check is named for its host's reverse DNS name, or its address where it has none, shares it or is on a public address. Whoever holds an address chooses that name, on a network you do not run too: `named_by: "address"` uses none.
 - Each check of a port depends on its host's ping check.
 - `dry_run` lists the checks and makes none. Read the list, then send the call without it.
@@ -66,7 +68,7 @@ ping the site's router
 
 ## 5. Keep status pages apart
 
-A dynamic group shows the checks of **every** agent its filter matches. A second site whose checks carry the same tags appears in the first site's groups, on public pages too. Before you tag the new checks, give each group of an existing page its agent, or have it leave out the new site's tag (**Without tags**, `exclude_tags`). Then make the new site's page the same way ([Status pages](../user-guide/status-pages.md)).
+A dynamic group shows the checks of **every** agent its filter matches. A second site whose checks carry the same tags appears in the first site's groups, on public pages too. Before you tag the new checks, keep each existing page to its own site: give the page the site's agent or tag, which every dynamic group on it then takes on. To keep one group alone apart, give it an agent, or have it leave out the new site's tag (**Without tags**, `exclude_tags`). Then make the new site's page the same way ([Status pages](../user-guide/status-pages.md)).
 
 ## 6. See what your alerts cover
 

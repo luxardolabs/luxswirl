@@ -146,9 +146,10 @@ TOOLS: list[Tool] = [
             "which check_type, tags and settings, the first rule that names a port "
             'taking it: {"rules": [{"category": "host"}, {"ports": [8006], '
             '"check_type": "http", "tags": ["proxmox"]}, {"category": "web"}, '
-            '{"category": "ssh"}]}. Each '
-            "check is named for its host's reverse DNS name and depends on the host's "
-            "ping check. dry_run answers with the checks it would make, and makes none. "
+            '{"category": "ssh"}, {"category": "other"}]}. A DNS server (port 53) gets a '
+            "dns check unless its rule names a check_type. Each check is named for its "
+            "host's reverse DNS name and depends on the host's ping check. dry_run "
+            "answers with the checks it would make, and makes none. "
             "Kind tcp makes a TCP check for every "
             "open port web, ssh and database do not cover, or for exactly the ports "
             "in `ports`; make dns first, and tcp passes a DNS server over. web asks "

@@ -3,8 +3,8 @@ Scan template core service - a completed scan's hosts and ports made into checks
 
 The plan is the entries of an import (`CheckExport`), and the import makes them: each in
 its own savepoint, a name the agent has skipped, every parent linked at the end under the
-locks and the chain rules an import holds. An entry of a plan is a ping, http or tcp
-check, which an editor makes.
+locks and the chain rules an import holds. An entry of a plan is a ping, http, tcp or
+dns check, which an editor makes.
 """
 
 import asyncio
@@ -19,16 +19,20 @@ from app.core.exceptions import SlowNamesException, ValidationException
 from app.core.job_result import read_result
 from app.core.scan_check_names import (
     CATEGORY_PREFIX,
+    DNS_ASKED,
+    DNS_PORT,
     check_name,
     port_category,
+    port_check_names,
     web_url,
 )
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
-from app.models.enum_model import AssignmentMode, CheckType, JobType
+from app.models.enum_model import AssignmentMode, CheckType, DnsRecordType, JobType
 from app.schemas.admin_job_schema import AdminJobChecks, JobChecksCreated
 from app.schemas.scan_template_schema import ScanRule, ScanTemplate
 from app.schemas.setting_schema import CheckDefaults
+from app.services.core._check_endpoints import Endpoint
 from app.services.core._check_lookups import look_up
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
@@ -80,8 +84,9 @@ class _Plan:
                     self._ping.setdefault(machine, check.display_name)
         self.entries: list[dict[str, Any]] = []
         self.skipped = 0
-        # The host each entry connects to, by its place in `entries`.
-        self.hosts: list[str] = []
+        # What each entry has looked up, by its place in `entries`: its host, and the
+        # name a dns check asks for.
+        self.asks: list[tuple[Endpoint, ...]] = []
         # The rule that takes each port, or each category: the first that names it.
         self._of_port: dict[int, tuple[int, ScanRule]] = {}
         self._of_category: dict[str | None, tuple[int, ScanRule]] = {}
@@ -104,7 +109,15 @@ class _Plan:
             return
         # The host's ping check before its ports', which name it.
         if (ping := self._of_category.get("host")) and self._add(
-            ping[1], check_name("ping", shown), shown, shown, machine, None
+            ping[1],
+            {
+                "name": check_name("ping", shown),
+                "check_type": CheckType.PING,
+                "target": shown,
+            },
+            (shown,),
+            machine,
+            None,
         ):
             self._ping[machine] = check_name("ping", shown)
         for port in sorted(set(host["open_ports"])):
@@ -116,11 +129,36 @@ class _Plan:
             ]
             if named:
                 _, rule = min(named, key=lambda each: each[0])
-                self._add_port(rule, category, shown, machine, port)
+                self._add_port(rule, category, shown, host["ip"], machine, port)
 
     def _add_port(
-        self, rule: ScanRule, category: str, shown: str, machine: str, port: int
+        self,
+        rule: ScanRule,
+        category: str,
+        shown: str,
+        address: str | None,
+        machine: str,
+        port: int,
     ) -> None:
+        # The names the port's fitting check may have already, its own first.
+        known = port_check_names(shown, port, address)
+        if port == DNS_PORT and address and rule.check_type is None:
+            # A server is asked by its address, for a name: an open port says less.
+            self._add(
+                rule,
+                {
+                    "name": known[0],
+                    "check_type": CheckType.DNS,
+                    "target": DNS_ASKED,
+                    "nameserver": address,
+                    "record_type": DnsRecordType.A,
+                },
+                (address, DNS_ASKED),
+                machine,
+                port,
+                known,
+            )
+            return
         if rule.makes == "http":
             prefix, target = CATEGORY_PREFIX["web"], web_url(shown, port)
             if rule.scheme:
@@ -129,30 +167,33 @@ class _Plan:
             # A web port asked for as tcp is not named as its http check is.
             own = category if category != "web" else "other"
             prefix, target = CATEGORY_PREFIX[own], join_host_port(shown, port)
-        self._add(rule, check_name(prefix, shown, port), target, shown, machine, port)
+        name = check_name(prefix, shown, port)
+        made = {"name": name, "check_type": rule.makes, "target": target}
+        # A rule that names the type asks for that check, whatever else watches the port.
+        stands_for = known if rule.check_type is None and name == known[0] else ()
+        self._add(rule, made, (shown,), machine, port, stands_for)
 
     def _add(
         self,
         rule: ScanRule,
-        name: str,
-        target: str,
-        shown: str,
+        made: Mapping[str, Any],
+        asks: Sequence[str],
         machine: str,
         port: int | None,
+        known: Collection[str] = (),
     ) -> bool:
-        """Plan one check, unless the agent runs, or the plan has, it by name or by
-        where it connects."""
-        watched = (rule.makes, machine, port)
-        if name in self._taken or watched in self._watched:
+        """Plan the check `made` names, unless the agent runs, or the plan has, it by
+        name (its own or one of `known`) or by where it connects."""
+        name = made["name"]
+        watched = (made["check_type"], machine, port)
+        if not self._taken.isdisjoint({name, *known}) or watched in self._watched:
             self.skipped += 1
             return False
         self._taken.add(name)
         self._watched.add(watched)
         data, defaults = self._data, self._defaults
         entry: dict[str, Any] = {
-            "name": name,
-            "check_type": rule.makes,
-            "target": target,
+            **made,
             "interval": rule.interval_seconds
             or data.interval_seconds
             or defaults.interval_seconds,
@@ -182,7 +223,7 @@ class _Plan:
         if port is not None and self._template.under_ping and machine in self._ping:
             entry["depends_on"] = self._ping[machine]
         self.entries.append(entry)
-        self.hosts.append(shown)
+        self.asks.append(tuple((ask, False) for ask in asks))
         return True
 
 
@@ -223,8 +264,8 @@ class ScanTemplateCoreService:
             )
         # Looked up before the import takes the lock that every other waits for.
         try:
-            hosts = await look_up(
-                db, [(host, False) for host in plan.hosts], in_request=True
+            judged = await look_up(
+                db, [ask for asks in plan.asks for ask in asks], in_request=True
             )
         except SlowNamesException:
             raise ValidationException(
@@ -232,8 +273,8 @@ class ScanTemplateCoreService:
                 'fewer of the hosts, or have the checks go by address (named_by "address")'
             ) from None
         planned = [
-            (entry, hosts[host, False])
-            for entry, host in zip(plan.entries, plan.hosts, strict=True)
+            (entry, next(filter(None, (judged[ask] for ask in asks)), None))
+            for entry, asks in zip(plan.entries, plan.asks, strict=True)
         ]
         made = await _import(
             db, data.agent_id, [entry for entry, blocked in planned if blocked is None]
@@ -296,7 +337,12 @@ async def _import(
         overwrite=False,
         actor_is_admin=False,
         # Each host is, on its own; its entries' targets add a port or a scheme.
-        vetted={(entry["target"], False): None for entry in entries},
+        vetted={
+            (address, False): None
+            for entry in entries
+            for address in (entry["target"], entry.get("nameserver"))
+            if address
+        },
     )
 
 

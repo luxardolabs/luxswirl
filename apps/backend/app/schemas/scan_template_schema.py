@@ -33,7 +33,7 @@ class ScanRule(BaseModel):
     check_type: ScanMadeType | None = Field(
         None,
         description="Left out: `ping` for hosts, `http` for the web category, `tcp` "
-        "for the rest",
+        "for the rest, and for port 53 a dns check that asks the host for example.com",
     )
     tags: CheckTagList = Field(
         default_factory=list[str], description="Tags besides the call's own"
@@ -51,7 +51,8 @@ class ScanRule(BaseModel):
 
     @property
     def makes(self) -> ScanMadeType:
-        """The type of the checks it makes."""
+        """The type of the checks it makes, but for a DNS server's port, which gets a
+        dns check where `check_type` is left out."""
         if self.check_type is not None:
             return self.check_type
         if self.category == "host":
