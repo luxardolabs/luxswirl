@@ -1098,16 +1098,46 @@ PY
   ! grep -q 'Updating TimescaleDB' "$work"/*.log || fail "setup updated a TimescaleDB that is its image's"
   [ "$(backups)" = 0 ] || fail "setup made a backup with nothing to update"
 
-  echo "== a newer image is published: a deploy's pull leaves the one there is"
+  echo "== a backup and a copy of it as it is"
+  ./backup.sh "$work/mine" >/dev/null
+  ./volume.sh copy "$work/copy" >/dev/null 2>&1 || fail "the volume was not copied"
+  drive survives
+  # The install as it was then, on the older image, which the registry has a newer one of.
+  as_then() {
+    docker compose stop 2>/dev/null
+    docker run --rm --network none -v "luxswirl_${VOLUME_PREFIX}db_data:/db" -v "$work/copy:/copy:ro" "$database_image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf /copy/db_data.tar'
+    docker tag "timescale/timescaledb:$older-pg16" "$database_image"
+    docker compose up -d --wait 2>/dev/null
+    docker compose restart nginx 2>/dev/null
+    [ "$(has) $(newest)" = "$older $older" ] || fail "the install is not on the older image, so this shows nothing"
+  }
   publish timescale/timescaledb:latest-pg16
-  docker tag "timescale/timescaledb:$older-pg16" "$database_image"
-  was=$(docker image inspect --format '{{.Id}}' "$database_image")
-  docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
-  [ "$(docker image inspect --format '{{.Id}}' "$database_image")" = "$was" ] || fail "a plain pull took the newer image of the database"
 
-  echo "== on the newer image, not updated: the policy fails, and the server tells"
-  docker compose pull --policy always --quiet timescaledb
-  docker compose up -d --wait timescaledb 2>/dev/null
+  echo "== a newer image is published, and a deploy takes it: the database is updated as it starts on that"
+  as_then
+  # As `make prod-deploy` does: the pull, the migrations beside what runs, then the stack.
+  docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+  docker compose run --rm --no-deps -T luxswirl_migrate alembic -c /app/alembic.ini upgrade head > "$work/deploy.log" 2>&1 </dev/null || { tail -20 "$work/deploy.log"; fail "the deploy's migration failed"; }
+  [ "$(has)" = "$older" ] || fail "the database was updated on the older image, so this shows nothing"
+  docker compose up -d --wait --wait-timeout 180 >> "$work/deploy.log" 2>&1 || { tail -20 "$work/deploy.log"; fail "the deploy did not start"; }
+  current "after a deploy with a newer image"
+  docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB is updated from $older to $(newest)" || fail "the database does not say that it was updated"
+
+  echo "== so is a plain pull and up"
+  as_then
+  docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+  docker compose up -d --wait --wait-timeout 180 2>/dev/null
+  current "after a pull and an up"
+  began=$(docker inspect --format '{{.State.StartedAt}}' "luxswirl_timescaledb$STACK_SUFFIX")
+  docker compose restart timescaledb 2>/dev/null
+  docker compose up -d --wait 2>/dev/null
+  [ "$(docker compose logs --since "$began" timescaledb 2>&1 | grep -c 'luxswirl: TimescaleDB')" = 1 ] || fail "a restart updated the database again"
+
+  echo "== on the newer image, not updated, as an earlier release leaves it: the policy fails, and the server tells"
+  as_then
+  printf '    entrypoint: ["docker-entrypoint.sh"]\n' >> compose.override.yml
+  docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
+  docker compose up -d --wait 2>/dev/null
   [ "$(has)" = "$older" ] && [ "$(newest)" != "$older" ] || fail "the image is no newer, so this shows nothing"
   for n in 1 2 3; do
     [ -z "$(told)" ] || fail "the server told of the policy after $((n - 1)) failures"
@@ -1118,20 +1148,18 @@ PY
   told | tee "$work/told"
   grep -q "Old check results may not be deleted.*still $older, and its server has $(newest): run ./setup.sh" "$work/told" || fail "the server does not say what stops, and what to do"
 
-  echo "== a backup and a copy of it as it is"
-  ./backup.sh "$work/mine" >/dev/null
-  ./volume.sh copy "$work/copy" >/dev/null 2>&1 || fail "the volume was not copied"
-  drive survives
-
   echo "== an update that fails leaves the install running, and says what to do"
   query -c "CREATE FUNCTION public.no() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN RAISE EXCEPTION 'not today'; END \$\$" \
     -c "CREATE EVENT TRIGGER no ON ddl_command_start WHEN TAG IN ('ALTER EXTENSION') EXECUTE FUNCTION public.no()" </dev/null
   cp .env "$work/env"
+  sed -i '/entrypoint:/d' compose.override.yml
   if ./setup.sh > "$work/refused.log" 2>&1; then fail "setup went on without the update"; fi
   grep -q "not today" "$work/refused.log" && grep -q "ALTER EXTENSION timescaledb UPDATE" "$work/refused.log" || { cat "$work/refused.log"; fail "setup did not say why, and what to do"; }
   cmp .env "$work/env" || fail "an update that failed changed .env"
   [ "$(has)" = "$older" ] || fail "an update that failed left TimescaleDB $(has)"
   [ "$(backups)" = 1 ] || fail "setup made $(backups) backups before the update"
+  docker compose logs timescaledb > "$work/refused.log" 2>&1
+  grep -q "not today" "$work/refused.log" && grep -q "luxswirl: TimescaleDB could not be updated from $older" "$work/refused.log" || fail "the database's log does not say that the update failed, and why"
   drive survives
   query -c "DROP EVENT TRIGGER no" -c "DROP FUNCTION public.no()" </dev/null
 

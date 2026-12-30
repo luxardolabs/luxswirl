@@ -88,13 +88,45 @@ services:
   timescaledb:
     logging: *logging
     image: timescale/timescaledb:latest-pg16
-    # A newer image has a newer TimescaleDB, and the database has to be updated to it: until
-    # then what TimescaleDB does by itself (deleting old results, compressing) can fail. So a
-    # plain `docker compose pull`, a deploy's too, leaves the image there is. ./setup.sh takes
-    # the newer one and updates the database; without it: docs/deployment/server.md,
-    # "TimescaleDB's version".
-    pull_policy: missing
     container_name: luxswirl_timescaledb${STACK_SUFFIX:-}
+    # The newest image of this line has a newer TimescaleDB, and a database keeps the one it was
+    # made with until somebody updates it: what TimescaleDB does by itself (deleting old results,
+    # compressing) can fail until then. So each start brings the database to its image's version
+    # first, on a server that listens on no network yet: LuxSwirl never meets the older one. An
+    # update that fails is said in this container's log, and the database starts as it was.
+    # docs/deployment/server.md, "TimescaleDB's version".
+    entrypoint:
+      - bash
+      - -c
+      - |
+        if [ "$${1:-}" = postgres ] && [ -s "$$PGDATA/PG_VERSION" ]; then
+          as() { if [ "$$(id -u)" = 0 ]; then gosu postgres "$$@"; else "$$@"; fi; }
+          # PostgreSQL's own functions alone: the server's role may make others in this database.
+          ask() { PGOPTIONS="-c search_path=pg_catalog,pg_temp" as psql -X -q -tA -v ON_ERROR_STOP=1 -h /var/run/postgresql -d "$$POSTGRES_DB" "$$@" < /dev/null; }
+          stopped=; trap 'stopped=1' TERM INT
+          # However long the database takes to start after a crash.
+          export PGCTLTIMEOUT=86400
+          if as pg_ctl -D "$$PGDATA" -s -w -o "$$(printf '%q ' "$${@:2}" -c listen_addresses=)" start; then
+            versions=$$(ask -U "$$POSTGRES_USER" -c "SELECT format('from %s to %s', e.extversion, a.default_version) FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extname = 'timescaledb' AND e.extversion <> a.default_version::text") || versions=
+            if [ -n "$$versions" ]; then
+              # Alone, as TimescaleDB wants it: the first statement of its session.
+              if ask -U "$$POSTGRES_USER" -c "ALTER EXTENSION timescaledb UPDATE"; then
+                echo "luxswirl: TimescaleDB is updated $$versions"
+                # The policies that failed on the older one run again soon, not in days. As whoever
+                # they belong to: that role may have made a function of this name.
+                owner=$$(ask -U "$$POSTGRES_USER" -c "SELECT tableowner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'alembic_version'") || owner=
+                [ -z "$$owner" ] || PGOPTIONS= as psql -X -q -tA -h /var/run/postgresql -d "$$POSTGRES_DB" -U "$$owner" -c "SELECT count(alter_job(j.job_id, next_start => now() + interval '5 minutes')) || ' failed policies run again in five minutes' FROM timescaledb_information.jobs j JOIN timescaledb_information.job_stats s USING (job_id) WHERE j.job_id >= 1000 AND j.scheduled AND j.owner::text = quote_ident(current_user) AND s.last_run_status = 'Failed' AND s.next_start > now() + interval '5 minutes'" < /dev/null || :
+              else
+                echo "luxswirl: TimescaleDB could not be updated $$versions (the ERROR above). The database starts with the older one" >&2
+              fi
+            fi
+            as pg_ctl -D "$$PGDATA" -s -w -m fast stop
+          fi
+          [ -z "$$stopped" ] || exit 0
+          trap - TERM INT
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - docker-entrypoint.sh
     # pg_stat_statements counts each statement's runs and time, for the Database Health
     # page. A library loads only as PostgreSQL starts, and this line wins over one set with
     # ALTER SYSTEM: to load others as well, name all of them in a compose.override.yml.
@@ -127,6 +159,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      # A database that recovers after a crash, or is updated, is not yet a sick one.
+      start_period: 5m
 
   luxswirl_server:
     logging: *logging
@@ -148,6 +182,7 @@ services:
       # container. Without one, the env file's DATABASE__URL as it is. An address of another
       # database that a compose.override.yml gives here is the one ./setup.sh migrates.
       DATABASE__URL: "${DATABASE__APP_URL:-${DATABASE__URL:-postgresql+asyncpg://luxswirl:${POSTGRES_PASSWORD}@timescaledb:5432/luxswirl}}"
+      DATABASE__APP_URL: ""
       POSTGRES_PASSWORD: ""
       # The one peer whose X-Forwarded-For is the client's address (uvicorn reads it at
       # start): the front, at the address every front below is pinned to. Docker ignores
@@ -182,7 +217,6 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      DATABASE__APP_URL: ""
       start_period: 40s
 
   # Brings the database to this release, once per deploy, and starts with nothing: run it with

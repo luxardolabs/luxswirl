@@ -244,7 +244,8 @@ to="$dir/luxswirl-$(date +%Y%m%d-%H%M%S)"
 part="$to.partial"
 mkdir "$part"
 
-docker compose up -d --wait timescaledb 2> /dev/null
+# As it is: a newer image, which updates the TimescaleDB in it, is not for a backup to start.
+docker compose up -d --wait --no-recreate timescaledb 2> /dev/null
 sql luxswirl "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" > "$part/timescaledb-version"
 # pg_dump warns of circular foreign keys among TimescaleDB's own tables; its documentation says
 # to ignore that. The messages are shown when it fails.

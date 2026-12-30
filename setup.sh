@@ -338,30 +338,35 @@ if [ -n "$was" ] && [ "$was" != "$version" ]; then
   ./backup.sh
   BACKED_UP=1
 fi
+# The TimescaleDB in the database, asked before a newer image is here. compose.yml's own updates
+# it as it starts on one.
+has=
+if [ -n "$was" ] && [ -z "$own_database" ]; then
+  case "$(value DATABASE__URL)" in *@timescaledb[:/]*)
+    docker compose up -d --wait --wait-timeout 180 --no-recreate timescaledb >/dev/null 2>&1 || :
+    has=$(docker compose exec -T -e PGOPTIONS="-c search_path=pg_catalog,pg_temp" timescaledb psql -X -U luxswirl -d luxswirl -tAc "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" 2>/dev/null </dev/null) || has=;;
+  esac
+fi
 # Until the database is migrated, .env goes on naming the version that runs.
 export TAG=$version
 docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
-# The database's own is pulled by nothing else (compose.yml).
-docker compose pull --policy always --quiet --ignore-pull-failures timescaledb 2>/dev/null || :
 server=$(image SERVER_IMAGE luxswirl-backend)
 agent=$(image AGENT_IMAGE luxswirl-agent)
 docker image inspect "$server" >/dev/null 2>&1 || die "could not pull $server"
 docker image inspect "$agent" >/dev/null 2>&1 || die "could not pull $agent"
 
 # ── TimescaleDB's version ────────────────────────────────────────────────────
-# A newer image can have a newer TimescaleDB than the database. The migrations below update it, on
-# the image they find running, so that is the new one from here on. The older LuxSwirl goes on
-# running on it. A backup is made first, unless this run made one, or volume.sh has a copy (BACKED_UP).
+# Before the database starts on an image with a newer one, a backup is made, unless this run made
+# one, or volume.sh has a copy (BACKED_UP). The older LuxSwirl goes on running on it.
 if [ -n "$was" ]; then
+  # shellcheck disable=SC2016  # for the container's shell
+  newer=$(docker run --rm --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || newer=
+  if [ -n "$has" ] && [ -n "$newer" ] && [ "$has" != "$newer" ]; then
+    [ -n "${BACKED_UP:-}" ] || { say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh; }
+    say "Updating TimescaleDB from $has to $newer"
+  fi
   message=$(docker compose up -d --wait --wait-timeout 180 timescaledb 2>&1) || die "the database did not start (docker compose logs timescaledb), and nothing was upgraded:
 $(printf '%s\n' "$message" | tail -n 5)"
-  case "$(value DATABASE__URL)" in *@timescaledb[:/]*)
-    newer=$(docker compose exec -T timescaledb psql -X -U luxswirl -d luxswirl -tAc "SELECT 'from ' || installed_version || ' to ' || default_version FROM pg_available_extensions WHERE name = 'timescaledb' AND installed_version <> default_version" 2>/dev/null </dev/null) || newer=
-    if [ -n "$newer" ]; then
-      [ -n "${BACKED_UP:-}" ] || { say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh; }
-      say "Updating TimescaleDB $newer"
-    fi;;
-  esac
 fi
 
 # ── the front's certificate and site ─────────────────────────────────────────
@@ -621,11 +626,6 @@ fi
 keep_role() { [ -z "$app_url" ] || put DATABASE__APP_URL "$app_url"; }
 
 # ── migrate, then start ──────────────────────────────────────────────────────
-say "Preparing the database"
-if ! message=$(migrate); then
-  # The version that ran is still there, unless its network was made again.
-  if [ -n "$replaced" ] && [ -n "$was" ]; then
-    [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
 # In the server's own container, so with all an override gives it: an address, a host, a network, a
 # certificate, a key. The superuser's address is this one run's. With no fixed address of its own:
 # the running server has it, on an upgrade.
@@ -633,6 +633,11 @@ migrate() {
   FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$app_url docker compose run --rm \
     -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1
 }
+say "Preparing the database"
+if ! message=$(migrate); then
+  # The version that ran is still there, unless its network was made again.
+  if [ -n "$replaced" ] && [ -n "$was" ]; then
+    [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
     TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
   fi
   die "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:
