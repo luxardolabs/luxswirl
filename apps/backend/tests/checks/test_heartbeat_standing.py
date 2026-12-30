@@ -42,6 +42,7 @@ from fixtures.heartbeats import (
     HOUR,
     bearer,
     count_results,
+    job_call,
     make_heartbeat,
     minute_pass,
     set_calls,
@@ -251,7 +252,7 @@ async def test_calls_edits_misses_and_a_delete_never_deadlock(worker_db: Any) ->
         core = HeartbeatCoreService
         off = HeartbeatUpdate(enabled=False, grace_seconds=600)
         return [
-            lambda s: core.record_call(s, token, failed=True),
+            lambda s: core.record_call(s, token, job_call(failed=True)),
             lambda s: core.update(s, check_id, off),
             lambda s: core.record_missed(s, check_id, utc_now()),
             lambda s: CheckCoreService.bulk_set_enabled(
@@ -265,7 +266,7 @@ async def test_calls_edits_misses_and_a_delete_never_deadlock(worker_db: Any) ->
     # result makes it, which locks the checks table whatever the race.
     async with worker_db() as s:
         _, token = await make_heartbeat(s, display_name="n-first")
-        assert await HeartbeatCoreService.record_call(s, token, failed=False)
+        assert await HeartbeatCoreService.record_call(s, token, job_call(failed=False))
         await s.execute(delete(Check))
         await s.commit()
 
@@ -311,7 +312,7 @@ async def test_down_and_up_again_with_a_heartbeat_told_down(
 ) -> None:
     await watch_all(db)
     _, token = await make_heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await decide_in(db)
     await deliver_in(db)
     agent = make_agent()
@@ -357,7 +358,7 @@ async def test_disabled_in_an_outage_its_recovery_is_told_once(
         db.expire_all()
         await deliver_in(db)
     for _ in range(2):
-        await HeartbeatCoreService.record_call(db, token, failed=False)
+        await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
         await deliver_in(db)
     assert wire.told() == ["down", "up"]
 
@@ -384,7 +385,7 @@ async def test_a_failed_run_then_a_missed_call_is_one_outage(
 ) -> None:
     await watch_all(db)
     check_id, token = await make_heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await deliver_in(db)
     await HeartbeatCoreService.replace_token(db, check_id)
     await set_calls(

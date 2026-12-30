@@ -34,6 +34,7 @@ from fixtures.heartbeats import (
     ADMIN,
     DAY,
     bearer,
+    job_call,
     make_heartbeat,
     stored_result,
     watch_all,
@@ -81,7 +82,7 @@ async def test_explain_alerts_says_that_a_covering_alert_would_tell(
         )
     )
     # The control: it does tell.
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await decide_in(db)
     await deliver_in(db)
     assert wire.told() == ["down"]
@@ -93,7 +94,7 @@ async def test_fleet_health_is_not_healthy_while_a_heartbeat_is_down(
     db: AsyncSession, client: AsyncClient
 ) -> None:
     check_id, token = await make_heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     who = await bearer(db, "viewer")
     beat = api_body(await client.get(f"{ADMIN}/heartbeats/{check_id}", headers=who))
     assert beat["latest_status"] == "down"
@@ -123,7 +124,7 @@ async def test_no_job_is_given_to_the_built_in_row(
     db: AsyncSession, client: AsyncClient
 ) -> None:
     check_id, token = await make_heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     who = await bearer(db, "editor")
     results = api_body(
         await client.get(f"{ADMIN}/checks/{check_id}/results", headers=who)
@@ -221,7 +222,7 @@ async def test_no_read_of_the_admin_api_breaks(
     await watch_all(db)
     check_id, token = await make_heartbeat(db, tags=["t"])
     for failed in (False, True, False):
-        await HeartbeatCoreService.record_call(db, token, failed=failed)
+        await HeartbeatCoreService.record_call(db, token, job_call(failed=failed))
         await decide_in(db)
         await deliver_in(db)
     server = await AgentCRUD.get_or_create_server_agent(db)
@@ -284,7 +285,7 @@ async def test_no_web_page_breaks_or_shows_a_viewer_the_address(
     db: AsyncSession,
 ) -> None:
     check_id, token = await make_heartbeat(db, tags=["t"])
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     server = await AgentCRUD.get_or_create_server_agent(db)
     answers = {}
     for role in ("viewer", "admin"):
@@ -366,7 +367,7 @@ async def test_a_public_page_shows_it_and_no_secret(db: AsyncSession) -> None:
     check_id, token = await make_heartbeat(
         db, tags=["t"], description="calls the vault"
     )
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     db.add(
         StatusPage(
             name="ops",
@@ -454,7 +455,7 @@ async def test_a_viewer_reads_no_address_typed_into_a_description(
         check_id,
         HeartbeatUpdate(description=f"curl -X POST https://m.test/api/v1/ping/{token}"),
     )
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     api = await client.get(
         f"{ADMIN}/heartbeats/{check_id}", headers=await bearer(db, "viewer")
     )
@@ -503,7 +504,7 @@ async def test_a_test_send_carries_a_heartbeats_result(
 ) -> None:
     async with worker_db() as s:
         check_id, token = await make_heartbeat(s)
-        await HeartbeatCoreService.record_call(s, token, failed=True)
+        await HeartbeatCoreService.record_call(s, token, job_call(failed=True))
         provider = make_notification_provider(
             config={"post_url": "https://example.test/hook"}
         )

@@ -15,10 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import ClientDisconnect
 
 from app.api.deps import HeartbeatToken, unknown_heartbeat
+from app.core.heartbeat_call import HeartbeatCall
 from app.core.heartbeat_token import heartbeat_digest
 from app.core.job_output import KEPT_BYTES, LastBytes
 from app.core.rate_limit import may_keep_ping_output
 from app.db import get_db
+from app.models.enum_model import HeartbeatCallKind
 from app.schemas.envelope_schema import DataResponse, ErrorResponse
 from app.schemas.ping_schema import PingAnswer
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
@@ -48,14 +50,10 @@ async def _record(
     db: AsyncSession,
     token: str,
     response: Response,
-    *,
-    failed: bool,
-    output: str | None = None,
+    call: HeartbeatCall,
 ) -> DataResponse[PingAnswer]:
     response.headers["Cache-Control"] = "no-store"
-    if not await HeartbeatCoreService.record_call(
-        db, token, failed=failed, output=output
-    ):
+    if not await HeartbeatCoreService.record_call(db, token, call):
         # Its check was deleted since the address was judged.
         raise unknown_heartbeat()
     return DataResponse(data=PingAnswer(received=True))
@@ -73,7 +71,9 @@ async def ping(
     response: Response,
 ) -> DataResponse[PingAnswer]:
     """The job ended well."""
-    return await _record(db, token, response, failed=False)
+    return await _record(
+        db, token, response, HeartbeatCall(kind=HeartbeatCallKind.SUCCESS)
+    )
 
 
 @router.post(
@@ -107,4 +107,6 @@ async def ping_fail(
     # Past what is stored, the failure counts and is told of without its text.
     kept = said.anything and may_keep_ping_output(heartbeat_digest(token))
     output = said.text() if kept else None
-    return await _record(db, token, response, failed=True, output=output)
+    return await _record(
+        db, token, response, HeartbeatCall(kind=HeartbeatCallKind.FAIL, text=output)
+    )

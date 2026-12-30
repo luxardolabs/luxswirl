@@ -14,6 +14,7 @@ from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.shared.own_credential import HEARTBEAT_TOKEN_PREFIX, mask_own_credentials
+from fixtures.heartbeats import job_call
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,8 +71,8 @@ async def test_a_call_is_a_success_and_a_failed_run_a_failure(
 ) -> None:
     check_id, token = await _heartbeat(db)
 
-    assert await HeartbeatCoreService.record_call(db, token, failed=False)
-    assert await HeartbeatCoreService.record_call(db, token, failed=True)
+    assert await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
+    assert await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
 
     first, second = await _results(db, check_id)
     assert (first.success, first.error) == (True, None)
@@ -81,14 +82,16 @@ async def test_a_call_is_a_success_and_a_failed_run_a_failure(
 async def test_an_unknown_address_stores_nothing(db: AsyncSession) -> None:
     check_id, token = await _heartbeat(db)
 
-    assert not await HeartbeatCoreService.record_call(db, token + "x", failed=False)
-    assert not await HeartbeatCoreService.record_call(db, "", failed=False)
+    assert not await HeartbeatCoreService.record_call(
+        db, token + "x", job_call(failed=False)
+    )
+    assert not await HeartbeatCoreService.record_call(db, "", job_call(failed=False))
     assert await _results(db, check_id) == []
 
 
 async def test_a_call_that_never_came_is_a_failure(db: AsyncSession) -> None:
     check_id, token = await _heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     called = utc_now()
 
     # In its grace it is only late.
@@ -120,7 +123,7 @@ async def test_a_server_that_was_down_does_not_blame_the_job(
     db: AsyncSession,
 ) -> None:
     check_id, token = await _heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     back = utc_now() + timedelta(days=3)
 
     assert await _miss(db, back + timedelta(minutes=5), started=back) == []
@@ -136,7 +139,7 @@ async def test_a_disabled_one_is_not_missed_nor_blamed_once_enabled(
     await db.execute(update(Check).where(Check.id == check_id).values(enabled=False))
 
     assert await _miss(db, utc_now() + timedelta(days=5)) == []
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     assert await _results(db, check_id) == []
 
     await HeartbeatCRUD.move_deadline(db, check_id, utc_now() - timedelta(days=3))

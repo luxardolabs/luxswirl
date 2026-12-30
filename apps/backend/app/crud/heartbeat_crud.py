@@ -79,6 +79,13 @@ class HeartbeatCRUD:
         )
 
     @staticmethod
+    async def of_digest(db: AsyncSession, token_hash: str) -> Heartbeat | None:
+        """The heartbeat a token's digest is the address of."""
+        return await db.scalar(
+            select(Heartbeat).where(Heartbeat.token_hash == token_hash)
+        )
+
+    @staticmethod
     async def lock(db: AsyncSession, check_id: UUID) -> Heartbeat | None:
         """The heartbeat as stored now, held until the transaction ends. Its
         check is held first (`CheckCRUD.key_share_existing`), the order a delete

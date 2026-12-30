@@ -24,6 +24,7 @@ from app.core.exceptions import (
     HeartbeatBusyException,
     ValidationException,
 )
+from app.core.heartbeat_call import HeartbeatCall
 from app.core.heartbeat_token import (
     heartbeat_digest,
     is_heartbeat_token,
@@ -268,28 +269,40 @@ class HeartbeatCoreService:
         )
 
     @staticmethod
-    async def record_call(
-        db: AsyncSession, token: str, *, failed: bool, output: str | None = None
+    async def record_call(db: AsyncSession, token: str, call: HeartbeatCall) -> bool:
+        """Take the call of the heartbeat whose address holds `token`; whether it is
+        one's (see `take_call`)."""
+        heartbeat = await HeartbeatCRUD.of_digest(db, heartbeat_digest(token))
+        return heartbeat is not None and await HeartbeatCoreService.take_call(
+            db, heartbeat, call
+        )
+
+    @staticmethod
+    async def take_call(
+        db: AsyncSession, heartbeat: Heartbeat, call: HeartbeatCall
     ) -> bool:
-        """Record the job's call, with the `output` it sent of a failure; whether the
-        token is a heartbeat's address. A disabled one takes the call and stores no
-        result.
+        """Record a job's call, by whichever address it came; False when the heartbeat
+        was deleted meanwhile. A disabled one takes the call and stores no result.
 
         Raises:
             HeartbeatBusyException: See `_hold`; the call was not taken.
         """
-        check_id = await HeartbeatCRUD.check_id_of(db, heartbeat_digest(token))
-        if check_id is None:
-            return False
+        check_id = heartbeat.check_id
         held = await HeartbeatCoreService._hold(db, check_id)
         if held is None:
             return False
+        if not call.ends_a_run:
+            return True
         check, heartbeat = held
         now = utc_now()
         await HeartbeatCRUD.move_deadline(db, check_id, deadline(heartbeat, now), now)
         if check.enabled:
             await HeartbeatCoreService._store(
-                db, check, now, error=FAILED_RUN if failed else None, output=output
+                db,
+                check,
+                now,
+                error=FAILED_RUN if call.failed else None,
+                output=call.text if call.failed else None,
             )
         return True
 

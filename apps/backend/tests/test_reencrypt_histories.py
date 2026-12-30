@@ -40,7 +40,7 @@ from app.services.core.field_encryption_core_service import FieldEncryptionCoreS
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from cryptography.fernet import Fernet
 from fixtures.factories import make_agent, make_check, make_check_result
-from fixtures.heartbeats import make_heartbeat
+from fixtures.heartbeats import job_call, make_heartbeat
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,7 +138,7 @@ async def test_heartbeat_still_takes_calls_after_the_repair(
     _, token, wrong = await _heartbeat_then_right_key(db, monkeypatch)
     await SVC.reencrypt_from(db, [wrong])
     await SVC.require_readable(db)
-    assert await HeartbeatCoreService.record_call(db, token, failed=False)
+    assert await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
 
 
 async def test_heartbeat_list_loads_after_the_repair(
@@ -181,7 +181,7 @@ async def test_heartbeat_under_one_key_takes_calls(
 ) -> None:
     beat, token = await make_heartbeat(db)
     db.expunge_all()
-    assert await HeartbeatCoreService.record_call(db, token, failed=False)
+    assert await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await AdminHeartbeatCoreService.get_heartbeat(db, UserRole.EDITOR, beat)
 
 

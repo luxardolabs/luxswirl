@@ -31,7 +31,7 @@ from fixtures.check_runs import (
     token_of,
 )
 from fixtures.envelope import api_body
-from fixtures.heartbeats import make_heartbeat, watch_all
+from fixtures.heartbeats import job_call, make_heartbeat, watch_all
 from fixtures.maintenance import close_window, holds, open_window, release_in
 from fixtures.outbox import deliver_in
 from httpx import AsyncClient
@@ -244,7 +244,9 @@ async def test_a_heartbeats_notice_told_after_still_says_what_the_job_said(
     window = None if put_off else await open_window(db, checks=[check_id])
     if put_off:
         wire.dead.add(FIRST)
-    await HeartbeatCoreService.record_call(db, token, failed=True, output=SAID)
+    await HeartbeatCoreService.record_call(
+        db, token, job_call(failed=True, output=SAID)
+    )
     await deliver_in(db)
     if window is None:
         window = await open_window(db, checks=[check_id])

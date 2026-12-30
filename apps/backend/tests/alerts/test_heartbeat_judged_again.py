@@ -51,6 +51,7 @@ from fixtures.factories import (
 from fixtures.heartbeats import (
     DAY,
     HOUR,
+    job_call,
     make_heartbeat,
     minute_pass,
     set_calls,
@@ -213,13 +214,15 @@ async def test_the_first_result_once_enabled(
     check_id, token = await make_heartbeat(db)
     if on_its_way:
         wire.dead.add(FIRST)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await deliver_in(db)
     for enabled in (False, True):
         await _toggle(db, check_id, enabled=enabled)
     wire.dead.clear()
     for _ in range(3):
-        await HeartbeatCoreService.record_call(db, token, failed=then == "fail")
+        await HeartbeatCoreService.record_call(
+            db, token, job_call(failed=then == "fail")
+        )
         await decide_in(db)
         await minute_pass(db)
         await _age_log(db, timedelta(minutes=30))
@@ -241,7 +244,7 @@ async def test_an_alert_changed_during_an_outage(
     alert_id = await db.scalar(select(Alert.id))
     assert alert_id is not None
     check_id, token = await make_heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await deliver_in(db)
     if change == "toggle":
         for on in (False, True):
@@ -258,7 +261,7 @@ async def test_an_alert_changed_during_an_outage(
         await _age_log(db, timedelta(minutes=3))
     expected = {"toggle": 2, "snooze": 1, "max": 3}[change]
     assert wire.told() == ["down"] * expected
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await deliver_in(db)
     assert wire.told()[-2:] == ["down", "up"]
 
@@ -276,7 +279,7 @@ async def test_the_job_and_calls_at_once(
 
     async def call(failed: bool) -> None:
         async with worker_session() as db:
-            await HeartbeatCoreService.record_call(db, token, failed=failed)
+            await HeartbeatCoreService.record_call(db, token, job_call(failed=failed))
 
     for turn in range(8):
         counts = await asyncio.gather(
@@ -317,8 +320,8 @@ async def test_prometheus_follows_two_heartbeats_and_a_namesake(
     )
     a, a_token = await make_heartbeat(db, display_name="hb-a")
     b, b_token = await make_heartbeat(db, display_name="hb-b")
-    await HeartbeatCoreService.record_call(db, a_token, failed=True)
-    await HeartbeatCoreService.record_call(db, b_token, failed=False)
+    await HeartbeatCoreService.record_call(db, a_token, job_call(failed=True))
+    await HeartbeatCoreService.record_call(db, b_token, job_call(failed=False))
 
     async def scraped(gauge: Any = check_success) -> list[tuple[str, str, float]]:
         await MetricsCollectorCoreService.refresh_agent_status(db)
@@ -425,11 +428,11 @@ async def test_what_happened_counts_the_notice_of_an_outage_after_enabling(
 ) -> None:
     await watch_all(db)
     check_id, token = await make_heartbeat(db)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await deliver_in(db)
     for enabled in (False, True):
         await _toggle(db, check_id, enabled=enabled)
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await deliver_in(db)
     assert wire.told() == ["down", "down"]
     found = await InsightCoreService.what_happened(db, UserRole.ADMIN, 1, limit=10)

@@ -19,6 +19,7 @@ from alembic.operations import Operations
 from app.core import rate_limit
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.core.heartbeat_call import HeartbeatCall
 from app.core.rate_limit import limiter
 from app.crud.agent_crud import AgentCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
@@ -26,6 +27,7 @@ from app.main import app
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import HeartbeatCallKind
 from app.models.heartbeat_model import Heartbeat
 from app.models.notification_log_model import NotificationLog
 from app.models.status_page_model import StatusPage
@@ -63,6 +65,12 @@ ADMIN = "/api/v1/admin"
 async def bearer(db: AsyncSession, role: str, *scopes: str) -> dict[str, str]:
     _, token = await user_with_token(db, role, list(scopes) or ["*"])
     return {"Authorization": f"Bearer {token}"}
+
+
+def job_call(*, failed: bool, output: str | None = None) -> HeartbeatCall:
+    """The call of a job that ended well, or that failed."""
+    kind = HeartbeatCallKind.FAIL if failed else HeartbeatCallKind.SUCCESS
+    return HeartbeatCall(kind=kind, text=output)
 
 
 async def make_heartbeat(db: AsyncSession, **over: Any) -> tuple[UUID, str]:

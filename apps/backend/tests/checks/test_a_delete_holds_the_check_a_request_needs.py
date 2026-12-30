@@ -25,6 +25,7 @@ from app.services.core.check_run_core_service import CheckRunCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from fixtures.check_runs import api
 from fixtures.factories import make_agent, make_check
+from fixtures.heartbeats import job_call
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -159,7 +160,9 @@ async def test_a_heartbeats_call_is_told_to_come_again(worker_db: Any) -> None:
     async with _row_held(worker_db, check.id):
         refused, waited = await _refused(
             worker_db,
-            lambda s: HeartbeatCoreService.record_call(s, token, failed=False),
+            lambda s: HeartbeatCoreService.record_call(
+                s, token, job_call(failed=False)
+            ),
         )
         # `curl --retry` sends a 503 again, and never a 409: the call would be lost,
         # and the job blamed.

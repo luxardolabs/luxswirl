@@ -459,6 +459,18 @@ class AlertTriggerType(StrEnum):
     PLATFORM_HEALTH = "platform_health"
 
 
+class HeartbeatCallKind(StrEnum):
+    """What a heartbeat's job says with a call."""
+
+    START = "start"
+    SUCCESS = "success"
+    FAIL = "fail"
+    # It gave its exit status: 0 is a good end.
+    EXIT = "exit"
+    # A note: it changes no state.
+    LOG = "log"
+
+
 class PlatformProblemKind(StrEnum):
     """What can be wrong with LuxSwirl itself, in the order it is told."""
 

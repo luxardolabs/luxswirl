@@ -22,7 +22,7 @@ from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.silence_alert_core_service import SilenceAlertCoreService
 from fixtures.alert_scene import Scene, Wire, make_scene, open_wire
-from fixtures.heartbeats import make_heartbeat, watch_all
+from fixtures.heartbeats import job_call, make_heartbeat, watch_all
 from fixtures.maintenance import (
     close_window,
     holds,
@@ -331,7 +331,7 @@ async def test_a_heartbeat_counts_as_any_check(db: AsyncSession, wire: Wire) -> 
     await watch_all(db)
     check_id, token = await make_heartbeat(db, tags=["backup"])
     window = await open_window(db, tags=["backup"])
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await deliver_in(db)
     assert wire.told() == []
     await close_window(db, window)

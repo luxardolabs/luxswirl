@@ -26,6 +26,7 @@ from fixtures.factories import (
     make_alert_notification_mapping,
     make_notification_provider,
 )
+from fixtures.heartbeats import job_call
 from fixtures.outbox import decide_in, deliver_in
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,7 +80,7 @@ async def test_a_missed_call_is_told_once_and_the_next_call_ends_it(
 ) -> None:
     await _watch(db, "status_change")
     check_id, token = await _nightly(db)
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await _minute(db)
     assert wire.told() == []
 
@@ -90,7 +91,7 @@ async def test_a_missed_call_is_told_once_and_the_next_call_ends_it(
     assert wire.told() == ["down"]
     assert wire.got[0][1].error_message == "No call for 26 h, expected every 24 h"
 
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await _minute(db)
     assert wire.told() == ["down", "up"]
 
@@ -99,7 +100,7 @@ async def test_a_failed_run_is_told_at_once(db: AsyncSession, wire: Wire) -> Non
     await _watch(db, "status_change")
     _, token = await _nightly(db)
 
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await _minute(db)
 
     assert wire.told() == ["down"]
@@ -123,7 +124,7 @@ async def test_a_scrape_keeps_its_figures_and_shows_no_agent(
     db: AsyncSession,
 ) -> None:
     check_id, token = await _nightly(db)
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
 
     await MetricsCollectorCoreService.refresh_agent_status(db)
 

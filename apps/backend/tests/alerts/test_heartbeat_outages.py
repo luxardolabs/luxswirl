@@ -38,6 +38,7 @@ from fixtures.heartbeats import (
     DAY,
     HOUR,
     bearer,
+    job_call,
     make_heartbeat,
     minute_pass,
     set_calls,
@@ -159,7 +160,7 @@ async def test_a_bulk_enable_of_a_mixture(db: AsyncSession) -> None:
     await db.flush()
     off, _ = await make_heartbeat(db, display_name="off", enabled=False)
     on, on_token = await make_heartbeat(db, display_name="on")
-    await HeartbeatCoreService.record_call(db, on_token, failed=False)
+    await HeartbeatCoreService.record_call(db, on_token, job_call(failed=False))
     await set_calls(db, on, due=timedelta(hours=5), called=-timedelta(hours=20))
     await set_calls(db, off, due=-timedelta(hours=5), called=None)
     plain = make_check(agent_id=agent.id, enabled=False)
@@ -197,7 +198,7 @@ async def test_enabled_again_and_missed_again_it_is_told(
     assert wire.told() == ["down"]
     await _set_enabled(db, check_id, enabled=False)
     # The job works again meanwhile: the call is taken, no result is stored.
-    assert await HeartbeatCoreService.record_call(db, token, failed=False)
+    assert await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await _set_enabled(db, check_id, enabled=True)
     who = await bearer(db, "viewer")
     beat = api_body(await client.get(f"{ADMIN}/heartbeats/{check_id}", headers=who))
@@ -326,7 +327,7 @@ async def test_the_mcp_tools_take_a_heartbeat(db: AsyncSession, wire: Wire) -> N
     assert alert is not None and provider is not None
     check_id, token = await make_heartbeat(db, tags=["t"])
     for failed in (False, True):
-        await HeartbeatCoreService.record_call(db, token, failed=failed)
+        await HeartbeatCoreService.record_call(db, token, job_call(failed=failed))
         await deliver_in(db)
     one = {"check_id": str(check_id)}
     calls: list[tuple[str, dict[str, Any]]] = [
@@ -415,7 +416,7 @@ async def test_prometheus_says_what_the_page_says(
     """A heartbeat that is down, renamed or enabled again: a rule on
     `luxswirl_check_success == 0` reads the gauge. Unchanged is the control."""
     check_id, token = await make_heartbeat(db, display_name="before")
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     if change == "rename":
         await HeartbeatCoreService.update(
             db, check_id, HeartbeatUpdate(display_name="after")
@@ -441,12 +442,12 @@ async def test_prometheus_says_what_the_page_says(
 
 async def test_the_dashboard_counts_and_filters_agree(db: AsyncSession) -> None:
     down, token = await make_heartbeat(db, display_name="down")
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     up, token = await make_heartbeat(db, display_name="up")
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     waiting, _ = await make_heartbeat(db, display_name="waiting")
     off, token = await make_heartbeat(db, display_name="off")
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await _set_enabled(db, off, enabled=False)
     found = {
         status: set(await CheckResultCoreService.filtered_check_ids(db, status=status))
