@@ -6,17 +6,21 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from datetime import timedelta
+from typing import Any
+from uuid import UUID
 
 import pytest
+from alerts.test_a_held_outage_beside_the_other_rules import _measured
 from alerts.test_parent_down_during_the_failures import Played, _played, family
 from alerts.test_silence_alerts import _agent, _alert, _check, _evaluate
 from app.core.datetime_utils import utc_now
+from app.crud.parent_outage_crud import Failing, ParentOutageCRUD
 from app.models.check_result_model import CheckResult
 from app.services.core.parent_outage_core_service import ParentOutageCoreService
 from fixtures.alert_scene import Wire, open_wire
-from fixtures.factories import make_check_result
+from fixtures.factories import make_check, make_check_result
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,6 +109,73 @@ async def test_a_return_before_the_first_failure_is_not_counted(
         await played.run("parent", minute, False)
         said.append(await played.run("child", minute + 0.2, False))
     assert said == [[], [], [], ["child down"], []]
+
+
+@pytest.mark.parametrize("above", [1, 3])
+@pytest.mark.parametrize(
+    ("every", "seldom"),
+    [(10, 86400), (60, 86400), (1, 3600), (60, 60), (86400, 60), (86400, 86400)],
+)
+async def test_what_is_read_of_the_parents_ends_well_inside_a_decision(
+    db: AsyncSession,
+    wire: Wire,
+    monkeypatch: pytest.MonkeyPatch,
+    every: int,
+    seldom: int,
+    above: int,
+) -> None:
+    """A certificate near its expiry, whose every healthy run counts for it: 200 of them
+    under checks that were up all along and are down now."""
+    played = await _played(db, wire)
+    played.scene.alert.trigger_type = "ssl_cert_expiry"
+    played.scene.alert.trigger_config = {"days_before_expiry": [14, 7]}
+    child, highest = played.checks["child"], played.checks["parent"]
+    child.interval_seconds = seldom
+    highest.interval_seconds = every
+    now = utc_now()
+    played.start = now
+    for n in range(above):
+        if n:
+            higher = make_check(agent_id=child.agent_id, interval_seconds=every)
+            db.add(higher)
+            await db.flush()
+            highest.depends_on_check_id, highest = higher.id, higher
+        db.add(
+            make_check_result(
+                check_id=highest.id,
+                agent_id=child.agent_id,
+                timestamp=now - timedelta(seconds=1),
+                success=False,
+            )
+        )
+    db.add_all(
+        make_check_result(
+            check_id=child.id,
+            agent_id=child.agent_id,
+            timestamp=now - timedelta(seconds=seldom * n),
+        )
+        for n in range(1, 201)
+    )
+    await db.flush()
+    read: list[Failing] = []
+    real = ParentOutageCRUD.returns_counted
+
+    async def counted(
+        session: AsyncSession, failing: Collection[Failing], *rest: Any
+    ) -> dict[tuple[UUID, UUID], int]:
+        read.extend(failing)
+        return await real(session, failing, *rest)
+
+    monkeypatch.setattr(ParentOutageCRUD, "returns_counted", counted)
+    assert await _measured(played, 0, days=5) == []
+
+    assert len(read) == above
+    (span,) = {(each.newest - each.oldest).total_seconds() for each in read}
+    # The newest ten at the least, and all of them where that is no long read.
+    assert span >= 9 * seldom
+    assert above * span / every <= max(100_000, above * 9 * seldom / every)
+    if above * 200 * seldom / every < 100_000:
+        assert span == 200 * seldom
 
 
 @pytest.mark.parametrize("retried", [True, False], ids=["retried", "flaps"])

@@ -254,6 +254,7 @@ class CheckDependencyCoreService:
         async with CheckDependencyCRUD.dependency_held_for(db, linked):
             return await CheckCRUD.get_locked_by_ids(db, check_ids)
 
+    @staticmethod
     async def where_agents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> dict[UUID, UUID | None]:

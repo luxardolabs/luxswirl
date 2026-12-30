@@ -11,7 +11,10 @@ since the check it depends on came back.
 A check above that keeps coming back and failing again holds nothing for ever. Once it has
 come back before `RETURNS_HELD` results of one run of failures (of an agent, within as many
 heartbeats missed), it holds that run no longer, however far apart the runs of either are.
-Of a longer run of failures the newest `_FAILURES_READ` are looked at.
+Of a longer run of failures the newest `_FAILURES_READ` are looked at, or, where the
+checks above ran more than `_RUNS_READ` times since those, as many as they did not, and
+the newest `_FAILURES_LEAST` at the least: three returns, each up to three failures apart,
+are among them.
 """
 
 from collections import defaultdict
@@ -52,6 +55,11 @@ RETURNS_HELD = 3
 # How many failures of one run are looked at: enough for a check above that is down for
 # many of them at a time.
 _FAILURES_READ = 200
+# How many runs of the checks above, all together, are gone through for them: a tenth of a
+# second or two. A daily check's 200 failures span more of them than a decision has time
+# for (90 days of a check run each 10 seconds are 777,600).
+_RUNS_READ = 100_000
+_FAILURES_LEAST = 10
 # Of them, those since which a run of a check above is asked whether it took a retry: that
 # is read from its metrics, which can be long. One that holds by its retries alone does
 # so at each failure.
@@ -135,8 +143,8 @@ class ParentOutageCoreService:
 
         One that is disabled, or has no result recent enough to `result`, holds nothing,
         and hides none above it. `ends_run` says which runs of `check` end the run of
-        failures the alert goes by. At most ten statements, however long the chain, but for a check
-        with fewer results than are asked for: then two more.
+        failures the alert goes by. At most ten statements, however long the chain, but
+        for a check with fewer results than are asked for: then two more.
         """
         if check.depends_on_check_id is None:
             return None
@@ -192,9 +200,20 @@ class ParentOutageCoreService:
             holders,
             results,
             newest=result.timestamp,
-            oldest=failed[-1],
+            oldest=ParentOutageCoreService._oldest_read(holders, failed),
             retries_since=failed[min(_RETRIES_READ, len(failed)) - 1],
         )
+
+    @staticmethod
+    def _oldest_read(
+        holders: Sequence[_Holder], failed: Sequence[datetime]
+    ) -> datetime:
+        """The oldest of the failures `failed`, newest first, that the runs of `holders`
+        are read back to."""
+        a_second = sum(1 / _interval(holder.check) for holder in holders)
+        since = failed[0] - timedelta(seconds=_RUNS_READ / a_second)
+        near = sum(each >= since for each in failed)
+        return failed[min(max(near, _FAILURES_LEAST), len(failed)) - 1]
 
     @staticmethod
     async def _failures(

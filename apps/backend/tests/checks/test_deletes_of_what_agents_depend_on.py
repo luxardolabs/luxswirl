@@ -7,16 +7,22 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from alerts.test_silence_alerts import _agent, _check
 from app.core.datetime_utils import utc_now
-from app.core.exceptions import CheckBusyException
+from app.core.exceptions import (
+    CheckBusyException,
+    SessionEndedException,
+    ValidationException,
+)
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
+from app.db import require_at_commit
 from app.models.agent_model import Agent
 from app.models.check_model import Check
+from app.schemas.agent_schema import AgentUpdate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.cleanup_core_service import delete_stale_agents
@@ -158,6 +164,150 @@ async def test_a_delete_that_fails_leaves_them_right_and_a_repeat_completes_it(
     assert await _parents(worker_db, site) == [site.router, None]
     async with worker_db() as db:
         assert await db.get(Check, site.link) is None
+
+
+async def _refused(_db: AsyncSession) -> None:
+    raise SessionEndedException
+
+
+@pytest.mark.parametrize("path", PATHS)
+async def test_a_delete_whose_sign_in_has_ended_moves_no_agent(
+    worker_db: Maker, path: str
+) -> None:
+    """The agents are moved in a session beside the request's, held to what let the
+    request in as its own commit is."""
+    site = await _site(worker_db)
+    async with worker_db() as db:
+        require_at_commit(db, uuid4(), _refused)
+        with pytest.raises(SessionEndedException):
+            await PATHS[path][0](db, site)
+        await db.rollback()
+    assert await _parents(worker_db, site) == [site.link, site.alone]
+
+
+async def test_a_bulk_delete_writes_no_agent_before_it_has_moved_them(
+    worker_db: Maker,
+) -> None:
+    """One of the agents it stamps, as the owner of a check it deletes, depends on
+    another: with that write sent, the delete would wait for its own transaction."""
+    async with worker_db() as db:
+        home, away = await _agent(db), await _agent(db)
+        link = await _check(db, home, last_result_ago=None)
+        own = await _check(db, away, last_result_ago=None)
+        away.depends_on_check_id = link.id
+        await db.commit()
+        ids, away_id = [link.id, own.id], away.id
+    async with worker_db() as db:
+        db.sync_session.autoflush = True
+        done = await CheckCoreService.bulk_delete(db, ids, actor_is_admin=True)
+        await db.commit()
+    assert done["success_count"] == 2, done
+    async with worker_db() as db:
+        assert (await db.get_one(Agent, away_id)).depends_on_check_id is None
+
+
+@pytest.mark.parametrize("path", ["single", "bulk"])
+async def test_a_shared_check_whose_owner_depends_on_it(
+    worker_db: Maker, path: str
+) -> None:
+    async with worker_db() as db:
+        owner = await _agent(db, tags=["x"])
+        await _agent(db, tags=["x"])
+        own = await _check(
+            db,
+            owner,
+            last_result_ago=None,
+            assignment_mode="replicate",
+            agent_selector={"tags": ["x"], "match_mode": "any"},
+        )
+        owner.depends_on_check_id = own.id
+        await db.commit()
+        check_id, owner_id = own.id, owner.id
+    async with worker_db() as db:
+        if path == "single":
+            await CheckCoreService.delete_check(db, check_id, actor_is_admin=True)
+        else:
+            await CheckCoreService.bulk_delete(db, [check_id], actor_is_admin=True)
+        await db.commit()
+    async with worker_db() as db:
+        assert (await db.get_one(Agent, owner_id)).depends_on_check_id is None
+        assert await db.get(Check, check_id) is None
+
+
+async def _at_once(*writes: Awaitable[object]) -> list[object]:
+    """What each of these answers, sent together: done, or refused as busy or gone."""
+    got = await asyncio.gather(*writes, return_exceptions=True)
+    allowed = CheckBusyException | ValidationException
+    assert all(g is None or isinstance(g, allowed) for g in got), got
+    return got
+
+
+async def test_a_check_and_the_one_its_agents_move_to_deleted_at_once(
+    worker_db: Maker,
+) -> None:
+    done = 0
+    for _ in range(6):
+        async with worker_db() as db:
+            home, away = await _agent(db), await _agent(db)
+            top = await _check(db, home, last_result_ago=None)
+            router = await _check(
+                db, home, last_result_ago=None, depends_on_check_id=top.id
+            )
+            link = await _check(
+                db, home, last_result_ago=None, depends_on_check_id=router.id
+            )
+            away.depends_on_check_id = link.id
+            await db.commit()
+            ids, away_id, top_id = [link.id, router.id], away.id, top.id
+
+        async def remove(check_id: UUID) -> None:
+            async with worker_db() as db:
+                await CheckCoreService.delete_check(db, check_id)
+                await db.commit()
+
+        got = await _at_once(*map(remove, ids))
+        done += got.count(None)
+        if got == [None, None]:
+            async with worker_db() as db:
+                left = await db.get_one(Agent, away_id)
+                assert left.depends_on_check_id == top_id
+    assert done >= 6
+
+
+@pytest.mark.parametrize("write", ["edit", "delete"])
+async def test_an_agent_changed_while_the_check_it_depends_on_is_deleted(
+    worker_db: Maker, write: str
+) -> None:
+    """An edit that names the check, from a form drawn before, or the agent's delete."""
+    for turn in range(4):
+        async with worker_db() as db:
+            home, away = await _agent(db), await _agent(db)
+            link = await _check(db, home, last_result_ago=None)
+            own = await _check(db, away, last_result_ago=None)
+            away.depends_on_check_id = link.id if turn % 2 else None
+            home.depends_on_check_id = own.id
+            await db.commit()
+            link_id, away_id = link.id, away.id
+
+        async def change(agent_id: UUID, parent: UUID) -> None:
+            async with worker_db() as db:
+                if write == "edit":
+                    edit = AgentUpdate(tags=["edited"], depends_on_check_id=parent)
+                    await AgentCoreService.update_agent(
+                        db, agent_id, edit, actor_is_admin=True
+                    )
+                else:
+                    await AgentCoreService.delete_agent(
+                        db, agent_id, actor_is_admin=True
+                    )
+                await db.commit()
+
+        async def remove(check_id: UUID) -> None:
+            async with worker_db() as db:
+                await CheckCoreService.delete_check(db, check_id)
+                await db.commit()
+
+        await _at_once(remove(link_id), change(away_id, link_id))
 
 
 async def test_one_whose_agent_is_held_too_long_is_told_to_wait(

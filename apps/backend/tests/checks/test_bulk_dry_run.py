@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.crud.check_crud import CheckCRUD
 from app.main import app
+from app.models.agent_model import Agent
 from app.models.base_model import Base
 from app.models.check_model import Check
 from app.models.maintenance_job_model import MaintenanceJob
@@ -151,6 +152,27 @@ async def test_a_dry_delete_says_what_goes_and_how_many_move_up(worker_db) -> No
     assert told["success_count"] == progress["success_count"] == 1
     async with worker_db() as s:
         assert await s.get(Check, fleet["api"]) is None
+
+
+async def test_a_dry_delete_moves_no_agent(worker_db) -> None:
+    """The real one moves the agents that depend on a check before all else, in a
+    transaction of its own that nothing takes back."""
+    fleet = await _fleet(worker_db)
+    token = await _token(worker_db, "editor")
+
+    async def parent() -> UUID | None:
+        async with worker_db() as s:
+            return (await s.get_one(Agent, fleet["b"])).depends_on_check_id
+
+    async with worker_db() as s:
+        (await s.get_one(Agent, fleet["b"])).depends_on_check_id = fleet["api"]
+        await s.commit()
+    one = {"check_ids": [str(fleet["api"])]}
+    await _dry(worker_db, token, "bulk_delete_checks", one)
+    assert await parent() == fleet["api"]
+
+    await _ran(worker_db, await _call(token, "bulk_delete_checks", one))
+    assert await parent() == fleet["web"]
 
 
 async def test_a_dry_create_names_and_refuses_as_the_real_one(worker_db) -> None:

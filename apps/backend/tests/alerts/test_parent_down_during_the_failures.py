@@ -325,3 +325,28 @@ async def test_the_explanation_says_what_holds_the_last_failure(
     assert "parent, has only just come back" in await held()
     assert await played.run("child", 2.2, False) == ["child down"]
     assert await held() == ""
+
+
+async def test_an_outage_says_what_held_its_notice_and_that_it_was_told_in_the_end(
+    db: AsyncSession, wire: Wire
+) -> None:
+    played = await _played(db, wire)
+    played.start = utc_now() - timedelta(minutes=4)
+
+    async def outage() -> tuple[bool, list[str | None]]:
+        happened = await InsightCoreService.what_happened(
+            db, UserRole.VIEWER, 1, limit=10
+        )
+        (of_child,) = [each for each in happened.outages if each.check_name == "child"]
+        return of_child.told, [notice.why_not_sent for notice in of_child.notices]
+
+    held = "Suppressed: parent check 'parent' is down"
+    await played.run("parent", 0, False)
+    await played.run("child", 0.2, False)
+    assert await outage() == (False, [held])
+    await played.run("parent", 1, True)
+    assert await played.run("child", 1.2, False) == ["child down"]
+    is_told, why = await outage()
+    assert is_told
+    assert sorted(why, key=str) == [None, held]
+    assert await played.run("child", 2.2, True) == ["child up"]
