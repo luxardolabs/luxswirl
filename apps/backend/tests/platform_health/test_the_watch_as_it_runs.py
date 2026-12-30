@@ -273,7 +273,8 @@ async def test_a_window_opened_before_the_delivery_puts_it_off(
 async def test_the_log_keeps_every_word_on_a_problem_that_goes_on(
     db: AsyncSession, wire: Wire
 ) -> None:
-    """Else its end, months later, would find nobody told of its start."""
+    """Else its end, months later, would find nobody told of its start. And on one that
+    is over, for as long as that may still have to be told."""
     platform = await make_platform(db, container_process_limit=1000)
     await platform_alert(db, MAIL)
     for _ in range(2):
@@ -285,9 +286,10 @@ async def test_the_log_keeps_every_word_on_a_problem_that_goes_on(
         )
     )
     assert await NotificationLogCRUD.delete_older_than(db, minutes_ago(60)) == 0
-    (await platform.problem()).ended_at = utc_now()
-    await db.flush()
-    assert await NotificationLogCRUD.delete_older_than(db, minutes_ago(60)) == 1
+    for days, gone in ((29, 0), (31, 1)):
+        (await platform.problem()).ended_at = utc_now() - timedelta(days=days)
+        await db.flush()
+        assert await NotificationLogCRUD.delete_older_than(db, minutes_ago(60)) == gone
 
 
 # ── Two problems of one agent ────────────────────────────────────────────────

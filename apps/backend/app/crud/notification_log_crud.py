@@ -35,6 +35,7 @@ from app.core.alert_state import (
     OUTAGE_NEWS,
     OUTAGE_TRIGGERS,
     PARENT_DOWN,
+    PLATFORM_END_TOLD_WITHIN,
     recorded_as,
     told_before,
 )
@@ -43,6 +44,7 @@ from app.core.certificate import (
     CERTIFICATE_UNREADABLE,
     warned_of,
 )
+from app.core.datetime_utils import utc_now
 from app.crud._like import LIKE_ESCAPE, contains_pattern
 from app.models.agent_model import Agent
 from app.models.alert_check_mapping_model import AlertCheckMapping
@@ -708,8 +710,9 @@ class NotificationLogCRUD:
         newest, and its newest that reached somebody, since whether and when it was
         told is its own. So an outage longer than the retention still ends with its
         recovery. What the alert has left since goes whole: of an outage that has
-        ended nothing stays, or it would read as part of the next. The number
-        deleted."""
+        ended nothing stays, or it would read as part of the next. Of a problem of
+        LuxSwirl's own every word stays while it goes on, and after it for as long as
+        its end may still have to be told. The number deleted."""
         newer = aliased(NotificationLog)
 
         def kept(
@@ -752,10 +755,14 @@ class NotificationLogCRUD:
                         Alert.trigger_type.in_(EPISODE_TRIGGERS),
                     ),
                     or_(
-                        # Every word on a problem that goes on: they are few.
+                        # They are few.
                         exists().where(
                             PlatformProblem.id == NotificationLog.platform_problem_id,
-                            PlatformProblem.ended_at.is_(None),
+                            or_(
+                                PlatformProblem.ended_at.is_(None),
+                                PlatformProblem.ended_at
+                                >= utc_now() - PLATFORM_END_TOLD_WITHIN,
+                            ),
                         ),
                         kept(NotificationLog.check_id, newer.check_id, Check.id),
                         kept(NotificationLog.agent_id, newer.agent_id, Agent.id),

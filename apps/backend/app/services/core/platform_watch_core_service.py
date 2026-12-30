@@ -30,6 +30,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import (
+    PLATFORM_END_TOLD_WITHIN,
     PLATFORM_OVER,
     PLATFORM_PROBLEM,
     PROVIDER_WORKS_AGAIN,
@@ -81,9 +82,7 @@ _GONE_FOR = {
     PlatformProblemKind.JOB_FAILING: timedelta(minutes=30),
     PlatformProblemKind.ALERTING_STUCK: timedelta(minutes=5),
 }
-# How long the end of a problem is looked for by an alert that has still to tell it (a
-# snooze or a window held it), and the most problems over that one pass reads.
-_END_TOLD_WITHIN = timedelta(days=30)
+# The most problems over that one pass reads.
 _ENDS_READ = 500
 # A provider's end is told by an alert that never told its start only this soon after it
 # is known, so an alert made later does not tell of old ones.
@@ -228,7 +227,7 @@ class PlatformWatchCoreService:
             if problem.opened_at is not None
         ]
         over = await PlatformProblemCRUD.ended_since(
-            db, now - _END_TOLD_WITHIN, limit=_ENDS_READ
+            db, now - PLATFORM_END_TOLD_WITHIN, limit=_ENDS_READ
         )
         problems = [*over, *going_on]
         agent_ids = {

@@ -35,7 +35,7 @@ from fixtures.factories import (
     make_notification_provider,
 )
 from fixtures.maintenance import close_window, open_window
-from fixtures.platform import make_platform, minutes_ago, platform_alert
+from fixtures.platform import age_words, make_platform, minutes_ago, platform_alert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
@@ -423,6 +423,43 @@ async def test_a_mended_provider_stays_mended_past_the_purge(
     found = await db.get(NotificationProvider, provider_id)
     assert found is not None
     assert not (await PlatformHealthCoreService.sends_of(db, found)).failing
+
+
+@pytest.mark.parametrize("purged", [False, True], ids=["control", "purged"])
+@pytest.mark.parametrize("subject", ["job", "agent"])
+async def test_an_end_a_snooze_holds_is_told_past_the_purge(
+    db: AsyncSession, wire: Wire, subject: str, purged: bool
+) -> None:
+    """Told of 100 days ago and over while it is snoozed: the log is purged before the
+    snooze is. The agent's other problem, over meanwhile, takes nothing of it."""
+    platform = await make_platform(db)
+    await platform_alert(db, MAIL)
+    job = _job()
+    if subject == "job":
+        db.add(job)
+    await platform.watch(**(FULL if subject == "agent" else {}))
+    await platform.watch(6)
+    assert wire.told() == ["down"]
+    problem = await platform.problem()
+    await age_words(db, problem.id, minutes=100 * DAY)
+    problem.snoozed_until = platform.now + timedelta(days=3)
+    if subject == "agent":
+        await platform.watch(1, dead_letters_grew_at=platform.now, dead_letter_count=1)
+        await platform.watch(DAY)
+        await platform.watch(31)
+        assert wire.told() == ["down", "down", "up"]
+    job.retry_count, job.last_status = 0, SchedulerExecutionStatus.SUCCESS
+    await platform.watch(1, container_processes=1)
+    await platform.watch(31)
+    assert problem.ended_at is not None
+    assert problem.snoozed_until > platform.now
+    told = wire.told()
+    if purged:
+        await NotificationLogCRUD.delete_older_than(db, minutes_ago(90 * DAY))
+    problem.snoozed_until = minutes_ago(1)
+    await platform.watch(1)
+    await platform.watch(1)
+    assert wire.told() == [*told, "up"]
 
 
 async def test_a_provider_fixed_and_tested_while_off_starts_no_new_problem(

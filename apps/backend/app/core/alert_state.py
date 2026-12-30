@@ -8,6 +8,8 @@ status_change and repeated_failure are one trigger by two names: each records a
 check's state under its own name, and reads the other's as its own.
 """
 
+from datetime import timedelta
+
 from app.models.enum_model import AlertNews, AlertTriggerType, ShownStatus
 
 # A threshold alert's two states. They name no value, so an edit of the
@@ -35,6 +37,10 @@ AGENT_ONLINE = "agent_offline:online"
 PLATFORM_PROBLEM = "platform:problem"
 PLATFORM_OVER = "platform:over"
 PROVIDER_WORKS_AGAIN = "platform:provider_works_again"
+
+# How long the end of a problem is looked for by an alert that has still to tell it (a
+# snooze or a window held it). What was said of the problem is kept as long.
+PLATFORM_END_TOLD_WITHIN = timedelta(days=30)
 
 # Why a row recording an outage's unannounced end was not sent.
 RECOVERY_NOT_ANNOUNCED = "Recovered; recovery not announced"
