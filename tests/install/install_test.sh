@@ -2086,18 +2086,17 @@ leftovers)
 
 makes)
   # For leftovers_test.sh: one of each thing that a part makes, and then the end it is told to have.
-  sleeper() { docker run -d --name "$1" "${@:2}" --entrypoint sleep nginx:1.31-alpine 600 >/dev/null; }
   proxy_network
   docker network create --label "luxswirl.project=$COMPOSE_PROJECT_NAME" "luxswirl-front-range-$run" >/dev/null
   docker network create --label "com.docker.compose.project=luxswirl-$second" "luxswirl-${second}_luxswirl-front" >/dev/null
   for project in $(leftovers projects "$run"); do
-    sleeper "luxswirl-made-$project" --label "com.docker.compose.project=$project" -v "luxswirl_${project}_db_data:/v" -v /unnamed
-    sleeper "luxswirl-move-$project-from" -v "luxswirl_${project}_kept:/v"
+    docker run -d --name "luxswirl-made-$project" --label "com.docker.compose.project=$project" -v "luxswirl_${project}_db_data:/v" -v /unnamed nginx:1.31-alpine sleep 600 >/dev/null
+    docker run -d --name "luxswirl-move-$project-from" -v "luxswirl_${project}_kept:/v" nginx:1.31-alpine sleep 600 >/dev/null
   done
-  sleeper "luxswirl-install-$run-copies-other" -v "luxswirl_${run}_db_data:/v" -v "luxswirl_${second}_agent_reports:/w"
+  docker run -d --name "luxswirl-install-$run-copies-other" -v "luxswirl_${run}_db_data:/v" -v "luxswirl_${second}_agent_reports:/w" nginx:1.31-alpine sleep 600 >/dev/null
   # As volume.sh names one, after its own process.
   mkdir "$work/copy"
-  docker run -d --name "luxswirl-volume-$$" -v "$work/copy:/copy:ro" -v /unnamed --entrypoint sleep nginx:1.31-alpine 600 >/dev/null
+  docker run -d --name "luxswirl-volume-$$" -v "$work/copy:/copy:ro" -v /unnamed nginx:1.31-alpine sleep 600 >/dev/null
   for image in "luxswirl-install-$run-backend:9999.$$" "luxswirl-install-$run-agent:9999.$$" "luxswirl-install-$run-timescaledb:latest-pg18"; do
     leftovers image "$run" "$image"
     docker tag nginx:1.31-alpine "$image"
