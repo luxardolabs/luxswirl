@@ -1007,9 +1007,9 @@ PY
   [ "$(old_results)" = 30 ] || fail "there are no old results to delete"
 
   echo "== a newer image is published: a deploy's pull leaves the one there is"
-  was=$(docker image inspect --format '{{.Id}}' "$database_image")
   publish timescale/timescaledb:latest-pg16
   docker tag "timescale/timescaledb:$older-pg16" "$database_image"
+  was=$(docker image inspect --format '{{.Id}}' "$database_image")
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
   [ "$(docker image inspect --format '{{.Id}}' "$database_image")" = "$was" ] || fail "a plain pull took the newer image of the database"
 
