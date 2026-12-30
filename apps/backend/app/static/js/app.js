@@ -146,9 +146,11 @@ export function init() {
         closePanel();
     });
 
+    // Once: an action can be told to reload by its button and by its answer, and a
+    // second reload would cut the first one off.
     document.body.addEventListener('refreshPage', () => {
         window.location.reload();
-    });
+    }, { once: true });
 
     // Maintenance jobs: when a backend cascading mutation
     // finishes, reload the page so the user sees a clean post-operation state.
