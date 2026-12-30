@@ -3,13 +3,13 @@
 {% if activity.runs %}
 <div class="card overflow-hidden">
     <p class="px-4 py-3 text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Runs</p>
-    <div class="max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border">
+    <div tabindex="0" role="region" aria-label="Runs" class="max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border">
         {% call data_table([{'label': 'Started'}, {'label': 'Took'}, {'label': 'Ended'}, {'label': 'Note'}]) %}
             {% for run in activity.runs %}
             <tr>
                 <td class="text-sm text-dark-text-muted">{{ run.started_at | format_datetime(include_date=true) }}</td>
                 <td class="font-mono text-sm">{{ run.took }}</td>
-                <td class="text-sm {{ 'text-red-400' if run.failed else 'text-dark-text-secondary' }}">{{ run.ended }}</td>
+                <td class="text-sm"><span class="{{ 'text-red-400' if run.failed else 'text-dark-text-secondary' }}">{{ run.ended }}</span></td>
                 <td class="text-sm text-dark-text-muted">{{ run.note or '-' }}</td>
             </tr>
             {% endfor %}
