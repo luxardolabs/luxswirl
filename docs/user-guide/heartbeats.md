@@ -8,19 +8,65 @@ ______________________________________________________________________
 
 ## Setting one up
 
-1. Choose **New Heartbeat**. Say how often the job runs, and how late it may be.
+1. Choose **New Heartbeat**. Say when the job runs, and how late it may be.
 1. Copy the command it shows, and add it to the end of the job.
 1. Run the job once. The check goes from unknown to up.
 
-| Field                     | Default | Notes                                                                                                     |
-| ------------------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| **Name**                  | —       | One of a kind among heartbeats                                                                            |
-| **Runs every**            | 1 day   | 1 minute to 31 days                                                                                       |
-| **May be late by**        | 1 hour  | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
-| **Tags**, **Description** | —       | As any check's                                                                                            |
-| **Depends On**            | None    | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down)                             |
+| Field                     | Default        | Notes                                                                                                     |
+| ------------------------- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| **Name**                  | —              | One of a kind among heartbeats                                                                            |
+| **When the job runs**     | Every so often | Or by its cron line, or by its systemd timer: [Schedules](#schedules)                                     |
+| **Runs every**            | 1 day          | 1 minute to 31 days, counted from the last call                                                           |
+| **Time zone**             | The server's   | With a schedule: the one of the machine the job runs on                                                   |
+| **May be late by**        | 1 hour         | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
+| **Tags**, **Description** | —              | As any check's                                                                                            |
+| **Depends On**            | None           | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down)                             |
 
 An alert that covers every check covers a heartbeat too. Put any other on it when you make the alert, in **Settings → Alerts**. A missed call is stored as a failure, so a **Status Change** alert tells of it and a **No Data** one does not. It is told at the first missed call or failed run, whatever number of failures in a row the alert waits for: the grace is what a late call is allowed. The alert's resend interval says how often an outage is told again while it lasts; a heartbeat has no resend setting of its own.
+
+## Schedules
+
+Give a job that cron or a systemd timer starts the same line it has there. The next deadline is then the schedule's next time plus the grace, whenever the job calls: a nightly job run by hand at noon is still expected that night. With **Every so often** it would be expected at noon the day after.
+
+The form shows the next five times as you type, by the clock of the time zone. Compare them with what the job's machine says (`systemctl list-timers`, for one) before you save.
+
+| The job's                 | Example                       | Read as                                                                                        |
+| ------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------- |
+| **cron line**             | `0 2 * * *`                   | The five fields before the command, as Debian's cron reads them                                |
+|                           | `@daily`                      | `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly`, `@annually`; not `@reboot` |
+|                           | `0 0 13 * 5`                  | The 13th **or** a Friday: cron takes either when both are given                                |
+| **timer's `OnCalendar=`** | `Mon..Fri 02:00`              | As `systemd.time(7)` has it                                                                    |
+|                           | `Fri *-*-13`                  | A Friday the 13th: systemd takes **both**                                                      |
+|                           | `*-*~1 23:00`                 | The last day of each month                                                                     |
+|                           | `*:0/15`                      | Every 15 minutes. A time always has its hours: `*/15` alone is no systemd line                 |
+|                           | `daily`, `weekly`, `monthly`  | And the other names systemd has                                                                |
+|                           | `*-*-* 02:00:00 Europe/Paris` | A time zone in the line counts for that line                                                   |
+
+A timer with several `OnCalendar=` lines is one schedule: put each on a line of its own, at most 10. Fractions of a second and Unix times (`@1798700000`) are not read. A schedule that never comes again, or comes more than once a minute, is refused.
+
+**The time zone** is the one of the machine the job runs on. `timedatectl` says it there; in a container it is most often `UTC`. Cron and systemd both go by it, so LuxSwirl does, through every clock change:
+
+| The night the clocks change     | cron                       | systemd                              |
+| ------------------------------- | -------------------------- | ------------------------------------ |
+| The job's time is skipped       | It runs as the clock moves | It does not run                      |
+| The job's time comes twice      | It runs the first time     | It runs the first time               |
+| Several runs an hour, or hourly | They go on through both    | The second of the two hours has none |
+
+**What belongs in the grace:**
+
+- The time the job takes, since it calls when it ends.
+- A timer's `RandomizedDelaySec=` and `AccuracySec=`: a run may start that much later than its line says.
+- A machine that is off at night. A timer with `Persistent=true` runs what it missed once the machine is back, so its call comes late: give it a grace that long, or expect to be told.
+
+**A call is due when the job starts**, by the schedule, and not one period after the last call, which is about when the job ends. So for a heartbeat that depends on a check of its host, a host that went down at any moment while the job ran holds the missed call, however long the job is.
+
+**A timer that counts from its last run** (`OnUnitActiveSec=`, `OnUnitInactiveSec=`) has no times of its own: that is **Every so often**.
+
+A call up to 5 seconds before a time of the schedule counts as the one for it, since two clocks never quite agree. An earlier one does not.
+
+### Proxmox Backup Server
+
+Its job schedules are calendar lines too, and each one works here as a systemd line: `daily`, `mon..fri 02:00`, `sat *-1..7 15:00`, `*:0/30`, `8..17,22:0/15`. They have no time zone and go by the server's own, so set that in the form. What this guide says of `~` and of a repeated range (`1..20/5`) works for a systemd timer and not in Proxmox Backup Server.
 
 ## Calling it
 
@@ -87,14 +133,16 @@ An editor reads it in the check's panel, in the failed result (`response_data`) 
 ## What it shows
 
 - **Up**: the last call came in time.
-- **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or the job called `/fail`. The next good call brings it up, and sends the recovery.
+- **Down**: no call came by its period and grace ("No call for 26 h, expected every 24 h"), or by its schedule's time and grace ("No call for 25 h, expected at 2027-01-05 02:00 Europe/London"), or the job called `/fail`. The next good call brings it up, and sends the recovery.
 - **Unknown**: it is disabled, or no call has come and none is late yet since it was made or enabled.
 
 A heartbeat's history, uptime, status page entries and notifications work as any check's. Response times stay empty.
 
 - **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
-- **Changing the period or the grace** never brings it down by itself: the new deadline is at least a whole grace away.
-- **No check can depend on it.** It cannot be cloned or moved to an agent, and is in no agent's export. A backup of the server carries it, address included.
+- **Changing the period or the grace** never brings it down by itself: the new deadline is at least a whole grace away. A changed schedule is waited for from its next time on; a new grace with a schedule counts for the run already waited for, so one overdue by it is said within a minute.
+- **While it stays down**, one failure is stored for each period, or for each time of its schedule.
+- **A schedule whose last time has passed** (`2027-01-05 10:00`) expects no more calls, and the panel says so.
+- **No check can depend on it.** It cannot be cloned or moved to an agent, and is in no agent's export. The [admin API](admin-api.md#heartbeats) and the MCP tool `export_heartbeat` hand out its settings, to make the same one elsewhere with an address of its own. A backup of the server carries it, address included.
 - **Prometheus** shows it as this page does, and not at all while it is unknown, with `agent="LuxSwirl server"`.
 
 ## When the job's host is down
@@ -106,7 +154,7 @@ A host that is down runs none of its jobs, and each of them would say so. Set **
 - **`/fail` is told at once**, whatever is down: the job itself said that it failed.
 - **While held** the heartbeat is still **Down**. The notification log has it as `suppressed` ("Suppressed: parent check '\<name>' was down when the call was due"), and an AI assistant's `explain_alerts` names the check. The job's next good call brings it up, and no recovery is sent, as nobody was told that it was down.
 - **A host that keeps going down** does not hide a job for ever: of calls missed in a row with the host back up in between, the first three are held and the fourth is told.
-- **A long job:** the call is due one period after the last one, when the job usually ends. If the host went down and came back while the job ran, before that, the missed call is told.
+- **A long job:** the call is due one period after the last one, when the job usually ends. If the host went down and came back while the job ran, before that, the missed call is told. Give such a job its [schedule](#schedules): the call is then due when the job starts.
 - **Deleting the check** moves the heartbeat up to what that check depended on, as any [dependent check](checks.md#depends-on-alert-dependency). If nothing is left above it, a missed call held until then is told.
 
 ## Keeping the address private

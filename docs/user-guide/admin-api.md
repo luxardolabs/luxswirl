@@ -314,10 +314,29 @@ A [heartbeat](heartbeats.md) is a check whose job calls the server. It has route
 | `POST`   | `/api/v1/admin/heartbeats`                      | Make one (`201`)                                                     |
 | `PATCH`  | `/api/v1/admin/heartbeats/{id}`                 | Change the fields sent                                               |
 | `POST`   | `/api/v1/admin/heartbeats/{id}/replace-address` | A new address; the old one is refused at once                        |
+| `GET`    | `/api/v1/admin/heartbeats/{id}/export`          | Its settings as `POST` takes them, never its address                 |
+| `GET`    | `/api/v1/admin/heartbeats/schedule-preview`     | The next five times of a schedule that is not saved                  |
 | `DELETE` | `/api/v1/admin/heartbeats/{id}`                 | Delete it and its results (`204`)                                    |
 
 ```json
 {"display_name": "nightly_backup", "period_seconds": 86400, "grace_seconds": 3600}
+```
+
+A job that cron or a systemd timer starts takes its `schedule` in place of `period_seconds` ([Schedules](heartbeats.md#schedules)):
+
+```json
+{
+  "display_name": "nightly_backup",
+  "schedule": {"type": "on_calendar", "lines": ["Mon..Fri 02:00", "Sat 04:00"], "time_zone": "Europe/London"},
+  "grace_seconds": 7200
+}
+```
+
+`type` is `cron`, with one line, or `on_calendar`, with at most 10; `time_zone` is `UTC` unless given. A line that cannot be read, that never comes again or that comes more than once a minute is a `422` whose `message` says why. The answer has `next_times`, the schedule's next five times with their offset, and its `period_seconds` is the longest those runs are apart. A `PATCH` with `schedule` ends the period, and one with `period_seconds` ends the schedule; both together are a `422`. The preview takes the same three as its query, `lines` once for each line:
+
+```bash
+curl -fsSG -H "Authorization: Bearer $TOKEN" https://luxswirl.example.com/api/v1/admin/heartbeats/schedule-preview \
+  --data-urlencode type=cron --data-urlencode "lines=0 2 * * *" --data-urlencode time_zone=Europe/London
 ```
 
 `ping_path` in the answer is where on this server the job sends its `POST`; it is a credential, and `null` for a viewer. `last_output`, also `null` for a viewer, is the end of what the job sent as it last failed, while it is down for that. Two heartbeats never share a name (`409`). `depends_on_check_id` names a check of the job's host: a call missed while it was down [tells nobody](heartbeats.md#when-the-jobs-host-is-down); `null` clears it. A check that is not there, another heartbeat, or a chain of more than 8 is a `422`.

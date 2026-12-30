@@ -288,6 +288,8 @@ async def test_tools_listed_are_those_the_role_and_scopes_allow(
         "uptime_report",
         "list_heartbeats",
         "get_heartbeat",
+        "export_heartbeat",
+        "preview_heartbeat_schedule",
         "list_scripts",
         "get_script",
     }

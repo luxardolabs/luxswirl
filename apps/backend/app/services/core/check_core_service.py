@@ -40,7 +40,6 @@ from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.dry_run_crud import DryRunCRUD
-from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.agent_model import Agent
 from app.models.check_model import Check
 from app.models.enum_model import (
@@ -83,6 +82,7 @@ from app.services.core._check_series_names import (
     require_own_series_for_move,
     require_own_series_for_update,
 )
+from app.services.core._heartbeat_due import wait_afresh
 from app.services.core._secret_use import (
     judge_change,
     judge_move,
@@ -792,7 +792,7 @@ class CheckCoreService:
         )
 
         if update_data.get("enabled") and not check.enabled:
-            await HeartbeatCRUD.wait_afresh(db, [check.id], utc_now())
+            await wait_afresh(db, [check.id], utc_now())
 
         # Update direct model fields
         for field, value in update_data.items():
@@ -1006,7 +1006,7 @@ class CheckCoreService:
                 )
                 if enabled:
                     beats = await CheckCRUD.hold_disabled_heartbeats(db, check_ids)
-                    await HeartbeatCRUD.wait_afresh(db, beats, utc_now())
+                    await wait_afresh(db, beats, utc_now())
                 success_count = await CheckCRUD.bulk_set_enabled(db, check_ids, enabled)
                 await touch_agents_of(db, check_ids)
         except SQLAlchemyError as e:

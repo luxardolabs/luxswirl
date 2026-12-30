@@ -39,6 +39,7 @@ from app.services.core.maintenance_window_core_service import (
 )
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.views._heartbeat_address import address_calls
+from app.services.views._heartbeat_schedule_form import schedule_text
 
 # The certificate card's classes and label for each ssl_expiry_fields state. An
 # unreadable expiry is grey "Unknown", never the green of a valid certificate.
@@ -779,9 +780,12 @@ class CheckDetailViewService:
             ).path
             heartbeat = {
                 "expected": (
-                    f"every {span_text(beat.period_seconds)}, up to "
-                    f"{span_text(beat.grace_seconds)} late"
-                ),
+                    f"{schedule_text(beat.schedule)}, up to "
+                    if beat.schedule
+                    else f"every {span_text(beat.period_seconds)}, up to "
+                )
+                + f"{span_text(beat.grace_seconds)} late",
+                "has_a_next": not beat.schedule or bool(beat.next_times),
                 "last_call_at": beat.last_call_at,
                 "due_at": beat.due_at,
                 "last_output": beat.last_output,

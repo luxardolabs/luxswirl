@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNotFoundException
 from app.core.route_urls import route_path
 from app.crud.heartbeat_crud import HeartbeatCRUD
@@ -19,9 +20,13 @@ from app.schemas.heartbeat_schema import (
     HeartbeatCreate,
     HeartbeatPage,
     HeartbeatResponse,
+    HeartbeatSchedule,
+    HeartbeatSchedulePreview,
+    HeartbeatScheduleResponse,
     HeartbeatUpdate,
 )
 from app.schemas.pagination_schema import build_pagination
+from app.services.core._heartbeat_due import next_times, require_schedule
 from app.services.core.check_core_service import CheckCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
@@ -43,6 +48,7 @@ class AdminHeartbeatCoreService:
         day = await CheckResultCoreService.get_24h_stats_batch(db, ids)
         viewer = role == UserRole.VIEWER
         said = {} if viewer else await HeartbeatCRUD.last_outputs(db, ids)
+        now = utc_now()
         served = []
         for check, success in rows:
             beat = beats.get(check.id)
@@ -59,6 +65,12 @@ class AdminHeartbeatCoreService:
                         else check.description
                     ),
                     period_seconds=HeartbeatCoreService.period(check),
+                    schedule=(
+                        HeartbeatScheduleResponse.model_validate(beat.schedule)
+                        if beat.schedule
+                        else None
+                    ),
+                    next_times=next_times(beat, now),
                     grace_seconds=beat.grace_seconds,
                     tags=check.tags or [],
                     enabled=check.enabled,
@@ -135,6 +147,38 @@ class AdminHeartbeatCoreService:
         if not served:
             raise CheckNotFoundException("heartbeats", str(check_id))
         return served[0]
+
+    @staticmethod
+    async def export_heartbeat(
+        db: AsyncSession, role: UserRole, check_id: UUID
+    ) -> HeartbeatCreate:
+        """The settings of a heartbeat, as `create_heartbeat` takes them here or on
+        another server, where it gets an address of its own.
+
+        Raises:
+            CheckNotFoundException: No heartbeat has this id.
+        """
+        beat = await AdminHeartbeatCoreService.get_heartbeat(db, role, check_id)
+        settings = beat.model_dump(include=set(HeartbeatCreate.model_fields))
+        # As stored: what a later release refuses to save is still handed out.
+        if beat.schedule is not None:
+            settings["period_seconds"] = None
+            settings["schedule"] = HeartbeatSchedule.model_construct(
+                **beat.schedule.model_dump()
+            )
+        return HeartbeatCreate.model_construct(**settings)
+
+    @staticmethod
+    def preview_schedule(schedule: HeartbeatSchedule) -> HeartbeatSchedulePreview:
+        """When a schedule that is not saved comes next.
+
+        Raises:
+            ValidationException: It could not be saved (`require_schedule`).
+        """
+        now = utc_now()
+        return HeartbeatSchedulePreview(
+            next_times=require_schedule(schedule, now).times(now)
+        )
 
     @staticmethod
     async def create_heartbeat(

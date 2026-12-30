@@ -1,0 +1,14 @@
+{# A length of time and its unit. `span`: the view service's dict. #}
+{% from 'macros/form_fields.html' import input, select %}
+<div>
+    <label class="label" for="{{ span.name }}">{{ span.label }}</label>
+    <div class="flex gap-2">
+        {{ input(name=span.name, id=span.name, type='number', min=1, required=true, value=span.value, class='input flex-1') }}
+        {% call select(name=span.name ~ '_unit', id=span.name ~ '_unit', class='input w-28', attrs={'aria-label': span.label ~ ' unit'}) %}
+            {% for unit in form.units %}
+            <option value="{{ unit }}" {% if unit == span.unit %}selected{% endif %}>{{ unit }}</option>
+            {% endfor %}
+        {% endcall %}
+    </div>
+    <p class="text-xs text-dark-text-muted mt-1">{{ span.help }}</p>
+</div>

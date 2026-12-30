@@ -151,7 +151,7 @@
             <div class="flex items-center justify-between gap-4">
                 <div class="text-sm text-dark-text-secondary">
                     <p>Last call: {{ heartbeat.last_call_at | format_datetime(include_date=true) if heartbeat.last_call_at else 'never' }}</p>
-                    <p>{% if check.enabled %}Down if none comes by {{ heartbeat.due_at | format_datetime(include_date=true) }}{% else %}Disabled: a missed call goes unnoticed{% endif %}</p>
+                    <p>{% if not heartbeat.has_a_next %}Its schedule has no time left: no call is expected{% elif check.enabled %}Down if none comes by {{ heartbeat.due_at | format_datetime(include_date=true) }}{% else %}Disabled: a missed call goes unnoticed{% endif %}</p>
                 </div>
                 {% if heartbeat.calls %}
                 {{ confirm_action_btn(label='New address', color='red', hx_post=heartbeat.replace_url, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the old address') }}

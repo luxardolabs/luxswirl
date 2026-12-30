@@ -21,6 +21,12 @@ from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
 from app.services.views._heartbeat_address import address_calls
+from app.services.views._heartbeat_schedule_form import (
+    EVERY,
+    heartbeat_schedule_preview,
+    schedule_fields,
+    typed_schedule,
+)
 
 # A length of time is typed in the largest unit it is whole in.
 UNITS = {"days": 86_400, "hours": 3_600, "minutes": 60}
@@ -35,6 +41,8 @@ def _typed(seconds: int) -> tuple[int, str]:
 
 def _seconds(form: dict[str, Any], name: str) -> int:
     """The field `name` in seconds; a unit the form does not offer is refused."""
+    if form[name] is None:
+        raise ValueError("Say how often the job runs")
     unit = UNITS.get(form[f"{name}_unit"])
     if unit is None:
         raise ValueError("Choose minutes, hours or days")
@@ -47,6 +55,7 @@ class HeartbeatsViewService:
     @staticmethod
     async def _form(
         db: AsyncSession,
+        request: Request,
         action: str,
         beat: HeartbeatResponse | None,
         period: int,
@@ -75,6 +84,10 @@ class HeartbeatsViewService:
                 )
             ),
             "units": list(UNITS),
+            "schedule": {
+                **schedule_fields(beat),
+                "preview_url": request.url_for("heartbeats.schedule_preview").path,
+            },
             "spans": [
                 {
                     "name": name,
@@ -96,11 +109,22 @@ class HeartbeatsViewService:
             "current_user": current_user,
             "form": await HeartbeatsViewService._form(
                 db,
+                request,
                 request.url_for("heartbeats.create").path,
                 None,
                 UNITS["days"],
                 DEFAULT_GRACE_SECONDS,
             ),
+        }
+
+    @staticmethod
+    def build_preview_context(
+        current_user: AuthedUser, typed: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The next times of the schedule being typed."""
+        return {
+            "current_user": current_user,
+            "preview": heartbeat_schedule_preview(typed),
         }
 
     @staticmethod
@@ -118,6 +142,7 @@ class HeartbeatsViewService:
             "current_user": current_user,
             "form": await HeartbeatsViewService._form(
                 db,
+                request,
                 request.url_for("heartbeats.update", heartbeat_id=heartbeat_id).path,
                 beat,
                 beat.period_seconds,
@@ -127,9 +152,14 @@ class HeartbeatsViewService:
 
     @staticmethod
     def _sent(form: dict[str, Any]) -> dict[str, Any]:
+        when = (
+            {"period_seconds": _seconds(form, "period")}
+            if form["runs"] == EVERY
+            else {"schedule": typed_schedule(form)}
+        )
         return {
             "display_name": form["display_name"],
-            "period_seconds": _seconds(form, "period"),
+            **when,
             "grace_seconds": _seconds(form, "grace"),
             "description": form["description"] or None,
             "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],

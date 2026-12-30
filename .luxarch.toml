@@ -17,6 +17,7 @@ declared = [
   "ArtifactContentType", "AuditOutcome", "AuditSurface", "AssignmentMode", "BulkCheckOutcome",
   "AlertNews", "CheckArtifactType", "CheckErrorType", "CheckFailureKind", "CheckHealthStatus", "CheckRunStatus", "CheckType", "ClockState",
   "DnsRecordType", "HttpMethod", "ImportMode", "JobStatus", "MCPDenialCode", "JobType", "MaintenanceJobKind",
+  "HeartbeatScheduleType",
   "MaintenanceJobStatus", "MaintenanceWindowKind", "MaintenanceWindowState",
   "NotificationProviderType", "NotificationStatus", "OutageState", "PlatformProblemKind", "ShownStatus", "UptimeGroupBy",
   "RegistrationKeyStatus", "ScanCheckKind", "SchedulerExecutionStatus", "SchedulerJobCategory",

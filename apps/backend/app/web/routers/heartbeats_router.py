@@ -10,11 +10,11 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
-from app.core.exceptions import value_error_message
+from app.core.exceptions import ValidationException, value_error_message
 from app.db import get_db
 from app.services.views.heartbeats_view_service import HeartbeatsViewService
 from app.web.deps import EditorUserWeb
-from app.web.heartbeat_form import HeartbeatFields
+from app.web.heartbeat_form import HeartbeatFields, ScheduleFields
 from app.web.hx_responses import hx_empty_with_toast
 from app.web.render import error_partial
 from app.web.templates import templates
@@ -36,6 +36,24 @@ async def new_heartbeat(
     return templates.TemplateResponse(request, _FORM, context)
 
 
+@router.get(
+    "/heartbeats/schedule-preview",
+    response_class=HTMLResponse,
+    name="heartbeats.schedule_preview",
+)
+async def preview_schedule(
+    request: Request,
+    current_user: EditorUserWeb,
+    fields: Annotated[ScheduleFields, Depends()],
+) -> HTMLResponse:
+    """When the schedule being typed comes next."""
+    return templates.TemplateResponse(
+        request,
+        "partials/panels/heartbeats/heartbeat_next_times.html",
+        HeartbeatsViewService.build_preview_context(current_user, fields.as_dict()),
+    )
+
+
 @router.post("/heartbeats", response_class=HTMLResponse, name="heartbeats.create")
 async def create_heartbeat(
     request: Request,
@@ -46,11 +64,11 @@ async def create_heartbeat(
     """Make a heartbeat and show the address its job is to call."""
     try:
         context = await HeartbeatsViewService.create(db, current_user, fields.as_dict())
-    except ValueError as e:
+    except (ValueError, ValidationException) as e:
         return error_partial(
             request,
             current_user,
-            value_error_message(e),
+            e.message if isinstance(e, ValidationException) else value_error_message(e),
             status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     return templates.TemplateResponse(request, _READY, context)
@@ -89,11 +107,11 @@ async def update_heartbeat(
     """Save the form."""
     try:
         await HeartbeatsViewService.update(db, heartbeat_id, fields.as_dict())
-    except ValueError as e:
+    except (ValueError, ValidationException) as e:
         return error_partial(
             request,
             current_user,
-            value_error_message(e),
+            e.message if isinstance(e, ValidationException) else value_error_message(e),
             status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     return hx_empty_with_toast(

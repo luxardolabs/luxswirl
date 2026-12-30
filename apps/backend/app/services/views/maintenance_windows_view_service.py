@@ -4,10 +4,8 @@ Maintenance windows view service - the page that lists the windows, and their fo
 
 from collections.abc import Collection, Iterable
 from datetime import datetime, timedelta
-from functools import cache
 from typing import Any
 from uuid import UUID
-from zoneinfo import available_timezones
 
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +34,7 @@ from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
 from app.services.core.settings_core_service import SettingsCoreService
+from app.services.views._time_zone_names import time_zone_names
 
 # A length of time is typed in hours when it is whole in them.
 _UNITS = {"hours": 60, "minutes": 1}
@@ -45,14 +44,6 @@ _BADGES = {
     MaintenanceWindowState.UPCOMING: ("Planned", "info"),
     MaintenanceWindowState.OVER: ("Over", "neutral"),
 }
-
-
-@cache
-def _zone_names() -> list[str]:
-    """The time zones the form offers."""
-    return sorted(
-        name for name in available_timezones() if "/" in name or name == "UTC"
-    )
 
 
 def _length(minutes: int) -> tuple[int, str]:
@@ -234,7 +225,7 @@ class MaintenanceWindowsViewService:
                 *((check.id, check.display_name) for check in enabled),
             ],
             "days": [day.value for day in Weekday],
-            "time_zones": _zone_names(),
+            "time_zones": time_zone_names(),
             "units": list(_UNITS),
         }
 

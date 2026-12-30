@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import contains_eager
 
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -147,6 +148,26 @@ class HeartbeatCRUD:
             .where(Heartbeat.check_id == check_id)
             .values(last_success=success, last_result_at=at)
         )
+
+    @staticmethod
+    async def disabled_on_a_schedule(
+        db: AsyncSession, check_ids: Sequence[UUID]
+    ) -> list[Heartbeat]:
+        """Those of `check_ids` that are disabled and run on a schedule, each with
+        its check."""
+        if not check_ids:
+            return []
+        rows = await db.execute(
+            select(Heartbeat)
+            .join(Heartbeat.check)
+            .options(contains_eager(Heartbeat.check))
+            .where(
+                Heartbeat.check_id.in_(check_ids),
+                Heartbeat.schedule.is_not(None),
+                Check.enabled.is_(False),
+            )
+        )
+        return list(rows.scalars())
 
     @staticmethod
     async def wait_afresh(

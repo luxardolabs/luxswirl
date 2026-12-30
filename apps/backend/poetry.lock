@@ -745,6 +745,17 @@ files = [
 ]
 
 [[package]]
+name = "cronsim"
+version = "2.9"
+description = "Cron expression parser and evaluator"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+files = [
+    {file = "cronsim-2.9-py3-none-any.whl", hash = "sha256:fcee664c9a206ac06913d8fc4b41b5fc1bd9c38b8242b0d5cb14d21f142b8bda"},
+]
+
+[[package]]
 name = "cryptography"
 version = "50.0.1"
 description = "cryptography is a package which provides cryptographic recipes and primitives to Python developers."
@@ -3954,4 +3965,4 @@ dev = ["pytest", "setuptools"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.14"
-content-hash = "f4d46e9ad46abafe5d10032e3cff3b0b113b07f8db9ab0e885244ee57ed51ca7"
+content-hash = "eb9e87025e2baaec5fd0356fa5c52733bb30ea7d982c2931fe9f83f580a3fe9f"

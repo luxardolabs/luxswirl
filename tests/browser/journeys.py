@@ -66,6 +66,7 @@ PAGES_FOR: dict[str, tuple[str, ...]] = {
     "/checks/retry-room": EDITORS,
     "/checks/create-form": EDITORS,
     "/heartbeats/new": EDITORS,
+    "/heartbeats/schedule-preview": EDITORS,
     "/maintenance-windows/new": EDITORS,
     "/notification-providers/create-form": EDITORS,
     "/database-health": ADMINS,
@@ -129,6 +130,7 @@ FRAGMENTS: dict[str, str] = {
     "/database-health/refresh": "the Database Health page's figures",
     "/database-health/statements": "the slowest statements",
     "/heartbeats/new": "the new-heartbeat panel",
+    "/heartbeats/schedule-preview": "the heartbeat form's next five times",
     "/internal/summary": "the dashboard's figures",
     "/jobs/create-form": "the new-job panel",
     "/jobs/partials/table": "the jobs table",
@@ -679,6 +681,42 @@ def test_enter_in_a_form_is_never_its_cancel_nor_its_helper(
     name.press("Enter")
     expect(period).to_be_focused()
     expect(name).to_have_value("typed")
+
+
+def test_a_schedule_shows_its_next_times_as_it_is_typed(
+    page_as: Callable[[str], Page],
+) -> None:
+    """The heartbeat form asks for the fields of the choice made alone. Nothing is
+    saved."""
+    page = page_as("editor")
+    page.goto("/dashboard")
+    page.get_by_role("button", name="New Heartbeat").click()
+    form = page.get_by_role("dialog")
+    every = form.get_by_label("Runs every", exact=True)
+    cron = form.get_by_label("Cron line", exact=True)
+    timer = form.get_by_label("OnCalendar lines", exact=True)
+    times = form.locator("#heartbeat-next-times li")
+    expect(every).to_be_visible()
+    expect(cron).to_be_disabled()
+
+    form.get_by_role("radio", name="By a cron line").check()
+    expect(every).to_be_disabled()
+    form.get_by_label("Time zone of the job's machine").fill("Asia/Kolkata")
+    cron.fill("30 2 * * *")
+    expect(times).to_have_count(5)
+    expect(times.first).to_contain_text("02:30 (UTC+05:30)")
+    cron.fill("30 2 * *")
+    expect(form.get_by_text("a cron line has five fields")).to_be_visible()
+
+    form.get_by_role("radio", name="By a systemd timer").check()
+    expect(cron).to_be_disabled()
+    timer.fill("Mon..Fri 02:00\nSat 04:00")
+    expect(times).to_have_count(5)
+
+    form.get_by_role("radio", name="Every so often").check()
+    expect(timer).to_be_hidden()
+    expect(times.first).to_be_hidden()
+    expect(every).to_be_enabled()
 
 
 # Fields that find, filter or add within a form, which Enter saves nothing of.

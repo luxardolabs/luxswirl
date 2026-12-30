@@ -17,6 +17,7 @@ import { init as initDatabaseHealth } from './database-health.js';
 import { init as initSettings } from './settings.js';
 import { init as initRegistrationKeys } from './registration-keys.js';
 import { init as initAgents } from './agents.js';
+import { init as initHeartbeatForm } from './heartbeat-form.js';
 import { init as initImportExport } from './import-export.js';
 import { init as initJobs } from './jobs.js';
 import { init as initMaintenanceForm } from './maintenance-form.js';
@@ -37,6 +38,7 @@ function initAll() {
     initSettings();
     initRegistrationKeys();
     initAgents();
+    initHeartbeatForm();
     initImportExport();
     initJobs();
     initMaintenanceForm();

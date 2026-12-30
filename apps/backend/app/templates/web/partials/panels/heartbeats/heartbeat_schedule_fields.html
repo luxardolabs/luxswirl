@@ -1,0 +1,55 @@
+{# When the job runs: every so often, or by its own schedule. heartbeat-form.js shows
+   the fields of the one chosen. #}
+{% from 'macros/form_fields.html' import checkbox, input, textarea %}
+{% set schedule = form.schedule %}
+<fieldset>
+    <legend class="label">When the job runs</legend>
+    <div class="grid grid-cols-3 gap-4">
+        {% for choice in schedule.choices %}
+        <label class="flex items-start gap-3 p-3 card cursor-pointer">
+            {{ checkbox(name='runs', id='heartbeat-runs-' ~ choice.value, value=choice.value, type='radio', checked=(schedule.runs == choice.value), class='mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border') }}
+            <span><span class="font-medium text-dark-text-primary">{{ choice.label }}</span><span class="block text-xs text-dark-text-muted">{{ choice.help }}</span></span>
+        </label>
+        {% endfor %}
+    </div>
+</fieldset>
+
+<fieldset data-heartbeat-runs="every"{% if schedule.runs != 'every' %} class="hidden" disabled{% endif %}>
+    <legend class="sr-only">Every so often</legend>
+    {% with span = form.spans[0] %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
+</fieldset>
+
+<div id="heartbeat-schedule" class="space-y-4{% if schedule.runs == 'every' %} hidden{% endif %}"
+     hx-get="{{ schedule.preview_url }}"
+     hx-trigger="input delay:400ms, change"
+     hx-include="#heartbeat-form input[name='runs'], #heartbeat-schedule"
+     hx-target="#heartbeat-next-times"
+     hx-swap="innerHTML"
+     hx-sync="this:replace">
+    <fieldset data-heartbeat-runs="cron"{% if schedule.runs != 'cron' %} class="hidden" disabled{% endif %}>
+        <legend class="sr-only">Cron line</legend>
+        <label class="label" for="heartbeat-cron-line">Cron line</label>
+        {{ input(name='cron_line', id='heartbeat-cron-line', required=true, placeholder='0 2 * * *', value=schedule.cron_line, class='input w-full font-mono', attrs={'maxlength': 200, 'autocomplete': 'off'}) }}
+        <p class="text-xs text-dark-text-muted mt-1">The five fields before the command, or @daily and its like</p>
+    </fieldset>
+    <fieldset data-heartbeat-runs="on_calendar"{% if schedule.runs != 'on_calendar' %} class="hidden" disabled{% endif %}>
+        <legend class="sr-only">OnCalendar lines</legend>
+        <label class="label" for="heartbeat-calendar-lines">OnCalendar lines</label>
+        {{ textarea(name='calendar_lines', id='heartbeat-calendar-lines', rows='2', required=true, placeholder='Mon..Fri *-*-* 02:00:00', class='input w-full font-mono', value=schedule.calendar_lines) }}
+        <p class="text-xs text-dark-text-muted mt-1">Each on a line of its own, as <code>systemctl cat</code> shows them</p>
+    </fieldset>
+    <fieldset data-heartbeat-runs="cron on_calendar"{% if schedule.runs == 'every' %} disabled{% endif %}>
+        <legend class="sr-only">Time zone</legend>
+        <label class="label" for="heartbeat-zone">Time zone of the job's machine</label>
+        {{ input(name='time_zone', id='heartbeat-zone', required=true, value=schedule.time_zone, attrs={'list': 'heartbeat-zones', 'autocomplete': 'off'}) }}
+        <datalist id="heartbeat-zones">
+            {% for zone in schedule.time_zones %}
+            <option value="{{ zone }}"></option>
+            {% endfor %}
+        </datalist>
+        <p class="text-xs text-dark-text-muted mt-1"><code>timedatectl</code> says it there</p>
+    </fieldset>
+    <div id="heartbeat-next-times" role="status">
+        {% with preview = schedule.preview %}{% include 'partials/panels/heartbeats/heartbeat_next_times.html' %}{% endwith %}
+    </div>
+</div>

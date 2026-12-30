@@ -1,10 +1,10 @@
 {% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
+{% from 'macros/form_fields.html' import checkbox, input, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Edit Heartbeat' if form.is_edit else 'New Heartbeat', subtitle='A job calls LuxSwirl when it ends; the check goes down when it does not') }}
-    <form hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
+    <form id="heartbeat-form" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
     {% call panel_content() %}
     <div class="space-y-6">
         <div>
@@ -12,22 +12,9 @@
             {{ input(name='display_name', id='heartbeat-name', required=true, placeholder='nightly_backup', value=form.display_name) }}
         </div>
 
-        <div class="grid grid-cols-2 gap-4">
-            {% for span in form.spans %}
-            <div>
-                <label class="label" for="{{ span.name }}">{{ span.label }}</label>
-                <div class="flex gap-2">
-                    {{ input(name=span.name, id=span.name, type='number', min=1, required=true, value=span.value, class='input flex-1') }}
-                    {% call select(name=span.name ~ '_unit', id=span.name ~ '_unit', class='input w-28', attrs={'aria-label': span.label ~ ' unit'}) %}
-                        {% for unit in form.units %}
-                        <option value="{{ unit }}" {% if unit == span.unit %}selected{% endif %}>{{ unit }}</option>
-                        {% endfor %}
-                    {% endcall %}
-                </div>
-                <p class="text-xs text-dark-text-muted mt-1">{{ span.help }}</p>
-            </div>
-            {% endfor %}
-        </div>
+        {% include 'partials/panels/heartbeats/heartbeat_schedule_fields.html' %}
+
+        {% with span = form.spans[1] %}{% include 'partials/panels/heartbeats/heartbeat_span.html' %}{% endwith %}
 
         <div>
             <label class="label" for="heartbeat-tags">Tags</label>

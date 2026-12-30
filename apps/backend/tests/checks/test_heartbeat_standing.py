@@ -318,15 +318,20 @@ async def test_down_and_up_again_with_a_heartbeat_told_down(
     db.add(agent)
     await db.flush()
     kept = agent.id
-    spec = importlib.util.spec_from_file_location("heartbeats_034", MIGRATION)
-    assert spec is not None and spec.loader is not None
-    revision = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(revision)
+    revisions = []
+    # Every one that changed the table, in order.
+    for name in (MIGRATION.name, "052_heartbeat_schedule.py"):
+        spec = importlib.util.spec_from_file_location(name[:3], MIGRATION.parent / name)
+        assert spec is not None and spec.loader is not None
+        revisions.append(importlib.util.module_from_spec(spec))
+        spec.loader.exec_module(revisions[-1])
 
     def both(session: Any) -> None:
         with Operations.context(MigrationContext.configure(session.connection())):
-            revision.downgrade()
-            revision.upgrade()
+            for revision in reversed(revisions):
+                revision.downgrade()
+            for revision in revisions:
+                revision.upgrade()
 
     await db.run_sync(both)
     left = await db.execute(text("SELECT id FROM agents"))

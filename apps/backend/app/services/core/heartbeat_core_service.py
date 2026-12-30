@@ -12,6 +12,7 @@ every minute, so a resend, or one held back by a snooze, waits for no result.
 """
 
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,13 +33,25 @@ from app.core.missed_call import missed_call_metrics
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
-from app.crud.heartbeat_crud import DEFAULT_PERIOD_SECONDS, HeartbeatCRUD
+from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.db import worker_session
 from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.models.heartbeat_model import HEARTBEAT_TARGET, Heartbeat
 from app.schemas.check_schema import CheckUpdate
-from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatUpdate
+from app.schemas.heartbeat_schema import (
+    MAX_PERIOD_SECONDS,
+    HeartbeatCreate,
+    HeartbeatSchedule,
+    HeartbeatUpdate,
+)
+from app.services.core._heartbeat_due import (
+    deadline,
+    next_due,
+    require_schedule,
+    runs_every,
+    schedule_of,
+)
 from app.services.core.alert_coverage_core_service import AlertCoverageCoreService
 from app.services.core.alert_decision_core_service import AlertDecisionCoreService
 from app.services.core.alert_evaluation_core_service import (
@@ -54,6 +67,7 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.heartbeat")
 
+_ONE_OF_THEM = "Give period_seconds or schedule, one of the two"
 FAILED_RUN = "The job reported a failed run"
 
 # When this server process began: before it, no job's call could reach it.
@@ -69,13 +83,27 @@ def span_text(seconds: float) -> str:
     return f"{hours} h" if hours < 72 else f"{hours // 24} days"
 
 
+def _stored(schedule: HeartbeatSchedule | None) -> dict[str, Any] | None:
+    """A schedule as its column holds it."""
+    return None if schedule is None else schedule.model_dump(mode="json")
+
+
 class HeartbeatCoreService:
     """Makes heartbeats, and records their calls and missed deadlines."""
 
     @staticmethod
     def period(check: Check) -> int:
         """How often the job runs, in seconds."""
-        return check.interval_seconds or DEFAULT_PERIOD_SECONDS
+        return runs_every(check)
+
+    @staticmethod
+    def _interval_of(schedule: HeartbeatSchedule, now: datetime) -> int:
+        """The longest the next runs of a new schedule are apart, in seconds, and no
+        longer than a period may be (raises as `require_schedule` does)."""
+        apart = require_schedule(schedule, now).longest_gap(now)
+        if apart is None:
+            return MAX_PERIOD_SECONDS
+        return min(int(apart.total_seconds()), MAX_PERIOD_SECONDS)
 
     @staticmethod
     async def create(db: AsyncSession, data: HeartbeatCreate) -> tuple[Check, str]:
@@ -83,9 +111,12 @@ class HeartbeatCoreService:
 
         Raises:
             CheckNameTakenException: Another heartbeat has its name.
-            ValidationException: It may not depend on the check it names.
+            ValidationException: Its schedule is refused (`require_schedule`), it has no
+                period or schedule, or both, or it may not depend on the check it names.
             CheckBusyException: Another write holds that check, or changes chains.
         """
+        if (data.period_seconds is None) == (data.schedule is None):
+            raise ValidationException(_ONE_OF_THEM)
         parent_id = data.depends_on_check_id
         if parent_id is not None:
             # The parent first, as `CheckCoreService.create_check` holds it.
@@ -94,6 +125,11 @@ class HeartbeatCoreService:
                 raise ValidationException(f"Parent check {parent_id} not found")
         token = new_heartbeat_token()
         now = utc_now()
+        interval = (
+            HeartbeatCoreService._interval_of(data.schedule, now)
+            if data.schedule
+            else data.period_seconds
+        )
         check = await CheckCRUD.add_check(
             db,
             Check(
@@ -102,23 +138,22 @@ class HeartbeatCoreService:
                 check_type=CheckType.HEARTBEAT,
                 target=HEARTBEAT_TARGET,
                 description=data.description,
-                interval_seconds=data.period_seconds,
+                interval_seconds=interval,
                 tags=data.tags,
                 enabled=data.enabled,
             ),
         )
-        await HeartbeatCRUD.save(
-            db,
-            Heartbeat(
-                check_id=check.id,
-                token_hash=heartbeat_digest(token),
-                token=token,
-                grace_seconds=data.grace_seconds,
-                waiting_since=now,
-                due_at=now
-                + timedelta(seconds=data.period_seconds + data.grace_seconds),
-            ),
+        heartbeat = Heartbeat(
+            check_id=check.id,
+            check=check,
+            token_hash=heartbeat_digest(token),
+            token=token,
+            grace_seconds=data.grace_seconds,
+            schedule=_stored(data.schedule),
+            waiting_since=now,
         )
+        heartbeat.due_at = deadline(heartbeat, now)
+        await HeartbeatCRUD.save(db, heartbeat)
         if parent_id is not None:
             await CheckDependencyCoreService.link(db, check, parent_id)
         return check, token
@@ -129,17 +164,24 @@ class HeartbeatCoreService:
         deadline from what the wait counts from, never sooner than a whole grace from now, so
         the change itself never brings the check down, nor, while it is down, than
         a period from now, so it adds no missed one. One it enables is waited for
-        afresh.
+        afresh. A new schedule is waited for from its next time after now, and so is
+        one that is down; a new grace of one that is up counts for the time it waits for,
+        whose deadline is always that time and the grace.
 
         Raises:
             CheckNotFoundException: No heartbeat has this id.
             CheckNameTakenException: Another heartbeat has the name.
-            ValidationException: It may not depend on the check it names.
-            CheckBusyException: Another write holds it, or that check.
+            CheckBusyException: Another write holds it, or the check it is to depend on.
+            ValidationException: Its new schedule is refused (`require_schedule`), it
+                would have no period or schedule, or both, or it may not depend on the
+                check it names.
         """
+        if data.period_seconds and data.schedule:
+            raise ValidationException(_ONE_OF_THEM)
         sent = data.model_dump(exclude_unset=True)
         grace = sent.pop("grace_seconds", None)
         period = sent.pop("period_seconds", None)
+        sent.pop("schedule", None)
         check, heartbeat = await HeartbeatCoreService._held_to_write(
             db, check_id, data.depends_on_check_id
         )
@@ -148,22 +190,34 @@ class HeartbeatCoreService:
             check = await CheckCoreService.update_check(
                 db, check_id, CheckUpdate(**sent), guarded=False
             )
-        runs_every = HeartbeatCoreService.period(check)
-        period, grace = period or runs_every, grace or heartbeat.grace_seconds
-        if (period, grace) == (runs_every, heartbeat.grace_seconds):
-            return
         now = utc_now()
+        before = (runs_every(check), heartbeat.grace_seconds, heartbeat.schedule)
+        ends = "schedule" in data.model_fields_set and data.schedule is None
+        if ends and heartbeat.schedule and not period:
+            raise ValidationException("Send period_seconds to end its schedule")
+        schedule = None if period else _stored(data.schedule) or heartbeat.schedule
+        rescheduled = schedule != heartbeat.schedule
+        if data.schedule and rescheduled:
+            period = HeartbeatCoreService._interval_of(data.schedule, now)
+        period, grace = period or runs_every(check), grace or heartbeat.grace_seconds
+        if (period, grace, schedule) == before:
+            return
         since = heartbeat.waiting_since
         if check.enabled and not was_enabled:
             since = now
         down = heartbeat.last_success is False
+        if schedule and rescheduled:
+            heartbeat.waiting_since = now
+        if schedule and (rescheduled or down):
+            since = now
         check.interval_seconds, heartbeat.grace_seconds = period, grace
-        heartbeat.due_at = max(
-            since + HeartbeatCoreService._allowed(check, heartbeat),
-            now + timedelta(seconds=period if down else grace),
-        )
+        heartbeat.schedule = schedule
         await CheckCRUD.save_check(db, check)
         await HeartbeatCRUD.save(db, heartbeat)
+        due = deadline(heartbeat, since)
+        if schedule is None:
+            due = max(due, now + timedelta(seconds=period if down else grace))
+        await HeartbeatCRUD.move_deadline(db, check_id, due)
 
     @staticmethod
     async def replace_token(db: AsyncSession, check_id: UUID) -> None:
@@ -232,9 +286,7 @@ class HeartbeatCoreService:
             return False
         check, heartbeat = held
         now = utc_now()
-        await HeartbeatCRUD.move_deadline(
-            db, check_id, now + HeartbeatCoreService._allowed(check, heartbeat), now
-        )
+        await HeartbeatCRUD.move_deadline(db, check_id, deadline(heartbeat, now), now)
         if check.enabled:
             await HeartbeatCoreService._store(
                 db, check, now, error=FAILED_RUN if failed else None, output=output
@@ -258,18 +310,25 @@ class HeartbeatCoreService:
         if heartbeat.due_at >= now or not check.enabled:
             return False
         period = HeartbeatCoreService.period(check)
-        was_due = heartbeat.due_at - timedelta(seconds=heartbeat.grace_seconds)
+        grace = timedelta(seconds=heartbeat.grace_seconds)
+        was_due = heartbeat.due_at - grace
         since = (
             f"for {span_text((now - heartbeat.last_call_at).total_seconds())}"
             if heartbeat.last_call_at
             else "since it was made"
         )
-        await HeartbeatCRUD.move_deadline(db, check_id, now + timedelta(seconds=period))
+        schedule = schedule_of(heartbeat)
+        expected, due = f"every {span_text(period)}", next_due(heartbeat, now)
+        if schedule is not None:
+            # Each time of the schedule is missed once, however long its grace is.
+            expected = f"at {schedule.shown(was_due)}"
+            due = deadline(heartbeat, now - grace)
+        await HeartbeatCRUD.move_deadline(db, check_id, due)
         await HeartbeatCoreService._store(
             db,
             check,
             now,
-            error=f"No call {since}, expected every {span_text(period)}",
+            error=f"No call {since}, expected {expected}",
             metrics=missed_call_metrics(was_due),
         )
         return True
@@ -292,13 +351,6 @@ class HeartbeatCoreService:
         if heartbeat is None or check is None:
             return None
         return check, heartbeat
-
-    @staticmethod
-    def _allowed(check: Check, heartbeat: Heartbeat) -> timedelta:
-        """How long after a call the next is missed."""
-        return timedelta(
-            seconds=HeartbeatCoreService.period(check) + heartbeat.grace_seconds
-        )
 
     @staticmethod
     async def _store(

@@ -88,6 +88,8 @@ Call `whoami` first: it names the token's user, role and scopes, and the tools i
 | -------------------------------------- | -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list_heartbeats`, `get_heartbeat`     | `checks:read`  | any    | Each heartbeat, its health, its last call and when the next is missed; the address its job calls for an editor alone. `list_checks` leaves them out |
 | `create_heartbeat`, `update_heartbeat` | `checks:write` | editor | Make one, with the address its job is to call, or change it                                                                                         |
+| `preview_heartbeat_schedule`           | `checks:read`  | any    | The next five times of a cron line or a timer's `OnCalendar` lines before they are saved, or why they cannot be read                                |
+| `export_heartbeat`                     | `checks:read`  | any    | A heartbeat's settings as `create_heartbeat` takes them, without its address                                                                        |
 | `replace_heartbeat_address` ⚠          | `checks:write` | editor | A new address, for one that leaked; the old one is refused at once                                                                                  |
 | `delete_heartbeat` ⚠                   | `checks:write` | editor | Delete one and its history                                                                                                                          |
 

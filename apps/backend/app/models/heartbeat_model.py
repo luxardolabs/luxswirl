@@ -3,13 +3,18 @@ Heartbeat model - what a heartbeat check has beside its check.
 """
 
 from datetime import datetime
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, Index, Integer, String, Uuid
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.encrypted_types import EncryptedString
 from app.models.base_model import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.check_model import Check
 
 # What the check's required target holds: a heartbeat connects to nothing.
 HEARTBEAT_TARGET = "heartbeat"
@@ -20,7 +25,8 @@ class Heartbeat(TimestampMixin, Base):
     Heartbeat model - the address a job calls, and when its call is next due.
 
     One row for each check of type `heartbeat`, whose `interval_seconds` is how
-    often the job runs. A call and a missed deadline are both stored as ordinary
+    often the job runs, or, for one with a `schedule`, the longest its next runs are
+    apart, which is what an earlier release waits for. A call and a missed deadline are both stored as ordinary
     results of the check; this row says when the next one is late, and what the
     last one said, which stands until then however old the result is.
     """
@@ -54,6 +60,12 @@ class Heartbeat(TimestampMixin, Base):
         comment="How late a call may be before it is missed",
     )
 
+    schedule: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True),
+        nullable=True,
+        comment="When the job runs: type, lines, time_zone (NULL = every interval)",
+    )
+
     due_at: Mapped[datetime] = mapped_column(
         nullable=False,
         comment="When the next call is missed, its grace included",
@@ -78,3 +90,6 @@ class Heartbeat(TimestampMixin, Base):
         nullable=True,
         comment="When its last result was stored",
     )
+
+    # Whoever holds a heartbeat has read its check: this finds it in the session.
+    check: Mapped[Check] = relationship()

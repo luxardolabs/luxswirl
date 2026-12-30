@@ -391,6 +391,13 @@ class MaintenanceJobKind(StrEnum):
     STATUS_PAGE_DELETE = "status_page_delete"
 
 
+class HeartbeatScheduleType(StrEnum):
+    """Whose rules the lines of a heartbeat's schedule are read by."""
+
+    CRON = "cron"
+    ON_CALENDAR = "on_calendar"
+
+
 class MaintenanceWindowKind(StrEnum):
     """How often a maintenance window opens (MaintenanceWindow.kind)."""
 

@@ -75,6 +75,10 @@ uuid7 = "^0.1.0"
 bcrypt = "^5.0.0"
 cryptography = "^50.0.0"  # CVE-2026-69247/69248/69249 + GHSA-537c-gmf6-5ccf floor
 
+# Cron lines of a heartbeat's schedule, read as Debian's cron reads them, clock changes
+# included (app/core/heartbeat_schedule.py). No dependency of its own.
+cronsim = "^2.9"
+
 # Rate Limiting
 slowapi = "^0.1.10"
 

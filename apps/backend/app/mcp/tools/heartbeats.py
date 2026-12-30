@@ -24,13 +24,24 @@ from app.mcp.tools._base import (
 from app.mcp.tools._changes import changes_arg, changes_schema
 from app.mcp.validators import parse_body, validate_uuid
 from app.models.enum_model import CheckHealthStatus
-from app.schemas.heartbeat_schema import HeartbeatCreate, HeartbeatUpdate
+from app.schemas.heartbeat_schema import (
+    HeartbeatCreate,
+    HeartbeatSchedule,
+    HeartbeatUpdate,
+)
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
 
 _WHAT_IT_IS = (
     "A heartbeat watches a job that LuxSwirl cannot look at, such as a backup or a "
     "cron job: the job sends a POST to an address of its own when it ends, and the "
     "check goes down when no call comes within its period and grace."
+)
+_WHEN_IT_RUNS = (
+    "A job that a cron line or a systemd timer starts is best given that same "
+    "`schedule`, with the time zone of its machine (`timedatectl` says it there): then a "
+    "run by hand never moves the next deadline, nor does a clock change. "
+    "preview_heartbeat_schedule shows what a line means. `period_seconds` is for one that "
+    "runs a while after its last run."
 )
 _HOW_TO_CALL = (
     "`ping_path` is where the job sends its POST on this server, after the server's "
@@ -78,9 +89,10 @@ TOOLS: list[Tool] = [
         name="create_heartbeat",
         description=(
             f"Make a heartbeat, then have the job call it. {_WHAT_IT_IS} "
-            f"{_HOW_TO_CALL} Name a check of the job's host in depends_on_check_id (its "
-            "ping, say), and a host that is down sends its own alert and not one for "
-            "each of its jobs. An alert that covers every check covers it too; put any "
+            f"{_WHEN_IT_RUNS} {_HOW_TO_CALL} Name a check of the job's host in "
+            "depends_on_check_id (its ping, say), and a host that is down sends its own "
+            "alert and not one for each of its jobs. An alert that covers every check "
+            "covers it too; put any "
             "other on it with set_alert_checks."
         ),
         inputSchema=body_schema(HeartbeatCreate),
@@ -89,10 +101,29 @@ TOOLS: list[Tool] = [
         name="update_heartbeat",
         description=(
             "Change a heartbeat: only the fields in `changes`. Its address stays. A new "
-            "period or grace never brings it down by itself. `depends_on_check_id` names the "
-            "check it depends on, null for none; no check depends on a heartbeat."
+            "period, schedule or grace never brings it down by itself. A period ends a "
+            f"schedule, and a schedule a period. {_WHEN_IT_RUNS} `depends_on_check_id` "
+            "names the check it depends on, null for none; no check depends on a "
+            "heartbeat."
         ),
         inputSchema=changes_schema(_CHECK_ID, HeartbeatUpdate),
+    ),
+    Tool(
+        name="preview_heartbeat_schedule",
+        description=(
+            "The next five times of a cron line or of OnCalendar lines that no heartbeat "
+            "has yet, or why they cannot be read. It saves nothing: compare the times "
+            "with what the job's machine says (`systemctl list-timers`) before you save."
+        ),
+        inputSchema=body_schema(HeartbeatSchedule),
+    ),
+    Tool(
+        name="export_heartbeat",
+        description=(
+            "A heartbeat's settings as create_heartbeat takes them, here or on another "
+            "server; never its address, since each new heartbeat has its own."
+        ),
+        inputSchema=_ONE,
     ),
     Tool(
         name="replace_heartbeat_address",
@@ -162,6 +193,24 @@ async def handle_update_heartbeat(arguments: dict[str, Any]) -> list[TextContent
     )
 
 
+async def handle_preview_heartbeat_schedule(
+    arguments: dict[str, Any],
+) -> list[TextContent]:
+    return json_response(
+        AdminHeartbeatCoreService.preview_schedule(
+            parse_body(HeartbeatSchedule, arguments)
+        )
+    )
+
+
+async def handle_export_heartbeat(arguments: dict[str, Any]) -> list[TextContent]:
+    return json_response(
+        await AdminHeartbeatCoreService.export_heartbeat(
+            get_db(), principal().user.role, _id(arguments)
+        )
+    )
+
+
 async def handle_replace_heartbeat_address(
     arguments: dict[str, Any],
 ) -> list[TextContent]:
@@ -183,6 +232,8 @@ HANDLERS = {
     "get_heartbeat": handle_get_heartbeat,
     "create_heartbeat": handle_create_heartbeat,
     "update_heartbeat": handle_update_heartbeat,
+    "preview_heartbeat_schedule": handle_preview_heartbeat_schedule,
+    "export_heartbeat": handle_export_heartbeat,
     "replace_heartbeat_address": handle_replace_heartbeat_address,
     "delete_heartbeat": handle_delete_heartbeat,
 }

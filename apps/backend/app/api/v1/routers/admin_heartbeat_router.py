@@ -24,6 +24,8 @@ from app.schemas.heartbeat_schema import (
     HeartbeatCreate,
     HeartbeatPage,
     HeartbeatResponse,
+    HeartbeatSchedule,
+    HeartbeatSchedulePreview,
     HeartbeatUpdate,
 )
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
@@ -66,6 +68,41 @@ async def admin_list_heartbeats(
             search=search,
             status=status,
             enabled_only=enabled_only,
+        )
+    )
+
+
+@router.get(
+    "/schedule-preview",
+    response_model=DataResponse[HeartbeatSchedulePreview],
+    name="api.admin.heartbeats.schedule_preview",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_preview_heartbeat_schedule(
+    request: Request,
+    principal: ApiUser,
+    schedule: Annotated[HeartbeatSchedule, Query()],
+) -> DataResponse[HeartbeatSchedulePreview]:
+    """The next five times of a schedule that is not saved."""
+    return DataResponse(data=AdminHeartbeatCoreService.preview_schedule(schedule))
+
+
+@router.get(
+    "/{check_id}/export",
+    response_model=DataResponse[HeartbeatCreate],
+    name="api.admin.heartbeats.export",
+)
+@limiter.limit(LIMIT, key_func=api_token_rate_limit_key)
+async def admin_export_heartbeat(
+    request: Request,
+    check_id: UUID,
+    principal: ApiUser,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> DataResponse[HeartbeatCreate]:
+    """Its settings, as a new heartbeat takes them; never its address."""
+    return DataResponse(
+        data=await AdminHeartbeatCoreService.export_heartbeat(
+            db, principal.user.role, check_id
         )
     )
 
