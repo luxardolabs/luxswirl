@@ -107,7 +107,7 @@ Public status pages take no custom CSS. A page's stored `config` is never writte
 
 - ✅ Header values and bodies of http and json checks are encrypted with the check, shown to editors alone, hidden in the MCP audit and left out of an export unless asked. A redirect to another address carries none of them (`apps/agent/app/checks/_request.py`)
 
-- ✅ No line the MCP library writes to the server's log holds anything of a message, at any level (`apps/backend/app/core/library_log.py`), and no request line: the web server's access log is off unless `LOG_MODULE_LEVELS` turns it on (`{"uvicorn.access": "INFO"}`), and then holds each request's path and query as sent, with known credentials masked. A `Host` header the server does not serve is named in the log, cut short
+- ✅ No line the MCP library writes to the server's log holds anything of a message, at any level (`apps/backend/app/core/library_log.py`), and no request line: the web server's access log is off unless `LOG__MODULE_LEVELS` or `LOG_MODULE_LEVELS` turns it on (`{"uvicorn.access": "INFO"}`), and then holds each request's path and query as sent, with known credentials masked. A `Host` header the server does not serve is named in the log, cut short
 
 - ✅ Stored secrets (`docs/user-guide/secrets.md`): a value is encrypted as the check credentials are, and no page, API, MCP or export answer has a field for it. It is sent only to an agent the secret names, for a check whose use of it was judged when it was saved, and the agent sends it only to an address the secret names, judged on the address its client connects to
 

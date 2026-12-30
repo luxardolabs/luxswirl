@@ -31,7 +31,7 @@ Ported from LuxWX's app/mcp/server.py (itself LuxPM's), with these adaptations:
    so a refusal is a JSON-RPC error.
 8. A message the SDK could not read is refused before it sees it (message_check.py): in
    words the client can read, and with an audit row. The SDK's own log lines are held to
-   their place and the kind of error (app/core/library_log.py).
+   their place and the kind of error (app/core/library_log.py, set up in app/main.py).
 
 TRANSACTION OWNERSHIP: no session is held across a request. Authentication, before
 the body is read and again after it, stamps the token's `last_used_at` in its own
@@ -85,7 +85,6 @@ from app.core.admin_openapi import ADMIN_API_PREFIX
 from app.core.api_credential import bearer_value, refusal
 from app.core.described_arguments import shown_name, unknown_name
 from app.core.exceptions import LuxSwirlException, TokenScopeException
-from app.core.library_log import hold_library_lines
 from app.core.request_helpers import client_ip_from_request, site_url_from_request
 from app.db import worker_session
 from app.mcp.authorization import (
@@ -106,7 +105,7 @@ from app.mcp.context import (
     set_origin,
     set_principal,
 )
-from app.mcp.message_check import Judged, judge
+from app.mcp.message_check import UNREAD, judge
 from app.mcp.prompts import ALL_PROMPTS, WRITERS
 from app.mcp.resources import RESOURCES, TEMPLATES, reading
 from app.mcp.tools import ALL_TOOLS, HANDLERS, ToolAnswer, ToolError, ToolHandler
@@ -119,9 +118,6 @@ from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.mcp.server")
 
-
-# Before the library handles anything: none of its lines holds what a caller sent.
-hold_library_lines()
 
 # What an agent reads when a tool fails in a way it cannot correct: the error's own
 # text stays in the server log.
@@ -509,10 +505,19 @@ async def _audit(
         logger.exception("Failed to log MCP tool call", extra={"tool": logged_name})
 
 
-async def _audit_refused(judged: Judged, reason: str, start: float) -> None:
+def _calling(principal: ApiPrincipal, client_ip: str, request: Request) -> None:
+    """Whose request this is and where it came from, for its tools and its audit row."""
+    set_principal(principal)
+    # The proxy-aware resolver the rate limiter uses: X-Forwarded-For is only honored
+    # when the peer is a trusted proxy, so a caller cannot forge it.
+    set_origin(client_ip, request.headers.get("user-agent"))
+    set_base_url(site_url_from_request(request))
+
+
+async def _audit_refused(audited_as: str, reason: str, start: float) -> None:
     """The row of a message that called nothing: what it named and why it was refused,
     none of what it held."""
-    await _audit(judged.audited_as, {}, {}, False, f"Not read: {reason}", None, start)
+    await _audit(audited_as, {}, {}, False, f"Not read: {reason}", None, start)
 
 
 async def _read_body(receive: Receive) -> tuple[list[Message], bool]:
@@ -668,6 +673,7 @@ class MCPAuthMiddleware:
             return
         in_flight[token_id] += 1
         try:
+            _calling(principal, client_ip, request)
             await self._answer(request, token, client_ip, receive, send)
         finally:
             in_flight[token_id] -= 1
@@ -692,6 +698,8 @@ class MCPAuthMiddleware:
         if within:
             messages, within = await _read_body(receive)
         if not within:
+            reason = f"The body is over {MCP_MAX_BODY} bytes"
+            await _audit_refused(UNREAD, reason, time.monotonic())
             response = JSONResponse(
                 {
                     "error": (
@@ -712,11 +720,7 @@ class MCPAuthMiddleware:
             await _unauthorized(request)(scope, receive, send)
             return
 
-        set_principal(principal)
-        # The proxy-aware resolver the rate limiter uses: X-Forwarded-For is only
-        # honored when the peer is a trusted proxy, so a caller cannot forge it.
-        set_origin(client_ip, request.headers.get("user-agent"))
-        set_base_url(site_url_from_request(request))
+        _calling(principal, client_ip, request)
         if messages[-1]["type"] != "http.request":
             # The client is gone: there is no message, and nobody to answer.
             await self.app(scope, _replaying(messages, receive), send)
@@ -731,10 +735,11 @@ class MCPAuthMiddleware:
         leaves an audit row as a refused call does: one a request, so within the
         token's budget."""
         start = time.monotonic()
-        judged = judge(b"".join(message.get("body", b"") for message in messages))
+        body = b"".join(message.get("body", b"") for message in messages)
+        judged = judge(body, mcp_server.request_handlers)
         refusal = judged.refusal
         if refusal is not None:
-            await _audit_refused(judged, refusal.reason, start)
+            await _audit_refused(judged.audited_as, refusal.reason, start)
             response = (
                 Response(status_code=refusal.status)
                 if refusal.status == HTTP_202_ACCEPTED
@@ -752,9 +757,10 @@ class MCPAuthMiddleware:
             await send(message)
 
         await self.app(scope, _replaying(messages, receive), watched)
-        # A 500 is no refusal: the server stopped under a call, which left its own row.
+        # A 500 is no refusal: the message was taken, and the server stopped before it was
+        # answered. A call among them has left its own row.
         if HTTP_400_BAD_REQUEST <= answered < HTTP_500_INTERNAL_SERVER_ERROR:
-            await _audit_refused(judged, f"HTTP {answered}", start)
+            await _audit_refused(judged.audited_as, f"HTTP {answered}", start)
 
     @staticmethod
     async def _authenticated(token: str, client_ip: str) -> ApiPrincipal | int | None:

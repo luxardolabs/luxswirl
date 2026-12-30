@@ -343,10 +343,10 @@ docker logs luxswirl_agent > agent.log
 
 ```yaml
 environment:
-  LOG_LEVEL: "DEBUG"  # Verbose output
-  # LOG_LEVEL: "INFO"   # Default
-  # LOG_LEVEL: "WARNING"  # Warnings and errors only
-  # LOG_LEVEL: "ERROR"    # Errors only
+  LOG__LEVEL: "DEBUG"  # Verbose output
+  # LOG__LEVEL: "INFO"   # Default
+  # LOG__LEVEL: "WARNING"  # Warnings and errors only
+  # LOG__LEVEL: "ERROR"    # Errors only
 ```
 
 ### Log Rotation (Docker)

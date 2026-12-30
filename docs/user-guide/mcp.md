@@ -230,7 +230,7 @@ The agent reads the Email type's fields (`list_notification_provider_types`), cr
 | Failed tokens   | 10 refused tokens a minute per client address, sent in turn or at once; then `429` until the minute is out. A valid token is never counted, and one the server has let through since it started is let through past the limit |
 | Request size    | 1 MiB a request body, whatever length it declares; a larger one gets `413` and runs no tool                                                                                                                                   |
 | Calls in flight | 4 requests at once per token, each counted from before its body is read; a fifth gets `429` with `Retry-After: 1`                                                                                                             |
-| Names           | 256 characters for a tool's or prompt's name and a message's `id`, 2,048 for a resource's address; a longer one is refused                                                                                                    |
+| Names           | 256 characters for a tool's or prompt's name and a message's `id` (which must be text a JSON answer can carry back), 2,048 for a resource's address; a longer one is refused                                                  |
 
 A message that is no call the server can read is refused with a JSON-RPC error that says what is wrong with it: `400` for a body that is not one JSON-RPC message (a list of several included) or that asks for something with no `id`, `200` with the error for a request whose method or arguments are wrong. A notification this version of the protocol does not have is accepted (`202`) and ignored.
 
@@ -262,6 +262,8 @@ To check a list of ids against a digest, write them one a line in lower case and
 
 The tool's response is not kept, only whether it succeeded.
 
-A message refused before any tool ran leaves a row too, and counts against the token's calls as any other. It is kept under the tool, prompt or resource it named when the server has that one, else under its method (`message:tools/call`), `message:unknown` for a method the protocol does not have, or `message:unread` for a body that could not be read at all. The row says why it was refused (`Not read: The body is not JSON`) and holds nothing of what was sent. The name of a tool that does not exist is kept to its first 100 characters, or by its length alone when it is no name or holds one of LuxSwirl's own keys.
+A message refused before any tool ran leaves a row too, and counts against the token's calls as any other. It is kept under the tool, prompt or resource it named when the server has that one, else under its method (`message:tools/call`), `message:unknown` for a method the protocol does not have, or `message:unread` for a body that could not be read at all or was too large. The row says why it was refused (`Not read: The body is not JSON`) and holds nothing of what was sent. The name of a tool that does not exist is kept to its first 100 characters, or by its length alone when it is no name or holds one of LuxSwirl's own keys.
+
+These requests leave no row: one with no accepted token (`401`), one past the token's calls or its requests in flight (`429`), one that is no `POST` (`405`), and one whose client hung up before it was all sent. A request refused for its size (`413`) leaves one.
 
 The server's log holds nothing of a message that was refused, at any level. A line of the MCP library says where in the library it was written and the kind of error (`MCP library: mcp/shared/session.py line 383, ValidationError raised at main.py line 716`). To see who sent what, read the audit log.

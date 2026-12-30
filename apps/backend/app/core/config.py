@@ -4,13 +4,15 @@ Application configuration using Pydantic Settings.
 This replaces the old config.py with a more structured approach.
 """
 
+import json
+import logging
 from functools import lru_cache
-from typing import Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import Field, ValidationInfo, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AliasChoices, Field, ValidationInfo, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -391,11 +393,38 @@ class SecuritySettings(BaseSettings):
     )
 
 
-class LoggingSettings(BaseSettings):
-    """Logging configuration."""
+_LOG_LEVEL = "INFO"
+# Every level's own number is at most 50.
+_LEVEL_DIGITS = 3
 
-    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
-        default="INFO",
+
+def _log_level(value: object) -> str | None:
+    """`value` as the name or number of a log level; None when it is neither."""
+    if isinstance(value, bool) or not isinstance(value, str | int):
+        return None
+    try:
+        level = str(value).strip().upper()
+    except ValueError:  # a number of more digits than Python writes out
+        return None
+    is_number = level.isascii() and level.isdigit() and len(level) <= _LEVEL_DIGITS
+    return level if is_number or level in logging.getLevelNamesMapping() else None
+
+
+def _default_module_levels() -> dict[str, str]:
+    return {
+        "luxswirl.services.check": "ERROR",
+        "luxswirl.services.check_result": "ERROR",
+    }
+
+
+class LoggingSettings(BaseSettings):
+    """Logging configuration. No value of a level stops the server: one that cannot be
+    read is as if not given. Of a setting's two names, `LOG__` is read first, and an empty
+    one is passed over."""
+
+    level: str = Field(
+        default=_LOG_LEVEL,
+        validation_alias=AliasChoices("LOG__LEVEL", "LOG_LEVEL"),
         description="Log level",
     )
     format: str = Field(
@@ -407,17 +436,38 @@ class LoggingSettings(BaseSettings):
     max_bytes: int = Field(default=10485760, description="Max log file size (10MB)")
     backup_count: int = Field(default=5, description="Number of backup log files")
 
-    # Module-specific log levels (format: "module.path=LEVEL")
-    # Example: luxswirl.services.check=WARNING, luxswirl.services.check_result=WARNING
-    module_levels: dict[str, str] = Field(
-        default_factory=lambda: {
-            "luxswirl.services.check": "ERROR",
-            "luxswirl.services.check_result": "ERROR",
-        },
+    # Levels by logger, as a JSON object: {"luxswirl.services.check": "WARNING"}. The
+    # logging module applies LOG_MODULE_LEVELS once more, over these.
+    module_levels: Annotated[dict[str, str], NoDecode] = Field(
+        default_factory=_default_module_levels,
+        validation_alias=AliasChoices("LOG__MODULE_LEVELS", "LOG_MODULE_LEVELS"),
         description="Module-specific log levels",
     )
 
-    model_config = SettingsConfigDict(env_prefix="LOG_")
+    @field_validator("level", mode="before")
+    @classmethod
+    def read_level(cls, value: object) -> str:
+        """The level given, else the default."""
+        return _log_level(value) or _LOG_LEVEL
+
+    @field_validator("module_levels", mode="before")
+    @classmethod
+    def read_module_levels(cls, value: object) -> dict[str, str]:
+        """The levels given, less any that is none; the default when they are no JSON
+        object."""
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError, RecursionError:
+                value = None
+        if not isinstance(value, dict):
+            return _default_module_levels()
+        levels = {str(name): _log_level(level) for name, level in value.items()}
+        return {name: level for name, level in levels.items() if level is not None}
+
+    model_config = SettingsConfigDict(
+        env_prefix="LOG_", env_ignore_empty=True, populate_by_name=True
+    )
 
 
 class Settings(BaseSettings):

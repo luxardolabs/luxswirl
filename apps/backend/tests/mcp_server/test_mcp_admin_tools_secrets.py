@@ -14,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from app.core.library_log import hold_library_lines
 from app.models.mcp_tool_call_model import MCPToolCall
 from app.services.core.mcp_audit_core_service import masked_arguments
 from app.services.core.settings_core_service import SettingsCoreService
@@ -51,6 +52,7 @@ def every_log() -> Iterator[list[str]]:
     for log in loggers:
         log.setLevel(logging.DEBUG)
         log.addHandler(handler)
+    hold_library_lines()
     try:
         yield handler.lines
     finally:

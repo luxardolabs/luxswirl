@@ -8,6 +8,7 @@ what was sent, and with a name for the call's audit row.
 """
 
 import json
+from collections.abc import Container
 from dataclasses import dataclass
 from typing import Any, get_args
 
@@ -18,6 +19,7 @@ from mcp.types import (
     PARSE_ERROR,
     ClientNotificationType,
     ClientRequestType,
+    InitializeRequest,
     JSONRPCMessage,
     JSONRPCNotification,
     JSONRPCRequest,
@@ -63,7 +65,7 @@ _NAMED: dict[str, tuple[str, str, int]] = {
 _PARTS = frozenset({"name", "arguments", "uri", "requestId", "protocolVersion"})
 
 # What a message is audited as when it names nothing this server has.
-_UNREAD = "message:unread"
+UNREAD = "message:unread"
 _UNKNOWN_METHOD = "message:unknown"
 # The id of an answer to a message that has none to give back, as the library has it.
 _NO_ID = "server-error"
@@ -95,40 +97,55 @@ class Judged:
     refusal: Refusal | None = None
 
 
-def judge(body: bytes) -> Judged:
-    """What `body` is to this server."""
+def judge(body: bytes, handled: Container[type]) -> Judged:
+    """What `body` is to a server that has a handler for each of `handled`, the library's
+    types of request."""
     try:
         raw = json.loads(body)
     except ValueError, RecursionError:
         # RecursionError: nested past what the parser follows. ValueError covers what is
         # no JSON, no text, and a number of more digits than Python reads.
-        return Judged(_UNREAD, Refusal("The body is not JSON", PARSE_ERROR))
+        return Judged(UNREAD, Refusal("The body is not JSON", PARSE_ERROR))
     if isinstance(raw, list):
         reason = "Send each message in a request of its own, not in a list"
-        return Judged(_UNREAD, Refusal(reason, INVALID_REQUEST))
+        return Judged(UNREAD, Refusal(reason, INVALID_REQUEST))
     try:
         message = JSONRPCMessage.model_validate(raw).root
     except ValueError, RecursionError:
         reason = "The body is not a JSON-RPC 2.0 message"
-        return Judged(_UNREAD, Refusal(reason, INVALID_REQUEST))
+        return Judged(UNREAD, Refusal(reason, INVALID_REQUEST))
     if isinstance(message, JSONRPCRequest):
-        return Judged(_audited_as(message), _refused_request(message))
+        return Judged(_audited_as(message), _refused_request(message, handled))
     if isinstance(message, JSONRPCNotification):
         return Judged(_audited_as(message), _refused_notification(message))
     reason = "This server asks a client nothing, so it takes no answer"
-    return Judged(_UNREAD, Refusal(reason, INVALID_REQUEST))
+    return Judged(UNREAD, Refusal(reason, INVALID_REQUEST))
 
 
-def _refused_request(message: JSONRPCRequest) -> Refusal | None:
+def _is_answerable(message_id: str | int) -> bool:
+    """Whether an answer can carry the id back: a lone surrogate is no text to send."""
+    try:
+        str(message_id).encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _refused_request(
+    message: JSONRPCRequest, handled: Container[type]
+) -> Refusal | None:
     if len(str(message.id)) > MAX_ID:
         reason = f"The message's id is longer than {MAX_ID} characters"
         return Refusal(reason, INVALID_REQUEST)
+    if not _is_answerable(message.id):
+        return Refusal("The message's id is not Unicode text", INVALID_REQUEST)
 
     def refused(reason: str, code: int = INVALID_PARAMS) -> Refusal:
         return Refusal(reason, code, HTTP_200_OK, message.id)
 
     form = _REQUESTS.get(message.method)
-    if form is None:
+    # The library begins a session itself, with no handler of the server's.
+    if form is None or not (form is InitializeRequest or form in handled):
         return refused("Method not found", METHOD_NOT_FOUND)
     named = _NAMED.get(message.method)
     if named is not None:

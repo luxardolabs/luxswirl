@@ -87,7 +87,8 @@ class ApiAuditCoreService:
                 ip_address=(
                     str(call.ip_address) if call.ip_address is not None else None
                 ),
-                user_agent=call.user_agent,
+                # Masked again: a row can be older than the mask.
+                user_agent=storable_user_agent(call.user_agent),
             )
             for call, username, token_name in rows
         ]

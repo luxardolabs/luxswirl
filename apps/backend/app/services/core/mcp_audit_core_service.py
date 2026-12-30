@@ -298,8 +298,13 @@ def storable_text(text: str) -> str:
 
 
 def storable_user_agent(user_agent: str | None) -> str | None:
-    """`user_agent` as an audit row keeps it: cut to `USER_AGENT_LENGTH`."""
-    return storable_text(user_agent)[:USER_AGENT_LENGTH] if user_agent else None
+    """`user_agent` as an audit row keeps it: any credential in it masked, then cut to
+    `USER_AGENT_LENGTH`."""
+    if not user_agent:
+        return None
+    # As a line of a log: a client's name holds a `;` as any sentence does.
+    masked = mask_credentials(storable_text(user_agent), log=True)
+    return masked[:USER_AGENT_LENGTH]
 
 
 def storable_address(value: str | None) -> str | None:
@@ -473,7 +478,7 @@ def _row(
         error_message=error_message,
         duration_ms=call.duration_ms,
         ip_address=str(call.ip_address) if call.ip_address is not None else None,
-        user_agent=call.user_agent,
+        user_agent=storable_user_agent(call.user_agent),
         # Masked when written; masked again here, so a row written before a masking
         # rule existed never shows a credential.
         arguments=arguments,

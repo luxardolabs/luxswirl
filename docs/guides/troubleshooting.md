@@ -103,9 +103,11 @@ LUXSWIRL_SERVER_URL=https://server.example.com
 ```bash
 # Enable debug logging
 docker compose down
-# Edit compose.yml, add:
+# With this repository's compose.yml, set in .env:
+#   LOG__LEVEL=DEBUG
+# In an agent's own compose file, add:
 # environment:
-#   LOG_LEVEL: DEBUG
+#   LOG__LEVEL: DEBUG
 docker compose up -d
 
 # Watch logs in real-time
@@ -1334,10 +1336,9 @@ ______________________________________________________________________
 
 1. **Enable debug logging**:
 
-```yaml
-# compose.yml
-environment:
-  LOG_LEVEL: DEBUG
+```bash
+# .env (the server and the bundled agent both read it), then: docker compose up -d
+LOG__LEVEL=DEBUG
 ```
 
 2. **Collect diagnostic info**:

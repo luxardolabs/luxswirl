@@ -11,8 +11,10 @@ from types import FunctionType
 
 import mcp
 import pytest
-from app.core import library_log
 from app.core.library_log import KEPT_LINES, hold_library_lines
+from app.core.logging_config import configure_logging
+from app.core.logging_options import logging_options
+from app.shared.logger import THIRD_PARTY_LEVELS
 
 SECRET = "Plantedvalue4815"
 LIBRARY = Path(mcp.__file__).parent
@@ -29,12 +31,12 @@ class _Records(logging.Handler):
 
 @pytest.fixture
 def records() -> Iterator[list[logging.LogRecord]]:
-    hold_library_lines()
     handler = _Records()
     root = logging.getLogger()
     before = root.level
     root.setLevel(logging.DEBUG)
     root.addHandler(handler)
+    hold_library_lines()
     try:
         yield handler.records
     finally:
@@ -144,18 +146,61 @@ def test_the_kept_lines_are_the_library_s_own_words() -> None:
     assert gone == []
 
 
-def test_no_part_of_the_library_we_run_adds_fields_to_a_line() -> None:
-    """A record's added fields come after it is made, so they are not held."""
-    ours = [LIBRARY / "shared", LIBRARY / "server" / "lowlevel"]
-    files = [f for folder in ours for f in folder.rglob("*.py")]
-    files += LIBRARY.glob("server/*.py")
-    assert files
-    assert [f.name for f in files if "extra={" in f.read_text()] == []
+@pytest.mark.parametrize("words", ["Response sent", "Got it"])
+def test_what_a_library_line_carries_beside_its_words_is_dropped(
+    records: list[logging.LogRecord], words: str
+) -> None:
+    def write() -> None:
+        logging.getLogger().error(words, extra={"uri": SECRET}, stack_info=True)
+
+    _as_in(LIBRARY / "later.py", write)()
+
+    [record] = records
+    assert SECRET not in str(vars(record))
+    assert record.stack_info is None
 
 
-def test_it_is_set_up_once() -> None:
-    hold_library_lines()
-    first: Callable[..., logging.LogRecord] = logging.getLogRecordFactory()
-    hold_library_lines()
-    assert logging.getLogRecordFactory() is first
-    assert first is library_log.library_record
+def test_the_trace_a_library_line_belongs_to_is_kept(
+    records: list[logging.LogRecord],
+) -> None:
+    ids = {"otelTraceID": "a" * 32, "otelSpanID": "b" * 16}
+
+    logging.getLogger("mcp.server").error("Got %s", SECRET, extra=ids)
+
+    [record] = records
+    assert vars(record)["otelTraceID"] == ids["otelTraceID"]
+    assert vars(record)["otelSpanID"] == ids["otelSpanID"]
+
+
+def test_another_line_keeps_its_fields(records: list[logging.LogRecord]) -> None:
+    logging.getLogger("luxswirl.mcp.server").error("Got it", extra={"tool": SECRET})
+
+    assert vars(records[0])["tool"] == SECRET
+
+
+def test_the_server_s_own_handler_is_held_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The handler `configure_logging()` makes, as app/main.py sets it up: the line that
+    reaches stdout holds nothing of what was sent."""
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    before = root.level
+    levels = {name: logging.getLogger(name).level for name in THIRD_PARTY_LEVELS}
+    try:
+        configure_logging(**logging_options())
+        hold_library_lines()
+        hold_library_lines()
+        [handler] = root.handlers
+        assert len(handler.filters) == 1
+        _write_of_an_error(LIBRARY / "later.py", WRITES["root, traceback"])
+        _write_of_an_error(LIBRARY / "later.py", WRITES["a later logger"])
+    finally:
+        root.setLevel(before)
+        for name, level in levels.items():
+            logging.getLogger(name).setLevel(level)
+
+    written = capsys.readouterr().out.splitlines()
+    assert len(written) == 2
+    assert all("MCP library: mcp/later.py" in line for line in written)
+    assert SECRET not in "".join(written)

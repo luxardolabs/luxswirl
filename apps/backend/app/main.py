@@ -68,8 +68,10 @@ from app.core.exceptions import (
     value_error_message,
 )
 from app.core.form_charset import require_utf8_form_body
+from app.core.library_log import hold_library_lines
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
+from app.core.no_websocket import NoWebSocket
 from app.core.openapi_operations import operation_id
 from app.core.rate_limit import limiter
 from app.core.route_urls import bind_route_urls
@@ -152,6 +154,7 @@ from app.web.templates import templates
 # The fleet logging setup, once per process, before anything is served. At import
 # time, so the uvicorn --reload worker (which re-imports this module) gets it too.
 configure_logging(**logging_options())
+hold_library_lines()
 
 # Traces, while OTEL_EXPORTER_OTLP_ENDPOINT names a collector; nothing otherwise, and no
 # instrumentation is installed (docs/user-guide/opentelemetry.md). What they may carry:
@@ -645,9 +648,7 @@ if __name__ == "__main__":
         log_level=None,
         log_config=None,
         timeout_graceful_shutdown=STOP_REQUESTS_SECONDS,
-        # No page or API here is a websocket, and the library that speaks it logs each
-        # handshake's address with its query, at DEBUG its headers and cookies too.
-        ws="none",
+        ws=NoWebSocket,
         # A request that follows another on its connection begins inside that one's
         # context, and would be filed as a step of its trace.
         reset_contextvars=tracer_provider is not None,

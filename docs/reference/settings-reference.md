@@ -233,11 +233,12 @@ Both services write one JSON object per line to stdout (the fleet logging module
 | Env Variable         | Default                                                                        | Purpose                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | `LOG__LEVEL`         | `INFO`                                                                         | Root level: `DEBUG` \| `INFO` \| `WARNING` \| `ERROR` \| `CRITICAL` (agent reads it too) |
+| `LOG_LEVEL`          | `INFO`                                                                         | The same, read when `LOG__LEVEL` is not set                                              |
 | `LOG__MODULE_LEVELS` | `{"luxswirl.services.check":"ERROR","luxswirl.services.check_result":"ERROR"}` | Per-logger levels (server), applied over the built-in third-party defaults               |
 | `LOG_MODULE_LEVELS`  | —                                                                              | Per-logger levels as JSON, applied last: turn one module up at runtime without a deploy  |
 | `LOG_FORMAT`         | `json`                                                                         | `text` gives a readable line for local development; anything that ships uses JSON        |
 
-`LOG__FORMAT`, `LOG__ENABLE_FILE_LOG`, `LOG__LOG_DIR`, `LOG__MAX_BYTES` and `LOG__BACKUP_COUNT` are accepted by the settings model but nothing reads them: there is no file logging, and the line format is fixed.
+A level that cannot be read (empty, misspelt, no JSON object) is as if not set, and stops neither service. `LOG__FORMAT`, `LOG__ENABLE_FILE_LOG`, `LOG__LOG_DIR`, `LOG__MAX_BYTES` and `LOG__BACKUP_COUNT` do nothing: there is no file logging, and the line format is fixed.
 
 ### OpenTelemetry (`OTEL_`)
 

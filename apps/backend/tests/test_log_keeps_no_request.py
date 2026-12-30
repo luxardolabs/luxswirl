@@ -146,6 +146,31 @@ def _bad_requests(token: str) -> dict[str, bytes]:
     return shapes
 
 
+async def test_with_traces_on_the_lines_name_their_trace_and_nothing_sent(
+    worker_db: async_sessionmaker[AsyncSession], tmp_path: Path
+) -> None:
+    async with worker_db() as db:
+        _, token = await user_with_token(db, "viewer", ["*:read"])
+        await db.commit()
+    log = tmp_path / "log"
+    traces = {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1",
+        "OTEL_TRACES_EXPORTER": "otlp",
+    }
+    async with server_process(log, LOG__LEVEL="DEBUG", **traces) as (_, port):
+        read = len(said(log))
+        for shape, request in _bad_requests(token).items():
+            if shape.startswith("mcp call"):
+                await _answer(port, request)
+        await asyncio.sleep(0.5)
+        written = said(log)[read:]
+    assert SECRET not in written
+    for words in ("MCP authorization denied", "MCP library: mcp/"):
+        held = [line for line in written.splitlines() if words in line]
+        assert held
+        assert [line for line in held if '"trace_id"' not in line] == []
+
+
 @pytest.mark.parametrize("level", ["INFO", "DEBUG"])
 async def test_no_line_holds_what_a_bad_request_sent(
     worker_db: async_sessionmaker[AsyncSession], tmp_path: Path, level: str
@@ -155,17 +180,26 @@ async def test_no_line_holds_what_a_bad_request_sent(
         await db.commit()
     log = tmp_path / "log"
     held: dict[str, str] = {}
+    of_a_websocket: list[str] = []
+    refused_websockets = 0
     # The refused Host is named, so that an operator can see what to serve.
     named = "trusted-host refused Host "
     async with server_process(log, LOG_LEVEL=level) as (server, port):
         read = len(said(log))
         unanswered = []
         for shape, request in _bad_requests(token).items():
-            if not await _answer(port, request):
+            answer = await _answer(port, request)
+            if not answer:
                 unanswered.append(shape)
+            refused_websockets += answer.startswith(b"HTTP/1.1 403 ") and (
+                shape.startswith("websocket")
+            )
             await asyncio.sleep(0.05)
             written = said(log)
-            for line in written[read:].splitlines():
+            new = written[read:].splitlines()
+            if shape.startswith("websocket"):
+                of_a_websocket += new
+            for line in new:
                 planted = SECRET.lower() in line.lower() and named not in line
                 if planted or len(line) > LINE_BOUND:
                     held[shape] = line[:600]
@@ -173,6 +207,15 @@ async def test_no_line_holds_what_a_bad_request_sent(
         # The server is still well, and its log is being read.
         assert b" 200 " in await _answer(port, _request("GET /health/ready HTTP/1.1"))
         assert server.returncode is None
+    # The library's lines are in it, held to their place.
+    assert "MCP library: mcp/" in said(log)
+    # A handshake is refused, and its connection closed.
+    assert refused_websockets == 3
+    # A websocket handshake needs no sign-in, so it writes nothing at all.
+    assert of_a_websocket == []
+    # What else uvicorn warns of is still said.
+    assert "Invalid HTTP request received." in said(log)
+    assert "Unsupported upgrade request." in said(log)
     assert "MCP authorization denied" in said(log)
     assert not held, "\n".join(f"{shape}: {line}" for shape, line in held.items())
     # A form or chunk that never ends is waited for; anything else is answered.

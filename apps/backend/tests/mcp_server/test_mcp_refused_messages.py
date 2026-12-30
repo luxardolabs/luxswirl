@@ -11,6 +11,9 @@ from typing import Any
 import httpx
 import pytest
 from app.core import rate_limit
+from app.core.library_log import hold_library_lines
+from app.crud.mcp_tool_call_crud import MCPToolCallCRUD
+from app.mcp.server import MCP_MAX_BODY
 from app.models.mcp_tool_call_model import MCPToolCall
 from fixtures.mcp_wire import mcp_http, user_with_token
 from sqlalchemy import select
@@ -44,6 +47,7 @@ def lines(request: pytest.FixtureRequest) -> Iterator[list[str]]:
     before = root.level
     root.setLevel(request.param)
     root.addHandler(handler)
+    hold_library_lines()
     try:
         yield handler.lines
     finally:
@@ -160,6 +164,40 @@ REFUSED: dict[str, tuple[bytes, int, int, str]] = {
         -32601,
         "message:unknown",
     ),
+    **{
+        f"lone surrogate for an id, {kept_as}": (
+            _message(id=f"\ud800{SECRET}", method=method, params=params),
+            400,
+            -32600,
+            kept_as,
+        )
+        for method, params, kept_as in (
+            ("no/such", {}, "message:unknown"),
+            ("ping", {}, "message:ping"),
+            ("tools/call", {"name": "whoami"}, "whoami"),
+            ("tools/call", {"arguments": _GOOD}, "message:tools/call"),
+        )
+    },
+    # The protocol has these methods and this server answers none of them.
+    **{
+        method: (
+            _message(id=1, method=method, params=params),
+            200,
+            -32601,
+            f"message:{method}",
+        )
+        for method, params in {
+            "logging/setLevel": {"level": "debug"},
+            "resources/subscribe": {"uri": f"luxswirl://{SECRET}"},
+            "resources/unsubscribe": {"uri": f"luxswirl://{SECRET}"},
+            "completion/complete": {
+                "ref": {"type": "ref/prompt", "name": SECRET},
+                "argument": {"name": SECRET, "value": SECRET},
+            },
+            "tasks/list": {},
+            "tasks/get": {"taskId": SECRET},
+        }.items()
+    },
     "name of 900,000 characters": (
         _call(SECRET + "n" * 900_000, {}, id=1),
         200,
@@ -256,6 +294,86 @@ async def test_the_transport_s_own_refusal_leaves_a_row(
     assert (row.tool_name, row.success) == ("whoami", False)
     assert row.error_message == "Not read: HTTP 400"
     assert [line for line in lines if SECRET in line] == []
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["X-Request-ID", "Mcp-Protocol-Version", "Mcp-Session-Id", "Accept", "traceparent"],
+)
+async def test_a_header_is_in_no_line(
+    db: AsyncSession, lines: list[str], header: str
+) -> None:
+    _, token = await user_with_token(db, "viewer", ["*:read"])
+
+    await _sent(token, _call("no_such_tool", {}, id=1), **{header: SECRET})
+
+    assert len(await _rows(db)) == 1
+    assert [line for line in lines if SECRET in line] == []
+
+
+async def test_no_depth_of_nesting_is_refused_without_a_row(db: AsyncSession) -> None:
+    """The message is read twice, here and by the library, and what one of them refuses
+    the other never takes."""
+    _, token = await user_with_token(db, "viewer", ["*:read"])
+    seen = {}
+    for depth in (*range(190, 270, 4), 990, 20_000, 200_000):
+        before = len(await _rows(db))
+        response = await _sent(token, _DEEP % (b"[" * depth, b"x", b"]" * depth))
+        seen[depth] = (response.status_code < 500, len(await _rows(db)) - before)
+
+    assert {depth: was for depth, was in seen.items() if was != (True, 1)} == {}
+
+
+async def test_an_audit_that_fails_changes_no_answer(
+    db: AsyncSession, lines: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fails(*_: object, **__: object) -> None:
+        raise RuntimeError("no database")
+
+    _, token = await user_with_token(db, "viewer", ["*:read"])
+    monkeypatch.setattr(MCPToolCallCRUD, "log_call", fails)
+
+    response = await _sent(token, _message(id=1, method=SECRET))
+
+    assert response.json()["error"]["code"] == -32601
+    assert any("Failed to log MCP tool call" in line for line in lines)
+    assert [line for line in lines if SECRET in line] == []
+
+
+async def test_a_body_past_the_limit_leaves_a_row(
+    db: AsyncSession, lines: list[str]
+) -> None:
+    _, token = await user_with_token(db, "viewer", ["*:read"])
+
+    response = await _sent(token, SECRET.encode() + b"x" * MCP_MAX_BODY)
+
+    assert response.status_code == 413
+    [row] = await _rows(db)
+    assert (row.tool_name, row.success) == ("message:unread", False)
+    assert row.error_message == f"Not read: The body is over {MCP_MAX_BODY} bytes"
+    assert row.api_token_id is not None
+    assert [line for line in lines if SECRET in line] == []
+
+
+@pytest.mark.parametrize("method", ["ping", "tools/list", "initialize"])
+async def test_what_the_protocol_asks_of_every_server_is_answered(
+    db: AsyncSession, method: str
+) -> None:
+    _, token = await user_with_token(db, "viewer", ["*:read"])
+    begins = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "a", "version": "1"},
+    }
+
+    response = await _sent(
+        token,
+        _message(id=1, method=method, params=begins if method == "initialize" else {}),
+    )
+
+    assert response.status_code == 200
+    assert "result" in response.json()
+    assert await _rows(db) == []
 
 
 async def test_a_lone_surrogate_is_an_argument_like_any_other(
