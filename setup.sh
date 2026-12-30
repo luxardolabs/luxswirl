@@ -646,7 +646,8 @@ tell_of_a_wait() {
   done
 }
 # What a run that failed left, by its exit status: 3 is of one that did no migration, 4 of one that
-# did some (alembic/env.py). Any other is of a run that ended before it could say, or never began.
+# did some (alembic/env.py). Any other is of a run that cannot know, since the database went away as a
+# migration was committed, that ended before it could say, or that never began.
 left_by() {
   case "$1" in
     3) say "the database was not migrated. This run did no migration, and the version that ran before is still the one in .env. Correct this, then run setup again:";;

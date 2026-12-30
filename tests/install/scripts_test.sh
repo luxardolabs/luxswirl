@@ -119,8 +119,11 @@ did_some=$(sed -n 's/^_EXIT_CUT_OFF = //p' "$env_py")
 [ -n "$did_some" ] || fail "alembic/env.py names no exit status for a run that ended part of the way"
 left=$(bash -c "$functions; left_by $did_some")
 [[ "$left" == *"steps that were done stay"* && "$left" != *"did no migration"* ]] || fail "setup.sh says of a run that ended part of the way: $left"
-# Of a setting refused before env.py is read, of a container that did not start, of one that was killed.
-for status in 1 125 137; do
+not_known=$(sed -n 's/^_EXIT_NOT_KNOWN = //p' "$env_py")
+[ -n "$not_known" ] || fail "alembic/env.py names no exit status for a run that cannot know what it left"
+# Of a setting refused before env.py is read, of a run whose database went away at a commit, of a
+# container that did not start, of one that was killed.
+for status in 1 "$not_known" 125 137; do
   left=$(bash -c "$functions; left_by $status")
   [[ "$left" == *"it cannot be told from here"* && "$left" == *"docker compose ps"* && "$left" != *"steps that were done stay"* && "$left" != *"did no migration"* ]] || fail "setup.sh says of a run that never said what it did ($status): $left"
 done

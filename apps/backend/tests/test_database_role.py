@@ -8,9 +8,11 @@ import asyncio
 import os
 import socket
 import sys
-from collections.abc import AsyncIterator, Iterator
+import tracemalloc
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -21,6 +23,7 @@ from alembic.util import CommandError
 from app.core.config import DatabaseSettings, settings
 from app.core.exceptions import UnreadableEncryptedValuesException
 from app.crud.database_maintenance_crud import MAINTAINED_TABLES
+from app.crud.encrypted_value_crud import EncryptedValueCRUD, StoredRow
 from app.crud.statement_stats_crud import StatementStatsCRUD
 from app.db import database as _database
 from app.db.database import init_timescale, one_off_session
@@ -844,14 +847,17 @@ async def test_a_locked_table_ends_the_judgement_of_the_key_in_words(
                 )
 
 
-@pytest.mark.parametrize("row", ["NULL::uuid", "'abc'::text"], ids=["none", "text"])
+@pytest.mark.parametrize("at", [1, 150, 300], ids=["first", "middle", "last"])
+@pytest.mark.parametrize("row", ["NULL", "'abc'"], ids=["none", "text"])
 def test_a_row_that_cannot_be_read_ends_the_run(
     real_commits: None,
     monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
     row: str,
+    at: int,
 ) -> None:
-    """The role can put such a table there, and the run holds everybody's turn."""
+    """The role can put such a table there, and the run holds everybody's turn. The
+    table is 6 MB, which comes in many chunks."""
     monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
     monkeypatch.setattr(settings.database, "app_url", "")
 
@@ -871,7 +877,9 @@ def test_a_row_that_cannot_be_read_ends_the_run(
     asyncio.run(
         _as_owner(
             "ALTER TABLE maintenance_jobs RENAME TO jobs_kept",
-            f"CREATE TABLE maintenance_jobs AS SELECT {row} AS id, 'x'::text AS params",
+            f"CREATE TABLE maintenance_jobs AS SELECT CASE WHEN g = {at} THEN {row}"
+            " ELSE gen_random_uuid()::text END AS id, repeat('x', 20000) AS params"
+            " FROM generate_series(1, 300) g",
         )
     )
     try:
@@ -884,6 +892,87 @@ def test_a_row_that_cannot_be_read_ends_the_run(
             )
         )
     assert "has an id that is no UUID" in "".join(capfd.readouterr())
+
+
+CHUNK = 256 * 1024
+
+
+def _copied(monkeypatch: pytest.MonkeyPatch, chunks: Iterable[bytes]) -> list[int]:
+    """Have a copy give `chunks`. What this process holds after each, over what it held
+    before the first, and last the most it held at any moment."""
+    held: list[int] = []
+
+    async def feed(
+        _: object, table: str, *, output: Callable[[bytes], Awaitable[None]], **__: Any
+    ) -> None:
+        tracemalloc.start()
+        try:
+            for chunk in chunks:
+                await output(chunk)
+                del chunk
+                held.append(tracemalloc.get_traced_memory()[0])
+            held.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+
+    monkeypatch.setattr(asyncpg.Connection, "copy_from_table", feed)
+    return held
+
+
+async def _copy_jobs(take: Callable[[StoredRow], None]) -> None:
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        await EncryptedValueCRUD.copy_rows(db, "public", "maintenance_jobs", take)
+
+
+async def test_a_copy_holds_a_chunk_and_a_line_of_the_table(
+    real_commits: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Of 32 MiB, with a line over the end of each chunk and one over three chunks."""
+    line = f"{uuid4()}\t".encode() + b"x" * 100_000 + b"\n"
+    long = f"{uuid4()}\t".encode() + b"y" * (3 * CHUNK) + b"\n"
+
+    def table() -> Iterator[bytes]:
+        rest = b""
+        for n in range(320):
+            rest += long if n == 160 else line
+            while len(rest) >= CHUNK:
+                chunk, rest = rest[:CHUNK], rest[CHUNK:]
+                yield chunk
+        yield rest
+
+    held = _copied(monkeypatch, table())
+    lengths: list[int] = []
+
+    await _copy_jobs(lambda row: lengths.append(len(row.values[0] or "")))
+
+    assert lengths == [100_000] * 160 + [3 * CHUNK] + [100_000] * 159
+    *between, most = held
+    assert len(between) > 100
+    # What the feed itself has at a time is a chunk and a line, too.
+    a_chunk_and_a_line = CHUNK + len(long)
+    assert max(between) < 2.5 * a_chunk_and_a_line
+    assert most < 5 * a_chunk_and_a_line
+
+
+@pytest.mark.parametrize("at", [0, 5, 9], ids=["first", "middle", "last"])
+@pytest.mark.parametrize("bad", [b"\\N", b"abc"], ids=["none", "text"])
+async def test_a_copy_is_read_to_its_end_past_a_row_that_is_refused(
+    real_commits: None, monkeypatch: pytest.MonkeyPatch, bad: bytes, at: int
+) -> None:
+    """One whose reader raises never comes back."""
+    good = str(uuid4()).encode()
+    chunks = [(bad if n == at else good) + b"\tx\n" for n in range(10)]
+    # A second that is refused is not the one that is told of.
+    chunks.append(b"another\t\xff\n")
+    held = _copied(monkeypatch, chunks)
+    taken: list[StoredRow] = []
+
+    with pytest.raises(ValueError, match="badly formed hexadecimal UUID"):
+        await _copy_jobs(taken.append)
+
+    assert len(held) == len(chunks) + 1
+    assert len(taken) == at
 
 
 # A type of the role's own: the database's shape is read, and SQLAlchemy says so.

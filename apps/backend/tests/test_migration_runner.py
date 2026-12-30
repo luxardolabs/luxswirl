@@ -208,10 +208,14 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
     assert await _at(small) == "r2"
 
 
-IN_PARTS = (
-    "    with op.get_context().autocommit_block():\n"
-    "        op.execute('CREATE TABLE half (i int)')\n"
-    "        op.execute('ALTER TABLE a ADD COLUMN x int')\n"
+BLOCK = "    with op.get_context().autocommit_block():\n"
+CHANGE_A = "        op.execute('ALTER TABLE a ADD COLUMN x int')\n"
+IN_PARTS = f"{BLOCK}        op.execute('CREATE TABLE half (i int)')\n{CHANGE_A}"
+# What the block commits as it is entered.
+PART_BEFORE = f"    op.execute('CREATE TABLE half (i int)')\n{BLOCK}{CHANGE_A}"
+ONLY_READ = (
+    "    op.execute('SELECT 1')\n"
+    f"{BLOCK}        op.execute('SELECT count(*) FROM pg_class')\n{CHANGE_A}"
 )
 
 
@@ -223,8 +227,20 @@ IN_PARTS = (
         (("downgrade", "-1"), "", 3, "No migration was done"),
         (("upgrade", "+1"), IN_PARTS, 4, "not wholly migrated"),
         (("downgrade", "-1"), IN_PARTS, 4, "step back that finished is kept"),
+        (("upgrade", "+1"), PART_BEFORE, 4, "not wholly migrated"),
+        (("upgrade", "+1"), ONLY_READ, 3, "No migration was done"),
+        (("downgrade", "-1"), ONLY_READ, 3, "No migration was done"),
     ],
-    ids=["on", "one-on", "one-back", "part-of-one-on", "part-of-one-back"],
+    ids=[
+        "on",
+        "one-on",
+        "one-back",
+        "part-of-one-on",
+        "part-of-one-back",
+        "part-before-the-block",
+        "only-read-on",
+        "only-read-back",
+    ],
 )
 async def test_a_run_that_did_nothing_says_so_and_ends_with_a_status_of_its_own(
     small: AsyncEngine,
@@ -256,6 +272,89 @@ async def test_a_run_that_did_nothing_says_so_and_ends_with_a_status_of_its_own(
     assert last in ended
     assert "run the same command again" in ended
     assert ("may not start" in ended) is (ends_with == 4 and typed[0] == "upgrade")
+
+
+REFUSED = "RAISE EXCEPTION 'could not write';"
+# As a lock that was not had: the revision is tried again.
+REFUSED_AS_A_LOCK = "RAISE EXCEPTION 'could not lock' USING ERRCODE = '55P03';"
+LOST = "PERFORM pg_terminate_backend(pg_backend_pid()); PERFORM pg_sleep(5);"
+NOTHING_DONE = "No migration was done"
+NOT_KNOWN = "cannot be told"
+
+
+async def _at_the_commit(small: AsyncEngine, act: str, of: str) -> None:
+    """Have `act` run as the revision that leaves the database at `of` commits."""
+    async with small.begin() as c:
+        for statement in (
+            "CREATE FUNCTION small.at_commit() RETURNS trigger LANGUAGE plpgsql AS"
+            f" $$ BEGIN {act} RETURN NULL; END $$",
+            "CREATE CONSTRAINT TRIGGER at_commit AFTER INSERT OR UPDATE"
+            " ON small.alembic_version DEFERRABLE INITIALLY DEFERRED FOR EACH ROW"
+            f" WHEN (NEW.version_num = '{of}') EXECUTE FUNCTION small.at_commit()",
+        ):
+            await c.execute(text(statement))
+
+
+@pytest.mark.parametrize(
+    ("typed", "act", "of", "ends_with", "ends_at", "last"),
+    [
+        (("upgrade", "head"), REFUSED, "r3", 3, "r2", NOTHING_DONE),
+        (("downgrade", "-1"), REFUSED, "r1", 3, "r2", NOTHING_DONE),
+        (("upgrade", "head"), REFUSED_AS_A_LOCK, "r3", 3, "r2", NOTHING_DONE),
+        (("upgrade", "head"), LOST, "r3", 5, "r2", NOT_KNOWN),
+        (("downgrade", "-1"), LOST, "r1", 5, "r2", NOT_KNOWN),
+        (("upgrade", "head"), REFUSED, "r4", 4, "r3", "not wholly migrated"),
+        (("upgrade", "head"), LOST, "r4", 4, "r3", "not wholly migrated"),
+    ],
+    ids=[
+        "refused-on",
+        "refused-back",
+        "refused-as-a-lock",
+        "lost-on",
+        "lost-back",
+        "second-refused",
+        "second-lost",
+    ],
+)
+async def test_a_migration_is_done_only_once_its_commit_has_returned(
+    small: AsyncEngine,
+    tmp_path: Path,
+    typed: tuple[str, ...],
+    act: str,
+    of: str,
+    ends_with: int,
+    ends_at: str,
+    last: str,
+) -> None:
+    _chain(small, tmp_path, ["SELECT 1"] * 4, patience=1.0)
+    for revision in (tmp_path / "versions").iterdir():
+        revision.write_text(revision.read_text() + "def downgrade():\n    pass\n")
+    async with small.begin() as c:
+        await c.execute(text("INSERT INTO alembic_version VALUES ('r2')"))
+    await _at_the_commit(small, act, of)
+
+    code, said = await _run(tmp_path, *typed)
+
+    assert (code, await _at(small)) == (ends_with, ends_at), said
+    ended = "\n".join(said.splitlines()[-3:])
+    assert last in ended
+    assert (NOTHING_DONE in ended) is (ends_with == 3)
+    assert (NOT_KNOWN in ended) is (ends_with == 5)
+
+
+async def test_a_statement_lost_where_each_commits_itself_leaves_it_open(
+    small: AsyncEngine, tmp_path: Path
+) -> None:
+    config = _chain(small, tmp_path, ["SELECT 1"] * 2)
+    await asyncio.to_thread(command.upgrade, config, "r1")
+    (tmp_path / "versions" / "r2.py").write_text(
+        "from alembic import op\nrevision = 'r2'\ndown_revision = 'r1'\n"
+        f"def upgrade():\n{BLOCK}"
+        f"        op.execute({f'DO $$ BEGIN {LOST} END $$'!r})\n"
+    )
+    code, said = await _run(tmp_path)
+    assert (code, await _at(small)) == (5, "r1"), said
+    assert NOT_KNOWN in "\n".join(said.splitlines()[-3:])
 
 
 async def test_a_revision_that_is_not_there_is_said_to_change_nothing(

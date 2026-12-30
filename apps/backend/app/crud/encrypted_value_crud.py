@@ -114,7 +114,7 @@ _ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
 _NULL = "\\N"
 
 
-def _copied_row(line: bytes) -> StoredRow:
+def _copied_row(line: bytearray) -> StoredRow:
     """A line of COPY's text format: the row's id, then its columns."""
     row_id, *values = line.decode().split("\t")
     return StoredRow(
@@ -126,6 +126,35 @@ def _copied_row(line: bytes) -> StoredRow:
             for value in values
         ),
     )
+
+
+class _CopiedRows:
+    """Reads a copy as it comes, and holds of it what has come of the next line."""
+
+    def __init__(self, take: Callable[[StoredRow], None]) -> None:
+        self._take = take
+        self._rest = bytearray()
+        # The first error, for once the copy has ended: asyncpg never comes back from
+        # one whose reader raises. Nothing after it is looked at.
+        self.failed: Exception | None = None
+
+    async def read(self, chunk: bytes) -> None:
+        if self.failed is not None:
+            return
+        try:
+            self._read(chunk)
+        except Exception as error:
+            self.failed = error
+            self._rest.clear()
+
+    def _read(self, chunk: bytes) -> None:
+        # Each row ends in a newline, the last one too.
+        begins, looked_at = 0, len(self._rest)
+        self._rest += chunk
+        while (ends := self._rest.find(b"\n", max(begins, looked_at))) >= 0:
+            self._take(_copied_row(self._rest[begins:ends]))
+            begins = ends + 1
+        del self._rest[:begins]
 
 
 def _has_columns(session: Session, schema: str | None = None) -> bool:
@@ -190,13 +219,7 @@ class EncryptedValueCRUD:
         would run with every right. COPY of a table, as pg_dump reads one, runs none of
         them, and refuses a view.
         """
-        # Read once the copy has ended: asyncpg never comes back from one whose reader
-        # raises.
-        copied: list[bytes] = []
-
-        async def keep(chunk: bytes) -> None:
-            copied.append(chunk)
-
+        rows = _CopiedRows(take)
         raw = await (await db.connection()).get_raw_connection()
         driver = raw.driver_connection
         if driver is None:
@@ -205,11 +228,10 @@ class EncryptedValueCRUD:
             table_name,
             schema_name=schema,
             columns=[_ROW_KEY[table_name], *ENCRYPTED_TABLES[table_name]],
-            output=keep,
+            output=rows.read,
         )
-        # Each row ends in a newline, the last one too.
-        for line in b"".join(copied).split(b"\n")[:-1]:
-            take(_copied_row(line))
+        if rows.failed is not None:
+            raise rows.failed
 
     @staticmethod
     async def wait_at_most(db: AsyncSession, wait: timedelta) -> None:

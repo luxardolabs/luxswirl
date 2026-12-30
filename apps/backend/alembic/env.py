@@ -37,7 +37,7 @@ from app.services.core.timescale_update_core_service import (
     TimescaleUpdateRefusedError,
 )
 from sqlalchemy import event, func, pool, select
-from sqlalchemy.engine import Connection
+from sqlalchemy.engine import Connection, Engine, ExceptionContext
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_engine_from_config
 from sqlalchemy.sql.schema import SchemaItem
@@ -72,31 +72,105 @@ _NO_MIGRATION_DONE = (
     "named above (a lock timeout is a table that was in use, and passes), then run the "
     "same command again."
 )
-# The exit statuses of a typed command that failed, which setup.sh knows it by. One that
-# ended before it could say, or with a setting refused as this file is read, has another.
+_NOT_KNOWN = (
+    "Whether the last migration was done cannot be told: the database did not answer as "
+    "it was to be kept. Correct what is named above. `alembic upgrade head`, run again, "
+    "does what is left; before a step counted from where the database is, see where "
+    "that is with `alembic current`."
+)
+# The exit statuses of a typed command that failed, which setup.sh knows it by. It takes
+# any but the first two for one of a run that leaves open what it did, as one is that
+# ended before it could say, or with a setting refused as this file is read.
 _EXIT_NO_MIGRATION_DONE = 3
 _EXIT_CUT_OFF = 4
+_EXIT_NOT_KNOWN = 5
 
 _WAITS = "Another run migrates this database: waiting for its end"
 # PostgreSQL's words for a password it refuses, and for a role that may not sign in.
 _NOBODY_THERE = frozenset({"28P01", "28000"})
 
 
+# Statements that change nothing to be kept. A SELECT is taken for one, whatever the
+# functions it calls do.
+_KEEPS_NOTHING = re.compile(r"\s*(SELECT|SHOW|SET|RESET)\b", re.IGNORECASE)
+
+
 class _Progress:
-    """Whether a migration of this run, or a part of one, is in the database to stay."""
+    """Whether a migration of this run, or a part of one, is in the database to stay.
+
+    SQLAlchemy tells of a commit before it is made, and of one that failed. So one has
+    returned once the connection goes on to what comes after it.
+    """
 
     migrated = False
+    # The database did not say whether it kept a migration, or a part of one.
+    in_doubt = False
+
+    # Of the open transaction: a migration's last, and one that changed something.
+    _finishes = False
+    _changed = False
+    # In a migration's `autocommit_block()`, where each statement is kept as it ends.
+    _keeps_each = False
+
+    def follow(self, engine: Engine) -> None:
+        event.listen(engine, "begin", self._begins)
+        event.listen(engine, "rollback", self._undone)
+        event.listen(engine, "set_connection_execution_options", self._set_to)
+        event.listen(engine, "after_cursor_execute", self._executed)
+        event.listen(engine, "handle_error", self._failed)
 
     def finished(
         self, ctx: object, step: object, heads: object, run_args: object
     ) -> None:
         """Alembic's word that a migration is done, just before its commit."""
-        self.migrated = True
+        self._finishes = True
 
-    def commits_as_it_goes(self, _: Connection, options: Mapping[str, object]) -> None:
-        """A migration enters its `autocommit_block()`: what it does there stays."""
-        if options.get("isolation_level") == "AUTOCOMMIT":
+    def _begins(self, _: Connection) -> None:
+        """The commit before this has returned."""
+        self.migrated |= self._finishes
+        self._finishes = self._changed = False
+
+    def _undone(self, _: Connection) -> None:
+        self._finishes = self._changed = False
+
+    def _set_to(self, _: Connection, options: Mapping[str, object]) -> None:
+        """A migration enters its `autocommit_block()`, which has committed what the
+        migration did before it, or leaves it."""
+        if "isolation_level" not in options:
+            return
+        self._keeps_each = options["isolation_level"] == "AUTOCOMMIT"
+        if self._keeps_each:
+            self.migrated |= self._changed
+            self._changed = False
+
+    def _executed(
+        self,
+        _: Connection,
+        cursor: object,
+        statement: str,
+        parameters: object,
+        context: object,
+        executemany: bool,
+    ) -> None:
+        if _KEEPS_NOTHING.match(statement):
+            return
+        if self._keeps_each:
             self.migrated = True
+        else:
+            self._changed = True
+
+    def _failed(self, error: ExceptionContext) -> None:
+        """An error of a commit, which has no statement, or of a statement. PostgreSQL's
+        own ERROR undid it. After anything else, a lost connection or the server's end,
+        it may have been kept."""
+        if error.statement is None:
+            to_be_kept = self._finishes or self._changed
+            self._finishes = self._changed = False
+        else:
+            to_be_kept = self._keeps_each and not _KEEPS_NOTHING.match(error.statement)
+        said = getattr(error.original_exception.__cause__, "severity_en", None)
+        if to_be_kept and said != "ERROR":
+            self.in_doubt = True
 
 
 _progress = _Progress()
@@ -297,8 +371,14 @@ def only_reads() -> bool:
 
 def _what_to_do() -> str:
     if not _progress.migrated:
-        return _NO_MIGRATION_DONE
+        return _NOT_KNOWN if _progress.in_doubt else _NO_MIGRATION_DONE
     return _DOWNGRADE_CUT_OFF if _typed() == "downgrade" else _UPGRADE_CUT_OFF
+
+
+def _exit_status() -> int:
+    if _progress.migrated:
+        return _EXIT_CUT_OFF
+    return _EXIT_NOT_KNOWN if _progress.in_doubt else _EXIT_NO_MIGRATION_DONE
 
 
 def _refuse_several_steps() -> None:
@@ -331,11 +411,7 @@ async def run_async_migrations() -> None:
         # migration rewrites secrets: check configs, job params).
         hide_parameters=True,
     )
-    event.listen(
-        connectable.sync_engine,
-        "set_connection_execution_options",
-        _progress.commits_as_it_goes,
-    )
+    _progress.follow(connectable.sync_engine)
 
     async with connectable.connect() as connection:
         # A revision that rewrites an encrypted column writes under the key
@@ -387,9 +463,7 @@ def run_migrations_online() -> None:
                 messaging.err(". ".join(said))
         else:
             traceback.print_exc()
-        raise SystemExit(
-            _EXIT_CUT_OFF if _progress.migrated else _EXIT_NO_MIGRATION_DONE
-        ) from None
+        raise SystemExit(_exit_status()) from None
 
 
 def _nobody_signs_in(refused: object) -> str:
