@@ -22,6 +22,7 @@ class NavUrls:
     status_pages: str
     notification_logs: str
     maintenance_windows: str
+    summary_reports: str
     outages: str
     alerting: str
     agents: str

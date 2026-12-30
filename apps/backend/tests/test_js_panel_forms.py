@@ -75,6 +75,7 @@ def test_every_panel_form_a_script_sets_up_is_in_a_template() -> None:
         "import-export.js",
         "jobs.js",
         "maintenance-form.js",
+        "report-form.js",
         "status-pages.js",
     }
     for name, selector in selectors:

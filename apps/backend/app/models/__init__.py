@@ -68,11 +68,14 @@ from app.models.stored_secret_model import (
     StoredSecret,
     StoredSecretAgent,
 )
+from app.models.summary_report_model import SummaryReport, SummaryReportSend
 from app.models.user_model import User
 
 __all__ = [
     "AgentBacklog",
     "Base",
+    "SummaryReport",
+    "SummaryReportSend",
     "BaseModel",
     "TimestampMixin",
     "SoftDeleteMixin",

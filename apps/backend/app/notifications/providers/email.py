@@ -13,7 +13,7 @@ from email.policy import EmailPolicy
 from email.utils import localtime
 from types import TracebackType
 from typing import Any, ClassVar, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import aiosmtplib
 from aiosmtplib.protocol import normalize_message_line_endings
@@ -32,6 +32,7 @@ from app.notifications.providers.base import (
     Handover,
     NotificationContext,
 )
+from app.notifications.ready_mail import ReadyMail
 
 # What a config that names no security gets: its password never crosses the network
 # unencrypted unless `none` is said.
@@ -228,10 +229,20 @@ class EmailNotificationProvider(BaseNotificationProvider):
         )
         return True
 
+    async def send_ready(self, mail: ReadyMail) -> bool:
+        """Send a mail that is written already, as `send` sends a notification.
+
+        Raises:
+            Exception: As `send` does.
+        """
+        await self._send_smtp(
+            self._message(mail.id, mail.subject, mail.text, mail.html)
+        )
+        return True
+
     def _build_message(self, context: NotificationContext) -> EmailMessage:
         """
-        Build the email message: names and subject encoded where they need it,
-        addresses never, and no line longer than a mail server takes.
+        Build the email message of a notification.
 
         Args:
             context: Notification context
@@ -239,6 +250,34 @@ class EmailNotificationProvider(BaseNotificationProvider):
         Returns:
             The message, its text and its HTML as alternatives
         """
+        subject_template = context.custom_subject or self.config.get("custom_subject")
+        subject = self.format_subject(context, subject_template)
+
+        # Body - plain text
+        text_template = context.custom_message or self.config.get("custom_message")
+        text_body = self.format_message(context, text_template)
+        if context.job_output:
+            # Quoted, so that nothing in it reads as the server's own words.
+            quoted = "\n".join(
+                f"> {line}" for line in without_links(context.job_output).split("\n")
+            )
+            text_body = f"{text_body}\n\n{JOB_SAID}\n{quoted}"
+        if context.is_test:
+            subject = f"[TEST] {subject}"
+            text_body = f"{TEST_NOTE}\n\n{text_body}"
+
+        return self._message(
+            context.notification_id or uuid4(),
+            subject,
+            text_body,
+            self._build_html_body(context),
+        )
+
+    def _message(
+        self, mail_id: UUID, subject: str, text: str, html: str
+    ) -> EmailMessage:
+        """The message to this provider's recipients: names and subject encoded where
+        they need it, addresses never, and no line longer than a mail server takes."""
         msg = EmailMessage()
         sender = read_addresses(self.config["from_email"])[0][0]
         msg["From"] = (
@@ -253,36 +292,18 @@ class EmailNotificationProvider(BaseNotificationProvider):
         if bcc := self._addresses("bcc"):
             msg["Bcc"] = bcc
         msg["Date"] = localtime()
-        # The same at every attempt at a notification, so that a mail server or
+        # The same at every attempt at one mail, so that a mail server or
         # reader can drop the second of one that arrived twice.
         domain = sender.domain if sender.domain.isascii() else "luxswirl"
-        msg["Message-ID"] = f"<{context.notification_id or uuid4()}@{domain}>"
+        msg["Message-ID"] = f"<{mail_id}@{domain}>"
 
-        # Subject
-        subject_template = context.custom_subject or self.config.get("custom_subject")
         # A header is one line: a break in the text put in it (an error's, a
         # target's) becomes a space.
-        subject = " ".join(self.format_subject(context, subject_template).split())
-        msg["Subject"] = _Subject(f"[TEST] {subject}" if context.is_test else subject)
-
-        # Body - plain text
-        text_template = context.custom_message or self.config.get("custom_message")
-        text_body = self.format_message(context, text_template)
-        if context.job_output:
-            # Quoted, so that nothing in it reads as the server's own words.
-            quoted = "\n".join(
-                f"> {line}" for line in without_links(context.job_output).split("\n")
-            )
-            text_body = f"{text_body}\n\n{JOB_SAID}\n{quoted}"
-        if context.is_test:
-            text_body = f"{TEST_NOTE}\n\n{text_body}"
-
-        # Body - HTML (enhanced version)
-        html_body = self._build_html_body(context)
+        msg["Subject"] = _Subject(" ".join(subject.split()))
 
         # Attach both plain text and HTML
-        msg.set_content(text_body, cte=_BODY_ENCODING)
-        msg.add_alternative(html_body, subtype="html", cte=_BODY_ENCODING)
+        msg.set_content(text, cte=_BODY_ENCODING)
+        msg.add_alternative(html, subtype="html", cte=_BODY_ENCODING)
 
         return msg
 

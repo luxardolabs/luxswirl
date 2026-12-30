@@ -29,6 +29,7 @@ from app.schemas.maintenance_window_schema import MaintenanceWindowCreate
 from app.schemas.notification_provider_schema import NotificationProviderUpdate
 from app.schemas.outside_watch_schema import OutsideWatchUpdate
 from app.schemas.status_page_schema import StatusPageUpdate
+from app.schemas.summary_report_schema import SummaryReportCreate
 from app.schemas.user_schema import UserCreate
 from app.shared.jobs.network_scan import NetworkScanJob
 from pydantic import BaseModel, ValidationError
@@ -88,6 +89,7 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
     "max_resends": (AlertUpdate, "max_resends"),
     "name": (ApiTokenCreate, "name"),
     "duration": (MaintenanceWindowCreate, "duration_minutes"),
+    "month_day": (SummaryReportCreate, "month_day"),
     "rate_limit_count": (NotificationProviderUpdate, "rate_limit_count"),
     "rate_limit_window_minutes": (
         NotificationProviderUpdate,

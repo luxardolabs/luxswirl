@@ -18,6 +18,7 @@ The user guide covers every UI feature, one document per area:
 - [Emergency Alerts](user-guide/emergency-alerts.md)
 - [Outages](user-guide/outages.md)
 - [Maintenance windows](user-guide/maintenance.md)
+- [Reports](user-guide/reports.md)
 - [Secrets](user-guide/secrets.md)
 - [Jobs](user-guide/jobs.md)
 - [Status Pages](user-guide/status-pages.md)

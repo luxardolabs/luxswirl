@@ -31,6 +31,7 @@ from app.mcp.tools import (
     shared_scripts,
     status_pages,
     stored_secrets,
+    summary_reports,
     users,
 )
 from app.mcp.tools._base import ToolError, text_arg
@@ -48,6 +49,7 @@ _MODULES = [
     alerting,
     alerts,
     maintenance_windows,
+    summary_reports,
     notifications,
     jobs,
     status_pages,

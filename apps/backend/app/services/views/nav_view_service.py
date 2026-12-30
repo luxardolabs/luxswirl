@@ -41,6 +41,7 @@ class NavViewService:
             status_pages=u("status_pages.index"),
             notification_logs=u("notification_logs.index"),
             maintenance_windows=u("maintenance_windows.index"),
+            summary_reports=u("summary_reports.index"),
             outages=u("outages.index"),
             alerting=u("alerting.index"),
             agents=u("agents.index"),

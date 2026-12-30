@@ -60,6 +60,7 @@ from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
 from app.services.core.platform_health_core_service import PlatformHealthCoreService
+from app.services.core.summary_report_core_service import SummaryReportCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.alerting_health")
@@ -198,6 +199,8 @@ class AlertingHealthCoreService:
         needs = AlertingHealthCoreService._needs_a_look(
             providers, problems, silent, choices
         )
+        # No alert is one: a report that fails keeps nobody from being told.
+        needs += await SummaryReportCoreService.troubles(db)
         if watch.held_back:
             needs.append(f"The outside watch is not called: {watch.held_back}")
         elif watch.is_enabled and watch.last_error:

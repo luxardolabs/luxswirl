@@ -536,6 +536,39 @@ class AlertingFinding(StrEnum):
 
 
 # ============================================================================
+# Summary reports
+# ============================================================================
+
+
+class ReportFrequency(StrEnum):
+    """How often a summary report goes out (SummaryReport.frequency)."""
+
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+
+
+class ReportScope(StrEnum):
+    """Which checks a summary report is about (SummaryReport.scope)."""
+
+    ALL = "all"
+    TAGS = "tags"
+    STATUS_PAGE = "status_page"
+
+
+class ReportedState(StrEnum):
+    """How a check stands in a summary report, the worst first. Not stored as a column:
+    read from its health (`app/crud/_check_health.py`)."""
+
+    DOWN = "down"
+    NEVER = "never_reported"
+    SILENT = "silent"
+    DEGRADED = "degraded"
+    WAITING = "waiting"
+    UP = "up"
+    DISABLED = "disabled"
+
+
+# ============================================================================
 # Scheduler (background-job framework)
 # ============================================================================
 

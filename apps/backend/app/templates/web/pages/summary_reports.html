@@ -1,0 +1,77 @@
+{% extends "layouts/base.html" %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/page.html' import page_header %}
+{% from 'macros/buttons.html' import btn_create, confirm_action_btn, delete_icon_button, icon_edit, link_btn %}
+{% from 'macros/tables.html' import data_table %}
+
+{% block content %}
+{# Making, changing, sending and deleting a report are EditorUserWeb endpoints on a
+   CurrentUserWeb page: their controls are hidden from a viewer. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
+{% set actions_html %}
+{% if can_edit and has_mail_provider %}
+{{ btn_create(label='New Report', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+{% endif %}
+{% endset %}
+
+{{ page_header(
+    title='Reports',
+    description='By email, each week or month: what needs a look, and how every check and job did.',
+    actions=actions_html
+) }}
+
+{% if reports %}
+<div class="card overflow-hidden">
+    {% call data_table(columns) %}
+        {% for report in reports %}
+        <tr id="summary-report-{{ report.id }}">
+            <td>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-medium text-dark-text-primary">{{ report.name }}</span>
+                    {{ badge('On', 'success') if report.is_enabled else badge('Off', 'neutral') }}
+                </div>
+                {% if report.trouble %}<p class="text-sm text-yellow-300 mt-1">{{ report.trouble }}</p>{% endif %}
+            </td>
+            <td class="text-sm text-dark-text-secondary">
+                <p>{{ report.when }}</p>
+                {% if report.next_due_at %}<p class="text-xs text-dark-text-muted">Next {{ report.next_due_at | format_datetime(include_date=true) }}</p>{% endif %}
+            </td>
+            <td class="text-sm text-dark-text-secondary">
+                {{ report.about }}
+                {% if report.tags %}<div class="flex flex-wrap gap-1 mt-1">{% for tag in report.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>{% endif %}
+                {% if report.provider %}<p class="text-xs text-dark-text-muted">Through {{ report.provider }}</p>{% endif %}
+            </td>
+            <td class="text-sm text-dark-text-secondary">
+                {% if report.last_made_at %}
+                <p>{{ report.last_made_at | format_datetime(include_date=true) }}: {{ report.last_went }}</p>
+                {{ link_btn('Read it', hx_get=report.urls.last, hx_target='#panel-container', hx_swap='innerHTML') }}
+                {% else %}
+                None yet
+                {% endif %}
+            </td>
+            <td class="whitespace-nowrap text-right">
+                <div class="flex items-center justify-end gap-3">
+                    {{ link_btn('Preview', hx_get=report.urls.preview, hx_target='#panel-container', hx_swap='innerHTML') }}
+                    {% if can_edit %}
+                    {{ confirm_action_btn(label='Send now', color='brand', hx_post=report.urls.send, title='Send it to its recipients now') }}
+                    {{ icon_edit(hx_get=report.urls.edit_form, hx_target='#panel-container') }}
+                    {{ delete_icon_button(delete_url=report.urls.delete, target_id='summary-report-' ~ report.id) }}
+                    {% endif %}
+                </div>
+            </td>
+        </tr>
+        {% endfor %}
+    {% endcall %}
+</div>
+{% else %}
+<div class="card p-12 text-center">
+    <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/envelope.svg" %}</span>
+    <h2 class="text-lg font-semibold mb-2">No report yet</h2>
+    {% if has_mail_provider %}
+    <p class="text-dark-text-muted">A report comes in a quiet week too, so one that does not come is itself a sign.</p>
+    {% else %}
+    <p class="text-dark-text-muted">A report goes out through an email provider, and there is none yet.{% if is_admin %} <a class="text-brand-400 hover:text-brand-300 underline" href="{{ nav.settings_notifications }}">Add one</a>{% endif %}</p>
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}

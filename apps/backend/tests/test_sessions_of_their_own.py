@@ -78,6 +78,10 @@ JOBS = {
         "_start_run",
     },
     "services/core/silence_alert_core_service.py": {"evaluate_silence_alerts"},
+    "services/core/summary_report_send_core_service.py": {
+        "_make_those_due",
+        "_send_those_waiting",
+    },
 }
 # Reads, and writes nothing. A held wait for a check run judges its reader at each look.
 READS = {

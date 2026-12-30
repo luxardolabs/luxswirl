@@ -6,7 +6,7 @@ import asyncio
 import errno
 import os
 import ssl
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -34,7 +34,11 @@ from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.db import worker_session
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
-from app.models.enum_model import CheckType, NotificationStatus
+from app.models.enum_model import (
+    CheckType,
+    NotificationProviderType,
+    NotificationStatus,
+)
 from app.models.notification_log_model import NotificationLog
 from app.models.notification_provider_model import NotificationProvider
 from app.notifications.config_fields import ConfigFieldError, read_config
@@ -42,7 +46,11 @@ from app.notifications.providers.base import (
     BaseNotificationProvider,
     NotificationContext,
 )
-from app.notifications.providers.email import RecipientsRefusedError
+from app.notifications.providers.email import (
+    EmailNotificationProvider,
+    RecipientsRefusedError,
+)
+from app.notifications.ready_mail import ReadyMail
 from app.notifications.registry import NotificationRegistry
 from app.schemas.notification_delivery_schema import DeliveryOutcome
 from app.schemas.notification_provider_schema import (
@@ -700,6 +708,52 @@ class NotificationCoreService:
         *,
         timeout_seconds: float,
     ) -> DeliveryOutcome:
+        """One attempt to deliver a notification (`_attempt`)."""
+        return await NotificationCoreService._attempt(
+            provider_type,
+            provider_id,
+            config,
+            network,
+            lambda provider: provider.send(context),
+            timeout_seconds=timeout_seconds,
+        )
+
+    @staticmethod
+    async def deliver_mail(
+        provider_id: UUID,
+        config: dict[str, Any],
+        mail: ReadyMail,
+        network: NetworkProtection,
+        *,
+        timeout_seconds: float,
+    ) -> DeliveryOutcome:
+        """One attempt to deliver a mail written already, through an email provider, by
+        the rules of a notification's (`_attempt`)."""
+
+        async def send(provider: BaseNotificationProvider) -> bool:
+            if not isinstance(provider, EmailNotificationProvider):
+                raise ConfigFieldError("Only an email provider sends a mail")
+            return await provider.send_ready(mail)
+
+        return await NotificationCoreService._attempt(
+            NotificationProviderType.EMAIL,
+            provider_id,
+            config,
+            network,
+            send,
+            timeout_seconds=timeout_seconds,
+        )
+
+    @staticmethod
+    async def _attempt(
+        provider_type: str,
+        provider_id: UUID,
+        config: dict[str, Any],
+        network: NetworkProtection,
+        send: Callable[[BaseNotificationProvider], Awaitable[bool]],
+        *,
+        timeout_seconds: float,
+    ) -> DeliveryOutcome:
         """One delivery attempt through a provider under the SSRF settings
         `network`, cut off after `timeout_seconds`: its outcome, never raised.
 
@@ -715,7 +769,7 @@ class NotificationCoreService:
                 provider_type, config, network
             )
             async with asyncio.timeout(timeout_seconds):
-                delivered = await provider_instance.send(context)
+                delivered = await send(provider_instance)
             if delivered:
                 return DeliveryOutcome(
                     status=NotificationStatus.SENT, error=None, retryable=False

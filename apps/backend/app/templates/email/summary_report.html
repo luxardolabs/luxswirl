@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ content.name }}</title>
+</head>
+{# Styles are inline: mail readers drop the rest. Nothing is loaded from anywhere. One
+   column, so a phone shows it as it is. #}
+<body style="margin: 0; padding: 0; background: #f3f4f6; color: #111827; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; line-height: 1.45;">
+<div style="max-width: 600px; margin: 0 auto; padding: 12px;">
+    <div style="background: #1f2937; color: #ffffff; padding: 16px; border-radius: 8px 8px 0 0;">
+        <h1 style="margin: 0; font-size: 19px; word-break: break-word;">{{ content.name }}</h1>
+        <p style="margin: 4px 0 0; font-size: 16px; font-weight: 600;">{{ content.headline }}</p>
+        <p style="margin: 8px 0 0; font-size: 13px; color: #d1d5db; word-break: break-word;">About {{ content.about }}<br>{{ since }} to {{ made_at }} ({{ content.time_zone }})</p>
+    </div>
+    <div style="background: #ffffff; padding: 16px; border: 1px solid #e5e7eb; border-radius: 0 0 8px 8px;">
+        <h2 style="margin: 0 0 8px; font-size: 17px;">Needs a look</h2>
+        {% for need in content.needs_a_look %}
+        <h3 style="margin: 12px 0 4px; font-size: 15px; color: #b91c1c;">{{ need.title }} ({{ need.count }})</h3>
+        <ul style="margin: 0; padding-left: 20px;">
+            {% for check in need.checks %}
+            <li style="margin-bottom: 6px; word-break: break-word;"><strong>{{ check.name }}</strong><br><span style="color: #4b5563;">{{ check.says }}</span></li>
+            {% endfor %}
+        </ul>
+        {% if need.unnamed %}<p style="margin: 4px 0 0; color: #4b5563;">and {{ need.unnamed }} more</p>{% endif %}
+        {% else %}
+        <p style="margin: 0; color: #15803d;">{{ 'Nothing.' if content.total else 'It is about no check at all.' }}</p>
+        {% endfor %}
+        {% if content.total %}
+        <h2 style="margin: 24px 0 4px; font-size: 17px;">All {{ content.total }} check{{ '' if content.total == 1 else 's' }}</h2>
+        <p style="margin: 0;">{{ states }}<br>{{ overall }}{% if overall_before %}<br><span style="color: #4b5563;">before: {{ overall_before }}</span>{% endif %}</p>
+        <h2 style="margin: 24px 0 4px; font-size: 17px;">The worst first</h2>
+        {% for check in checks %}
+        <div style="padding: 8px 0; border-top: 1px solid #e5e7eb; word-break: break-word;">
+            <strong>{{ check.name }}</strong> <span style="color: {{ check.colour }}; font-weight: 600;">{{ check.state }}</span><br>
+            {{ check.period }}{% if check.before %}<br><span style="color: #4b5563;">before: {{ check.before }}</span>{% endif %}
+        </div>
+        {% endfor %}
+        {% if left_out %}<p style="margin: 12px 0 0;">{{ left_out }}</p>{% endif %}
+        {% endif %}
+        {% for said in not_known %}
+        <p style="margin: 12px 0 0; color: #4b5563; font-size: 13px;">{{ said }}</p>
+        {% endfor %}
+    </div>
+    <p style="margin: 12px 4px; color: #4b5563; font-size: 12px;">Sent by LuxSwirl. It comes in a quiet week too: when it stops coming, look why.</p>
+</div>
+</body>
+</html>

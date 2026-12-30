@@ -28,11 +28,14 @@ from app.schemas.admin_status_page_schema import (
     PageFilter,
     page_filter,
 )
+from app.schemas.known_outages_schema import KnownOutages
 from app.schemas.pagination_schema import build_pagination
 from app.schemas.status_page_schema import StatusPageInDB
 from app.schemas.uptime_report_schema import (
     MAX_WORST,
+    CheckFigures,
     CheckUptimeFigures,
+    ComparedUptime,
     UptimeGroup,
     UptimeGroupPage,
     UptimeReport,
@@ -62,15 +65,6 @@ class _Group:
     name: str
     checks: Sequence[UUID]
     id: UUID | None = None
-
-
-@dataclass
-class _Figures:
-    """How a check did: `uptime` a percentage, None with no result."""
-
-    uptime: float | None = None
-    outages: int = 0
-    downtime: float = 0
 
 
 def _shown(uptime: float | None) -> float | None:
@@ -128,9 +122,10 @@ class UptimeReportCoreService:
         ids = {check_id for group in groups for check_id in group.checks}
         # None is every check: naming them all would only be slower.
         some = None if len(ids) == len(names) and asked.tag is None else ids
-        figures, known_since = await UptimeReportCoreService._figures(
+        figures, known = await UptimeReportCoreService._figures(
             db, ids, since, now, asked.days * 24, some
         )
+        known_since = known.known_since if known is not None else since
         lines = sorted(
             (
                 UptimeReportCoreService._line(
@@ -215,12 +210,15 @@ class UptimeReportCoreService:
         now: datetime,
         hours: int,
         some: Collection[UUID] | None,
-    ) -> tuple[dict[UUID, _Figures], datetime]:
-        """How each check of `ids` did, and since when its outages are known. Outages
-        are read of `some` checks, or of all."""
-        figures = {check_id: _Figures() for check_id in ids}
+        *,
+        stop: float | None = None,
+    ) -> tuple[dict[UUID, CheckFigures], KnownOutages | None]:
+        """How each check of `ids` did, and the outages that says it from (None when it
+        names none). Outages are read of `some` checks, or of all, until `stop`
+        (`OutageCoreService`)."""
+        figures = {check_id: CheckFigures() for check_id in ids}
         if not figures:
-            return figures, since
+            return figures, None
         for some_ids in batched(figures, _COUNTED_AT_ONCE, strict=False):
             # n-plus-one: ten thousand checks a statement
             counts = await CheckResultCoreService.get_uptime_counts_bulk(
@@ -233,19 +231,77 @@ class UptimeReportCoreService:
 
         kept_from = max(since, await AggregateRefreshCoreService.results_known_from(db))
         known = await OutageCoreService.begun_since(
-            db, kept_from, now, limit=_MAX_RUNS, check_ids=some
+            db, kept_from, now, limit=_MAX_RUNS, check_ids=some, stop=stop
         )
         spans = known.by_check
         spans |= await OutageCoreService.down_since_before(db, spans, kept_from, now)
         await UptimeReportCoreService._add_outages(
             db, figures, spans, known.known_since, now
         )
-        return figures, known.known_since
+        return figures, known
+
+    @staticmethod
+    async def compared(
+        db: AsyncSession,
+        ids: Collection[UUID],
+        hours: int,
+        now: datetime,
+        *,
+        stop: float | None = None,
+    ) -> ComparedUptime:
+        """How each check of `ids` did over the last `hours`, as `report` counts it, and
+        over as long before that; the latter only where outages are known so far back."""
+        since, before = now - timedelta(hours=hours), now - timedelta(hours=2 * hours)
+        figures, known = await UptimeReportCoreService._figures(
+            db, ids, since, now, hours, ids, stop=stop
+        )
+        both, further = await UptimeReportCoreService._figures(
+            db, ids, before, now, 2 * hours, ids, stop=stop
+        )
+        if known is None or further is None or further.known_since > before:
+            return ComparedUptime(since, before, figures, None, known)
+        earlier = {check_id: CheckFigures() for check_id in ids}
+        for some_ids in batched(ids, _COUNTED_AT_ONCE, strict=False):
+            # n-plus-one: ten thousand checks a statement
+            counts = await CheckResultCoreService.get_uptime_counts_bulk(
+                db, list(some_ids), (hours, 2 * hours)
+            )
+            for check_id, windows in counts.items():
+                total = windows[2 * hours].total - windows[hours].total
+                passed = windows[2 * hours].successful - windows[hours].successful
+                if total > 0:
+                    earlier[check_id].uptime = 100 * passed / total
+        for check_id, spans in further.by_check.items():
+            if check_id in earlier:
+                # One that went on into the last `hours` is an outage of both.
+                earlier[check_id].outages = sum(
+                    span.started_at < since for span in spans
+                )
+                earlier[check_id].downtime = max(
+                    0.0, both[check_id].downtime - figures[check_id].downtime
+                )
+        return ComparedUptime(since, before, figures, earlier, known)
+
+    @staticmethod
+    async def checks_on_page(db: AsyncSession, page_id: UUID) -> set[UUID]:
+        """The checks a status page shows."""
+        return await UptimeReportCoreService._checks_on(
+            db, await StatusPageCoreService.get_status_page(db, page_id)
+        )
+
+    @staticmethod
+    def overall(
+        figures: Mapping[UUID, CheckFigures], names: Mapping[UUID, str]
+    ) -> UptimeGroup:
+        """All of these checks as one line of the report."""
+        return UptimeReportCoreService._line(
+            _Group("", list(figures)), figures, names, alone=True
+        )
 
     @staticmethod
     async def _add_outages(
         db: AsyncSession,
-        figures: Mapping[UUID, _Figures],
+        figures: Mapping[UUID, CheckFigures],
         spans: Mapping[UUID, Sequence[OutageSpan]],
         known_since: datetime,
         now: datetime,
@@ -271,7 +327,7 @@ class UptimeReportCoreService:
     @staticmethod
     def _line(
         group: _Group,
-        figures: Mapping[UUID, _Figures],
+        figures: Mapping[UUID, CheckFigures],
         names: Mapping[UUID, str],
         *,
         alone: bool,

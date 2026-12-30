@@ -56,6 +56,7 @@ from app.services.core.monitoring_core_service import (
 )
 from app.services.core.platform_watch_core_service import watch_platform
 from app.services.core.silence_alert_core_service import evaluate_silence_alerts
+from app.services.core.summary_report_send_core_service import send_summary_reports
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.scheduler")
@@ -180,6 +181,7 @@ class SchedulerCoreService:
             "check_heartbeats": check_heartbeats,
             "evaluate_silence_alerts": evaluate_silence_alerts,
             "watch_platform": watch_platform,
+            "send_summary_reports": send_summary_reports,
         }
 
     async def start(self) -> None:

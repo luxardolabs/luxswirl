@@ -535,6 +535,29 @@ A window covers checks and agents by any of `tags`, `agent_ids` and `check_ids`,
 
 Every answer carries `state`, `opens_at` and `closes_at` (the present opening, or the next), and `covers_now`: how many enabled `checks`, `checks_in_part` (run by several agents, of which it covers some) and `agents` it covers as the fleet is now. At most 200 windows that are not over are kept.
 
+## Summary reports
+
+The weekly and monthly reports by email. Scopes are the alerts' (`alerts:read`, `alerts:write`); `preview` and `last` name checks, so they need `checks:read` too. See [Reports](reports.md) for what one says.
+
+| Method   | Path                                         | Role   | Does                                                                                                                        |
+| -------- | -------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/summary-reports`              | any    | Every report, by name                                                                                                       |
+| `GET`    | `/api/v1/admin/summary-reports/{id}`         | any    | One report                                                                                                                  |
+| `GET`    | `/api/v1/admin/summary-reports/{id}/preview` | any    | What it would say now, on or off: `subject`, `text`, `html` and the same as fields in `content`. It may take up to a minute |
+| `GET`    | `/api/v1/admin/summary-reports/{id}/last`    | any    | The last one made and how its delivery went; `404` before the first                                                         |
+| `POST`   | `/api/v1/admin/summary-reports`              | editor | Make one (`201`); it is off unless `is_enabled` is true                                                                     |
+| `PATCH`  | `/api/v1/admin/summary-reports/{id}`         | editor | Change the fields sent; `is_enabled` switches it on or off                                                                  |
+| `POST`   | `/api/v1/admin/summary-reports/{id}/send`    | editor | Make it now and send it within a minute (`202`); `409` (`REPORT_UNDER_WAY`) while one asked for is on its way               |
+| `DELETE` | `/api/v1/admin/summary-reports/{id}`         | editor | Delete it, with the ones made of it (`204`)                                                                                 |
+
+```bash
+curl -X POST https://luxswirl.example.com/api/v1/admin/summary-reports \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "All of it", "weekday": "monday", "send_time": "08:00", "notification_provider_id": "<id>", "is_enabled": true}'
+```
+
+`frequency` is `weekly` (with `weekday`) or `monthly` (with `month_day`). A report is about every check, or those of `tags`, or those on `status_page_id`; `scope` in the answer says which. `trouble` says what keeps it from arriving, null when nothing does.
+
 ## Notification providers
 
 Where alerts send their notifications. Reads take any token; every change takes an editor's, as in the web UI.

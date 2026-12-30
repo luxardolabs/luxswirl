@@ -127,8 +127,8 @@ class AlertingHealth(BaseModel):
         description="Nothing needs a look: nothing in `needs_a_look`"
     )
     needs_a_look: list[str] = Field(
-        description="What keeps somebody from being told, or is wrong with LuxSwirl "
-        "itself, in words"
+        description="What keeps somebody from being told, is wrong with LuxSwirl "
+        "itself, or keeps a summary report that is on from arriving, in words"
     )
     providers: list[ProviderHealth]
     problems: list[PlatformProblemShown] = Field(

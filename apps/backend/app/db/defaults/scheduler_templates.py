@@ -217,6 +217,23 @@ DEFAULT_JOB_CONFIGURATIONS: list[dict[str, Any]] = [
         "retry_limit": 0,  # Never auto-disable - alerting is critical
         "notify_on_failure": True,
     },
+    # Summary reports by email - every 60 seconds: it makes those that are due and sends
+    # those that wait. Each report may be read for up to a minute.
+    {
+        "job_key": "send_summary_reports",
+        "function_name": "send_summary_reports",
+        "display_name": "Send Summary Reports",
+        "description": "Make the weekly and monthly reports that are due, and send them by email",
+        "category": CATEGORY_MONITORING,
+        "enabled": True,
+        "parameters": {},
+        "trigger_type": TRIGGER_INTERVAL,
+        "interval_seconds": 60,
+        "next_run_at": datetime.now(UTC) + timedelta(seconds=60),
+        "max_runtime_seconds": 900,
+        "retry_limit": 0,  # Never auto-disable - a report that stops coming is news
+        "notify_on_failure": True,
+    },
     # ==========================================================================
     # MONITORING JOBS
     # ==========================================================================

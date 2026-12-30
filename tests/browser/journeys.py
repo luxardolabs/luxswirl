@@ -91,6 +91,7 @@ PAGES_FOR: dict[str, tuple[str, ...]] = {
     "/settings/users": ADMINS,
     "/settings/users/create-form": ADMINS,
     "/settings/users/partials/table": ADMINS,
+    "/summary-reports/new": EDITORS,
 }
 
 
@@ -147,6 +148,7 @@ FRAGMENTS: dict[str, str] = {
     "/settings/users/create-form": "the new-user panel",
     "/settings/users/partials/table": "the users table",
     "/status-pages/create-form": "the new-status-page panel",
+    "/summary-reports/new": "the new-report panel",
 }
 
 AXE_FAIL_IMPACTS: set[str] = {"serious", "critical"}
@@ -820,6 +822,7 @@ PANELS: tuple[tuple[str, str], ...] = (
     ("/dashboard", "New Heartbeat"),
     ("/jobs", "New Job"),
     ("/maintenance-windows", "New Window"),
+    ("/summary-reports", "New Report"),
     ("/settings/alerts", "New Alert"),
     ("/settings/notifications", "Add Notification"),
     ("/settings/registration-keys", "New Registration Key"),

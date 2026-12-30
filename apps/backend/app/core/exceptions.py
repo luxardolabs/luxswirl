@@ -217,6 +217,29 @@ class MaintenanceWindowNotOpenException(LuxSwirlException):
         super().__init__(message="The maintenance window is not open now")
 
 
+class SummaryReportNotFoundException(NotFoundException):
+    """Raised when no summary report has the id."""
+
+    def __init__(self, report_id: object):
+        super().__init__(
+            message=f"Summary report not found: {report_id}",
+            details={"report_id": str(report_id)},
+        )
+
+
+class SummaryReportUnderWayException(LuxSwirlException):
+    """Raised by asking for a report to be sent while one asked for is on its way."""
+
+    status_code = 409
+    error_code = "REPORT_UNDER_WAY"
+
+    def __init__(self) -> None:
+        super().__init__(
+            message="This report was asked for already and is on its way: read the last "
+            "one to see how it went"
+        )
+
+
 class OutageNotOngoingException(LuxSwirlException):
     """Raised by acknowledging an outage, or taking that back, when it is over or
     another has taken its place since it was read."""

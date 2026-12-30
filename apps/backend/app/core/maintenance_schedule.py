@@ -9,8 +9,9 @@ change skips opens an hour later; one in the hour it repeats opens the first tim
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from functools import cache
 from typing import NamedTuple
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, available_timezones
 
 from app.models.enum_model import Weekday
 
@@ -44,6 +45,14 @@ def read_time_zone(name: str) -> ZoneInfo:
         raise ValueError(
             "is not a time zone: use an IANA name, such as Europe/London"
         ) from None
+
+
+@cache
+def time_zone_names() -> list[str]:
+    """The time zones a form offers."""
+    return sorted(
+        name for name in available_timezones() if "/" in name or name == "UTC"
+    )
 
 
 @dataclass(frozen=True)

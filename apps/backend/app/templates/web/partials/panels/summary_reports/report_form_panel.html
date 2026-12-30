@@ -1,0 +1,125 @@
+{% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
+{% from 'macros/form_fields.html' import checkbox, input, select %}
+{% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
+
+{% set box = 'w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded' %}
+{% set radio = 'mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border' %}
+
+{% macro option(name, value, chosen, label, note) %}
+<label class="flex items-start gap-3 p-3 card cursor-pointer">
+    {{ checkbox(name=name, value=value, type='radio', checked=(chosen == value), class=radio) }}
+    <span><span class="font-medium text-dark-text-primary">{{ label }}</span><span class="block text-xs text-dark-text-muted">{{ note }}</span></span>
+</label>
+{% endmacro %}
+
+{% call panel_wrapper(max_width='max-w-3xl') %}
+    {{ panel_header('Edit Report' if form.is_edit else 'New Report') }}
+    <form id="summary-report-form" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="none" class="contents">
+    {% call panel_content() %}
+    <div class="space-y-6">
+        <div>
+            <label class="label" for="report-name">Name</label>
+            {{ input(name='name', id='report-name', required=true, placeholder='All of it, each week', value=form.name, attrs={'maxlength': 255}) }}
+            <p class="text-xs text-dark-text-muted mt-1">In the subject of each mail</p>
+        </div>
+
+        <div>
+            <label class="label" for="report-provider">Goes out through</label>
+            {% call select(name='notification_provider_id', id='report-provider', required=true) %}
+                <option value="">Choose an email provider</option>
+                {% for value, label in choices.providers %}
+                <option value="{{ value }}" {% if value == form.notification_provider_id %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            {% endcall %}
+            <p class="text-xs text-dark-text-muted mt-1">To that provider's recipients. For others, make an email provider of their own.</p>
+        </div>
+
+        <fieldset>
+            <legend class="label">How often</legend>
+            <div class="grid grid-cols-2 gap-4">
+                {{ option('frequency', 'weekly', form.frequency, 'Every week', 'About the 7 days before') }}
+                {{ option('frequency', 'monthly', form.frequency, 'Every month', 'About the month before') }}
+            </div>
+        </fieldset>
+
+        <div class="grid grid-cols-2 gap-4">
+            <fieldset data-shown-for="frequency:weekly"{% if form.frequency != 'weekly' %} class="hidden" disabled{% endif %}>
+                <legend class="sr-only">Day of the week</legend>
+                <label class="label" for="report-weekday">Day</label>
+                {% call select(name='weekday', id='report-weekday') %}
+                    {% for day in choices.weekdays %}
+                    <option value="{{ day }}" {% if day == form.weekday %}selected{% endif %}>{{ day|capitalize }}</option>
+                    {% endfor %}
+                {% endcall %}
+            </fieldset>
+            <fieldset data-shown-for="frequency:monthly"{% if form.frequency != 'monthly' %} class="hidden" disabled{% endif %}>
+                <legend class="sr-only">Day of the month</legend>
+                <label class="label" for="report-month-day">Day of the month</label>
+                {{ input(name='month_day', id='report-month-day', type='number', min=1, max=31, required=true, value=form.month_day) }}
+                <p class="text-xs text-dark-text-muted mt-1">The last day of a month that is shorter</p>
+            </fieldset>
+            <div>
+                <label class="label" for="report-time">At</label>
+                {{ input(name='send_time', id='report-time', type='time', required=true, value=form.send_time) }}
+            </div>
+        </div>
+
+        <div>
+            <label class="label" for="report-zone">Time zone</label>
+            {{ input(name='time_zone', id='report-zone', required=true, value=form.time_zone, attrs={'list': 'report-zones', 'autocomplete': 'off'}) }}
+            <datalist id="report-zones">
+                {% for zone in choices.time_zones %}
+                <option value="{{ zone }}"></option>
+                {% endfor %}
+            </datalist>
+            <p class="text-xs text-dark-text-muted mt-1">The hour above is read in it, and the times in the report are written in it</p>
+        </div>
+
+        <fieldset>
+            <legend class="label">About</legend>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {{ option('scope', 'all', form.scope, 'Every check', 'And every job') }}
+                {{ option('scope', 'tags', form.scope, 'Some tags', 'Of a check or its agent') }}
+                {{ option('scope', 'status_page', form.scope, 'A status page', 'The checks it shows') }}
+            </div>
+        </fieldset>
+        <fieldset data-shown-for="scope:tags"{% if form.scope != 'tags' %} class="hidden" disabled{% endif %}>
+            <legend class="label">Tags</legend>
+            <div class="card p-3 max-h-48 overflow-y-auto">
+                {% for tag in choices.tags %}
+                <label class="flex items-center gap-2 p-1.5 hover:bg-dark-bg-tertiary rounded cursor-pointer">
+                    {{ checkbox(name='tags', value=tag, checked=(tag in form.tags), class=box) }}
+                    <span class="text-sm">{{ tag }}</span>
+                </label>
+                {% else %}
+                <p class="text-sm text-dark-text-muted">No check or agent has a tag</p>
+                {% endfor %}
+            </div>
+        </fieldset>
+        <fieldset data-shown-for="scope:status_page"{% if form.scope != 'status_page' %} class="hidden" disabled{% endif %}>
+            <legend class="sr-only">Status page</legend>
+            <label class="label" for="report-page">Status page</label>
+            {% call select(name='status_page_id', id='report-page', required=true) %}
+                <option value="">Choose a status page</option>
+                {% for value, label in choices.pages %}
+                <option value="{{ value }}" {% if value == form.status_page_id %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            {% endcall %}
+        </fieldset>
+
+        <label class="flex items-start gap-3 cursor-pointer card p-4">
+            {{ checkbox(name='is_enabled', value='true', checked=form.is_enabled, class=box ~ ' mt-0.5') }}
+            <span><span class="text-sm font-medium text-dark-text-primary">Send it by itself</span><span class="block text-xs text-dark-text-muted">Left off, it goes out only when somebody chooses Send now</span></span>
+        </label>
+    </div>
+    {% endcall %}
+    {% call panel_footer() %}
+        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
+        {% if form.is_edit %}
+            {{ btn_save(label='Save', extra_classes='flex-1') }}
+        {% else %}
+            {{ btn_create(label='Create Report', extra_classes='flex-1') }}
+        {% endif %}
+    {% endcall %}
+    </form>
+{% endcall %}

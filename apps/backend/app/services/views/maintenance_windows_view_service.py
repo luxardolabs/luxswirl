@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.display_settings import current_display_settings
 from app.core.exceptions import ValidationException, value_error_message
-from app.core.maintenance_schedule import read_time_zone
+from app.core.maintenance_schedule import read_time_zone, time_zone_names
 from app.models.enum_model import (
     MaintenanceWindowKind,
     MaintenanceWindowState,

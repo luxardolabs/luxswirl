@@ -104,3 +104,4 @@ ______________________________________________________________________
 - [Alerts](alerts.md): being told of an outage
 - [Admin API](admin-api.md#insights) and [AI assistants](mcp.md): the calls that read outages
 - [Maintenance windows](maintenance.md): planned work, whose outages are not notified
+- [Reports](reports.md): uptime and outages of each check by email, each week or month

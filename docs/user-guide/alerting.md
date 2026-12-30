@@ -1,6 +1,6 @@
 # Alerting
 
-The **Alerting** page, in the sidebar, answers one question: would anybody be told? It says at the top whether alerting is in order, and names each thing that needs a look. Any signed-in user reads it.
+The **Alerting** page, in the sidebar, answers one question: would anybody be told? It says at the top whether alerting is in order, and names each thing that needs a look. Any signed-in user reads it. A [report](reports.md) that is on and was not sent is named there too.
 
 | Section                          | Shows                                                                                                                   |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -112,4 +112,5 @@ ______________________________________________________________________
 - [Alerts](alerts.md): alerts about checks
 - [Notifications](notifications.md): providers, the log, and templates
 - [Maintenance windows](maintenance.md): holding notifications during planned work
+- [Reports](reports.md): how every check did, by email each week or month
 - [Limitations](../reference/limitations.md)

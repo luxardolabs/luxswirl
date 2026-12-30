@@ -96,6 +96,16 @@ REGISTRY: dict[str, ToolGate] = {
     "get_maintenance_window": ToolGate(("alerts:read",)),
     "list_maintenance_windows": ToolGate(("alerts:read",)),
     "update_maintenance_window": ToolGate(("alerts:write",), _EDITOR),
+    # --- Summary reports (sent by email through a notification provider) ------
+    "create_summary_report": ToolGate(("alerts:write",), _EDITOR),
+    "delete_summary_report": ToolGate(("alerts:write",), _EDITOR),
+    # What one says names every check it is about.
+    "get_last_summary_report": ToolGate(("alerts:read", "checks:read")),
+    "get_summary_report": ToolGate(("alerts:read",)),
+    "list_summary_reports": ToolGate(("alerts:read",)),
+    "preview_summary_report": ToolGate(("alerts:read", "checks:read")),
+    "send_summary_report": ToolGate(("alerts:write",), _EDITOR),
+    "update_summary_report": ToolGate(("alerts:write",), _EDITOR),
     # --- Checks -------------------------------------------------------------
     # bulk_create_checks needs alerts:write too when it assigns alerts, which its
     # handler judges from the arguments, as the route does.

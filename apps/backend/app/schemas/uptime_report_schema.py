@@ -1,5 +1,7 @@
 """Pydantic schemas for the uptime report: how long checks were up, by what they are."""
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -10,10 +12,34 @@ from app.core.query_params import empty_to_none
 from app.models.enum_model import UptimeGroupBy
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.base_schema import MAX_TAG_LENGTH, DisplayName
+from app.schemas.known_outages_schema import KnownOutages
 from app.schemas.paginated_response_schema import PaginatedResponse
 
 # The most checks a group names as its worst.
 MAX_WORST = 5
+
+
+@dataclass
+class CheckFigures:
+    """How a check did over a time: `uptime` a percentage, None with no result, and
+    `downtime` in seconds."""
+
+    uptime: float | None = None
+    outages: int = 0
+    downtime: float = 0
+
+
+@dataclass(frozen=True)
+class ComparedUptime:
+    """How checks did over a time, and over as long before it."""
+
+    since: datetime
+    before_since: datetime
+    figures: Mapping[UUID, CheckFigures]
+    # None where the outages of then are not all known.
+    before: Mapping[UUID, CheckFigures] | None
+    # What `figures` counts its outages from; None when it is about no check.
+    known: KnownOutages | None
 
 
 def _whole_number(value: object) -> object:

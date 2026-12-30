@@ -153,6 +153,7 @@ from app.web.routers.shared_scripts_router import router as shared_scripts_route
 from app.web.routers.status_pages_router import router as status_pages_router
 from app.web.routers.status_router import router as status_router
 from app.web.routers.stored_secrets_router import router as stored_secrets_router
+from app.web.routers.summary_reports_router import router as summary_reports_router
 from app.web.routers.users_router import router as web_users_router
 from app.web.templates import templates
 
@@ -556,6 +557,7 @@ app.include_router(shared_scripts_router)  # Web UI - shared scripts
 app.include_router(alerting_router)
 app.include_router(alerts_router)  # Web UI - alerts
 app.include_router(maintenance_windows_router)  # Web UI - maintenance windows
+app.include_router(summary_reports_router)  # Web UI - summary reports by email
 app.include_router(outages_router)  # Web UI - outages
 app.include_router(notification_logs_router)  # Web UI - notification logs
 app.include_router(jobs_router)  # Web UI - jobs management

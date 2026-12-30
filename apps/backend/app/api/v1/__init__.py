@@ -39,6 +39,7 @@ from app.api.v1.routers import (
     admin_secret_router,
     admin_setting_router,
     admin_status_page_router,
+    admin_summary_report_router,
     admin_user_router,
     agent_router,
     artifact_router,
@@ -77,6 +78,9 @@ admin_api_router.include_router(
 admin_api_router.include_router(
     admin_maintenance_window_router.router
 )  # When alerts are held for planned work
+admin_api_router.include_router(
+    admin_summary_report_router.router
+)  # The weekly and monthly reports by email
 admin_api_router.include_router(
     admin_notification_provider_router.router
 )  # Where alerts send
