@@ -33,6 +33,7 @@ from app.crud.check_result_crud import (
     UptimeCounts,
 )
 from app.crud.check_run_crud import CheckRunCRUD
+from app.crud.long_read_crud import LongReadCRUD
 from app.crud.refused_future_result_crud import RefusedFutureResultCRUD
 from app.models.agent_model import Agent
 from app.models.check_result_model import CheckResult
@@ -927,9 +928,12 @@ class CheckResultCoreService:
         return None if result is None else RecentCheckResult.model_validate(result)
 
     @staticmethod
-    async def count_deleted_with_agent(db: AsyncSession, agent_id: UUID) -> int:
-        """How many stored results deleting the agent removes."""
-        return await CheckResultCRUD.count_deleted_with_agent(db, agent_id)
+    async def count_deleted_with_agent(db: AsyncSession, agent_id: UUID) -> int | None:
+        """How many stored results deleting the agent removes; None where there are too
+        many to count while somebody waits."""
+        return await LongReadCRUD.in_its_time(
+            db, lambda: CheckResultCRUD.count_deleted_with_agent(db, agent_id)
+        )
 
     @staticmethod
     async def get_artifacts_for_result(

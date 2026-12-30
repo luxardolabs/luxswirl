@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
+from app.crud.check_result_crud import CheckResultCRUD
 from app.main import app
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
@@ -139,6 +141,30 @@ async def test_an_agent_that_never_reported_counts_none(db: AsyncSession) -> Non
     await db.flush()
 
     assert await CheckResultCoreService.count_deleted_with_agent(db, agent.id) == 0
+
+
+async def test_the_confirmation_opens_when_there_are_too_many_results_to_count(
+    client: AsyncClient, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An install with months of results: the count is cut off, and the agent can be
+    deleted all the same."""
+    agent = make_agent(agent_name="edge-08")
+    db.add(agent)
+    await db.flush()
+
+    async def too_long(session: AsyncSession, _agent_id: UUID) -> int:
+        await session.execute(text("SELECT pg_sleep(20)"))
+        return 0
+
+    monkeypatch.setattr(CheckResultCRUD, "count_deleted_with_agent", too_long)
+    await db.execute(text("SET LOCAL statement_timeout = '500ms'"))
+
+    answer = await client.get(f"/agents/{agent.id}/delete-impact")
+
+    assert answer.status_code == 200, answer.text
+    said = " ".join(answer.text.split())
+    assert "This deletes the agent" in said
+    assert "<strong>all their stored results</strong>, too many to count here" in said
 
 
 async def test_the_confirmation_states_what_is_removed(

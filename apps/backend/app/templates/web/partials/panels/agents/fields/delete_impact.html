@@ -1,5 +1,6 @@
 {% from 'macros/buttons.html' import confirm_action_btn, btn_delete_text %}
-{# What deleting the agent removes. Vars: agent_id, check_count, result_count,
+{# What deleting the agent removes. Vars: agent_id, check_count, result_count
+   (None: too many to count in time),
    shared_check_count (its checks other agents run now), on_delete (what
    becomes of other agents' checks that depend on its own),
    live, held, last_seen, reject_url, disable_url.
@@ -34,7 +35,7 @@
 <p class="text-sm text-red-300">
     This deletes the agent,
     <strong>{{ check_count or 0 }} check{{ 's' if (check_count or 0) != 1 }}</strong>
-    and <strong>{{ "{:,}".format(result_count) }} stored result{{ 's' if result_count != 1 }}</strong>.
+    and {% if result_count is none %}<strong>all their stored results</strong>, too many to count here{% else %}<strong>{{ "{:,}".format(result_count) }} stored result{{ 's' if result_count != 1 }}</strong>{% endif %}.
     It cannot be undone.
     {% if shared_check_count %}
     <strong>{{ shared_check_count }}</strong> of these checks also {{ 'runs' if shared_check_count == 1 else 'run' }} on other agents and {{ 'stops' if shared_check_count == 1 else 'stop' }} there too.
