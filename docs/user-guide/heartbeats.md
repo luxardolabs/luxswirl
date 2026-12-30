@@ -18,6 +18,7 @@ ______________________________________________________________________
 | **Runs every**            | 1 day   | 1 minute to 31 days                                                                                       |
 | **May be late by**        | 1 hour  | 1 minute to 7 days. Longer than the time the job takes varies by, or a slow night looks like a missed one |
 | **Tags**, **Description** | —       | As any check's                                                                                            |
+| **Depends On**            | None    | A check of the host the job runs on: see [below](#when-the-jobs-host-is-down)                             |
 
 An alert that covers every check covers a heartbeat too. Put any other on it when you make the alert, in **Settings → Alerts**. A missed call is stored as a failure, so a **Status Change** alert tells of it and a **No Data** one does not. It is told at the first missed call or failed run, whatever number of failures in a row the alert waits for: the grace is what a late call is allowed. The alert's resend interval says how often an outage is told again while it lasts; a heartbeat has no resend setting of its own.
 
@@ -93,8 +94,20 @@ A heartbeat's history, uptime, status page entries and notifications work as any
 
 - **After the server was down**, no job is blamed until its whole grace has passed again, since no call could arrive meanwhile. Nor is one missed while it is disabled; once enabled again, it is waited for from then.
 - **Changing the period or the grace** never brings it down by itself: the new deadline is at least a whole grace away.
-- **It depends on no other check**, cannot be cloned or moved to an agent, and is in no agent's export. A backup of the server carries it, address included.
+- **No check can depend on it.** It cannot be cloned or moved to an agent, and is in no agent's export. A backup of the server carries it, address included.
 - **Prometheus** shows it as this page does, and not at all while it is unknown, with `agent="LuxSwirl server"`.
+
+## When the job's host is down
+
+A host that is down runs none of its jobs, and each of them would say so. Set **Depends On** to a check that watches the host, such as its ping, and the host's own alert is the only one.
+
+- **What is held:** a missed call, when that check, or any check above it, was down at any moment from when the call was due to when it was missed. A nightly job due at 02:00 with an hour's grace is held when its host was down at 02:00 and back at 02:20: the run it slept through does not come later.
+- **What is told:** the next missed call, if the host was up all that time. So is a missed call whose host was up when it was due, however long it was down earlier in the day.
+- **`/fail` is told at once**, whatever is down: the job itself said that it failed.
+- **While held** the heartbeat is still **Down**. The notification log has it as `suppressed` ("Suppressed: parent check '\<name>' was down when the call was due"), and an AI assistant's `explain_alerts` names the check. The job's next good call brings it up, and no recovery is sent, as nobody was told that it was down.
+- **A host that keeps going down** does not hide a job for ever: of calls missed in a row with the host back up in between, the first three are held and the fourth is told.
+- **A long job:** the call is due one period after the last one, when the job usually ends. If the host went down and came back while the job ran, before that, the missed call is told.
+- **Deleting the check** moves the heartbeat up to what that check depended on, as any [dependent check](checks.md#depends-on-alert-dependency). If nothing is left above it, a missed call held until then is told.
 
 ## Keeping the address private
 

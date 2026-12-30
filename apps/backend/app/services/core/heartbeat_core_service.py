@@ -21,12 +21,14 @@ from app.core.exceptions import (
     CheckBusyException,
     CheckNotFoundException,
     HeartbeatBusyException,
+    ValidationException,
 )
 from app.core.heartbeat_token import (
     heartbeat_digest,
     is_heartbeat_token,
     new_heartbeat_token,
 )
+from app.core.missed_call import missed_call_metrics
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -44,6 +46,7 @@ from app.services.core.alert_evaluation_core_service import (
     AlertEvaluationCoreService,
 )
 from app.services.core.check_core_service import CheckCoreService
+from app.services.core.check_dependency_core_service import CheckDependencyCoreService
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
 )
@@ -80,7 +83,15 @@ class HeartbeatCoreService:
 
         Raises:
             CheckNameTakenException: Another heartbeat has its name.
+            ValidationException: It may not depend on the check it names.
+            CheckBusyException: Another write holds that check, or changes chains.
         """
+        parent_id = data.depends_on_check_id
+        if parent_id is not None:
+            # The parent first, as `CheckCoreService.create_check` holds it.
+            await CheckDependencyCoreService.hold(db, {parent_id})
+            if not await CheckCRUD.hold_existing(db, [parent_id]):
+                raise ValidationException(f"Parent check {parent_id} not found")
         token = new_heartbeat_token()
         now = utc_now()
         check = await CheckCRUD.add_check(
@@ -108,6 +119,8 @@ class HeartbeatCoreService:
                 + timedelta(seconds=data.period_seconds + data.grace_seconds),
             ),
         )
+        if parent_id is not None:
+            await CheckDependencyCoreService.link(db, check, parent_id)
         return check, token
 
     @staticmethod
@@ -121,12 +134,15 @@ class HeartbeatCoreService:
         Raises:
             CheckNotFoundException: No heartbeat has this id.
             CheckNameTakenException: Another heartbeat has the name.
-            CheckBusyException: Another write holds it.
+            ValidationException: It may not depend on the check it names.
+            CheckBusyException: Another write holds it, or that check.
         """
         sent = data.model_dump(exclude_unset=True)
         grace = sent.pop("grace_seconds", None)
         period = sent.pop("period_seconds", None)
-        check, heartbeat = await HeartbeatCoreService._held_to_write(db, check_id)
+        check, heartbeat = await HeartbeatCoreService._held_to_write(
+            db, check_id, data.depends_on_check_id
+        )
         was_enabled = check.enabled
         if sent:
             check = await CheckCoreService.update_check(
@@ -164,15 +180,29 @@ class HeartbeatCoreService:
 
     @staticmethod
     async def _held_to_write(
-        db: AsyncSession, check_id: UUID
+        db: AsyncSession, check_id: UUID, parent_id: UUID | None = None
     ) -> tuple[Check, Heartbeat]:
-        """The check and its heartbeat, held for a change of both."""
-        held = await CheckCRUD.hold_rows(db, [check_id])
+        """The check and its heartbeat, held for a change of both; with them the check
+        it is newly to depend on, as `CheckCoreService.update_check` holds one."""
+        linking: list[UUID] = []
+        if parent_id is not None:
+            stored = await CheckCRUD.get_as_stored(db, check_id)
+            if stored is not None and stored.depends_on_check_id != parent_id:
+                linking = [parent_id]
+                await CheckDependencyCoreService.hold(db, {check_id, parent_id})
+        held = await CheckCRUD.hold_rows(db, [check_id], key_share_ids=linking)
         if held is None:
             raise CheckBusyException()
         heartbeat = await HeartbeatCRUD.lock(db, check_id)
         if check_id not in held or heartbeat is None:
             raise CheckNotFoundException("heartbeats", str(check_id))
+        if (
+            parent_id is not None
+            and not linking
+            and held[check_id].depends_on_check_id != parent_id
+        ):
+            # It was moved off the check meanwhile, which is not held.
+            raise CheckBusyException()
         return held[check_id], heartbeat
 
     @staticmethod
@@ -228,6 +258,7 @@ class HeartbeatCoreService:
         if heartbeat.due_at >= now or not check.enabled:
             return False
         period = HeartbeatCoreService.period(check)
+        was_due = heartbeat.due_at - timedelta(seconds=heartbeat.grace_seconds)
         since = (
             f"for {span_text((now - heartbeat.last_call_at).total_seconds())}"
             if heartbeat.last_call_at
@@ -235,7 +266,11 @@ class HeartbeatCoreService:
         )
         await HeartbeatCRUD.move_deadline(db, check_id, now + timedelta(seconds=period))
         await HeartbeatCoreService._store(
-            db, check, now, error=f"No call {since}, expected every {span_text(period)}"
+            db,
+            check,
+            now,
+            error=f"No call {since}, expected every {span_text(period)}",
+            metrics=missed_call_metrics(was_due),
         )
         return True
 
@@ -273,6 +308,7 @@ class HeartbeatCoreService:
         *,
         error: str | None,
         output: str | None = None,
+        metrics: str | None = None,
     ) -> None:
         """Store a result, how the check stands by it, and queue it for the check's
         alerts, in one transaction. The first since it was enabled is judged
@@ -294,6 +330,7 @@ class HeartbeatCoreService:
                     "success": error is None,
                     "error": error,
                     "response_data": output,
+                    "metrics": metrics,
                 }
             ],
         )

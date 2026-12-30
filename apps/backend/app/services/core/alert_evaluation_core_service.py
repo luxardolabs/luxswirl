@@ -14,7 +14,7 @@ the notification log (`notification_logs`), a notification to send as a
 import hashlib
 from collections.abc import Collection, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -41,6 +41,7 @@ from app.core.certificate import (
     days_left,
 )
 from app.core.datetime_utils import utc_now
+from app.core.default_settings import MIN_RETENTION_DAYS
 from app.core.latency_threshold import latency_breaches, threshold_for
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
@@ -95,6 +96,8 @@ from app.shared.logger import get_logger
 STATE_KEY_LENGTH = 64
 # Why the row recording an alert switched on again was not sent.
 SWITCHED_ON_AGAIN = "Alert switched on again; an outage from here on is announced"
+# Results this young are there whatever the retention: a day short of its least.
+_RESULTS_SURELY_KEPT = timedelta(days=MIN_RETENTION_DAYS - 1)
 
 logger = get_logger("luxswirl.services.alert")
 
@@ -1217,7 +1220,9 @@ class AlertEvaluationCoreService:
             AlertEvaluationCoreService._ends_run(alert, check),
         )
         if down is None:
-            return False
+            return await AlertEvaluationCoreService._stays_held(
+                db, alert, check, check_result
+            )
 
         reason = f"Suppressed: {down.told()}"
         # Distinct state key so dedup treats "parent down → parent up" as a transition
@@ -1271,6 +1276,22 @@ class AlertEvaluationCoreService:
                 },
             )
         return True
+
+    @staticmethod
+    async def _stays_held(
+        db: AsyncSession, alert: Alert, check: Check, check_result: CheckResult
+    ) -> bool:
+        """Whether a heartbeat's missed call, judged again each minute until the next
+        is due, was held before the results that say why were old enough to be dropped:
+        a monthly job's next call can be further off than results are kept."""
+        if (
+            check.check_type != CheckType.HEARTBEAT
+            or check.depends_on_check_id is None
+            or check_result.timestamp > utc_now() - _RESULTS_SURELY_KEPT
+        ):
+            return False
+        last = await AlertCRUD.get_last_notification_for_dedup(db, alert.id, check.id)
+        return last is not None and last.notification_hash == PARENT_DOWN
 
     @staticmethod
     def _ends_run(alert: Alert, check: Check) -> EndsRun:

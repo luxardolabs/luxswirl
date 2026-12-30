@@ -78,7 +78,9 @@ TOOLS: list[Tool] = [
         name="create_heartbeat",
         description=(
             f"Make a heartbeat, then have the job call it. {_WHAT_IT_IS} "
-            f"{_HOW_TO_CALL} An alert that covers every check covers it too; put any "
+            f"{_HOW_TO_CALL} Name a check of the job's host in depends_on_check_id (its "
+            "ping, say), and a host that is down sends its own alert and not one for "
+            "each of its jobs. An alert that covers every check covers it too; put any "
             "other on it with set_alert_checks."
         ),
         inputSchema=body_schema(HeartbeatCreate),
@@ -87,7 +89,8 @@ TOOLS: list[Tool] = [
         name="update_heartbeat",
         description=(
             "Change a heartbeat: only the fields in `changes`. Its address stays. A new "
-            "period or grace never brings it down by itself."
+            "period or grace never brings it down by itself. `depends_on_check_id` names the "
+            "check it depends on, null for none; no check depends on a heartbeat."
         ),
         inputSchema=changes_schema(_CHECK_ID, HeartbeatUpdate),
     ),

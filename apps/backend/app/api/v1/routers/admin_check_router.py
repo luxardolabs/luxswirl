@@ -442,7 +442,7 @@ async def admin_list_check_dependents(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[list[CheckResponse]]:
-    """The checks that depend on this one."""
+    """The checks that depend on this one; a heartbeat names its own parent."""
     return DataResponse(
         data=await AdminCheckCoreService.list_dependents(
             db, principal.user.role, check_id
@@ -463,7 +463,8 @@ async def admin_set_check_dependents(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[DependentsChange]:
-    """Make exactly these checks depend on this one; any other is detached."""
+    """Make exactly these checks depend on this one; any other is detached, but for its
+    heartbeats, which name their own parent."""
     return DataResponse(
         data=await AdminCheckCoreService.set_dependents(
             db, check_id, data, actor_is_admin=principal.actor_is_admin

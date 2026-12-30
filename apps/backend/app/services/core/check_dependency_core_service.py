@@ -35,7 +35,8 @@ from app.schemas.check_schema import (
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
-_NO_HEARTBEAT = "A heartbeat depends on no check, and none depends on it"
+_NEVER_A_PARENT = "No check can depend on a heartbeat"
+_SET_ON_ITSELF = "What a heartbeat depends on is set on the heartbeat itself"
 
 logger = get_logger("luxswirl.services.check_dependency")
 
@@ -59,7 +60,8 @@ class CheckDependencyCoreService:
         detachable: Collection[UUID] | None = None,
     ) -> tuple[int, int]:
         """Replace the set of children that depend on a parent. With `detachable`,
-        only those can be detached: any other child it has stays.
+        only those can be detached: any other child it has stays. Its heartbeats are no
+        part of the set and stay: the callers' lists do not name them.
 
         Returns (added, removed). Children that already have a different parent
         are reparented to this one, and keep the checks that depend on them. One
@@ -77,7 +79,11 @@ class CheckDependencyCoreService:
         # parent held with them when a child is attached (its foreign key reads
         # the parent). A child kept as it is is written nothing and read as
         # stored, unheld, so a delete of the parent never waits on this.
-        listed = {c.id for c in await CheckCRUD.list_dependents(db, parent_check_id)}
+        listed = {
+            c.id
+            for c in await CheckCRUD.list_dependents(db, parent_check_id)
+            if c.check_type != CheckType.HEARTBEAT
+        }
         if detachable is not None:
             desired |= listed.difference(detachable)
         written = desired ^ listed
@@ -103,7 +109,7 @@ class CheckDependencyCoreService:
         if parent is None:
             raise ValidationException(f"Parent check {parent_check_id} not found")
         if parent.check_type == CheckType.HEARTBEAT:
-            raise ValidationException(_NO_HEARTBEAT)
+            raise ValidationException(_NEVER_A_PARENT)
 
         if any(c.agent_id not in guarded for c in held.values()):
             # A child moved to another agent while the guards were taken.
@@ -119,7 +125,7 @@ class CheckDependencyCoreService:
         if missing:
             raise ValidationException(f"Check {next(iter(missing))} not found")
         if any(by_id[cid].check_type == CheckType.HEARTBEAT for cid in desired):
-            raise ValidationException(_NO_HEARTBEAT)
+            raise ValidationException(_SET_ON_ITSELF)
         current = {
             cid for cid, c in by_id.items() if c.depends_on_check_id == parent_check_id
         }
@@ -596,7 +602,7 @@ class CheckDependencyCoreService:
         if parent is None:
             raise ValidationException(f"Parent check {parent_id} not found")
         if parent.check_type == CheckType.HEARTBEAT:
-            raise ValidationException(_NO_HEARTBEAT)
+            raise ValidationException(_NEVER_A_PARENT)
 
         refused = chain_refusal(
             check.id,

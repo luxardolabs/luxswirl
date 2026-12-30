@@ -99,7 +99,17 @@ class CheckDependentsViewService:
             {c.agent.agent_name for c in candidates if c.agent and c.agent.agent_name}
         )
 
+        heartbeats = sorted(
+            c.display_name
+            for c in await CheckDependencyCoreService.list_dependents(
+                db, parent_check_id
+            )
+            if c.check_type == CheckType.HEARTBEAT
+        )
+
         return {
+            # Each sets its parent in its own form.
+            "heartbeats": heartbeats,
             "form_urls": build_check_form_urls(request, parent_check_id),
             "request": request,
             "alerts_page_url": build_alerts_page_url(request),

@@ -29,6 +29,7 @@ def _check(parent_id=None, name="child", **kw):
     return SimpleNamespace(
         id=kw.get("id", uuid4()),
         display_name=name,
+        check_type="ping",
         depends_on_check_id=parent_id,
     )
 

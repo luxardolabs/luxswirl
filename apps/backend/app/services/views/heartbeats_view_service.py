@@ -17,6 +17,9 @@ from app.schemas.heartbeat_schema import (
     HeartbeatUpdate,
 )
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
+from app.services.core.check_dependency_core_service import (
+    CheckDependencyCoreService,
+)
 from app.services.views._heartbeat_address import address_calls
 
 # A length of time is typed in the largest unit it is whole in.
@@ -42,8 +45,12 @@ class HeartbeatsViewService:
     """Context and form handling for heartbeats."""
 
     @staticmethod
-    def _form(
-        action: str, beat: HeartbeatResponse | None, period: int, grace: int
+    async def _form(
+        db: AsyncSession,
+        action: str,
+        beat: HeartbeatResponse | None,
+        period: int,
+        grace: int,
     ) -> dict[str, Any]:
         fields = (
             ("period", "Runs every", period, "How often the job runs"),
@@ -61,6 +68,12 @@ class HeartbeatsViewService:
             "description": (beat.description if beat else None) or "",
             "tags": ", ".join(beat.tags) if beat else "",
             "enabled": beat.enabled if beat else True,
+            "depends_on_check_id": beat.depends_on_check_id if beat else None,
+            "eligible_parent_checks": (
+                await CheckDependencyCoreService.list_eligible_parent_rows(
+                    db, exclude_check_id=beat.id if beat else None
+                )
+            ),
             "units": list(UNITS),
             "spans": [
                 {
@@ -75,11 +88,14 @@ class HeartbeatsViewService:
         }
 
     @staticmethod
-    def build_new_context(request: Request, current_user: AuthedUser) -> dict[str, Any]:
+    async def build_new_context(
+        db: AsyncSession, request: Request, current_user: AuthedUser
+    ) -> dict[str, Any]:
         """The empty form."""
         return {
             "current_user": current_user,
-            "form": HeartbeatsViewService._form(
+            "form": await HeartbeatsViewService._form(
+                db,
                 request.url_for("heartbeats.create").path,
                 None,
                 UNITS["days"],
@@ -100,7 +116,8 @@ class HeartbeatsViewService:
         )
         return {
             "current_user": current_user,
-            "form": HeartbeatsViewService._form(
+            "form": await HeartbeatsViewService._form(
+                db,
                 request.url_for("heartbeats.update", heartbeat_id=heartbeat_id).path,
                 beat,
                 beat.period_seconds,
@@ -117,6 +134,7 @@ class HeartbeatsViewService:
             "description": form["description"] or None,
             "tags": [tag.strip() for tag in form["tags"].split(",") if tag.strip()],
             "enabled": form["enabled"],
+            "depends_on_check_id": form["depends_on_check_id"],
         }
 
     @staticmethod

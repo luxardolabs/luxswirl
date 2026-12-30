@@ -183,7 +183,7 @@ class CheckDependencyCRUD:
 
     @staticmethod
     async def linkable_among(db: AsyncSession, check_ids: Iterable[UUID]) -> set[UUID]:
-        """Those of `check_ids` that exist and take part in dependencies."""
+        """Those of `check_ids` that exist and may be a parent: any check but a heartbeat."""
         asked = set(check_ids)
         if not asked:
             return set()
@@ -197,7 +197,8 @@ class CheckDependencyCRUD:
 
     @staticmethod
     async def list_linkable(db: AsyncSession) -> Sequence[Check]:
-        """Every check that takes part in dependencies: all but heartbeats."""
+        """Every check a picker offers, as a parent or a dependent: all but
+        heartbeats, which are no parent and set their own."""
         # unbounded-reads: a picker offers any check, whichever agent it is on
         rows = await db.scalars(
             select(Check).where(Check.check_type != CheckType.HEARTBEAT)

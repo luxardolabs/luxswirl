@@ -8,6 +8,12 @@ that passed on a retry was still failing until that attempt: it is back from the
 An agent has no result to go by: its silence is told once it has had time for a heartbeat
 since the check it depends on came back.
 
+A heartbeat's missed call has no measurement either: it is held when a check above was
+down at any moment from when the call was due to when it was found missing. A job that
+would have run, or called, while its host was down does so no later, so the host being
+back by the deadline changes nothing. The next call that is missed with the host up all
+that time is told, and what the job itself says, that it failed, is never held.
+
 A check above that keeps coming back and failing again holds nothing for ever. Once it has
 come back before `RETURNS_HELD` results of one run of failures (of an agent, within as many
 heartbeats missed), it holds that run no longer, however far apart the runs of either are.
@@ -18,8 +24,8 @@ are among them.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -33,6 +39,7 @@ from app.core.liveness import (
     heartbeat_interval,
     silent_after,
 )
+from app.core.missed_call import missed_call_due
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.crud.parent_outage_crud import (
@@ -143,11 +150,16 @@ class ParentOutageCoreService:
 
         One that is disabled, or has no result recent enough to `result`, holds nothing,
         and hides none above it. `ends_run` says which runs of `check` end the run of
-        failures the alert goes by. At most ten statements, however long the chain, but
+        failures the alert goes by. At most eleven statements, however long the chain, but
         for a check with fewer results than are asked for: then two more.
         """
         if check.depends_on_check_id is None:
             return None
+        due_at = None
+        if check.check_type == CheckType.HEARTBEAT:
+            due_at = missed_call_due(result.get_metrics())
+            if due_at is None:
+                return None
         above = await CheckDependencyCRUD.ancestors(db, check.id)
         ahead = timedelta(
             seconds=(result.agent.clock_ahead_seconds or 0)
@@ -159,20 +171,70 @@ class ParentOutageCoreService:
             result.timestamp - ahead,
             own=(result.agent_id, result.timestamp),
         )
-        holders = [
-            _Holder(each, standing, is_back=late)
-            for each in above
-            for standing in standings.get(each.id, ())
-            if (late := ParentOutageCoreService._still_failing(each, standing))
-            or ParentOutageCoreService._down(standing)
-        ]
-
-        return ParentOutageCoreService._furthest(
+        if due_at is None:
+            holders = [
+                _Holder(each, standing, is_back=late)
+                for each in above
+                for standing in standings.get(each.id, ())
+                if (late := ParentOutageCoreService._still_failing(each, standing))
+                or ParentOutageCoreService._down(standing)
+            ]
+        else:
+            holders = await ParentOutageCoreService._down_since(
+                db, above, standings, due_at, result.timestamp
+            )
+        down = ParentOutageCoreService._furthest(
             above,
             await ParentOutageCoreService._without_returned(
                 db, holders, check, result, ends_run
             ),
         )
+        if down is None or due_at is None:
+            return down
+        return replace(down, of_missed_call=True)
+
+    @staticmethod
+    async def _down_since(
+        db: AsyncSession,
+        above: Sequence[Check],
+        standings: Mapping[UUID, Sequence[Standing]],
+        since: datetime,
+        at: datetime,
+    ) -> list[_Holder]:
+        """Those of `above` that were down at any moment from `since` to `at`. What came
+        after the run that followed `at` is not asked: the call was missed by then."""
+        stood = [
+            _Holder(
+                each,
+                standing,
+                is_back=False not in (standing.passed, standing.next_passed)
+                and not ParentOutageCoreService._still_failing(each, standing),
+            )
+            for each in above
+            for standing in standings.get(each.id, ())
+        ]
+        return await ParentOutageCoreService._still_or_back_since(db, stood, since, at)
+
+    @staticmethod
+    async def _still_or_back_since(
+        db: AsyncSession, stood: Sequence[_Holder], since: datetime, now: datetime
+    ) -> list[_Holder]:
+        """Those of `stood` that are down, or came back between `since` and `now`."""
+        if since >= now:
+            return [holder for holder in stood if not holder.is_back]
+        just_back = await ParentOutageCRUD.returns_counted(
+            db,
+            [
+                _failing(holder, now, since, since, now)
+                for holder in stood
+                if holder.is_back
+            ],
+            now - since,
+            1,
+        )
+        return [
+            holder for holder in stood if not holder.is_back or just_back[_key(holder)]
+        ]
 
     @staticmethod
     async def _without_returned(
@@ -282,22 +344,9 @@ class ParentOutageCoreService:
             for each in above
             for standing in standings.get(each.id, ())
         ]
-        since = max(now - beat, agent.last_seen)
-        just_back = await ParentOutageCRUD.returns_counted(
-            db,
-            [
-                _failing(holder, now, since, since, now)
-                for holder in holders
-                if holder.is_back
-            ],
-            now - since,
-            1,
+        holders = await ParentOutageCoreService._still_or_back_since(
+            db, holders, max(now - beat, agent.last_seen), now
         )
-        holders = [
-            holder
-            for holder in holders
-            if not holder.is_back or just_back[_key(holder)]
-        ]
         # When each heartbeat missed was due, from the last one had.
         missed = (now - agent.last_seen) // beat
         if holders and missed >= RETURNS_HELD:

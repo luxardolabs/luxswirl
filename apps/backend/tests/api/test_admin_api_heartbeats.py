@@ -205,31 +205,6 @@ async def test_the_check_routes_do_not_know_it(
     assert await db.get(Check, plain.id) is not None
 
 
-async def test_it_depends_on_no_check_and_none_on_it(
-    db: AsyncSession, client: AsyncClient
-) -> None:
-    editor = await _as(db, "editor")
-    made = await _make(client, editor)
-    agent = make_agent()
-    db.add(agent)
-    await db.flush()
-    plain = make_check(agent_id=agent.id)
-    db.add(plain)
-    await db.flush()
-
-    for parent, child in ((made["id"], str(plain.id)), (str(plain.id), made["id"])):
-        resp = await client.put(
-            f"{CHECKS}/{parent}/dependents", json={"check_ids": [child]}, headers=editor
-        )
-        assert resp.status_code in (404, 422), resp.text
-    resp = await client.patch(
-        f"{CHECKS}/{plain.id}",
-        json={"depends_on_check_id": made["id"]},
-        headers=editor,
-    )
-    assert resp.status_code == 422
-
-
 async def test_a_bulk_change_leaves_its_own_settings_alone(
     db: AsyncSession, client: AsyncClient
 ) -> None:

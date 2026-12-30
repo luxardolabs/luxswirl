@@ -46,6 +46,12 @@ class HeartbeatCreate(BaseModel):
     description: StorableText | None = Field(None, max_length=1000)
     tags: CheckTagList | None = None
     enabled: bool = True
+    depends_on_check_id: UUID | None = Field(
+        None,
+        description="Id of the check the job's host, or what the job needs, is watched "
+        "by: a call missed while it, or a check above it, was down tells nobody. What "
+        "the job itself reports as failed is told all the same",
+    )
 
 
 class HeartbeatUpdate(BaseModel):
@@ -61,6 +67,9 @@ class HeartbeatUpdate(BaseModel):
     description: StorableText | None = Field(None, max_length=1000)
     tags: CheckTagList | None = None
     enabled: bool | None = None
+    depends_on_check_id: UUID | None = Field(
+        None, description="As in a new heartbeat; null for none"
+    )
 
     @model_validator(mode="after")
     def _required_not_cleared(self) -> Self:
@@ -88,6 +97,9 @@ class HeartbeatResponse(BaseModel):
     grace_seconds: int
     tags: list[str]
     enabled: bool
+    depends_on_check_id: UUID | None = Field(
+        None, description="The check it depends on; null for none"
+    )
     ping_path: str | None = Field(
         None,
         description="Where on this server the job sends a POST when it ends well, and "

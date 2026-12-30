@@ -26,11 +26,14 @@ _FORM = "partials/panels/heartbeats/heartbeat_form_panel.html"
 
 
 @router.get("/heartbeats/new", response_class=HTMLResponse, name="heartbeats.new")
-async def new_heartbeat(request: Request, current_user: EditorUserWeb) -> HTMLResponse:
+async def new_heartbeat(
+    request: Request,
+    current_user: EditorUserWeb,
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
+) -> HTMLResponse:
     """The empty form."""
-    return templates.TemplateResponse(
-        request, _FORM, HeartbeatsViewService.build_new_context(request, current_user)
-    )
+    context = await HeartbeatsViewService.build_new_context(db, request, current_user)
+    return templates.TemplateResponse(request, _FORM, context)
 
 
 @router.post("/heartbeats", response_class=HTMLResponse, name="heartbeats.create")

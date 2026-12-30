@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import Form
 
@@ -18,6 +19,7 @@ class HeartbeatFields:
     tags: Annotated[str, Form()] = ""
     description: Annotated[str, Form()] = ""
     enabled: Annotated[bool, Form()] = False
+    depends_on_check_id: Annotated[UUID | None, Form()] = None
 
     def as_dict(self) -> dict[str, Any]:
         """The mapping the view service takes."""

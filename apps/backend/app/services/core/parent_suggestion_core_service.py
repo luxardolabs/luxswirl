@@ -21,6 +21,7 @@ from app.core.dependency_chain import DependencyLinks
 from app.core.job_result import read_result
 from app.core.synthetic_guard import SYNTHETIC
 from app.crud.check_crud import CheckCRUD
+from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.job_crud import JobCRUD
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, CheckType, JobType
@@ -74,7 +75,12 @@ class ParentSuggestionCoreService:
         scans = await JobCRUD.last_completed_results(db, JobType.NETWORK_SCAN)
         # Over every check and every host scanned: off the event loop, reading no more.
         return await asyncio.to_thread(
-            ParentSuggestionCoreService.suggested, checks, scans, agent_id
+            ParentSuggestionCoreService.suggested,
+            checks,
+            scans,
+            agent_id,
+            # A chain holds heartbeats too, which are not among the checks.
+            await CheckDependencyCRUD.links(db),
         )
 
     @staticmethod
@@ -82,6 +88,7 @@ class ParentSuggestionCoreService:
         checks: Sequence[Check],
         scans: Mapping[UUID, Mapping[str, Any]],
         agent_id: UUID | None,
+        links: DependencyLinks | None = None,
     ) -> ParentSuggestions:
         """`suggest`'s answer, from the checks and each agent's last completed scan."""
         hosts = _Hosts(
@@ -95,7 +102,7 @@ class ParentSuggestionCoreService:
                 for scanned_by, result in scans.items()
             },
         )
-        links = DependencyLinks(
+        links = links or DependencyLinks(
             {c.id: c.depends_on_check_id for c in checks if c.depends_on_check_id}
         )
         # The dependents of each, whoever owns them: a set sent back keeps them all.

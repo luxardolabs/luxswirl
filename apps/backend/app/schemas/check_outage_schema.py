@@ -33,11 +33,19 @@ class DownAncestor:
     through: Check
     # It is up again, though it was not yet for what it mutes.
     is_back: bool = False
+    # What it mutes is a call that never came, for which it was down as that was due.
+    of_missed_call: bool = False
 
     def told(self) -> str:
         """What is down, as the muted notification's log row says it."""
         name = self.check.display_name
-        state = "has only just come back" if self.is_back else "is down"
+        state = (
+            "was down when the call was due"
+            if self.of_missed_call
+            else "has only just come back"
+            if self.is_back
+            else "is down"
+        )
         if self.check.id == self.through.id:
             return f"parent check '{name}' {state}"
         return (

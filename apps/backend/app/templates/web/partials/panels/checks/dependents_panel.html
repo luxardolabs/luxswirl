@@ -56,6 +56,10 @@
                 </div>
             </div>
 
+            {% if heartbeats %}
+            <p class="text-xs text-dark-text-muted">Heartbeats that depend on it, each set in its own form: {{ heartbeats | join(', ') }}</p>
+            {% endif %}
+
             {# The dependents listed, ticked: a save detaches no other. #}
             {% for dependent_id in shown_dependent_ids %}
             <input type="hidden" name="shown_dependent_ids" value="{{ dependent_id }}">

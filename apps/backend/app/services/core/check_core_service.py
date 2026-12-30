@@ -99,7 +99,9 @@ from app.services.core.settings_core_service import SettingsCoreService
 from app.shared.logger import get_logger
 
 # The settings a heartbeat shares with a check an agent runs.
-HEARTBEAT_SETTINGS = frozenset({"display_name", "description", "tags", "enabled"})
+HEARTBEAT_SETTINGS = frozenset(
+    {"display_name", "description", "tags", "enabled", "depends_on_check_id"}
+)
 
 logger = get_logger("luxswirl.services.check")
 

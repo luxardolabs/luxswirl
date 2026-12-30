@@ -40,6 +40,8 @@
             {{ textarea(name='description', id='heartbeat-description', rows='2', class='input', value=form.description) }}
         </div>
 
+        {% include 'partials/panels/heartbeats/fields/depends_on.html' %}
+
         <div class="card p-4">
             <div class="flex items-center justify-between">
                 <div>

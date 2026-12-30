@@ -93,7 +93,7 @@ TOOLS: list[Tool] = [
         description=(
             "The checks that depend on a check itself: while it is down, their "
             "notifications are held back, and so are those of the checks that depend "
-            "on them."
+            "on them. Heartbeats are left out: list_heartbeats says what each depends on."
         ),
         inputSchema={
             "type": "object",
@@ -107,7 +107,9 @@ TOOLS: list[Tool] = [
             "Make exactly these checks depend on a check. dependent_ids is the whole "
             "set: a dependent it leaves out is detached, and an empty list detaches "
             "them all. One that depended on another check moves here. A chain holds at "
-            "most 8 checks and never loops. Returns how many were added and removed."
+            "most 8 checks and never loops. Heartbeats that depend on it stay: what one "
+            "depends on is set with update_heartbeat. Returns how many were added and "
+            "removed."
         ),
         inputSchema=_with_id(_CHECK_ID, {**_DEPENDENTS, "required": ["dependent_ids"]}),
     ),

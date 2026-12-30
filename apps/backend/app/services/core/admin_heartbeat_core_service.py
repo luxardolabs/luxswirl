@@ -62,6 +62,7 @@ class AdminHeartbeatCoreService:
                     grace_seconds=beat.grace_seconds,
                     tags=check.tags or [],
                     enabled=check.enabled,
+                    depends_on_check_id=check.depends_on_check_id,
                     ping_path=None
                     if viewer
                     else route_path("api.ping.store", token=beat.token),

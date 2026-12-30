@@ -557,10 +557,12 @@ class AdminCheckCoreService:
     async def list_dependents(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> list[CheckResponse]:
-        """The checks that depend on `check_id`."""
+        """The checks an agent runs that depend on `check_id`; a heartbeat says so
+        itself."""
         await CheckCoreService.get_check_by_id(db, check_id)
+        dependents = await CheckDependencyCoreService.list_dependents(db, check_id)
         return await AdminCheckCoreService._served(
-            db, await CheckDependencyCoreService.list_dependents(db, check_id), role
+            db, [c for c in dependents if c.check_type != CheckType.HEARTBEAT], role
         )
 
     @staticmethod
@@ -571,7 +573,8 @@ class AdminCheckCoreService:
         *,
         actor_is_admin: bool,
     ) -> DependentsChange:
-        """Make `data.dependent_ids` exactly the checks that depend on `check_id`."""
+        """Make `data.dependent_ids` exactly the checks that depend on `check_id`,
+        its heartbeats apart."""
         await CheckCoreService.get_check_by_id(db, check_id)
         added, removed = await CheckDependencyCoreService.set_dependents(
             db,

@@ -833,13 +833,12 @@ class InsightCoreService:
         now = utc_now()
         if (by_window := cover.holds_check(check.id, now)) is not None:
             held.append(by_window.told())
-        if check.check_type == CheckType.HEARTBEAT:
-            return held
-        runners = await InsightCoreService._runners(db, check)
-        if not runners:
-            held.append("No active agent runs the check")
-        elif not any(agent_live(agent, utc_now()) for agent in runners):
-            held.append("Every agent that runs the check is offline")
+        if check.check_type != CheckType.HEARTBEAT:
+            runners = await InsightCoreService._runners(db, check)
+            if not runners:
+                held.append("No active agent runs the check")
+            elif not any(agent_live(agent, utc_now()) for agent in runners):
+                held.append("Every agent that runs the check is offline")
         latest = current.get(check.id)
         if above and latest is not None and not latest.success:
             # It is failing: what holds that failure is what held its alerts.
@@ -850,6 +849,13 @@ class InsightCoreService:
                 else None
             )
             if by is None:
+                return held
+            if by.of_missed_call:
+                # Said of its own moment: that check can be up again for hours.
+                held.append(
+                    f"The check it depends on, {by.check.display_name}, was down when "
+                    "the call was due: told at the next one missed with that check up"
+                )
                 return held
             if by.is_back:
                 held.append(
