@@ -511,7 +511,7 @@ A container past its limit is stopped by the kernel and starts again, and the re
 | Database made for 4 GB: a dump, an index, `VACUUM FULL`, 40 queries at once, a compression | 1.6 GB |
 | nginx, 8,000 open connections                                                              | 300 MB |
 
-**Give the database a share of the machine, never a small fixed number.** At its first start TimescaleDB sets PostgreSQL up for the memory it sees (a quarter of it is `shared_buffers`), and writes that down. A limit that comes later does not change it: a database made on a 56 GB machine takes 14 GB for its buffers alone, and under a limit of `4g` it was killed at an ordinary `INSERT`. Three quarters leaves room for all that PostgreSQL gives itself. To go lower, lower its own settings first, and restart it:
+**Give the database a share of the machine, never a small fixed number.** At its first start TimescaleDB sets PostgreSQL up for the memory it sees (a quarter of it is `shared_buffers`), and writes that down. A limit that comes later does not change it: a database with the settings of a 56 GB machine takes 14 GB for its buffers alone, and under a limit of `4g` it was killed at an ordinary `INSERT`. Three quarters leaves room for all that PostgreSQL gives itself. To go lower, lower its own settings first, and restart it:
 
 ```bash
 docker compose exec timescaledb psql -U luxswirl -c "ALTER SYSTEM SET shared_buffers = '1GB'" -c "ALTER SYSTEM SET maintenance_work_mem = '256MB'"
