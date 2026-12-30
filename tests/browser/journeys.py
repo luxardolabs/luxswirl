@@ -680,6 +680,98 @@ def test_enter_in_a_form_is_never_its_cancel_nor_its_helper(
     expect(name).to_have_value("typed")
 
 
+# Fields that find, filter or add within a form, which Enter saves nothing of.
+
+
+def test_enter_in_the_dependents_filters_applies_them_and_saves_nothing(
+    own_check: tuple[Page, str], own_agent: OwnAgent
+) -> None:
+    page, name = own_check
+    detail = open_check(page, own_agent, name)
+    detail.get_by_role("button", name="Add dependents").click()
+    panel = page.get_by_role("dialog")
+    sent = _writes(page)
+    for field, value in (("Tag equals…", f"{MADE}-none"), ("Search name", "none-such")):
+        typed = panel.get_by_placeholder(field)
+        asked = "tags" if field.startswith("Tag") else "search"
+        typed.fill(value)
+        with page.expect_response(lambda r, a=asked, v=value: f"{a}={v}" in r.url):
+            typed.press("Enter")
+        expect(panel.get_by_placeholder(field)).to_have_value(value)
+        expect(
+            panel.get_by_text("No checks match the current filters.")
+        ).to_be_visible()
+    _rest(page)
+    assert sent == []
+    panel.get_by_role("button", name="Cancel").click()
+    expect(panel).to_have_count(0)
+
+
+def test_enter_in_a_maintenance_windows_finders_saves_nothing(
+    own_check: tuple[Page, str], own_agent: OwnAgent
+) -> None:
+    """All that the form needs is filled in, so only Enter's own handling keeps it. What
+    it would send reaches no server."""
+    page, name = own_check
+    # A list of more than eight has a field to find in it: the check's tags make one.
+    open_check(page, own_agent, name).get_by_role("button", name="Edit").click()
+    edit = page.get_by_role("dialog")
+    for n in range(9):
+        edit.get_by_placeholder("Type a tag").fill(f"{MADE}-{n}")
+        edit.get_by_placeholder("Type a tag").press("Enter")
+    with reloads(page):
+        edit.get_by_role("button", name="Update Check").click()
+    page.goto("/maintenance-windows")
+    page.get_by_role("button", name="New Window").click()
+    form = page.get_by_role("dialog")
+    form.get_by_label("Name", exact=True).fill(f"{MADE}-window")
+    form.get_by_label("Ends", exact=True).fill(
+        f"{datetime.now(UTC) + timedelta(days=2):%Y-%m-%dT%H:%M}"
+    )
+    form.get_by_role("checkbox", name=name).check()
+    finders = form.get_by_role("searchbox")
+    expect(finders.first).to_be_visible()
+    sent = _writes(page)
+    page.route(
+        "**/maintenance-windows**",
+        lambda route: (
+            route.continue_() if route.request.method == "GET" else route.abort()
+        ),
+    )
+    for finder in finders.all():
+        finder.fill("none-such")
+        finder.press("Enter")
+    _rest(page)
+    page.unroute_all()
+    assert sent == []
+    form.get_by_role("button", name="Cancel").click()
+    expect(form).to_have_count(0)
+
+
+def test_enter_in_an_agent_selectors_tag_adds_it_and_saves_nothing(
+    own_agent: OwnAgent, page_as: Callable[[str], Page]
+) -> None:
+    page = page_as("editor")
+    form = new_check(page, own_agent, "typed")
+    form.get_by_label("Assignment Mode").select_option("replicate")
+    sent = _writes(page)
+    typed = form.get_by_placeholder("Type tag name")
+    typed.fill(f"{MADE}-tag")
+    typed.press("Enter")
+    expect(form.locator("#selector-tags-container > *")).to_have_text([f"{MADE}-tag"])
+    # In a field of many lines Enter is a new line.
+    form.locator("[data-toggle-advanced-settings]").click()
+    headers = form.get_by_label("Headers", exact=True)
+    headers.fill("X-Smoke: one")
+    headers.press("End")
+    headers.press("Enter")
+    expect(headers).to_have_value("X-Smoke: one\n")
+    _rest(page)
+    assert sent == []
+    form.get_by_role("button", name="Cancel").click()
+    expect(form).to_have_count(0)
+
+
 # Every panel of a page a person fills in, by the button that opens it.
 PANELS: tuple[tuple[str, str], ...] = (
     ("/alerting", "New"),

@@ -1,11 +1,13 @@
 /**
- * Dependents manager panel — live selection counter and select-all/clear actions.
+ * Dependents manager panel — live selection counter, select-all/clear actions, and
+ * Enter in the filters.
  * Event-delegated so it survives HTMX swaps without re-init.
  */
 
 const PANEL = '#dependents-panel';
 const LIST = '#dependents-list';
 const CHECKBOX = `${LIST} input[type=checkbox][name=dependent_ids]`;
+const FILTER_TEXT = `${PANEL} input.dep-filter`;
 const COUNTER = '#dependents-selected-count';
 
 function updateCount() {
@@ -25,6 +27,14 @@ export function init() {
     document.addEventListener('change', (e) => {
         if (e.target.matches(CHECKBOX)) {
             updateCount();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        // Enter in a field that filters the list does that, and saves nothing.
+        if (e.key === 'Enter' && e.target.matches(FILTER_TEXT)) {
+            e.preventDefault();
+            e.target.dispatchEvent(new Event('change', { bubbles: true }));
         }
     });
 
