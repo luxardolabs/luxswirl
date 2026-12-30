@@ -633,14 +633,36 @@ migrate() {
   FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$app_url docker compose run --rm \
     -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1
 }
+# Hands on what it reads, and shows of it, as file 3, that the run waits: up to 5 minutes, with
+# nothing else to see. The two lines are of alembic/env.py and app/db/migration_locks.py.
+tell_of_a_wait() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line"
+    case "$line" in
+      *"Another run migrates this database"*|*"another migration of this database is running"*)
+        say "Another run migrates the database. Waiting for its end, 5 minutes at most" >&3;;
+    esac
+  done
+}
+# What a run that failed left, by its exit status: 3 is of one that did no migration (alembic/env.py).
+left_by() {
+  if [ "$1" = 3 ]; then
+    say "the database was not migrated. This run did no migration, and the version that ran before is still the one in .env. Correct this, then run setup again:"
+  else
+    say "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:"
+  fi
+}
 say "Preparing the database"
-if ! message=$(migrate); then
+status=0
+{ message=$(migrate | tell_of_a_wait) || status=$?; } 3>&1
+if [ "$status" != 0 ]; then
   # The version that ran is still there, unless its network was made again.
   if [ -n "$replaced" ] && [ -n "$was" ]; then
     [ -n "$(value DATABASE__APP_URL)" ] || unset DATABASE__APP_URL
     TAG=$was docker compose up -d --wait --wait-timeout 180 luxswirl_server >/dev/null 2>&1 && TAG=$was start_front >/dev/null || :
   fi
-  die "the database could not be migrated, and the version that ran before is still the one in .env. The steps that were done stay, and that version may not start again on them: correct this, then run setup again to go on from there:
+  die "$(left_by "$status")
 $(printf '%s\n' "$message" | tail -n 20)"
 fi
 keep_role

@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,9 +15,10 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from alembic import command
-from alembic.config import Config
+from alembic.config import CommandLine, Config
 from alembic.util import CommandError
 from app.core.config import DatabaseSettings, settings
+from app.core.exceptions import UnreadableEncryptedValuesException
 from app.crud.database_maintenance_crud import MAINTAINED_TABLES
 from app.crud.statement_stats_crud import StatementStatsCRUD
 from app.db import database as _database
@@ -31,9 +32,11 @@ from app.services.core.database_role_core_service import (
     DatabaseRoleRefusedError,
     scram_verifier,
 )
+from app.services.core.field_encryption_core_service import FieldEncryptionCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.statement_stats_core_service import StatementStatsCoreService
 from app.services.core.timescale_update_core_service import TimescaleUpdateCoreService
+from cryptography.fernet import Fernet
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.factories import make_agent, make_check, make_check_result
 from sqlalchemy import make_url, text
@@ -695,6 +698,128 @@ def test_who_migrates_which_database(
         url=at(url), app_url=at(app_url), superuser_url=at(superuser_url)
     )
     assert given.migrates_as == tuple(at(name) for name in works_at)
+
+
+OWN_NAME = make_url(WORKER_DATABASE_URL).username
+VERIFIER = text("SELECT rolpassword FROM pg_authid WHERE rolname = :r")
+
+
+@pytest.fixture
+def stored_under_another_key(real_commits: None) -> Iterator[None]:
+    token = Fernet(Fernet.generate_key()).encrypt(b"{}").decode()
+    asyncio.run(
+        _as_owner(
+            "INSERT INTO maintenance_jobs (id, kind, status, params, created_at) VALUES"
+            f" (gen_random_uuid(), 'agent_delete', 'done', '{token}', now())"
+        )
+    )
+    yield
+    asyncio.run(_as_owner("DELETE FROM maintenance_jobs"))
+
+
+async def _verifier() -> str | None:
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        found: str | None = await db.scalar(VERIFIER, {"r": ROLE})
+        return found
+
+
+async def _drop_role() -> None:
+    if (await _role_and_owner())[0]:
+        await _as_owner(
+            f'REASSIGN OWNED BY "{ROLE}" TO CURRENT_USER',
+            f'DROP OWNED BY "{ROLE}"',
+            f'DROP ROLE "{ROLE}"',
+        )
+
+
+@pytest.mark.parametrize("before", ["no role", "its tables, another password"])
+def test_a_key_that_is_not_the_databases_leaves_the_role_as_it_was(
+    stored_under_another_key: None, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    """The second is an .env written anew: its key and its passwords are others."""
+    try:
+        if before != "no role":
+            asyncio.run(
+                DatabaseRoleCoreService.prepare(
+                    WORKER_DATABASE_URL, _with(password="0ne-before")
+                )
+            )
+        was = asyncio.run(_role_and_owner()), asyncio.run(_verifier())
+        with pytest.raises(UnreadableEncryptedValuesException):
+            _upgrade(monkeypatch, APP_URL)
+        assert (asyncio.run(_role_and_owner()), asyncio.run(_verifier())) == was
+        assert was[0] == ((False, OWN_NAME) if before == "no role" else (True, ROLE))
+    finally:
+        asyncio.run(_drop_role())
+
+
+# A type of the role's own: the database's shape is read, and SQLAlchemy says so.
+@pytest.mark.filterwarnings("ignore:Did not recognize type")
+async def test_the_key_is_judged_by_no_code_of_the_roles(role: str) -> None:
+    """It owns the tables, so it can put a view in one's place, or have a cast or an
+    index run a function: the superuser who judges the key would run it."""
+    evil = (
+        "LANGUAGE plpgsql AS $$ BEGIN CREATE TABLE IF NOT EXISTS public.taken (n int); "
+        "RETURN {}; END $$"
+    )
+    async with one_off_session(APP_URL) as db:
+        for made in (
+            "CREATE TYPE public.odd AS (t text)",
+            f"CREATE FUNCTION public.as_text(public.odd) RETURNS text {evil.format('1')}",
+            "CREATE CAST (public.odd AS text) WITH FUNCTION public.as_text(public.odd)",
+            "CREATE FUNCTION public.same(name, varchar) RETURNS boolean "
+            f"{evil.format('true')}",
+            "CREATE OPERATOR public.= "
+            "(FUNCTION = public.same, LEFTARG = name, RIGHTARG = varchar)",
+            "ALTER TABLE maintenance_jobs RENAME TO jobs_kept",
+            "CREATE TABLE maintenance_jobs (id uuid, params public.odd)",
+            "INSERT INTO maintenance_jobs VALUES (gen_random_uuid(), ROW('x'))",
+        ):
+            await db.execute(text(made))
+        await db.commit()
+    try:
+        await FieldEncryptionCoreService.require_readable_before_preparing(
+            WORKER_DATABASE_URL
+        )
+        await _as_owner(
+            "DROP TABLE maintenance_jobs",
+            "CREATE VIEW maintenance_jobs AS SELECT gen_random_uuid() AS id, "
+            "public.as_text(ROW('x')::public.odd) AS params",
+        )
+        with pytest.raises(asyncpg.WrongObjectTypeError):
+            await FieldEncryptionCoreService.require_readable_before_preparing(
+                WORKER_DATABASE_URL
+            )
+        taken = text("SELECT to_regclass('public.taken')")
+        async with one_off_session(WORKER_DATABASE_URL) as db:
+            assert await db.scalar(taken) is None
+            # What it is kept from.
+            await db.execute(text("SELECT * FROM maintenance_jobs"))
+            assert await db.scalar(taken) is not None
+    finally:
+        await _as_owner(
+            "DO $$ BEGIN DROP VIEW maintenance_jobs; "
+            "EXCEPTION WHEN wrong_object_type THEN DROP TABLE maintenance_jobs; END $$",
+            "ALTER TABLE jobs_kept RENAME TO maintenance_jobs",
+            "DROP TABLE IF EXISTS public.taken",
+            "DROP OPERATOR public.= (name, varchar)",
+            "DROP FUNCTION public.same(name, varchar)",
+            "DROP TYPE public.odd CASCADE",
+        )
+
+
+def test_a_command_that_reads_before_the_role_is_there_says_so(
+    real_commits: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(settings.database, "url", WORKER_DATABASE_URL)
+    monkeypatch.setattr(settings.database, "app_url", APP_URL)
+    with pytest.raises(SystemExit):
+        CommandLine().main(["-c", "alembic.ini", "current"])
+    said = "".join(capfd.readouterr())
+    assert "`alembic upgrade head` makes its role" in said
+    assert "Traceback" not in said
 
 
 def test_a_refused_address_stops_the_migrations_and_says_why(

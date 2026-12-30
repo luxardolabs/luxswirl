@@ -103,6 +103,9 @@ MIGRATES = {
         "_require_same_database",
         "prepare",
     },
+    "services/core/field_encryption_core_service.py": {
+        "require_readable_before_preparing"
+    },
     "services/core/timescale_update_core_service.py": {
         "bring_up_to_date",
         "run_failed_policies_soon",

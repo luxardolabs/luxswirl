@@ -20,6 +20,11 @@ from app import main
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import UnreadableEncryptedValuesException
+from app.crud.encrypted_value_crud import (
+    ENCRYPTED_TABLES,
+    EncryptedValueCRUD,
+    StoredRow,
+)
 from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
 from app.services.core.field_encryption_core_service import (
@@ -309,6 +314,45 @@ async def test_a_migration_run_under_another_key_is_refused_before_it_writes(
     await db.run_sync(lambda session: revision.migrate(session.connection()))
     db.expire_all()
     await FieldEncryptionCoreService.require_readable(db)
+
+
+@pytest.mark.parametrize("params_are", ["text", "json"])
+async def test_what_the_superuser_copies_is_what_the_check_reads(
+    db: AsyncSession, field_key: str, params_are: str
+) -> None:
+    """Every table, a null, and a value from before encryption with all that COPY
+    escapes; before revision 011, params typed json."""
+    agent_id = await _agent(db)
+    await _check(db, agent_id)
+    odd = await _check(db, agent_id)
+    await _store(db, odd, "target", "a\tb\nc\\d\r\\N \\t \b\f\v \u00e9")
+    await _job(db, MaintenanceJobStatus.DONE)
+    await db.execute(
+        text("UPDATE checks SET connection_string_encrypted = NULL WHERE id = :id"),
+        {"id": odd},
+    )
+    if params_are == "json":
+        await db.execute(
+            text(
+                "ALTER TABLE maintenance_jobs ALTER COLUMN params TYPE json "
+                "USING to_json(params::text)"
+            )
+        )
+    pages = {
+        "checks": EncryptedValueCRUD.check_page,
+        "maintenance_jobs": EncryptedValueCRUD.job_page,
+        "heartbeats": EncryptedValueCRUD.heartbeat_page,
+        "check_runs": EncryptedValueCRUD.check_run_page,
+        "stored_secrets": EncryptedValueCRUD.secret_page,
+        "outside_watches": EncryptedValueCRUD.outside_watch_page,
+    }
+    assert pages.keys() == ENCRYPTED_TABLES.keys()
+    for table, read_page in pages.items():
+        copied: list[StoredRow] = []
+        await EncryptedValueCRUD.copy_rows(db, "public", table, copied.append)
+        read = await read_page(db, skip=None, limit=1000)
+        assert sorted(copied, key=lambda row: row.id) == list(read)
+        assert len(copied) == {"checks": 2, "maintenance_jobs": 1}.get(table, 0)
 
 
 async def test_the_migration_check_passes_the_right_key(

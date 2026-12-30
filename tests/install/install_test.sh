@@ -471,6 +471,12 @@ operate)
   [ ! -e nginx/conf.d/extra.conf ] || fail "the restore left a file nginx refuses"
   drive survives
 
+  echo "== setup beside another run of the migrations says that it waits, and goes on"
+  docker compose exec -d timescaledb psql -X -U luxswirl -d luxswirl -c "SELECT pg_advisory_lock($(sed -n 's/^_UPGRADE_LOCK = //p' apps/backend/app/db/migration_locks.py | tr -d _))" -c "SELECT pg_sleep(60)"
+  sleep 1
+  ./setup.sh > "$work/waits.log" 2>&1 || { cat "$work/waits.log"; fail "setup gave up on another run that ended"; }
+  grep -q "^Another run migrates the database. Waiting for its end" "$work/waits.log" || { cat "$work/waits.log"; fail "setup waited for another run and did not say so"; }
+
   echo "== a migration that fails says why, and what ran before runs again, its network made again or not"
   version_is() { docker compose exec -T timescaledb psql -q -U luxswirl -d luxswirl -tAc "UPDATE alembic_version SET version_num = '$1'" </dev/null; }
   head=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc 'SELECT version_num FROM alembic_version' </dev/null)
@@ -479,6 +485,7 @@ operate)
     [ "$network" = kept ] || no_addresses
     if ./setup.sh > "$work/migrate.log" 2>&1; then fail "setup ran on a database of another release"; fi
     grep -q '999_unknown' "$work/migrate.log" || { cat "$work/migrate.log"; fail "a failed migration did not say why"; }
+    grep -q 'This run did no migration' "$work/migrate.log" && ! grep -q 'steps that were done' "$work/migrate.log" || { cat "$work/migrate.log"; fail "setup did not say that a run which did nothing did nothing"; }
     drive survives
   done
   version_is "$head"

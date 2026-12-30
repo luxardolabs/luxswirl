@@ -4,11 +4,12 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+import traceback
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager, suppress
 
 from alembic import context
-from alembic.util import CommandError
+from alembic.util import CommandError, messaging
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
@@ -32,8 +33,9 @@ from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     TimescaleUpdateRefusedError,
 )
-from sqlalchemy import func, pool, select
+from sqlalchemy import event, func, pool, select
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_engine_from_config
 from sqlalchemy.sql.schema import SchemaItem
 
@@ -51,12 +53,48 @@ target_metadata = Base.metadata
 
 logger = logging.getLogger(__name__)
 
-# What a run that fails tells the operator, last of all it writes.
-_WHAT_TO_DO = (
+# What a run that fails tells the operator, last of all it writes: an upgrade and a
+# downgrade that ended part of the way, and either that never got anywhere.
+_UPGRADE_CUT_OFF = (
     "The database is not wholly migrated. Every migration that finished is kept. "
     "Correct what is named above, then run the same command again: it goes on from "
     "there. Until then the release before may not start on it."
 )
+_DOWNGRADE_CUT_OFF = (
+    "Every step back that finished is kept. Correct what is named above, then run the "
+    "same command again: it goes on from there."
+)
+_NO_MIGRATION_DONE = (
+    "No migration was done: the database is at the revision it was at. Correct what is "
+    "named above (a lock timeout is a table that was in use, and passes), then run the "
+    "same command again."
+)
+# The exit status of a typed command that did no migration, which setup.sh knows it by.
+_EXIT_NO_MIGRATION_DONE = 3
+
+_WAITS = "Another run migrates this database: waiting for its end"
+# PostgreSQL's words for a password it refuses, and for a role that may not sign in.
+_NOBODY_THERE = frozenset({"28P01", "28000"})
+
+
+class _Progress:
+    """Whether a migration of this run, or a part of one, is in the database to stay."""
+
+    migrated = False
+
+    def finished(
+        self, ctx: object, step: object, heads: object, run_args: object
+    ) -> None:
+        """Alembic's word that a migration is done, just before its commit."""
+        self.migrated = True
+
+    def commits_as_it_goes(self, _: Connection, options: Mapping[str, object]) -> None:
+        """A migration enters its `autocommit_block()`: what it does there stays."""
+        if options.get("isolation_level") == "AUTOCOMMIT":
+            self.migrated = True
+
+
+_progress = _Progress()
 
 
 def include_object(
@@ -143,7 +181,10 @@ async def prepare_database() -> None:
     caller chose an address, whose database is the caller's."""
     if config.get_main_option("sqlalchemy.url"):
         return
-    async with _turn(settings.database.migrates_as.superuser) as turn:
+    superuser = settings.database.migrates_as.superuser
+    async with _turn(superuser) as turn:
+        # A key that is not this database's stops the run before it writes anything.
+        await FieldEncryptionCoreService.require_readable_before_preparing(superuser)
         updated = await update_timescaledb(turn)
         await prepare_role()
     if updated:
@@ -178,7 +219,8 @@ async def _turn(url: str) -> AsyncGenerator[int]:
                 "was changed. Once that one has ended, run this again"
             )
         if not is_told:
-            logger.warning("Another run migrates this database: waiting for its end")
+            # Not logged: setup.sh shows it, at whatever level the server logs.
+            messaging.msg(_WAITS, flush=True)
             is_told = True
         await asyncio.sleep(PAUSE_SECONDS)
 
@@ -219,6 +261,7 @@ def do_run_migrations(connection: Connection) -> None:
             include_object=include_object,
             compare_type=True,
             compare_server_default=True,
+            on_version_apply=_progress.finished,
         )
         with context.begin_transaction():
             context.run_migrations()
@@ -230,11 +273,22 @@ def do_run_migrations(connection: Connection) -> None:
 _READS = frozenset({"check", "current", "history"})
 
 
-def only_reads() -> bool:
-    """Whether the command typed is known to write nothing. Alembic run by code names
-    no command, so it is taken for one that writes."""
+def _typed() -> str | None:
+    """The command somebody typed. Alembic run by code names none."""
     command = getattr(config.cmd_opts, "cmd", None)
-    return command is not None and command[0].__name__ in _READS
+    return None if command is None else str(command[0].__name__)
+
+
+def only_reads() -> bool:
+    """Whether the command typed is known to write nothing. One run by code is taken for
+    one that writes."""
+    return _typed() in _READS
+
+
+def _what_to_do() -> str:
+    if not _progress.migrated:
+        return _NO_MIGRATION_DONE
+    return _DOWNGRADE_CUT_OFF if _typed() == "downgrade" else _UPGRADE_CUT_OFF
 
 
 def _refuse_several_steps() -> None:
@@ -267,6 +321,11 @@ async def run_async_migrations() -> None:
         # migration rewrites secrets: check configs, job params).
         hide_parameters=True,
     )
+    event.listen(
+        connectable.sync_engine,
+        "set_connection_execution_options",
+        _progress.commits_as_it_goes,
+    )
 
     async with connectable.connect() as connection:
         # A revision that rewrites an encrypted column writes under the key
@@ -283,15 +342,45 @@ async def run_async_migrations() -> None:
             await connection.run_sync(do_run_migrations)
         except Exception as exc:
             if not only_reads():
-                exc.add_note(_WHAT_TO_DO)
+                exc.add_note(_what_to_do())
             raise
 
     await connectable.dispose()
 
 
 def run_migrations_online() -> None:
-    """Online migrations always run via a fresh async engine."""
-    asyncio.run(run_async_migrations())
+    """Online migrations always run via a fresh async engine. A typed command that did
+    no migration says why as alembic does, and ends with a status of its own."""
+    try:
+        try:
+            asyncio.run(run_async_migrations())
+        except DBAPIError as lost:
+            # A command that only reads waits for its turn too, and the update of the
+            # run before it ends every session but its own.
+            if not (only_reads() and lost.connection_invalidated):
+                raise
+            asyncio.run(run_async_migrations())
+    except Exception as error:
+        if only_reads():
+            if getattr(getattr(error, "orig", None), "sqlstate", "") in _NOBODY_THERE:
+                raise CommandError(_nobody_signs_in()) from None
+            raise
+        if _typed() is None or _progress.migrated:
+            raise
+        if isinstance(error, CommandError):
+            with suppress(SystemExit):
+                messaging.err(str(error))
+        else:
+            traceback.print_exc()
+        raise SystemExit(_EXIT_NO_MIGRATION_DONE) from None
+
+
+def _nobody_signs_in() -> str:
+    return (
+        "the database lets nobody sign in at the address this command reads it at. "
+        "Where that is DATABASE__APP_URL, `alembic upgrade head` makes its role, with "
+        "its password"
+    )
 
 
 if context.is_offline_mode():

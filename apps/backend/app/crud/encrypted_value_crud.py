@@ -7,7 +7,8 @@ text too): the caller sees the stored ciphertext and judges it row by row.
 `write_stored` writes such text back as it is given, already encrypted.
 """
 
-from collections.abc import Sequence
+import re
+from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -105,27 +106,51 @@ class StoredRow(NamedTuple):
     values: tuple[str | None, ...]
 
 
-def _has_columns(session: Session) -> bool:
+# How COPY writes a character that would end a value or its row, and a null.
+_ESCAPED = re.compile(r"\\(.)", re.DOTALL)
+_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+_NULL = "\\N"
+
+
+def _copied_row(line: bytes) -> StoredRow:
+    """A line of COPY's text format: the row's id, then its columns."""
+    row_id, *values = line.decode().split("\t")
+    return StoredRow(
+        UUID(row_id),
+        tuple(
+            None
+            if value == _NULL
+            else _ESCAPED.sub(lambda found: _ESCAPES.get(found[1], found[1]), value)
+            for value in values
+        ),
+    )
+
+
+def _has_columns(session: Session, schema: str | None = None) -> bool:
     inspector = inspect(session.connection())
     for table_name, columns in (
         ("checks", CHECK_COLUMNS),
         ("maintenance_jobs", MAINTENANCE_JOB_COLUMNS),
     ):
-        if not inspector.has_table(table_name):
+        if not inspector.has_table(table_name, schema=schema):
             return False
-        present = {found["name"] for found in inspector.get_columns(table_name)}
+        present = {
+            found["name"] for found in inspector.get_columns(table_name, schema=schema)
+        }
         if not set(columns) <= present:
             return False
     return True
 
 
-def _text_columns(session: Session) -> frozenset[tuple[str, str]]:
+def _text_columns(
+    session: Session, schema: str | None = None
+) -> frozenset[tuple[str, str]]:
     inspector = inspect(session.connection())
     found: set[tuple[str, str]] = set()
     for table_name, columns in ENCRYPTED_TABLES.items():
-        if not inspector.has_table(table_name):
+        if not inspector.has_table(table_name, schema=schema):
             continue
-        for described in inspector.get_columns(table_name):
+        for described in inspector.get_columns(table_name, schema=schema):
             if described["name"] in columns and isinstance(described["type"], String):
                 found.add((table_name, described["name"]))
     return frozenset(found)
@@ -133,16 +158,54 @@ def _text_columns(session: Session) -> frozenset[tuple[str, str]]:
 
 class EncryptedValueCRUD:
     @staticmethod
-    async def text_columns(db: AsyncSession) -> frozenset[tuple[str, str]]:
+    async def text_columns(
+        db: AsyncSession, schema: str | None = None
+    ) -> frozenset[tuple[str, str]]:
         """The encrypted columns, as (table, column), stored as text in the database
-        now (before revision 011, maintenance_jobs.params is still json)."""
-        return await db.run_sync(_text_columns)
+        now (before revision 011, maintenance_jobs.params is still json). Of the tables
+        the session finds, or of those in ``schema``."""
+        return await db.run_sync(_text_columns, schema)
 
     @staticmethod
-    async def columns_exist(db: AsyncSession) -> bool:
+    async def columns_exist(db: AsyncSession, schema: str | None = None) -> bool:
         """Whether the database has the encrypted columns of checks and maintenance
-        jobs (an empty database, or one at an old revision, does not yet)."""
-        return await db.run_sync(_has_columns)
+        jobs (an empty database, or one at an old revision, does not yet). In the tables
+        the session finds, or in those in ``schema``."""
+        return await db.run_sync(_has_columns, schema)
+
+    @staticmethod
+    async def copy_rows(
+        db: AsyncSession,
+        schema: str,
+        table_name: str,
+        take: Callable[[StoredRow], None],
+    ) -> None:
+        """Give ``take`` every row of ``table_name``, one of ``ENCRYPTED_TABLES``, in
+        ``schema``, with its encrypted columns as stored.
+
+        For the database's superuser, on a table that is the server's role's. That role
+        can put a view in its place, or a cast or an index on it, whose function a SELECT
+        would run with every right. COPY of a table, as pg_dump reads one, runs none of
+        them, and refuses a view.
+        """
+        begun = b""
+
+        async def rows(chunk: bytes) -> None:
+            nonlocal begun
+            *lines, begun = (begun + chunk).split(b"\n")
+            for line in lines:
+                take(_copied_row(line))
+
+        raw = await (await db.connection()).get_raw_connection()
+        driver = raw.driver_connection
+        if driver is None:
+            raise RuntimeError("the session has no connection to copy from")
+        await driver.copy_from_table(
+            table_name,
+            schema_name=schema,
+            columns=[_ROW_KEY[table_name], *ENCRYPTED_TABLES[table_name]],
+            output=rows,
+        )
 
     @staticmethod
     async def check_page(

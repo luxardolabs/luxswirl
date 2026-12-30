@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import io
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from typing import Any, TextIO
 
 import pytest
@@ -19,9 +19,11 @@ from alembic import command
 from alembic.config import CommandLine, Config
 from app.core.config import settings
 from app.core.exceptions import UnreadableEncryptedValuesException
-from app.db.database import engine
+from app.crud.timescale_update_crud import TimescaleUpdateCRUD
+from app.db.database import engine, one_off_session
 from cryptography.fernet import Fernet
 from fixtures._db_url import WORKER_DATABASE_URL
+from fixtures.another_run import another_run
 from fixtures.factories import make_agent, make_check
 from sqlalchemy import text
 
@@ -69,28 +71,37 @@ async def test_a_command_that_reads_answers(words: tuple[str, ...]) -> None:
     assert "(head)" in await asyncio.to_thread(_typed, *words)
 
 
-async def test_a_command_that_reads_waits_for_no_migration() -> None:
-    """A run that migrates holds this lock to its end."""
-    async with engine.connect() as migrating:
-        await migrating.execute(text("SELECT pg_advisory_lock(1826301600, 0)"))
-        asking = asyncio.create_task(asyncio.to_thread(_typed, "current"))
-        done, _ = await asyncio.wait({asking}, timeout=15)
-        await migrating.execute(text("SELECT pg_advisory_unlock_all()"))
-        said = await asking
-    assert done, "it waited"
-    assert "(head)" in said
+async def test_a_command_that_reads_outlives_the_update_it_waits_behind() -> None:
+    """An update of TimescaleDB ends every other session, and one that waits for its turn
+    has nothing yet to lose."""
+    await engine.dispose()
+    with another_run() as ends:
+        async with one_off_session(WORKER_DATABASE_URL) as db:
+            holder = await db.scalar(
+                text(
+                    "SELECT pid FROM pg_locks JOIN pg_database d ON d.oid = database "
+                    "WHERE locktype = 'advisory' AND granted "
+                    "AND d.datname = current_database()"
+                )
+            )
+            asking = asyncio.create_task(asyncio.to_thread(_typed, "current"))
+            await asyncio.sleep(3)
+            assert not asking.done()
+            assert await TimescaleUpdateCRUD.end_other_sessions(db, holder) >= 1
+        await asyncio.to_thread(ends)
+        assert "(head)" in await asking
 
 
-@pytest.mark.parametrize(
-    "run",
-    [
-        lambda: _typed("upgrade", "head"),
-        lambda: _typed("stamp", "head"),
-        # Run by code, which names no command: checked as one that writes.
-        lambda: command.upgrade(_config(), "head"),
-    ],
-    ids=["upgrade", "stamp", "by-code"],
-)
-async def test_a_command_that_writes_is_refused(run: Callable[[], object]) -> None:
+@pytest.mark.parametrize("word", ["upgrade", "stamp"])
+async def test_a_command_that_writes_is_refused(
+    word: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as ended:
+        await asyncio.to_thread(_typed, word, "head")
+    assert ended.value.code == 3
+    assert "is not this database's key" in capfd.readouterr().err
+
+
+async def test_one_run_by_code_is_refused_as_one_that_writes() -> None:
     with pytest.raises(UnreadableEncryptedValuesException):
-        await asyncio.to_thread(run)
+        await asyncio.to_thread(command.upgrade, _config(), "head")

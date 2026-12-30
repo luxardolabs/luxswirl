@@ -7,9 +7,6 @@ with an older one is upgraded, deployed and restored in tests/install/ (`timesca
 from __future__ import annotations
 
 import asyncio
-import threading
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -19,6 +16,7 @@ from alembic import command
 from alembic.config import CommandLine, Config
 from alembic.util import CommandError
 from app.core.config import DatabaseSettings, settings
+from app.core.exceptions import UnreadableEncryptedValuesException
 from app.crud.timescale_update_crud import (
     InTheWay,
     TimescaleUpdateCRUD,
@@ -26,13 +24,14 @@ from app.crud.timescale_update_crud import (
 )
 from app.db import migration_locks
 from app.db.database import engine, one_off_connection, one_off_session
-from app.db.migration_locks import upgrade_with_short_locks
 from app.services.core import timescale_update_core_service as update_service
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     is_older,
 )
+from cryptography.fernet import Fernet
 from fixtures._db_url import WORKER_DATABASE_URL
+from fixtures.another_run import another_run
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -111,31 +110,34 @@ def test_a_command_that_only_reads_updates_nothing(database: Database) -> None:
     assert database.did == []
 
 
-@contextmanager
-def _another_run() -> Iterator[Callable[[], None]]:
-    """Another run is at its revisions, until what this gives is called."""
-    held, let_go = threading.Event(), threading.Event()
+async def _end_every_job() -> None:
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        await db.execute(text("DELETE FROM maintenance_jobs"))
+        await db.commit()
 
-    def revisions() -> None:
-        held.set()
-        let_go.wait(30)
 
-    async def migrates() -> None:
-        async with one_off_connection(WORKER_DATABASE_URL) as connection:
-            await connection.run_sync(upgrade_with_short_locks, revisions)
+async def _store_under_another_key() -> None:
+    token = Fernet(Fernet.generate_key()).encrypt(b"{}").decode()
+    async with one_off_session(WORKER_DATABASE_URL) as db:
+        await db.execute(
+            text(
+                "INSERT INTO maintenance_jobs (id, kind, status, params, created_at) "
+                "VALUES (gen_random_uuid(), 'agent_delete', 'done', :token, now())"
+            ),
+            {"token": token},
+        )
+        await db.commit()
 
-    other_run = threading.Thread(target=lambda: asyncio.run(migrates()))
 
-    def ends() -> None:
-        let_go.set()
-        other_run.join(30)
-
-    other_run.start()
+def test_a_key_that_is_not_the_databases_updates_nothing(database: Database) -> None:
+    """And ends no session: a running server goes on."""
+    asyncio.run(_store_under_another_key())
     try:
-        assert held.wait(30)
-        yield ends
+        with pytest.raises(UnreadableEncryptedValuesException):
+            _deploy()
     finally:
-        ends()
+        asyncio.run(_end_every_job())
+    assert database.did == []
 
 
 def test_an_update_waits_for_another_run_to_end(
@@ -143,7 +145,7 @@ def test_an_update_waits_for_another_run_to_end(
 ) -> None:
     """It ends every other session, and one that migrates would be cut off."""
     waited: list[list[str]] = []
-    with _another_run() as ends:
+    with another_run() as ends:
 
         async def between_tries(seconds: float) -> None:
             waited.append(list(database.did))
@@ -160,7 +162,7 @@ def test_a_run_that_never_ends_is_not_waited_for_for_ever(
 ) -> None:
     monkeypatch.setattr(migration_locks, "PATIENCE_SECONDS", 0)
     with (
-        _another_run(),
+        another_run(),
         pytest.raises(CommandError, match="another run still migrates it"),
     ):
         _deploy()

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# What backup.sh and volume.sh say and refuse, where a whole install is not needed to show it.
+# What setup.sh, backup.sh and volume.sh say and refuse, where a whole install is not needed to
+# show it.
 #
 #   scripts_test.sh <a clone>
 #
@@ -104,4 +105,31 @@ for path in ("compose.yml", "apps/backend/app/crud/timescale_update_crud.py"):
 if asked[0] != asked[1]:
     sys.exit("\n".join(asked))
 PY
-echo "PASS  backup.sh and volume.sh say what they left, and read .env as compose does"
+
+echo "== setup.sh says what a failed migration left, and that it waits for another run"
+# Its own functions, and the exit status and the lines of the runs they read.
+part() { sed -n "/^$1() {\$/,/^}\$/p" "$clone/setup.sh"; }
+functions="say() { printf '%s\n' \"\$*\"; }; $(part tell_of_a_wait); $(part left_by)"
+env_py="$clone/apps/backend/alembic/env.py"
+did_none=$(sed -n 's/^_EXIT_NO_MIGRATION_DONE = //p' "$env_py")
+[ -n "$did_none" ] || fail "alembic/env.py names no exit status for a run that did no migration"
+left=$(bash -c "$functions; left_by $did_none")
+[[ "$left" == *"This run did no migration"* && "$left" != *"steps that were done"* ]] || fail "setup.sh says of a run that did nothing: $left"
+left=$(bash -c "$functions; left_by 1")
+[[ "$left" == *"steps that were done stay"* && "$left" != *"did no migration"* ]] || fail "setup.sh says of a run that ended part of the way: $left"
+waits=$(sed -n 's/^_WAITS = "\(.*\)"$/\1/p' "$env_py")
+waits_later=$(sed -n 's/.*logger\.warning("\(another migration of this database.*\)")$/\1/p' "$clone/apps/backend/app/db/migration_locks.py")
+for line in "$waits" "$waits_later"; do
+  [ -n "$line" ] || fail "a run of the migrations no longer says that it waits, or in another form"
+  # Shown while the run is still at it, and the rest is handed on whole, its last line too.
+  mkfifo "$work/run"; : > "$work/shown"
+  bash -c "$functions; tell_of_a_wait" < "$work/run" > "$work/kept" 3> "$work/shown" &
+  exec 4> "$work/run"
+  printf 'before\n{"message": "%s"}\n' "$line" >&4
+  for _ in $(seq 1 50); do [ ! -s "$work/shown" ] || break; sleep 0.1; done
+  grep -q "^Another run migrates the database. Waiting for its end" "$work/shown" || fail "setup.sh does not show that it waits: $line"
+  printf 'the end' >&4; exec 4>&-; wait
+  [ "$(cat "$work/kept")" = "before"$'\n'"{\"message\": \"$line\"}"$'\n'"the end" ] || fail "setup.sh lost a line of the run"
+  rm "$work/run"
+done
+echo "PASS  setup.sh, backup.sh and volume.sh say what they left, and read .env as compose does"

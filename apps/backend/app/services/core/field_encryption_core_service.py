@@ -16,6 +16,7 @@ with nothing written, while some value decrypts under none of them.
 """
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,12 +34,14 @@ from app.core.exceptions import (
     UnreadableEncryptedValuesException,
     ValidationException,
 )
+from app.crud.database_role_crud import DatabaseRoleCRUD
 from app.crud.encrypted_value_crud import (
     COLUMN_LIMITS,
     ENCRYPTED_TABLES,
     EncryptedValueCRUD,
     StoredRow,
 )
+from app.db.database import one_off_session
 from app.schemas.field_encryption_schema import ReencryptionReport
 from app.shared.logger import get_logger
 
@@ -160,6 +163,17 @@ class _Tally:
         return f"{verdict}: {_named(self.unreadable)}. {repair}"
 
 
+def _refuse_unreadable(tally: _Tally) -> None:
+    if not tally.unreadable:
+        return
+    message = tally.refusal()
+    logger.error(
+        "Refused: stored encrypted values do not decrypt",
+        extra={"detail": message},
+    )
+    raise UnreadableEncryptedValuesException(message)
+
+
 _Page = Callable[..., Awaitable[Sequence[StoredRow]]]
 
 
@@ -205,15 +219,7 @@ class FieldEncryptionCoreService:
         tally = _Tally()
         async for table, columns, row in _stored_rows(db):
             tally.judge(table, columns, row)
-
-        if not tally.unreadable:
-            return
-        message = tally.refusal()
-        logger.error(
-            "Refused: stored encrypted values do not decrypt",
-            extra={"detail": message},
-        )
-        raise UnreadableEncryptedValuesException(message)
+        _refuse_unreadable(tally)
 
     @staticmethod
     async def require_readable_before_migrating(db: AsyncSession) -> None:
@@ -226,6 +232,37 @@ class FieldEncryptionCoreService:
         """
         if await EncryptedValueCRUD.columns_exist(db):
             await FieldEncryptionCoreService.require_readable(db)
+
+    @staticmethod
+    async def require_readable_before_preparing(url: str) -> None:
+        """``require_readable_before_migrating``, before the database's superuser, whose
+        address ``url`` is, updates TimescaleDB and makes the server's role: nobody else
+        can read the tables whoever has them, and whatever password that role has now.
+
+        Any other role's address is let by: it can do neither, so nothing is written
+        before the migrations' own check.
+
+        Raises:
+            UnreadableEncryptedValuesException: As ``require_readable``.
+        """
+        async with one_off_session(url) as db:
+            signed_in = await DatabaseRoleCRUD.signed_in_as(db)
+            if not signed_in.superuser:
+                return
+            await DatabaseRoleCRUD.find_only_postgres_own(db)
+            schema = signed_in.place.schema
+            if not await EncryptedValueCRUD.columns_exist(db, schema):
+                return
+            # The two that `columns_exist` found, one of which may still be typed json.
+            present = {"checks", "maintenance_jobs"}
+            present |= {t for t, _ in await EncryptedValueCRUD.text_columns(db, schema)}
+            tally = _Tally()
+            for table, columns in ENCRYPTED_TABLES.items():
+                if table in present:
+                    await EncryptedValueCRUD.copy_rows(
+                        db, schema, table, partial(tally.judge, table, columns)
+                    )
+        _refuse_unreadable(tally)
 
     @staticmethod
     async def reencrypt_from(

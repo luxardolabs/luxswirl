@@ -18,6 +18,7 @@ from alembic import command
 from alembic.config import CommandLine, Config
 from app.db.database import engine
 from fixtures._db_url import WORKER_DATABASE_URL
+from fixtures.another_run import another_run
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -65,12 +66,9 @@ async def small(real_commits: None) -> AsyncIterator[AsyncEngine]:
         )
 
 
-def _chain(
-    small: AsyncEngine, tmp: Path, bodies: list[str], patience: float | None = None
-) -> Config:
-    """This repo's own env.py over revisions r1, r2, ... that each run one of `bodies`.
-    With `patience`, for a run in a process of its own, a revision is tried so many
-    seconds."""
+def _env(tmp: Path, patience: float | None, url: str) -> None:
+    """This repo's own env.py in `tmp`, with no revision, for the database at `url`: ""
+    is the one of the settings."""
     source = ENV.read_text()
     if patience is not None:
         source = (
@@ -79,25 +77,34 @@ def _chain(
         )
     (tmp / "versions").mkdir()
     (tmp / "env.py").write_text(source)
+    (tmp / "alembic.ini").write_text(
+        f"[alembic]\nscript_location = {tmp}\nprepend_sys_path = .\n"
+        f"path_separator = os\n{url and f'sqlalchemy.url = {url}'}\n"
+    )
+
+
+def _chain(
+    small: AsyncEngine, tmp: Path, bodies: list[str], patience: float | None = None
+) -> Config:
+    """This repo's own env.py over revisions r1, r2, ... that each run one of `bodies`.
+    With `patience`, for a run in a process of its own, a revision is tried so many
+    seconds."""
+    _env(tmp, patience, small.url.render_as_string(hide_password=False))
     for n, body in enumerate(bodies, 1):
         down = f"'r{n - 1}'" if n > 1 else "None"
         (tmp / "versions" / f"r{n}.py").write_text(
             f"from alembic import op\nrevision = 'r{n}'\ndown_revision = {down}\n"
             f"def upgrade():\n    op.execute({body!r})\n"
         )
-    url = small.url.render_as_string(hide_password=False)
-    (tmp / "alembic.ini").write_text(
-        f"[alembic]\nscript_location = {tmp}\nprepend_sys_path = .\n"
-        f"path_separator = os\nsqlalchemy.url = {url}\n"
-    )
     return Config(str(tmp / "alembic.ini"))
 
 
-async def _run(tmp: Path) -> tuple[int, str]:
-    """`alembic upgrade head` as a deploy runs it, in a process of its own."""
+async def _run(tmp: Path, *typed: str) -> tuple[int, str]:
+    """`alembic upgrade head`, or what is `typed`, as a deploy runs it, in a process of
+    its own."""
     process = await asyncio.create_subprocess_exec(
         *(sys.executable, "-m", "alembic", "-c", str(tmp / "alembic.ini")),
-        *("upgrade", "head"),
+        *(typed or ("upgrade", "head")),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         env=dict(os.environ),
@@ -189,13 +196,79 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
     kept = await _at(small)
     again, _ = await _run(tmp_path)
 
-    assert code != 0
+    assert code == 1
     assert said.count(TRIED_AGAIN) >= 2
     # The last a deploy shows of it.
-    assert "run the same command again" in "\n".join(said.splitlines()[-3:])
+    last = "\n".join(said.splitlines()[-3:])
+    assert "run the same command again" in last
+    assert "not wholly migrated" in last
     assert kept == "r1"
     assert again == 0
     assert await _at(small) == "r2"
+
+
+IN_PARTS = (
+    "    with op.get_context().autocommit_block():\n"
+    "        op.execute('CREATE TABLE half (i int)')\n"
+    "        op.execute('ALTER TABLE a ADD COLUMN x int')\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("typed", "revision", "ends_with", "last"),
+    [
+        (("upgrade", "head"), "", 3, "No migration was done"),
+        (("upgrade", "+1"), "", 3, "No migration was done"),
+        (("downgrade", "-1"), "", 3, "No migration was done"),
+        (("upgrade", "+1"), IN_PARTS, 1, "not wholly migrated"),
+        (("downgrade", "-1"), IN_PARTS, 1, "step back that finished is kept"),
+    ],
+    ids=["on", "one-on", "one-back", "part-of-one-on", "part-of-one-back"],
+)
+async def test_a_run_that_did_nothing_says_so_and_ends_with_a_status_of_its_own(
+    small: AsyncEngine,
+    tmp_path: Path,
+    typed: tuple[str, ...],
+    revision: str,
+    ends_with: int,
+    last: str,
+) -> None:
+    """setup.sh knows it by that. One step is not tried again, and is told so in words
+    that are true of it."""
+    _chain(small, tmp_path, ["SELECT 1"] * 2, patience=1.0)
+    body = revision or "    op.execute('ALTER TABLE a ADD COLUMN x int')\n"
+    (tmp_path / "versions" / "r2.py").write_text(
+        "from alembic import op\nrevision = 'r2'\ndown_revision = 'r1'\n"
+        f"def upgrade():\n{body}def downgrade():\n{body}"
+    )
+    start = "r2" if typed[0] == "downgrade" else "r1"
+    async with small.begin() as c:
+        await c.execute(text("CREATE TABLE a (i int)"))
+        await c.execute(text(f"INSERT INTO alembic_version VALUES ('{start}')"))
+
+    async with small.begin() as c:
+        await c.execute(text("LOCK TABLE a IN ROW EXCLUSIVE MODE"))
+        code, said = await _run(tmp_path, *typed)
+
+    assert (code, await _at(small)) == (ends_with, start), said
+    ended = "\n".join(said.splitlines()[-3:])
+    assert last in ended
+    assert "run the same command again" in ended
+    assert ("may not start" in ended) is (ends_with == 1 and typed[0] == "upgrade")
+
+
+async def test_a_run_that_gives_up_on_another_says_that_it_waits(
+    real_commits: None, tmp_path: Path
+) -> None:
+    """At whatever level the server logs: setup.sh shows that line."""
+    _env(tmp_path, patience=2.0, url="")
+    with another_run(), pytest.MonkeyPatch.context() as patched:
+        patched.setenv("DATABASE__URL", WORKER_DATABASE_URL)
+        patched.setenv("LOG__LEVEL", "ERROR")
+        code, said = await _run(tmp_path)
+    assert code == 3
+    assert "Another run migrates this database" in said
+    assert "Nothing was changed" in said.splitlines()[-1]
 
 
 async def test_an_autovacuum_gives_way_to_a_migration(
