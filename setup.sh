@@ -485,7 +485,7 @@ take_free_range() {
   local more=${1:-0} probe probes= free said
   while :; do
     probe="luxswirl-front-range-$(random_hex 4)"
-    if ! said=$(docker network create "$probe" 2>&1); then
+    if ! said=$(docker network create --label "luxswirl.project=$project" "$probe" 2>&1); then
       [ -n "$probes" ] || die "Docker has no range left for a network: $said"
       break
     fi

@@ -25,7 +25,7 @@ case "$*" in
   # A database in a container that is up, and does not answer.
   *State.Running*) echo true;;
   *"df -Pk"*) [ -z "${SERVER_SAYS:-}" ] || echo "disk 1 1 999999999 1% /";;
-  "exec luxswirl-volume-"*) echo "$SERVER_SAYS" >&2; exit 2;;
+  "exec "*luxswirl-volume-*) echo "$SERVER_SAYS" >&2; exit 2;;
   *server_version_num*) echo 180007;;
   *'range .Mounts'*) echo "volume /var/lib/postgresql";;
   *pg_available_extension_versions*) [ -n "${NO_TIMESCALE:-}" ] || echo 1;;
@@ -151,7 +151,7 @@ PY
 echo "== setup.sh says what a failed migration left, and that it waits for another run"
 # Its own functions, and the exit status and the lines of the runs they read.
 part() { sed -n "/^$1() {\$/,/^}\$/p" "$clone/setup.sh"; }
-functions="say() { printf '%s\n' \"\$*\"; }; $(part tell_of_a_wait); $(part left_by)"
+functions="moves() { [ -n \"\${MOVED:-}\" ]; }; say() { printf '%s\n' \"\$*\"; }; $(part tell_of_a_wait); $(part left_by)"
 env_py="$clone/apps/backend/alembic/env.py"
 did_none=$(sed -n 's/^_EXIT_NO_MIGRATION_DONE = //p' "$env_py")
 [ -n "$did_none" ] || fail "alembic/env.py names no exit status for a run that did no migration"
@@ -173,6 +173,11 @@ not_known=$(sed -n 's/^_EXIT_NOT_KNOWN = //p' "$env_py")
 for status in 1 "$not_known" 125 137; do
   left=$(bash -c "$functions; left_by $status")
   [[ "$left" == *"it cannot be told from here"* && "$left" == *"docker compose ps"* && "$left" != *"steps that were done stay"* && "$left" != *"did no migration"* ]] || fail "setup.sh says of a run that never said what it did ($status): $left"
+done
+# What was moved goes back, so nothing of the run stays, however far it came.
+for status in "$did_none" "$did_some" "$not_known" 137; do
+  left=$(MOVED=1 bash -c "$functions; left_by $status")
+  [[ "$left" == *"goes back to the PostgreSQL it was on"* && "$left" != *"steps that were done"* && "$left" != *"cannot be told"* ]] || fail "setup.sh says of a database that it moved, and that goes back ($status): $left"
 done
 waits=$(sed -n 's/^_WAITS = "\(.*\)"$/\1/p' "$env_py")
 waits_later=$(sed -n 's/.*logger\.warning("\(another migration of this database.*\)")$/\1/p' "$clone/apps/backend/app/db/migration_locks.py")

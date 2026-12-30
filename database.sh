@@ -559,14 +559,25 @@ while IFS= read -r d <&3; do
   # A view of the operator's on it keeps it in the old version, which the new server runs as well.
   counted=$(old psql -XAtd "$named" -c "SELECT extversion FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'pg_stat_statements' AND nspname = 'public'")
   [ -z "$counted" ] || one -d "$named" -c "CREATE EXTENSION pg_stat_statements SCHEMA public VERSION '$counted'"
-  # No -j: TimescaleDB's catalogue does not survive it. The definitions first: then a function of
-  # anybody but a superuser is made to run as its owner until all is in. A constraint or a generated
-  # column of a table calls it as the rows come, and the new server's superuser is who brings them.
-  quietly old pg_dump --section=pre-data -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
-  one -At -d "$named" -c "SELECT format('ALTER FUNCTION %s SECURITY INVOKER;', p.oid::regprocedure) FROM pg_proc p JOIN pg_roles r ON r.oid = proowner WHERE prokind IN ('f', 'w') AND NOT prosecdef AND NOT rolsuper" > "$work/invokers.sql"
-  sed 's/ SECURITY INVOKER;$/ SECURITY DEFINER;/' "$work/invokers.sql" > "$work/definers.sql"
-  one -d "$named" -f "$work/definers.sql"
-  quietly old pg_dump --section=data --section=post-data -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
+  # A constraint, an index or a generated column calls a function as it is made and as the rows come,
+  # and here all of that is the superuser's doing. So each function that is given to anybody but a
+  # superuser runs as its owner from that moment on, until all is in.
+  one -d "$named" <<'OWNERS'
+CREATE SCHEMA luxswirl_move;
+CREATE TABLE luxswirl_move.invokers (f oid);
+CREATE FUNCTION luxswirl_move.as_its_owner() RETURNS event_trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE f regprocedure;
+BEGIN
+  FOR f IN SELECT p.oid FROM pg_event_trigger_ddl_commands() c JOIN pg_proc p ON c.classid = 'pg_proc'::regclass AND p.oid = c.objid JOIN pg_roles r ON r.oid = p.proowner
+    WHERE p.prokind IN ('f', 'w') AND NOT p.prosecdef AND NOT r.rolsuper LOOP
+    INSERT INTO luxswirl_move.invokers VALUES (f);
+    EXECUTE format('ALTER FUNCTION %s SECURITY DEFINER', f);
+  END LOOP;
+END $$;
+CREATE EVENT TRIGGER luxswirl_move ON ddl_command_end WHEN TAG IN ('ALTER FUNCTION') EXECUTE FUNCTION luxswirl_move.as_its_owner();
+OWNERS
+  # No -j: TimescaleDB's catalogue does not survive it.
+  quietly old pg_dump -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
   if [ -n "$counted" ]; then
     one -d "$named" -c "ALTER EXTENSION pg_stat_statements UPDATE" 2> "$work/update" || {
       grep -q 'other objects depend on it' "$work/update" || { cat "$work/update" >&2; exit 1; }
@@ -586,7 +597,15 @@ while IFS= read -r d <&3; do
       FROM timescaledb_information.jobs WHERE job_id < 1000" >> "$work/jobs.sql"
     one -d "$named" -f "$work/jobs.sql" > /dev/null
   fi
-  one -d "$named" -f "$work/invokers.sql"
+  one -d "$named" <<'OWNERS'
+-- One of the operator's own, which is here by now, has no say in this.
+SET event_triggers = off;
+DROP EVENT TRIGGER luxswirl_move;
+SELECT format('ALTER FUNCTION %s SECURITY INVOKER', f::regprocedure) FROM luxswirl_move.invokers \gexec
+DROP TABLE luxswirl_move.invokers;
+DROP FUNCTION luxswirl_move.as_its_owner();
+DROP SCHEMA luxswirl_move;
+OWNERS
   one -d "$named" -c ANALYZE
 done 3< "$work/databases"
 # Those the new image made, and the old server has not: a "postgres" that was dropped, for one.
@@ -647,8 +666,9 @@ SET timescaledb.enable_transparent_decompression = off;
 \endif
 -- Every table's rows, and a sum over what each holds, in whatever order they lie. What TimescaleDB
 -- keeps in tables of its own (each chunk, a compressed one's too, and each aggregate) one by one.
--- Not t::text: a table's owner may have made a cast of that, which would run as the superuser.
-SELECT format('SELECT %L || count(*) || '' '' || coalesce(sum(hashtextextended(record_out(t)::text, 0)), 0) FROM ONLY %s t',
+-- Not t::text: a table's owner may have made a cast of that, which would run as the superuser. And
+-- t.* is the row, where t alone is a column of that name.
+SELECT format('SELECT %L || count(*) || '' '' || coalesce(sum(hashtextextended(record_out(t.*)::text, 0)), 0) FROM ONLY %s t',
     CASE WHEN nspname = '_timescaledb_internal' THEN 'stored in ' ELSE 'rows of ' END || format(E'%I.%I\t', nspname, relname), c.oid::regclass)
   FROM (SELECT oid, relname, relnamespace, row_number() OVER (ORDER BY relname LIKE '%compressed', oid) % 4 AS part FROM pg_class WHERE relkind = 'r') c JOIN pg_namespace n ON n.oid = relnamespace
   WHERE part = :part AND nspname NOT IN ('pg_catalog', 'information_schema')

@@ -195,23 +195,12 @@ agent-image: ## Build the agent LOCALLY as luxswirl-agent:$(VERSION) (bare name 
 build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare names, no push)
 
 # The README's Quick start on a clean clone of this commit, by this checkout's own images
-# (tests/install/install_test.sh). The parts share nothing, so they run at once; each
-# one's log stays in .install-test/. The image tag is this checkout's, so two worktrees never
-# install each other's build.
+# (tests/install/install_test.sh). The parts share nothing, so tests/install/run.sh runs them side by
+# side; each one's log stays in .install-test/, and nothing else of the test does, the images included.
+# Their tag is this checkout's, so two worktrees never install each other's build.
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
-# As many run at once as the machine has cores, so that none waits for the others within its limit.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role timescale postgres pgcut pgback pgrole pgproxy pgdata pguser pgvolume pgdeploy pgstates settings
-# $(call run_install_test,<the images to install, as environment settings>)
-define run_install_test
-mkdir -p .install-test; \
-printf '%s\n' $(INSTALL_TEST_PARTS) | $(1) xargs -P "$$(nproc 2>/dev/null || echo 4)" -I {} \
-  sh -c 'timeout 1200 tests/install/install_test.sh {} > .install-test/{}.log 2>&1; echo $$? > .install-test/{}.exit'; red=0; \
-for part in $(INSTALL_TEST_PARTS); do \
-  if [ "$$(cat .install-test/$$part.exit)" = 0 ]; then tail -n 1 .install-test/$$part.log; \
-  else red=1; echo "--- install test: $$part"; cat .install-test/$$part.log; fi; \
-done; exit $$red
-endef
+INSTALL_TEST_PARTS := pgcut pgback pgrole postgres role timescale pgdata pguser pgvolume pgdeploy pgproxy pgstates neighbours change operate readme proxy hostagent leftovers settings
 
 # Where this host has a runner of rented machines (as `make test` finds it, the test block's
 # "ELSEWHERE"), the whole target runs there, and its exit is this one's. The runner answers 1, 75, 126
@@ -230,13 +219,14 @@ endef
 
 install-test: ## Install LuxSwirl from the README on a clean clone, with images built from this checkout
 	@$(install_test_elsewhere); \
-	docker build --target production -f $(backend_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) . && \
-	docker build --target production -f $(agent_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG) . || exit 1; \
-	$(call run_install_test,SERVER_IMAGE=$(notdir $(backend_IMAGE_NAME)) AGENT_IMAGE=$(notdir $(agent_IMAGE_NAME)) TAG=$(INSTALL_TEST_TAG))
+	SERVER_IMAGE=$(notdir $(backend_IMAGE_NAME)) AGENT_IMAGE=$(notdir $(agent_IMAGE_NAME)) TAG=$(INSTALL_TEST_TAG) \
+	MADE='$(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG)' \
+	BUILD='docker build --target production -f $(backend_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(backend_IMAGE_NAME)):$(INSTALL_TEST_TAG) . && docker build --target production -f $(agent_DOCKERFILE) $(BUILD_ARGS) -t $(notdir $(agent_IMAGE_NAME)):$(INSTALL_TEST_TAG) .' \
+	exec tests/install/run.sh $(INSTALL_TEST_PARTS)
 
 install-test-release: ## The same, with the PUBLISHED :$(VERSION) images: run it on the tag after `make release`
 	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse -q --verify 'refs/tags/v$(VERSION)^{commit}')" ] || { echo "REFUSING: check out v$(VERSION) first, so the README tested is the one released"; exit 1; }
-	@$(call run_install_test,)
+	@exec tests/install/run.sh $(INSTALL_TEST_PARTS)
 
 # luxarch:buildx-setup asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit buildx-setup`.
 BUILDX_BUILDER ?= luxardo-builder

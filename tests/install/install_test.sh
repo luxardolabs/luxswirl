@@ -7,8 +7,9 @@
 # the admin, make a registration key, approve the agent, create a check. An install passes when
 # that check has a successful result.
 #
-# Every stack is the test's own: its containers, volumes, networks and ports are named for this
-# run, and all of them are removed at the end.
+# Every stack is the test's own: its containers, volumes, networks, images and ports are named for
+# this run, and all of them are removed when it ends, fails or is stopped (leftovers.sh). A part that
+# leaves one fails.
 #
 #   install_test.sh              the README's commands as written, a backup, a restore, a second run
 #   install_test.sh proxy        the same install, behind a proxy on its own Docker network
@@ -28,6 +29,7 @@
 #   install_test.sh pgvolume     after that upgrade: a copy of the volume of the release before, put back as volume.sh says
 #   install_test.sh pgdeploy     that upgrade as a deploy makes it, with the agent on the machine's own network
 #   install_test.sh pgstates     which database of a volume is LuxSwirl's own (states_test.sh)
+#   install_test.sh leftovers    that nothing is left on this machine by a part that passed, failed, was stopped or was killed
 #   install_test.sh settings     what .env and the docs hold; starts nothing
 #
 #   SERVER_IMAGE / AGENT_IMAGE / TAG   the images to install (default: the published release)
@@ -36,10 +38,14 @@ set -euo pipefail
 
 mode=${1:-readme}
 repo=$(git rev-parse --show-toplevel)
+. "$repo/tests/install/leftovers.sh"
 run="it$$$mode"
+# By this what outlives the run is known as its own.
+export LUXSWIRL_INSTALL_TEST=$run
 second="${run}b"
 proxy="luxswirl-install-$run"
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-install.XXXXXX")
+note_run "$run" "$work"
 server_image="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:-$(cat "$repo/VERSION")}"
 agent_image="${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:-$(cat "$repo/VERSION")}"
 domain= via=host
@@ -55,6 +61,7 @@ fail() { echo "FAIL  $*"; exit 1; }
 cleanup() {
   status=$?
   trap - EXIT
+  trap '' HUP INT TERM
   cd /
   if [ "$status" != 0 ] && [ "$mode" != settings ]; then
     echo "--- the stack at the failure"
@@ -66,32 +73,18 @@ cleanup() {
   fi
   if [ -n "${KEEP:-}" ]; then
     echo "kept: $work (project $COMPOSE_PROJECT_NAME)"
+    rm -f "$made_in/$run"
     exit "$status"
   fi
-  # By this run's own names, so a failed or half-made stack goes too.
-  for project in "$COMPOSE_PROJECT_NAME" "luxswirl-$second"; do
-    ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
-    # shellcheck disable=SC2086  # a list of ids
-    [ -z "$ids" ] || docker rm -f $ids >/dev/null
-    docker rm -fv "luxswirl-move-$project-look" "luxswirl-move-$project-look-as-defined" "luxswirl-move-$project-from" "luxswirl-move-$project-to" >/dev/null 2>&1 || :
-    for n in $(docker network ls -q --filter "label=com.docker.compose.project=$project"); do
-      docker network rm "$n" >/dev/null || :
-    done
-  done
-  docker rm -f "luxswirl-keeper-$run" >/dev/null 2>&1 || :
-  for v in "luxswirl_${run}_db_data" "luxswirl_${run}_agent_reports" "luxswirl_${second}_db_data" "luxswirl_${second}_agent_reports"; do
-    docker volume rm "$v" >/dev/null 2>&1 || :
-  done
-  docker network rm "$proxy" >/dev/null 2>&1 || :
-  [ -z "${database_image:-}" ] || docker image rm "$database_image" >/dev/null 2>&1 || :
-  # The names on_sixteen gave this version's images.
-  [ -z "${newer:-}" ] || docker rmi "$newer_server" "$newer_agent" "luxswirl-install-$run-backend:$earlier" >/dev/null 2>&1 || :
-  # The agent's data belongs to the container's user, so a container removes it.
-  docker run --rm --user 0 --entrypoint rm -v "$work:/work" "$server_image" -rf /work/luxswirl /work/second /work/registry >/dev/null 2>&1 || :
-  rm -rf "$work" || :
+  # By this run's own names, so a failed or half-made stack goes too. A part that leaves something is red.
+  remove_run "$run" || { [ "$status" != 0 ] || status=1; }
   exit "$status"
 }
 trap cleanup EXIT
+# A stop ends in the cleanup too, a lost terminal's included.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # The README's clone URL answers with this commit.
 export GIT_CONFIG_COUNT=2
@@ -311,6 +304,7 @@ earlier=2026.12.7 earlier_head=9b27e4d1a6c3
 on_sixteen() {
   newer="9999.$$"
   newer_server="luxswirl-install-$run-backend:$newer" newer_agent="luxswirl-install-$run-agent:$newer"
+  for image in "$newer_server" "$newer_agent"; do note_image "$run" "$image"; done
   docker tag "$server_image" "$newer_server"
   docker tag "$agent_image" "$newer_agent"
   as_new=(SERVER_IMAGE="luxswirl-install-$run-backend" AGENT_IMAGE="luxswirl-install-$run-agent" TAG="$newer")
@@ -358,9 +352,10 @@ operators() {
     -c "SELECT datname, pg_get_userbyid(datdba), datcollate, pg_encoding_to_char(encoding), (SELECT string_agg(setconfig::text, ' ') FROM pg_db_role_setting WHERE setdatabase = d.oid) FROM pg_database d ORDER BY 1" </dev/null
 }
 is_as_held() {
-  # Chunks made since are for new rows.
-  timescale > "$work/after"
-  changed=$(diff "$work/held" "$work/after" | grep '^[<>]' | grep -v '^> chunk ' || :)
+  # Chunks made since are for new rows. The tables of a release whose server is the superuser are the
+  # server's own role's once this release has migrated them (restricted).
+  timescale | sed 's/"luxswirl_app"/"luxswirl"/g' > "$work/after"
+  changed=$(diff <(sed 's/"luxswirl_app"/"luxswirl"/g' "$work/held") "$work/after" | grep '^[<>]' | grep -v '^> chunk ' || :)
   [ -z "$changed" ] || fail "$1 changed what TimescaleDB holds:
 $(cut -c1-400 <<< "$changed")"
   rows_held > "$work/rows.after"
@@ -1250,6 +1245,7 @@ timescale)
   older=2.23.0
   registry=$(free_port)
   database_image="127.0.0.1:$registry/timescaledb:latest-pg18"
+  note_image "$run" "$database_image"
   mkdir "$work/registry"
   docker run -d --name "luxswirl-registry-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
     -p "127.0.0.1:$registry:5000" -v "$work/registry:/var/lib/registry" registry:2 >/dev/null
@@ -1616,6 +1612,7 @@ CUTS
   sed -i '/^FRONT_/d' .env
   FRONT_NGINX_ADDRESS=192.0.2.10 FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
   # As where one name holds every version's image.
+  note_image "$run" "luxswirl-install-$run-backend:$earlier"
   docker tag "ghcr.io/luxardolabs/luxswirl-backend:$earlier" "luxswirl-install-$run-backend:$earlier"
   CUT_AT="Copying it" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
   docker rmi "luxswirl-install-$run-backend:$earlier" >/dev/null 2>&1 || :
@@ -2081,6 +2078,39 @@ pgstates)
   for kid in $kids; do wait "${kid#*=}" || { red=1; echo "--- ${kid%=*}"; cat "$work/${kid%=*}.log"; }; done
   [ "$red" = 0 ] || fail "a database in the volume is taken for another"
   echo "PASS  LuxSwirl's own database is known from any other in its volume, whatever lies there"
+  ;;
+
+leftovers)
+  "$repo/tests/install/leftovers_test.sh"
+  echo "PASS  nothing is left on this machine by a part that passed, failed, was stopped or was killed"
+  ;;
+
+makes)
+  # For leftovers_test.sh: one of each thing that a part makes, and then the end it is told to have.
+  sleeper() { docker run -d --name "$1" "${@:2}" --entrypoint sleep nginx:1.31-alpine 600 >/dev/null; }
+  proxy_network
+  docker network create --label "luxswirl.project=$COMPOSE_PROJECT_NAME" "luxswirl-front-range-$run" >/dev/null
+  docker network create --label "com.docker.compose.project=luxswirl-$second" "luxswirl-${second}_luxswirl-front" >/dev/null
+  for project in $(projects_of "$run"); do
+    sleeper "luxswirl-made-$project" --label "com.docker.compose.project=$project" -v "luxswirl_${project}_db_data:/v" -v /unnamed
+    sleeper "luxswirl-move-$project-from" -v "luxswirl_${project}_kept:/v"
+  done
+  sleeper "luxswirl-install-$run-copies-other" -v "luxswirl_${run}_db_data:/v" -v "luxswirl_${second}_agent_reports:/w"
+  # As volume.sh names one, after its own process.
+  mkdir "$work/copy"
+  docker run -d --name "luxswirl-volume-$$" -v "$work/copy:/copy:ro" -v /unnamed --entrypoint sleep nginx:1.31-alpine 600 >/dev/null
+  for image in "luxswirl-install-$run-backend:9999.$$" "luxswirl-install-$run-agent:9999.$$" "127.0.0.1:$port/timescaledb:latest-pg18"; do
+    note_image "$run" "$image"
+    docker tag nginx:1.31-alpine "$image"
+  done
+  # What a script does to put things right goes on by itself, whatever ends the script.
+  setsid bash -c "for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; docker volume create luxswirl_${run}_db_data; done" >/dev/null 2>&1 </dev/null & disown
+  echo "made $run"
+  case "${MAKES:-pass}" in
+    pass) echo "PASS  one of each was made";;
+    fail) fail "as it was told to";;
+    wait) sleep 600;;
+  esac
   ;;
 
 settings)
