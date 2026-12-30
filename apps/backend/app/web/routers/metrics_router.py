@@ -99,6 +99,12 @@ async def get_metrics(
     - luxswirl_total_checks / luxswirl_active_checks - Configured vs assigned to active agents
     - luxswirl_check_results_total_approx - Approximate row count of check_results hypertable
 
+    The server's pool of database connections (read as the scrape asks):
+    - luxswirl_database_pool_max_connections / connections_in_use / connections_idle - The most it may hold, held now, open and free
+
+    While the pool is full, a scrape waits 5 seconds for a connection and then
+    answers with the pool's figures alone.
+
     Operational state (refreshed every 60 seconds):
     - luxswirl_alerts_enabled - Number of alert rules enabled
     - luxswirl_jobs_status_count{status} - Jobs in each lifecycle state

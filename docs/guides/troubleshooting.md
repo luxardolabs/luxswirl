@@ -728,6 +728,7 @@ ______________________________________________________________________
 - Errors: "FATAL: sorry, too many clients already"
 - Intermittent 500 errors from API
 - Server logs: "QueuePool limit exceeded"
+- `luxswirl_database_pool_connections_in_use` at `luxswirl_database_pool_max_connections` on `/metrics`: [how full the pool is](../user-guide/settings.md#when-the-database-connections-run-out)
 
 **Solutions**:
 

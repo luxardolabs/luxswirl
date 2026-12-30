@@ -2,11 +2,14 @@
 Database session management and connection pooling.
 """
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import NullPool, TextClause, text
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -14,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import QueuePool
 
 from app.core.config import settings
 from app.crud.pending_write_crud import PendingWriteCRUD
@@ -22,6 +26,18 @@ from app.db.soft_delete import install_soft_delete
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.database")
+
+
+@dataclass(frozen=True)
+class PoolFigures:
+    """The connection pool at one moment."""
+
+    # The most connections it may hold: its size and its overflow.
+    most: int
+    # Held by a request or a job, those being opened for one included.
+    in_use: int
+    # Open, and free to take.
+    idle: int
 
 
 # The engine and the ONE session maker every session in the app comes from, built
@@ -73,6 +89,35 @@ def get_engine() -> AsyncEngine:
         AsyncEngine instance
     """
     return engine
+
+
+def pool_figures() -> PoolFigures:
+    """How full the global engine's connection pool is, read without a connection.
+
+    Raises:
+        TypeError: the engine has another kind of pool, which has no size.
+    """
+    pool = get_engine().pool
+    if not isinstance(pool, QueuePool):
+        msg = f"the engine's pool is a {type(pool).__name__}, which has no size"
+        raise TypeError(msg)
+    return PoolFigures(
+        most=pool.size() + settings.database.max_overflow,
+        in_use=pool.checkedout(),
+        idle=pool.checkedin(),
+    )
+
+
+async def connected_within(session: AsyncSession, seconds: float) -> bool:
+    """Whether `session` has its connection within `seconds`, for a caller that has
+    something to say without one and nobody who waits as long as the pool allows.
+    A database that refuses the connection raises, as at any first statement."""
+    try:
+        async with asyncio.timeout(seconds):
+            await session.connection()
+    except TimeoutError, PoolTimeoutError:
+        return False
+    return True
 
 
 def get_session_maker() -> async_sessionmaker[AsyncSession]:

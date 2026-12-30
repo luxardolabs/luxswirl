@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import pool_figures
 from app.models.enum_model import StatementSort, options_for
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.database_maintenance_schema import MaintenanceTrend
@@ -53,6 +54,12 @@ def _policy_rows(trouble: PolicyTrouble | None) -> list[dict[str, Any]]:
         }
         for policy in (trouble.policies if trouble else ())
     ]
+
+
+def _connections() -> str:
+    """The server's own connections to the database, of the most it may hold."""
+    pool = pool_figures()
+    return f"{pool.in_use} of {pool.most}"
 
 
 def _chart_data_url(request: Request) -> str:
@@ -130,6 +137,7 @@ class DatabaseHealthViewService:
             "policy_rows": _policy_rows(health["policy_trouble"]),
             "page_title": "Database Health & Metrics",
             "refresh_url": str(request.app.url_path_for("database_health.refresh")),
+            "connections": _connections(),
             "chart_data_url": _chart_data_url(request),
             **await _maintenance(db, request),
             "statements_url": _statements_url(request),
@@ -146,6 +154,7 @@ class DatabaseHealthViewService:
             "current_user": current_user,
             "health": health,
             "policy_rows": _policy_rows(health["policy_trouble"]),
+            "connections": _connections(),
             "chart_data_url": _chart_data_url(request),
             **await _maintenance(db, request),
             "statements_url": _statements_url(request),

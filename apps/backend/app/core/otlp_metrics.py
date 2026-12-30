@@ -139,13 +139,17 @@ class MetricsExport:
         self._starts = _Starts(time.time_ns())
         self._sending: threading.Thread | None = None
 
-    def metrics_data(self, families: Sequence[Metric], now: int) -> MetricsData:
-        """`families` as OTLP metrics at `now` (Unix nanoseconds)."""
+    def metrics_data(
+        self, families: Sequence[Metric], now: int, *, part: bool = False
+    ) -> MetricsData:
+        """`families` as OTLP metrics at `now` (Unix nanoseconds). They are all there
+        are, or `part` of them: what is not among those is not gone."""
         seen: set[_Series] = set()
         metrics = [
             metric for family in families for metric in self._metrics(family, now, seen)
         ]
-        self._starts.keep(seen, now)
+        if not part:
+            self._starts.keep(seen, now)
         scope = ScopeMetrics(scope=self._scope, metrics=metrics, schema_url="")
         return MetricsData(
             resource_metrics=[
@@ -196,12 +200,12 @@ class MetricsExport:
             value=float(sample.value),
         )
 
-    async def send(self, families: Sequence[Metric]) -> bool:
-        """Send `families`; whether this pass sent them. Nothing waits on a collector:
+    async def send(self, families: Sequence[Metric], *, part: bool = False) -> bool:
+        """Send `families`, all there are or `part` of them; whether this pass sent them. Nothing waits on a collector:
         it is spoken to in a thread no stop waits for, one at a time."""
         if self._sending is not None and self._sending.is_alive():
             return False
-        data = self.metrics_data(families, time.time_ns())
+        data = self.metrics_data(families, time.time_ns(), part=part)
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
         self._sending = threading.Thread(

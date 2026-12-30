@@ -65,6 +65,8 @@ The agent that `compose.yml` runs beside the server uses the server's collector.
 | Agent  | Each run of a check, with its attempts; each report and heartbeat, and its other requests to the server                                                                      | None of its own: the server has them                      |
 | Server | Each request but the health probes, `/metrics` and static files; each alert decision and each try at a notification; each scheduled job; the database statements under these | Everything `/metrics` shows, by the same names and labels |
 
+While every database connection is in use, a pass sends the [connection pool's figures](settings.md#when-the-database-connections-run-out) alone.
+
 A report carries the results of many runs, so it is a trace of its own, linked to the runs in it. A failing check marks its span as failed, so a viewer's filter for errors finds it.
 
 **What never leaves.** Only listed attributes are sent, each held to its shape. A check is named by its id, name and type. Its target, connection string, query, script, headers and answer are not sent, nor is an error's text: a failure is its kind, `timeout` or `http_status`. A database statement goes with every value in it replaced by `?`. A request is its route, `/checks/{check_id}`, never its address, query, headers, cookies or body, nor who sent it. A notification's destination is its provider's type. In the metrics, a check's `target` label is its scheme, host and port, as on `/metrics`. A check's name is sent as it is, so it is no place for a secret.

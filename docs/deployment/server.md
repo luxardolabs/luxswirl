@@ -253,6 +253,7 @@ https://luxswirl.example.com:9000/metrics
 - `luxswirl_check_latency_seconds` - Check latency
 - `luxswirl_check_last_execution_time` - Last execution timestamp
 - `luxswirl_agent_up` - Agent online status (0/1)
+- `luxswirl_database_pool_*` - How full the server's pool of database connections is: [what each says, and an alert rule](../user-guide/settings.md#when-the-database-connections-run-out)
 
 A series is exported while the agent it names runs the check it names: it goes at the next scrape once the agent or the check is deleted or renamed, or the check no longer runs on that agent. A figure an agent sends as null (the query latency of a query that failed) is not exported.
 

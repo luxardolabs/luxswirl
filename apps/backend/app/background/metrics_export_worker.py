@@ -3,6 +3,7 @@
 Single asyncio task launched in main.py lifespan, only while a collector is named
 (`app/core/otlp_metrics.py`). Each pass brings the figures up to date as a scrape does and
 sends them; one that fails is not sent again, since the next holds the figures of then.
+While no database connection is to be had, the connection pool's own figures go alone.
 """
 
 import asyncio
@@ -32,7 +33,11 @@ async def export_metrics(
 ) -> bool:
     """One pass: the figures as a scrape would show them now, sent; whether they were."""
     async with open_session() as db:
-        await MetricsCollectorCoreService.refresh_agent_status(db)
+        whole = await MetricsCollectorCoreService.can_refresh(db)
+        if whole:
+            await MetricsCollectorCoreService.refresh_agent_status(db)
+    if not whole:
+        return await export.send(MetricsCollectorCoreService.pool_families(), part=True)
     return await export.send(MetricsCollectorCoreService.families())
 
 

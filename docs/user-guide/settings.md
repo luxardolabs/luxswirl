@@ -238,6 +238,31 @@ scrape_configs:
 
 What an agent and its container hold is as its latest heartbeat said, and has no series while the agent is stopped.
 
+### When the Database Connections Run Out
+
+The server keeps a pool of database connections, and each request or background job holds one while it reads or writes. When all of them are held, the next one waits, and every page is slow at once.
+
+| Metric                                      | What it says                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------------- |
+| `luxswirl_database_pool_max_connections`    | The most the server may hold: `DATABASE__POOL_SIZE` plus `DATABASE__MAX_OVERFLOW` |
+| `luxswirl_database_pool_connections_in_use` | Held by a request or a job now                                                    |
+| `luxswirl_database_pool_connections_idle`   | Open and free now                                                                 |
+
+They show the moment of the scrape, so a rush that comes and goes between two scrapes is not seen. A pool that stays full is:
+
+```yaml
+groups:
+  - name: luxswirl
+    rules:
+      - alert: LuxSwirlDatabasePoolFull
+        expr: luxswirl_database_pool_connections_in_use >= luxswirl_database_pool_max_connections
+        for: 1m
+        annotations:
+          summary: "LuxSwirl has every database connection in use"
+```
+
+While the pool is full, a scrape waits 5 seconds for a connection and then answers with these three alone, so the alert still has its figures. The rest are missing from that scrape. Whether `/metrics` is on, and its token, are then as the last full scrape found them. Before a first full scrape the answer is a 503. Keep Prometheus's `scrape_timeout` above 5 seconds (its default is 10).
+
 ______________________________________________________________________
 
 ## System Defaults

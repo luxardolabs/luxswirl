@@ -30,8 +30,10 @@ from app.core.target_origin import target_origin
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD, SeriesName
 from app.crud.check_result_crud import CheckResultCRUD
+from app.db import connected_within
 from app.models.enum_model import ANSWER_CHECK_TYPES, CheckType
 from app.models.heartbeat_model import HEARTBEAT_TARGET
+from app.services.core._pool_series import PoolSeries
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.shared.logger import get_logger
 
@@ -49,6 +51,18 @@ logger = get_logger("luxswirl.services.metrics_collector")
 
 # Global registry for all LuxSwirl metrics
 registry = CollectorRegistry()
+
+# The connection pool's figures are read from the pool itself, so they can be told while
+# it is full and nothing else can be brought up to date: a registry of their own holds
+# them alone, and the global one has them with the rest.
+pool_registry = CollectorRegistry()
+_pool_series = PoolSeries()
+pool_registry.register(_pool_series)
+registry.register(_pool_series)
+
+# How long a scrape or an export waits for a connection before it tells the pool's
+# figures alone. Prometheus gives a scrape 10 seconds, less than the pool's own timeout.
+CONNECT_WITHIN_SECONDS = 5.0
 
 # ============================================================================
 # CHECK METRICS
@@ -941,6 +955,13 @@ class MetricsCollectorCoreService:
             notifications_total.labels(status=status).set(count)
 
     @staticmethod
+    async def can_refresh(db: AsyncSession) -> bool:
+        """Whether `db` has its connection, waited for no longer than a scrape can. When
+        not, the pool's figures alone are told: the rest could not be brought up to date,
+        and an agent that went silent would read as up."""
+        return await connected_within(db, CONNECT_WITHIN_SECONDS)
+
+    @staticmethod
     def generate() -> bytes:
         """
         Generate Prometheus metrics in text format.
@@ -951,6 +972,16 @@ class MetricsCollectorCoreService:
             Prometheus metrics in text format (bytes)
         """
         return generate_latest(registry)
+
+    @staticmethod
+    def generate_pool() -> bytes:
+        """The connection pool's figures alone, in Prometheus text format."""
+        return generate_latest(pool_registry)
+
+    @staticmethod
+    def pool_families() -> list[Metric]:
+        """What `generate_pool` writes, as figures."""
+        return list(pool_registry.collect())
 
     @staticmethod
     def families() -> list[Metric]:

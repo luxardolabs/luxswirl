@@ -35,6 +35,10 @@ Total: 100   Compressed: 85   Uncompressed: 15   →   85%
 
 Typical savings: check results 80–90%, agent metrics 85–95% (e.g. 1 GB uncompressed → ~100 MB compressed). The status shows **Compressed** (green) or **Uncompressed** (gray) per hypertable.
 
+### Connections in use
+
+The Total Database card also says how many database connections the server holds as the page is drawn, of the most it may. This page holds one itself. To see it over time, or be told, use [the metrics](settings.md#when-the-database-connections-run-out).
+
 ### Retention
 
 A retention policy automatically deletes data older than a set duration, operating at the chunk level (drops entire chunks), on a schedule (typically daily). It prevents unbounded growth. Duration is configured in Settings → Defaults → Database Settings; the default for `check_results` is 90 days (range 7–3650 days, i.e. up to 10 years).
