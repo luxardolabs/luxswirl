@@ -148,7 +148,7 @@ class NotificationContext:
                 # Without the date it could not read, which is anything at all.
                 why = (self.detail or "").removeprefix(CERTIFICATE_DETAIL)
                 why = why.partition(" (")[0]
-            case AlertNews.PROBLEM:
+            case AlertNews.PROBLEM | AlertNews.NEW_HEARTBEAT:
                 why = self.detail or ""
         return shortened(one_line(why))
 

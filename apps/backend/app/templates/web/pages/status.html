@@ -1,7 +1,7 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/status.html' import status_row_compressed %}
-{% from 'macros/buttons.html' import btn_create, icon_btn, icon_edit, icon_delete, btn_save, btn_cancel_text %}
+{% from 'macros/buttons.html' import btn_create, icon_btn, icon_edit, icon_delete, btn_save, btn_cancel_text, btn_view_text %}
 {% from 'macros/tables.html' import pagination_controls %}
 {% from 'macros/filters.html' import filter_card, filter_select, filter_search, filter_per_page %}
 {% from 'macros/form_fields.html' import input, checkbox, select %}
@@ -14,6 +14,7 @@
 <div id="refused-notice" role="alert" class="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm text-yellow-300">{{ refused_notice }}</div>
 {% endif %}
 {% set actions_html %}
+{{ btn_view_text(label='Heartbeat Groups', href=dashboard_urls.heartbeat_groups) }}
 {% if can_edit %}
 {{ btn_create(label='New Heartbeat', hx_get=dashboard_urls.heartbeat_form, hx_target='#panel-container', hx_swap='innerHTML') }}
 {{ btn_create(label='New Check', hx_get=dashboard_urls.create_form, hx_target='#panel-container', hx_swap='innerHTML') }}

@@ -58,6 +58,8 @@ One of these sends one notification when a problem begins and one when it is ove
 | **A scheduler job that fails**         | It failed three times in a row, was switched off for that, or did not run for 20 minutes after it was due. TimescaleDB's own jobs count too: [policies that fail](database-health.md#policies-that-fail) | 30 minutes after it succeeds                            |
 | **Alerting that is stuck**             | For 10 minutes the same result waits to be judged, or the same notification to be sent                                                                                                                   | 5 minutes after it moves                                |
 
+Whatever is ticked, such an alert also says once that the key of a [heartbeat group](heartbeats.md#the-same-job-on-many-hosts) made new heartbeats. That is news and no problem: there is no reminder, and no end of it.
+
 - **A provider that fails is told of through the alert's other providers,** so name two where you can. With one, the page is where its failure shows, the outside watch below stops, and the end is told once it works, with how many sends failed.
 - **An agent's limits** are read from its container: set `AGENT_PIDS_LIMIT` and `AGENT_MEM_LIMIT` ([agent deployment](../deployment/agent.md)). An agent with none is judged by its number of processes alone. An agent older than the server says less.
 - **A snooze** holds one problem, for a day at most, and a **maintenance window** that covers an agent holds that agent's problems. What still goes on afterwards is told then.

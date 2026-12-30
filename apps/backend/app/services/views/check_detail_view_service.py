@@ -34,6 +34,7 @@ from app.services.core.check_dependency_core_service import (
     CheckDependencyCoreService,
 )
 from app.services.core.check_result_core_service import CheckResultCoreService
+from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
 from app.services.core.maintenance_window_core_service import (
     MaintenanceWindowCoreService,
 )
@@ -634,6 +635,7 @@ class CheckDetailViewService:
                 "heartbeats.edit", heartbeat_id=check_id
             ).path
             heartbeat = {
+                "group": await HeartbeatGroupCoreService.group_of(db, check_id),
                 "expected": (
                     f"{schedule_text(beat.schedule)}, up to "
                     if beat.schedule

@@ -441,6 +441,7 @@ class StatusViewService:
             page=u("dashboard.index"),
             create_form=u("checks.new"),
             heartbeat_form=u("heartbeats.new"),
+            heartbeat_groups=u("heartbeat_groups.index"),
             summary=u("dashboard.summary"),
             bulk_action=u("checks.bulk_action"),
             bulk_delete_impact=u("checks.bulk_delete_impact"),

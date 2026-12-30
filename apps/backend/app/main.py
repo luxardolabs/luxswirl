@@ -129,6 +129,9 @@ from app.web.routers.auth_router import router as web_auth_router
 from app.web.routers.check_router import router as check_router
 from app.web.routers.checks_router import router as checks_router
 from app.web.routers.database_health_router import router as database_health_router
+from app.web.routers.heartbeat_groups_router import (
+    router as heartbeat_groups_router,
+)
 from app.web.routers.heartbeats_router import router as heartbeats_router
 from app.web.routers.import_export_router import router as import_export_router
 from app.web.routers.jobs_router import router as jobs_router
@@ -539,6 +542,7 @@ app.include_router(check_router)  # Web UI - check details
 app.include_router(agents_router)  # Web UI - agents
 app.include_router(checks_router)  # Web UI - checks management
 app.include_router(heartbeats_router)  # Web UI - heartbeats
+app.include_router(heartbeat_groups_router)  # Web UI - heartbeat groups
 app.include_router(artifacts_router)  # Web UI - artifacts viewing
 app.include_router(status_pages_router)  # Web UI - status pages management
 app.include_router(import_export_router)  # Web UI - import/export

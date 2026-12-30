@@ -578,6 +578,11 @@ PING_GUESSES = 30
 PING_OUTPUTS = 60
 # The same for the texts of good runs and notes, so they never cost a failure its own.
 PING_NOTES = 60
+# How many calls one group's key takes a minute, whatever names they give: each name has
+# its own PING_CALLS besides. 200 machines whose jobs start, end and note something in the
+# same minute stay well within it.
+PING_GROUP_CALLS = 1_200
+_ping_group_calls = KeyedLimiter(f"{PING_GROUP_CALLS}/minute")
 _ping_calls = KeyedLimiter(f"{PING_CALLS}/minute")
 _ping_guesses = KeyedLimiter(f"{PING_GUESSES}/minute", by_address=True)
 _ping_outputs = KeyedLimiter(f"{PING_OUTPUTS}/hour")
@@ -587,6 +592,16 @@ _ping_notes = KeyedLimiter(f"{PING_NOTES}/hour")
 def count_ping(token_digest: str) -> int | None:
     """Count one call of a heartbeat's address; seconds to wait past its limit."""
     return _ping_calls.retry_after("ping", token_digest)
+
+
+def count_group_ping(key_digest: str, name: str) -> int | None:
+    """Count one call of a heartbeat by its group's key; seconds to wait past the limit
+    of that one, or of the key. The name's comes first, so one job gone wild spends
+    nothing of what the others call with."""
+    wait = _ping_calls.retry_after("ping-group", f"{key_digest}/{name}")
+    if wait is None:
+        wait = _ping_group_calls.retry_after("ping-group-key", key_digest)
+    return wait
 
 
 def may_keep_ping_output(token_digest: str) -> bool:
@@ -609,6 +624,7 @@ def count_ping_guess(client: str) -> int | None:
 def reset_ping_limits() -> None:
     """Forget every count of the ping addresses."""
     _ping_calls.storage.reset()
+    _ping_group_calls.storage.reset()
     _ping_guesses.storage.reset()
     _ping_outputs.storage.reset()
     _ping_notes.storage.reset()

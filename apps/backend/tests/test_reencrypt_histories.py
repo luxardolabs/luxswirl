@@ -317,7 +317,9 @@ async def test_a_database_older_than_heartbeats_is_judged_and_repaired(
 ) -> None:
     other = new_key()
     row = await check(db, target=tok(other, "https://t"))
-    await db.execute(text("DROP TABLE heartbeats"))
+    await db.execute(
+        text("DROP TABLE heartbeat_group_members, heartbeat_groups, heartbeats")
+    )
 
     with pytest.raises(UnreadableEncryptedValuesException):
         await SVC.require_readable_before_migrating(db)

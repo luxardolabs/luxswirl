@@ -125,9 +125,11 @@ def _log_row(request: Request, entry: NotificationLogEntry) -> NotificationLogRo
         snoozed_until=entry.snoozed_until,
         provider_name=entry.provider_name,
         check_name=(
-            entry.display_name or entry.platform_subject
-            if entry.display_name or entry.platform_subject or not entry.agent_name
-            else f"Agent {entry.agent_name}"
+            entry.display_name
+            or entry.platform_subject
+            or (f"Agent {entry.agent_name}" if entry.agent_name else None)
+            # A heartbeat group, or what was deleted since: by the name it had.
+            or (entry.payload or {}).get("check_name")
         ),
         check_type=entry.check_type,
         check_target=entry.target,

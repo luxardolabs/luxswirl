@@ -22,6 +22,7 @@ from app.schemas.alert_trigger_config_schema import (
 )
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_schema import BulkCheckCreateRequest, CheckUpdate
+from app.schemas.heartbeat_group_schema import HeartbeatGroupUpdate
 from app.schemas.heartbeat_schema import HeartbeatUpdate
 from app.schemas.job_schema import JobCreate
 from app.schemas.maintenance_window_schema import MaintenanceWindowCreate
@@ -48,6 +49,7 @@ _CHECK = {
     "timeout": "timeout_seconds",
 }
 _RULES: dict[str, tuple[type[BaseModel], str]] = {
+    "max_heartbeats": (HeartbeatGroupUpdate, "max_heartbeats"),
     **{name: (CheckUpdate, field) for name, field in _CHECK.items()},
     **{
         name: (CheckUpdate, name)

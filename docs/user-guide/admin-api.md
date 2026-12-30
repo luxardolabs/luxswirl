@@ -346,6 +346,24 @@ curl -fsSG -H "Authorization: Bearer $TOKEN" https://luxswirl.example.com/api/v1
 
 `late` is true while its call is due and still within its grace; `latest_status` stays `up`. `max_run_seconds` limits one run (null for none), `tell_unusual_runs` makes one unlike the others a failure, and `must_contain` and `must_not_contain` are the keywords a good call's text is held to; see [Heartbeats](heartbeats.md#runs). `running_since` and `last_run_seconds` are of a job that calls `/start`. Of a call, `text`, `source_address` and `user_agent` are `null` for a viewer.
 
+A [group](heartbeats.md#the-same-job-on-many-hosts) gives the jobs of many hosts one key, which makes a heartbeat for each name on its first call:
+
+| Method   | Path                                              | Does                                                                                                     |
+| -------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/admin/heartbeat-groups`                  | One page, by name                                                                                        |
+| `GET`    | `/api/v1/admin/heartbeat-groups/{id}`             | One, with every heartbeat its key made                                                                   |
+| `POST`   | `/api/v1/admin/heartbeat-groups`                  | Make one, with its key (`201`)                                                                           |
+| `PATCH`  | `/api/v1/admin/heartbeat-groups/{id}`             | Change the fields sent; `defaults` is replaced whole. The heartbeats it has stay as they are             |
+| `POST`   | `/api/v1/admin/heartbeat-groups/{id}/replace-key` | A new key; the old one is refused at once                                                                |
+| `POST`   | `/api/v1/admin/heartbeat-groups/{id}/revoke-key`  | No key: its heartbeats go down as their next calls are missed                                            |
+| `DELETE` | `/api/v1/admin/heartbeat-groups/{id}`             | Delete the group and its key (`204`). Its heartbeats stay, each at the address `GET /heartbeats/{id}` gives |
+
+```json
+{"name": "backups", "defaults": {"period_seconds": 86400, "tags": ["backup"]}, "max_heartbeats": 40}
+```
+
+`defaults` takes the fields of a new heartbeat, all but its name. `ping_path` is where the group's jobs send their `POST`, with `/<name>` after it; it holds the key, and is `null` for a viewer and while the key is revoked.
+
 ## Agents
 
 An agent is addressed by its own id. Reads take any token; every change takes an editor's or an admin's, as in the web UI. A change that moves a synthetic check to another host (a rename or retag into or out of its selector, an approval it already matches) or removes one (deleting the agent that runs it) is an admin's (`403`).

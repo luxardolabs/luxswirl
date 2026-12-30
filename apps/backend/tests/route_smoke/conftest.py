@@ -24,13 +24,19 @@ from app.core.datetime_utils import utc_now
 from app.db.database import AsyncSessionLocal
 from app.main import app
 from app.models.check_artifact_model import CheckArtifact
+from app.models.enum_model import UserRole
 from app.models.job_model import Job
 from app.models.registration_key_model import RegistrationKey
 from app.models.scheduler_model import JobConfiguration
 from app.models.status_page_model import StatusPage
+from app.schemas.heartbeat_group_schema import (
+    HeartbeatGroupCreate,
+    HeartbeatGroupDefaults,
+)
 from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
+from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from fixtures.factories import (
     make_agent,
@@ -62,6 +68,14 @@ async def _seed(session_maker) -> dict[str, Any]:
         check = make_check(agent_id=agent.id, display_name="route_smoke_check")
         heartbeat, token = await HeartbeatCoreService.create(
             db, HeartbeatCreate(display_name="route_smoke_job", period_seconds=3600)
+        )
+        group = await HeartbeatGroupCoreService.create_group(
+            db,
+            UserRole.EDITOR,
+            HeartbeatGroupCreate(
+                name="route smoke jobs",
+                defaults=HeartbeatGroupDefaults(period_seconds=3600),
+            ),
         )
         provider = make_notification_provider(friendly_name="route-smoke-provider")
         alert = make_alert(name="route-smoke-alert")
@@ -134,6 +148,7 @@ async def _seed(session_maker) -> dict[str, Any]:
             "check_id": str(check.id),
             "heartbeat_id": str(heartbeat.id),
             "token": token,
+            "group_id": str(group.id),
             "check_result_id": str(result.id),
             "artifact_id": str(artifact.id),
             "provider_id": str(provider.id),

@@ -116,6 +116,7 @@ class AlertNews(StrEnum):
     # Of LuxSwirl itself, not of what it watches.
     PROBLEM = "PROBLEM"
     PROBLEM_OVER = "PROBLEM OVER"
+    NEW_HEARTBEAT = "NEW HEARTBEAT"
 
     @classmethod
     def known(cls, value: object) -> AlertNews | None:

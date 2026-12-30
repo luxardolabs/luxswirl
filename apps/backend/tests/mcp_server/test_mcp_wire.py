@@ -293,6 +293,8 @@ async def test_tools_listed_are_those_the_role_and_scopes_allow(
         "list_heartbeat_calls",
         "get_heartbeat_call",
         "list_heartbeat_runs",
+        "list_heartbeat_groups",
+        "get_heartbeat_group",
         "list_scripts",
         "get_script",
     }

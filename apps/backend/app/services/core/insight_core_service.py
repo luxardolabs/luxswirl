@@ -20,6 +20,7 @@ from app.core.agent_processes import far_over
 from app.core.alert_state import (
     AGENT_OFFLINE,
     AGENT_ONLINE,
+    NEW_HEARTBEATS,
     OUTAGE_TRIGGERS,
     PARENT_DOWN,
     shown_as,
@@ -157,6 +158,8 @@ def _subject_line(entry: NotificationLogEntry) -> str:
     if entry.platform_subject:
         over = "is over" if entry.success else "goes on"
         return f"{entry.platform_subject}: the problem {over}"
+    if state == NEW_HEARTBEATS:
+        return "A heartbeat group's key made new heartbeats"
     subject = entry.display_name or entry.agent_name
     status = shown_as(state, entry.success)
     if status is None:

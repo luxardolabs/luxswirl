@@ -345,6 +345,7 @@ async def test_what_the_superuser_copies_is_what_the_check_reads(
         "check_runs": EncryptedValueCRUD.check_run_page,
         "stored_secrets": EncryptedValueCRUD.secret_page,
         "outside_watches": EncryptedValueCRUD.outside_watch_page,
+        "heartbeat_groups": EncryptedValueCRUD.heartbeat_group_page,
     }
     assert pages.keys() == ENCRYPTED_TABLES.keys()
     for table, read_page in pages.items():

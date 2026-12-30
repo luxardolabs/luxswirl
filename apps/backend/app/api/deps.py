@@ -30,12 +30,14 @@ from app.core.api_credential import bearer_value, refusal
 from app.core.authorization import scope_grants
 from app.core.config import settings
 from app.core.exceptions import AgentNotFoundException
+from app.core.heartbeat_group_key import group_key_digest
 from app.core.heartbeat_token import heartbeat_digest
 from app.core.query_params import TestedCheckFilter
 from app.core.rate_limit import (
     CredentialAttempt,
     admin_known_tokens,
     admin_token_calls,
+    count_group_ping,
     count_ping,
     count_ping_guess,
     limiter,
@@ -63,6 +65,7 @@ from app.services.core.agent_key_core_service import AgentKeyCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.check_run_core_service import CheckRunCoreService
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
+from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
 from app.services.core.job_core_service import JobCoreService
 
 # ── The agent protocol: the agent's own key, or the registration key ─────────
@@ -658,3 +661,41 @@ async def require_heartbeat_token(
 
 # The token in the address a heartbeat's job calls (path parameter token).
 HeartbeatToken = Annotated[str, Depends(require_heartbeat_token)]
+
+
+def unknown_group_key() -> HTTPException:
+    """The one answer to every key that is no group's."""
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="No heartbeat group has this key"
+    )
+
+
+async def require_group_key(
+    key: str,
+    name: str,
+    request: Request,
+) -> str:
+    """The key in the address a group's job calls, once it is a group's: the whole
+    credential of the call. Judged and counted as a heartbeat's own token is
+    (`require_heartbeat_token`), each name of a right one apart.
+    """
+    async with worker_session() as db:
+        known = await HeartbeatGroupCoreService.is_key(db, key)
+    wait = (
+        count_group_ping(group_key_digest(key), name)
+        if known
+        else count_ping_guess(client_ip_from_request(request))
+    )
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Called too often",
+            headers={"Retry-After": str(wait)},
+        )
+    if not known:
+        raise unknown_group_key()
+    return key
+
+
+# The key in the address a group's jobs call (path parameters key and name).
+HeartbeatGroupKey = Annotated[str, Depends(require_group_key)]

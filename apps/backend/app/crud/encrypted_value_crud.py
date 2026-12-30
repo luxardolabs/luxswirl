@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.models.check_model import Check
 from app.models.check_run_model import CheckRun
+from app.models.heartbeat_group_model import HeartbeatGroup
 from app.models.heartbeat_model import Heartbeat
 from app.models.maintenance_job_model import MaintenanceJob
 from app.models.outside_watch_model import OutsideWatch
@@ -40,6 +41,7 @@ from app.models.stored_secret_model import StoredSecret
 CHECK_COLUMNS = ("target", "check_config", "connection_string_encrypted")
 MAINTENANCE_JOB_COLUMNS = ("params",)
 HEARTBEAT_COLUMNS = ("token",)
+HEARTBEAT_GROUP_COLUMNS = ("key",)
 CHECK_RUN_COLUMNS = ("body", "result")
 SECRET_COLUMNS = ("value",)
 OUTSIDE_WATCH_COLUMNS = ("url",)
@@ -50,6 +52,7 @@ ENCRYPTED_TABLES: dict[str, tuple[str, ...]] = {
     "checks": CHECK_COLUMNS,
     "maintenance_jobs": MAINTENANCE_JOB_COLUMNS,
     "heartbeats": HEARTBEAT_COLUMNS,
+    "heartbeat_groups": HEARTBEAT_GROUP_COLUMNS,
     "check_runs": CHECK_RUN_COLUMNS,
     "stored_secrets": SECRET_COLUMNS,
     "outside_watches": OUTSIDE_WATCH_COLUMNS,
@@ -58,6 +61,7 @@ _ROW_KEY = {
     "checks": "id",
     "maintenance_jobs": "id",
     "heartbeats": "check_id",
+    "heartbeat_groups": "id",
     "check_runs": "id",
     "stored_secrets": "id",
     "outside_watches": "id",
@@ -79,6 +83,10 @@ COLUMN_LIMITS: dict[str, dict[str, int | None]] = {
     },
     "heartbeats": {
         name: _limit(Heartbeat.__table__.c[name]) for name in HEARTBEAT_COLUMNS
+    },
+    "heartbeat_groups": {
+        name: _limit(HeartbeatGroup.__table__.c[name])
+        for name in HEARTBEAT_GROUP_COLUMNS
     },
     "check_runs": {
         name: _limit(CheckRun.__table__.c[name]) for name in CHECK_RUN_COLUMNS
@@ -282,6 +290,20 @@ class EncryptedValueCRUD:
         )
         if skip is not None:
             stmt = stmt.where(Heartbeat.check_id > skip)
+        result = await db.execute(stmt.limit(limit))
+        return [StoredRow(row[0], (row[1],)) for row in result.all()]
+
+    @staticmethod
+    async def heartbeat_group_page(
+        db: AsyncSession, *, skip: UUID | None, limit: int
+    ) -> Sequence[StoredRow]:
+        """Up to ``limit`` heartbeat groups after the id ``skip``, by it, each with
+        ``HEARTBEAT_GROUP_COLUMNS`` as stored."""
+        stmt = select(HeartbeatGroup.id, cast(HeartbeatGroup.key, Text)).order_by(
+            HeartbeatGroup.id
+        )
+        if skip is not None:
+            stmt = stmt.where(HeartbeatGroup.id > skip)
         result = await db.execute(stmt.limit(limit))
         return [StoredRow(row[0], (row[1],)) for row in result.all()]
 

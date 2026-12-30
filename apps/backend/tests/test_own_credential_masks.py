@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from app.core.agent_key import new_agent_key
+from app.core.heartbeat_group_key import new_group_key
 from app.core.heartbeat_token import new_heartbeat_token
 from app.core.logging_config import JsonFormatter
 from app.main import app
@@ -62,6 +63,7 @@ async def _issued(db: AsyncSession) -> list[str]:
     return [
         token,
         new_heartbeat_token(),
+        new_group_key(),
         new_agent_key(),
         RegistrationKeyCoreService.generate_key(),
         await SettingsCoreService.generate_metrics_token(db),

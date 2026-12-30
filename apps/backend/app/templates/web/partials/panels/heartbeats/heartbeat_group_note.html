@@ -1,0 +1,4 @@
+{# On a heartbeat's own panel: the group whose key calls it, and by which name. #}
+{% if heartbeat.group %}
+<p class="text-sm text-dark-text-secondary">In the group {{ heartbeat.group.name }}, whose key calls it as <span class="font-mono">{{ heartbeat.group.called_as }}</span>. {% if heartbeat.calls %}The address below is its own, and is called just as well.{% endif %}</p>
+{% endif %}

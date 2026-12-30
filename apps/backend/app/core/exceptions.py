@@ -394,6 +394,13 @@ class HeartbeatBusyException(LuxSwirlException):
         )
 
 
+class HeartbeatGroupFullException(LuxSwirlException):
+    """Raised when a call would make a heartbeat in a group that holds its most."""
+
+    status_code = 409
+    error_code = "HEARTBEAT_GROUP_FULL"
+
+
 class CheckRunLimitException(LuxSwirlException):
     """Raised when a user, or an agent, has as many runs asked for as it may."""
 

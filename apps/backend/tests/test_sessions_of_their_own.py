@@ -34,6 +34,7 @@ SIGN_IN = {
     "api/deps.py": {
         "_look_up_api_token",
         "require_agent_in_own_session",
+        "require_group_key",
         "require_heartbeat_token",
     },
     "core/security.py": {"signed_out_meanwhile"},

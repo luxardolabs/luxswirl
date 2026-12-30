@@ -38,6 +38,10 @@ PLATFORM_PROBLEM = "platform:problem"
 PLATFORM_OVER = "platform:over"
 PROVIDER_WORKS_AGAIN = "platform:provider_works_again"
 
+# That a heartbeat group's key made heartbeats: news of a moment, told once, which nothing
+# ends.
+NEW_HEARTBEATS = "heartbeat_group:new"
+
 # How long the end of a problem is looked for by an alert that has still to tell it (a
 # snooze or a window held it). What was said of the problem is kept as long.
 PLATFORM_END_TOLD_WITHIN = timedelta(days=30)

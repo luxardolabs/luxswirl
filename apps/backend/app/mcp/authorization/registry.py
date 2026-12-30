@@ -140,6 +140,14 @@ REGISTRY: dict[str, ToolGate] = {
     "preview_heartbeat_schedule": ToolGate(("checks:read",)),
     "replace_heartbeat_address": ToolGate(("checks:write",), _EDITOR),
     "update_heartbeat": ToolGate(("checks:write",), _EDITOR),
+    # --- Heartbeat groups (one key for the jobs of many machines) ------------
+    "create_heartbeat_group": ToolGate(("checks:write",), _EDITOR),
+    "delete_heartbeat_group": ToolGate(("checks:write",), _EDITOR),
+    "get_heartbeat_group": ToolGate(("checks:read",)),
+    "list_heartbeat_groups": ToolGate(("checks:read",)),
+    "replace_heartbeat_group_key": ToolGate(("checks:write",), _EDITOR),
+    "revoke_heartbeat_group_key": ToolGate(("checks:write",), _EDITOR),
+    "update_heartbeat_group": ToolGate(("checks:write",), _EDITOR),
     # --- Insights (each reads across families, and needs every one it reads) --
     # Saying that somebody is on an outage is any user's, as a snooze is.
     "acknowledge_outage": ToolGate(("checks:read", "alerts:write")),

@@ -22,6 +22,7 @@ from app.api.v1.routers import (
     admin_check_run_router,
     admin_check_transfer_router,
     admin_heartbeat_activity_router,
+    admin_heartbeat_group_router,
     admin_heartbeat_router,
     admin_identity_router,
     admin_insight_router,
@@ -44,6 +45,7 @@ from app.api.v1.routers import (
     check_router,
     check_run_router,
     job_router,
+    ping_group_router,
     ping_router,
     result_router,
 )
@@ -91,6 +93,9 @@ admin_api_router.include_router(
     admin_heartbeat_activity_router.router
 )  # Their calls and runs
 admin_api_router.include_router(
+    admin_heartbeat_group_router.router
+)  # One key for a group of jobs
+admin_api_router.include_router(
     admin_check_transfer_router.router
 )  # An agent's checks: export, import
 admin_api_router.include_router(
@@ -115,6 +120,9 @@ admin_api_router.include_router(
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(agent_api_router)
 api_router.include_router(admin_api_router)
+# Before the heartbeats' own addresses: a group's key in the path is told by its prefix,
+# and `<key>/<name>` has the shape of `<token>/fail`.
+api_router.include_router(ping_group_router.router)  # Jobs of a heartbeat group
 api_router.include_router(ping_router.router)  # Heartbeats' jobs
 
 __all__ = ["api_router"]

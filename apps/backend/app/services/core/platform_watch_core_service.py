@@ -13,6 +13,8 @@ The scheduler runs `watch_platform` every minute. One pass:
    same rules as an outage (`AlertTellingCoreService`): a start that reached nobody is
    told again while the problem lasts, and its end is told only to who heard of it.
 3. What an editor accepted on the Alerting page and is no longer so is forgotten.
+4. The same alerts tell once of what a heartbeat group's key made
+   (`HeartbeatGroupNewsCoreService`), which is news and no problem.
 
 A provider that fails is told through the alert's other providers. With no other, nobody
 can be told while it lasts: the Alerting page shows it, the alive call stops, and once it
@@ -63,6 +65,9 @@ from app.schemas.platform_health_schema import (
 from app.services.core.alert_resend_core_service import AlertResendCoreService
 from app.services.core.alert_telling_core_service import AlertTellingCoreService
 from app.services.core.alerting_choice_core_service import AlertingChoiceCoreService
+from app.services.core.heartbeat_group_news_core_service import (
+    HeartbeatGroupNewsCoreService,
+)
 from app.services.core.maintenance_cover_core_service import (
     MaintenanceCoverCoreService,
 )
@@ -512,4 +517,11 @@ async def watch_platform() -> dict[str, int]:
             await PlatformWatchCoreService.record(db, notice, counts)
     async with worker_session() as db:
         await AlertingChoiceCoreService.settle(db)
+    # swallowed-exceptions: news of a new heartbeat, told at the next pass; no reason to
+    # call this job failed, which stops the alive call.
+    try:
+        async with worker_session() as db:
+            await HeartbeatGroupNewsCoreService.tell(db, now)
+    except Exception:
+        logger.exception("The heartbeats that groups' keys made could not be told of")
     return counts.as_dict()

@@ -1,0 +1,62 @@
+{% extends "layouts/base.html" %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/buttons.html' import btn_back, btn_create, btn_next, btn_prev %}
+{% from 'macros/page.html' import page_header %}
+{% from 'macros/tables.html' import data_table %}
+
+{% block content %}
+{# Making a group is an EditorUserWeb endpoint on a CurrentUserWeb page: its button is
+   hidden from a viewer. #}
+{% set actions_html %}
+{{ btn_back(label='Status', href=status_url) }}
+{% if current_user.role in ('admin', 'editor') %}
+{{ btn_create(label='New Group', hx_get=new_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+{% endif %}
+{% endset %}
+
+{{ page_header(
+    title='Heartbeat groups',
+    description='One key for the jobs of many machines. Each job calls it with its own name, and its heartbeat is made on the first call.',
+    actions=actions_html
+) }}
+
+{% if groups %}
+<div class="card overflow-hidden">
+    {% call data_table(columns) %}
+        {% for row in groups %}
+        {% set group = row.group %}
+        <tr id="heartbeat-group-{{ group.id }}">
+            <td>
+                <button type="button" class="font-medium text-dark-text-primary hover:text-brand-400 text-left" hx-get="{{ row.url }}" hx-target="#panel-container" hx-swap="innerHTML">{{ group.name }}</button>
+                {% if group.description %}
+                <p class="text-xs text-dark-text-muted line-clamp-1">{{ group.description }}</p>
+                {% endif %}
+            </td>
+            <td class="text-sm">
+                {{ group.heartbeat_count }} of {{ group.max_heartbeats }}
+                {% if row.is_full %}{{ badge('Full', 'warning') }}{% endif %}
+            </td>
+            <td class="text-sm text-dark-text-secondary">
+                {{ row.expected }}
+                {% if group.defaults.tags %}
+                <div class="flex flex-wrap gap-1 mt-1">{% for tag in group.defaults.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
+                {% endif %}
+            </td>
+            <td class="text-sm">{% if group.has_key %}Since {{ group.key_set_at | format_datetime(include_date=true) }}{% else %}{{ badge('Revoked', 'danger') }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+    {% endcall %}
+</div>
+{% if earlier_url or later_url %}
+<div class="flex items-center justify-end gap-2 mt-4">
+    {{ btn_prev(href=earlier_url, disabled=not earlier_url) }}
+    {{ btn_next(href=later_url, disabled=not later_url) }}
+</div>
+{% endif %}
+{% else %}
+<div class="card p-12 text-center">
+    <h2 class="text-lg font-semibold mb-2">No groups yet</h2>
+    <p class="text-dark-text-muted">A group saves making a heartbeat by hand for every host that runs the same job.</p>
+</div>
+{% endif %}
+{% endblock %}

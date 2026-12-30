@@ -43,6 +43,7 @@ from app.models.enum_model import (
     UserRole,
 )
 from app.models.heartbeat_call_model import HeartbeatCallRow
+from app.models.heartbeat_group_model import HeartbeatGroup, HeartbeatGroupMember
 from app.models.heartbeat_model import Heartbeat
 from app.models.heartbeat_run_model import HeartbeatRun
 from app.models.job_model import Job
@@ -83,6 +84,8 @@ __all__ = [
     "Heartbeat",
     "HeartbeatCallRow",
     "HeartbeatRun",
+    "HeartbeatGroup",
+    "HeartbeatGroupMember",
     "AgentMetric",
     "AgentRun",
     "StatusPage",

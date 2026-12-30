@@ -866,6 +866,7 @@ class DashboardUrls:
     page: str
     create_form: str
     heartbeat_form: str
+    heartbeat_groups: str
     summary: str
     bulk_action: str
     bulk_delete_impact: str

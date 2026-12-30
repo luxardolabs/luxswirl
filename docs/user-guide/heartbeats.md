@@ -159,6 +159,54 @@ A failure's text is also in the failed result (`response_data`) and, over the [a
 
 **It leaves LuxSwirl with the alert**, by email or to a webhook, and is stored unencrypted, that of a failure for as long as raw results are, so keep secrets out of what the job sends. Credentials LuxSwirl recognizes are hidden: a value after a name such as `password`, `token` or `Authorization`, a password in an address, a private key, and tokens of the well-known issuers. Addresses are cut to their host in the alert. It cannot know every form a secret takes (`mysqldump -pSECRET`, "the password is ...", a password with spaces in the middle of a sentence). Whoever has the job's address can write this text, so the alert shows it as the job's words, never in the subject, and an email breaks up the addresses in it (`https[:]//`, `ops[@]example.com`, `example[.]com/path`) so that they are no links. A bare name (`example.com`) stays as it is, and some mail readers link it.
 
+## The same job on many hosts
+
+A backup that runs on 30 hosts needs 30 heartbeats, and no address of its own in each host's script. Make a **group**: it has one key, and each host's job calls that key with a name of its own.
+
+1. Open **Status → Heartbeat Groups → New Group**. Say what a new heartbeat starts with: how often the job runs, how late it may be, and its tags.
+1. Copy the command it shows, and put the same line on every host.
+1. Each host's heartbeat is made by its job's first call, and shows in the group.
+
+```bash
+0 2 * * * /opt/backup.sh && curl -fsS -m 10 --retry 5 -X POST "https://luxswirl.example.com/api/v1/ping/<key>/$(hostname)?create=1"
+```
+
+To be told of a failure at once, send the job's exit status after the name. Keep it first: `$(hostname)` sets `$?` anew, so a failure written as `$(hostname)/$?` can reach LuxSwirl as `0`, a success.
+
+```bash
+/opt/backup.sh; ended=$?
+curl -fsS -m 10 --retry 5 -X POST "https://luxswirl.example.com/api/v1/ping/<key>/$(hostname)/$ended?create=1"
+```
+
+| Address                                         | Says                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------- |
+| `<key>/<name>`                                  | The job ended well                                         |
+| `<key>/<name>/fail`, `<key>/<name>/<1 to 255>`  | It failed. `/0` is a good end                              |
+| `<key>/<name>/start`, `<key>/<name>/log`        | It began, or has something to note. Neither says it ran    |
+
+- **`?create=1`** makes the heartbeat when the group has none of this name. Without it such a call is a `404`, so a job whose name must be there already leaves it out.
+- **A call can say what the new heartbeat starts with**, in place of the group's defaults: `?create=1&period_seconds=604800&grace_seconds=7200&tags=nas,weekly`. It changes nothing of one that is made already, so the line can stay as it is.
+- **A name is one of a kind among all heartbeats.** One that a heartbeat outside the group has is refused (`409`). With two groups on the same hosts, put the job in the name: `$(hostname)-backup` and `$(hostname)-updates`.
+- **`start`, `fail`, `log` and a bare number are no names** (`422`): that is what an empty `$(hostname)` or a forgotten name looks like.
+- **A renamed heartbeat is still called by the name its job uses.** The group shows both.
+- **Changing the group's defaults** changes the next heartbeats, not those it has.
+
+**A new heartbeat is told of once**, by the alerts [about LuxSwirl itself](alerting.md#alerts-about-luxswirl-itself): a mistyped hostname makes one as a real one does. Delete one that is no job of yours, or it goes down when its next call does not come. Those of one minute come in one notification.
+
+### What the key can do
+
+It calls the heartbeats of its group and makes new ones, and nothing else: it reads, changes and deletes none, and reaches none outside the group. Whoever has it can say that any job of the group ran or failed, and can fill the group with made-up names. The group's limit (100 heartbeats, or what you set, up to 1,000) ends that: past it a first call is a `409` that says so, and the jobs it has are heard as before. One key takes 1,200 calls a minute, and one name 30.
+
+An editor reads the key in the group's panel; a viewer does not. It is stored encrypted and hidden in the logs, as a heartbeat's own address is.
+
+| In the group's panel | What it brings                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **New key**          | The old key is refused at once. Every job of the group needs the new one before its next run, or its heartbeat goes down             |
+| **Revoke**           | The key is refused, with none in its place. **Every heartbeat of the group goes down** as its next call is missed                    |
+| **Delete group**     | The key is refused. The heartbeats stay, with their history, each at an address of its own, which its panel shows: put it in the job |
+
+A heartbeat made by a group is changed, disabled and deleted as any other. While its job still calls with `?create=1`, one that was deleted is made again.
+
 ## What it shows
 
 - **Up**: the last call came in time.
@@ -196,4 +244,5 @@ If it leaks, choose **New address** in the check's panel, and put the new one in
 ## Related
 
 - [Alerts](alerts.md) — who is told, and when
+- [Alerting](alerting.md) — whether anybody would be told, and the alerts about LuxSwirl itself
 - [Admin API](admin-api.md#heartbeats) and [MCP server](mcp.md) — making and reading heartbeats from scripts and AI assistants
