@@ -127,7 +127,9 @@ async def test_the_create_form_stores_its_boxes_as_drawn(
         {"is_active": active, "must_change_password": must_change},
     )
 
-    assert resp.headers.get("HX-Refresh") == "true", resp.text
+    # One of the two alone: each loads the page again, and cuts the other's load off.
+    assert resp.headers.get("HX-Trigger") == "refreshPage", resp.text
+    assert "HX-Refresh" not in resp.headers
     user = await _by_name(db, "drawn")
     assert (user.is_active, user.must_change_password) == (active, must_change)
 

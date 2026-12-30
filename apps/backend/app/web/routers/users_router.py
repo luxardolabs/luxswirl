@@ -170,14 +170,11 @@ async def create_user_submit(
         },
     )
 
-    # Return success and trigger page refresh + close panel
+    # The page loads again, once: `HX-Refresh` beside this would cut that load off.
     return HTMLResponse(
         content="",
         status_code=200,
-        headers={
-            "HX-Trigger": "refreshPage",
-            "HX-Refresh": "true",
-        },
+        headers={"HX-Trigger": "refreshPage"},
     )
 
 
@@ -271,14 +268,11 @@ async def update_user_submit(
         },
     )
 
-    # Return success and trigger page refresh + close panel
+    # The page loads again, once: `HX-Refresh` beside this would cut that load off.
     return HTMLResponse(
         content="",
         status_code=200,
-        headers={
-            "HX-Trigger": "refreshPage",
-            "HX-Refresh": "true",
-        },
+        headers={"HX-Trigger": "refreshPage"},
     )
 
 
