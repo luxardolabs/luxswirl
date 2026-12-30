@@ -59,6 +59,7 @@ from app.schemas.agent_schema import AgentHeartbeat, AgentRegisterRequest
 from app.schemas.api_token_schema import ApiPrincipal
 from app.schemas.check_artifact_schema import CheckArtifactCreate
 from app.schemas.check_result_schema import AgentReportSubmission
+from app.schemas.heartbeat_group_schema import SAID_BY_A_CALL
 from app.schemas.uptime_report_schema import UptimeReportQuery
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.agent_key_core_service import AgentKeyCoreService
@@ -699,3 +700,25 @@ async def require_group_key(
 
 # The key in the address a group's jobs call (path parameters key and name).
 HeartbeatGroupKey = Annotated[str, Depends(require_group_key)]
+
+
+def said_by_call(request: Request) -> dict[str, str]:
+    """What a group's job says of the heartbeat its call may make, by the query's own
+    names.
+
+    Raises:
+        HTTPException: It says something no call may.
+    """
+    asked = request.query_params
+    refused = sorted(set(asked) - {"create", "rid", *SAID_BY_A_CALL})
+    if refused:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"A call cannot say this of a heartbeat: {', '.join(refused)[:200]}. "
+            f"It can say {', '.join(SAID_BY_A_CALL)}",
+        )
+    return {field: asked[field] for field in SAID_BY_A_CALL if field in asked}
+
+
+# What a call says of the heartbeat it may make.
+SaidByCall = Annotated[dict[str, str], Depends(said_by_call)]

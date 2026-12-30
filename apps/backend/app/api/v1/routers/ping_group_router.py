@@ -12,22 +12,23 @@ from collections.abc import Mapping
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from fastapi import status as http_status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.convertors import StringConvertor, register_url_convertor
 from starlette.requests import ClientDisconnect
 
-from app.api.deps import HeartbeatGroupKey, unknown_group_key
+from app.api.deps import HeartbeatGroupKey, SaidByCall, unknown_group_key
 from app.core.heartbeat_call import HeartbeatCall
 from app.core.heartbeat_group_key import KEY_IN_PATH
 from app.core.job_output import KEPT_BYTES, LastBytes
+from app.core.query_params import empty_to_none
 from app.core.request_helpers import client_address
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind
 from app.schemas.base_schema import DisplayName
 from app.schemas.envelope_schema import DataResponse, ErrorResponse
-from app.schemas.heartbeat_group_schema import SAID_BY_A_CALL, GroupPingAnswer
+from app.schemas.heartbeat_group_schema import GroupPingAnswer
 from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
 from app.shared.logger import get_logger
 
@@ -95,30 +96,9 @@ MayCreate = Annotated[
 # The id that a run's start and its end share, for runs of one job that overlap.
 RunId = Annotated[
     UUID | None,
+    BeforeValidator(empty_to_none),
     Query(alias="rid", description="A UUID that this run's start and end both name"),
 ]
-_OTHERS = {"create", "rid"}
-
-
-def _said(request: Request) -> dict[str, str]:
-    """What the call says of the heartbeat it may make, by the query's own names.
-
-    Raises:
-        HTTPException: It says something no call may.
-    """
-    asked = request.query_params
-    refused = sorted(set(asked) - _OTHERS - set(SAID_BY_A_CALL))
-    if refused:
-        raise HTTPException(
-            status_code=http_status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"A call cannot say this of a heartbeat: {', '.join(refused)[:200]}. "
-            f"It can say {', '.join(SAID_BY_A_CALL)}",
-        )
-    return {field: asked[field] for field in SAID_BY_A_CALL if field in asked}
-
-
-# What a call says of the heartbeat it may make.
-Said = Annotated[Mapping[str, str], Depends(_said)]
 
 
 async def _take(
@@ -179,7 +159,7 @@ async def ping_group(
     key: HeartbeatGroupKey,
     name: JobName,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    said: Said,
+    said: SaidByCall,
     create: MayCreate = False,
     rid: RunId = None,
 ) -> DataResponse[GroupPingAnswer]:
@@ -211,7 +191,7 @@ async def ping_group_exit(
     name: JobName,
     exit_status: Annotated[int, Path(ge=0, le=255, description="0 is a good end")],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    said: Said,
+    said: SaidByCall,
     create: MayCreate = False,
     rid: RunId = None,
 ) -> DataResponse[GroupPingAnswer]:
@@ -244,7 +224,7 @@ async def ping_group_ending(
     name: JobName,
     ending: Literal["start", "fail", "log"],
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
-    said: Said,
+    said: SaidByCall,
     create: MayCreate = False,
     rid: RunId = None,
 ) -> DataResponse[GroupPingAnswer]:

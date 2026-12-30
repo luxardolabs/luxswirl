@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 import pytest_asyncio
 from app.core import rate_limit
-from app.core.heartbeat_group_key import new_group_key
+from app.core.heartbeat_group_key import group_key_digest, new_group_key
 from app.core.heartbeat_token import new_heartbeat_token
 from app.crud.heartbeat_group_crud import HeartbeatGroupCRUD
 from app.models.check_model import Check
@@ -337,14 +337,16 @@ async def test_one_job_gone_wild_keeps_no_other_from_being_heard(
 
 
 async def test_a_key_has_a_limit_of_its_own_over_every_name(
-    db: AsyncSession, job: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    db: AsyncSession, job: AsyncClient
 ) -> None:
     _, path = await make_group(db)
-    monkeypatch.setattr(
-        rate_limit, "_ping_group_calls", rate_limit.KeyedLimiter("2/minute")
-    )
-    codes = [(await job.post(f"{path}/{name}")).status_code for name in "abc"]
-    assert codes == [404, 404, 429]
+    _, others = await make_group(db, "others")
+    digest = group_key_digest(path.rpartition("/")[2])
+    for n in range(rate_limit.PING_GROUP_CALLS):
+        assert rate_limit.count_group_ping(digest, f"web{n}") is None
+
+    assert (await job.post(f"{path}/a?create=1")).status_code == 429
+    assert (await job.post(f"{others}/a?create=1")).status_code == 200
 
 
 async def _at_once(calls: list[str]) -> list[int]:

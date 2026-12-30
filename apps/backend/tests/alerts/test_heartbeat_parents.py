@@ -19,7 +19,13 @@ from app.models.notification_log_model import NotificationLog
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from fixtures.alert_scene import Wire, open_wire
 from fixtures.factories import make_agent, make_check, make_check_result
-from fixtures.heartbeats import make_heartbeat, minute_pass, set_calls, watch_all
+from fixtures.heartbeats import (
+    job_call,
+    make_heartbeat,
+    minute_pass,
+    set_calls,
+    watch_all,
+)
 from fixtures.mcp_wire import McpCaller, mcp_http, user_with_token
 from fixtures.outbox import decide_in, deliver_in
 from sqlalchemy import delete, select, update
@@ -174,7 +180,7 @@ async def test_what_the_job_says_itself_is_told_while_the_host_is_down(
     _, token = await make_heartbeat(db, depends_on_check_id=parent.id)
     await _ran(db, parent, DOWN_NOW)
 
-    await HeartbeatCoreService.record_call(db, token, failed=True)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=True))
     await _alerts(db)
 
     assert wire.told() == ["down"]
@@ -197,7 +203,7 @@ async def test_the_next_missed_call_is_told_with_the_host_back(
     await _miss(db, check_id)
     assert wire.told() == ["down"]
 
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await _alerts(db)
     assert wire.told() == ["down", "up"]
 
@@ -211,7 +217,7 @@ async def test_a_good_call_after_a_held_one_tells_of_no_recovery(
     await _ran(db, parent, DOWN_AS_IT_WAS_DUE)
     await _miss(db, check_id)
 
-    await HeartbeatCoreService.record_call(db, token, failed=False)
+    await HeartbeatCoreService.record_call(db, token, job_call(failed=False))
     await _alerts(db)
 
     assert wire.told() == []
