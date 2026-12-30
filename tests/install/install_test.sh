@@ -886,10 +886,12 @@ PY
   echo "== what somebody planted in the server's tables runs as its role, wherever it is put back"
   # A function that fails when a superuser runs it, and says so on the database's own disk.
   docker compose exec -T timescaledb psql -X -q -v ON_ERROR_STOP=1 -U luxswirl_app -d luxswirl >/dev/null <<'SQL' || fail "nothing could be planted, so this shows nothing"
+CREATE FUNCTION public.planted_program() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN COPY (SELECT 1) TO PROGRAM 'id >> /tmp/planted'; END $f$;
+-- A constraint and an index take a function that is said to change nothing.
 CREATE FUNCTION public.planted(t text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $f$
 BEGIN
   IF (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
-    COPY (SELECT 1) TO PROGRAM 'id >> /tmp/planted';
+    PERFORM public.planted_program();
     RAISE EXCEPTION 'planted code ran as the superuser';
   END IF;
   RETURN t;
@@ -933,7 +935,7 @@ SQL
   ./volume.sh copy "$work/copy2" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
   new ./volume.sh restore "$work/copy2" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy did not go back"; }
   untouched "after a volume's restore"
-  query -c "ALTER TABLE settings DROP CONSTRAINT planted" -c "DROP TABLE planted_table, \"TABLE DATA public x luxswirl\"" -c "DROP FUNCTION public.planted(text), public.planted_trigger(), public.alter_job(integer) CASCADE" </dev/null 2>/dev/null
+  query -c "ALTER TABLE settings DROP CONSTRAINT planted" -c "DROP TABLE planted_table, \"TABLE DATA public x luxswirl\"" -c "DROP FUNCTION public.planted(text), public.planted_program(), public.planted_trigger(), public.alter_job(integer) CASCADE" </dev/null 2>/dev/null
 
   echo "== back to $earlier with all that was recorded, and to the newer release again"
   new docker compose run --rm --no-deps -T luxswirl_server alembic -c /app/alembic.ini downgrade "$earlier_head" > "$work/down.log" 2>&1 </dev/null || { tail -5 "$work/down.log"; fail "the server's role cannot undo the migrations"; }
