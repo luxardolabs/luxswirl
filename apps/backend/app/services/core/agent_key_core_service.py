@@ -47,8 +47,9 @@ class AgentKeyCoreService:
         agent_id: UUID,
         recovery_secret: str | None,
         attempt: CredentialAttempt,
-    ) -> str:
-        """Issue an active agent a fresh key, once it proves its recovery secret.
+    ) -> tuple[str, bool]:
+        """Issue an active agent a fresh key, once it proves its recovery secret:
+        the key, and whether the one it replaces was shown to a person.
 
         The caller has already proved the registration key, which every agent
         install shares; the secret, issued to this agent alone at registration,
@@ -106,6 +107,7 @@ class AgentKeyCoreService:
                     "Agent must be active to recover key. "
                     f"Current status: {agent.approval_status}"
                 )
+            replaced_shown = agent.api_key_shown_at is not None
             _, new_key = await AgentKeyCoreService.regenerate_agent_key(
                 db, agent_id, shown=False
             )
@@ -115,7 +117,7 @@ class AgentKeyCoreService:
             "SECURITY AUDIT: Agent key recovered",
             extra={"event": "agent_key_recovered", "agent_id": str(agent_id)},
         )
-        return new_key
+        return new_key, replaced_shown
 
     @staticmethod
     async def can_recover_key(db: AsyncSession, agent_id: UUID) -> bool:

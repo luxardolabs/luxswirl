@@ -67,7 +67,7 @@ async def test_a_revoke_during_a_key_recovery_leaves_no_working_key(
     async with worker_db() as capturer:
         attempt = reserve_key_recovery_attempt("revoke-race")
         assert not isinstance(attempt, int)
-        key = await AgentKeyCoreService.recover_agent_key(
+        key, _ = await AgentKeyCoreService.recover_agent_key(
             capturer, agent_id, secret, attempt
         )
         await capturer.commit()

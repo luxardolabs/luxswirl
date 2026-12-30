@@ -130,16 +130,21 @@ class AgentRegistration:
         and the agent has not registered again since."""
         return self._secret_refused
 
-    def _hold_back_repeated_recovery(self) -> None:
+    def _hold_back_repeated_recovery(self, *, replaced_shown_key: bool) -> None:
         """Hold the next recovery back when this one followed another soon.
 
-        A key recovered again within `_RECOVERY_REPEAT_WINDOW` of the last was
+        One that replaced a key a person was shown (`replaced_shown_key`, the
+        server's word) answers an operator's regenerate, and says nothing of
+        another copy. Any other key recovered again within `_RECOVERY_REPEAT_WINDOW` of the last was
         most likely taken by another copy of this agent; each recovery
         replaces the other copy's key, so without a wait the two would trade
         it at every heartbeat. The wait starts at `_MIN_RECOVERY_GAP` and
         doubles up to the window.
         """
         now = time.monotonic()
+        if replaced_shown_key:
+            self._last_recovered = now
+            return
         if (
             self._last_recovered is not None
             and now - self._last_recovered < _RECOVERY_REPEAT_WINDOW
@@ -444,7 +449,9 @@ class AgentRegistration:
                 extra={"server_message": message},
             )
 
-            self._hold_back_repeated_recovery()
+            self._hold_back_repeated_recovery(
+                replaced_shown_key=data.get("replaced_shown_key") is True
+            )
             # Save agent-specific key to credentials file. The server has
             # already replaced the old key with this one, so it is used even
             # when it cannot be saved: dropping it would only ask again, and

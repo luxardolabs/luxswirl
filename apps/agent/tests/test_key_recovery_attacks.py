@@ -84,6 +84,8 @@ class Server:
     # True: the key was revoked, which voids the recovery secret too: a
     # heartbeat and recover-key refuse it, and only registering again helps.
     secret_voided: bool = False
+    # True: the key a recovery replaces was made by an operator, and the server says so.
+    replaced_shown_key: bool | None = None
     register_status: int = 201
     new_agent_id: UUID = field(default_factory=uuid4)
     new_secret: str = "luxswirl_rs_" + "ef" * 32
@@ -181,7 +183,10 @@ class Server:
                     headers=MARK,
                 )
             self.current_key = f"luxswirl_ak_{next(self._counter)}"
-            return httpx.Response(200, json={"data": {"api_key": self.current_key}})
+            data: dict[str, Any] = {"api_key": self.current_key}
+            if self.replaced_shown_key is not None:
+                data["replaced_shown_key"] = self.replaced_shown_key
+            return httpx.Response(200, json={"data": data})
         if request.url.path == REGISTER:
             if self.register_status != 201 or auth != f"Bearer {REG_KEY}":
                 status = self.register_status if self.register_status != 201 else 401
@@ -331,6 +336,29 @@ async def test_a3_cloned_agents_do_not_rotate_the_key_forever(
         f"{len(server.recoveries())} key recoveries (each one a server-side "
         f"regenerate) in {len(server.heartbeats())} heartbeats"
     )
+
+
+@pytest.mark.parametrize(
+    ("says", "warned"),
+    [(True, False), (False, True), (None, True)],
+    ids=["an-operators-key", "another-copys-key", "an-older-server"],
+)
+async def test_a3_a_key_an_operator_regenerated_is_no_sign_of_another_copy(
+    server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    says: bool | None,
+    warned: bool,
+) -> None:
+    server.replaced_shown_key = says
+    agent = _agent(monkeypatch, tmp_path, server.agent_id)
+
+    recovered = [await agent.registration.recover_agent_key() for _ in range(3)]
+
+    assert ("another copy of this agent" in caplog.text) is warned
+    # The third is taken at once, or held back.
+    assert recovered == [True, True, not warned]
 
 
 # --------------------------------------------------------------------------

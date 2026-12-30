@@ -113,7 +113,7 @@ async def recover_agent_key(
         str | None, Header(alias="X-Agent-Recovery-Secret")
     ] = None,
 ) -> DataResponse[AgentKeyRecoveryResponse]:
-    new_key = await AgentKeyCoreService.recover_agent_key(
+    new_key, replaced_shown = await AgentKeyCoreService.recover_agent_key(
         db, agent_id, recovery_secret, attempt
     )
 
@@ -122,5 +122,6 @@ async def recover_agent_key(
             agent_id=agent_id,
             api_key=new_key,
             message="Agent key recovered successfully. Save this key securely - it cannot be retrieved again.",
+            replaced_shown_key=replaced_shown,
         )
     )

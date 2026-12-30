@@ -134,6 +134,26 @@ async def test_the_right_secret_recovers_a_working_key(
     assert secret not in caplog.text
 
 
+async def test_a_recovery_says_whether_a_person_made_the_key_it_replaces(
+    client: AsyncClient, db: AsyncSession, reg_key: str
+) -> None:
+    """After an operator's regenerate the agent asks for that alone; a key taken
+    without one was taken by another copy of it."""
+    agent_id, secret = await _register(client, reg_key)
+    await _approve(db, agent_id)
+
+    async def recovered() -> bool:
+        resp = await _recover(client, agent_id, bearer=reg_key, secret=secret)
+        assert resp.status_code == 200, resp.text
+        return api_body(resp)["replaced_shown_key"]
+
+    await recovered()
+    assert await recovered() is False
+    await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
+    assert await recovered() is True
+    assert await recovered() is False
+
+
 async def test_the_wrong_secret_is_refused(
     client: AsyncClient, db: AsyncSession, reg_key: str, caplog
 ) -> None:
