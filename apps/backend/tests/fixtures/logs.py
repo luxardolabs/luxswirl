@@ -18,6 +18,9 @@ from collections.abc import Iterator
 
 import pytest
 
+# The suite's own judge of the agent routes that may answer busy: on in every test.
+pytest_plugins = ["fixtures.agent_busy_alone"]
+
 _NAMESPACES = ("luxswirl", "app")
 
 

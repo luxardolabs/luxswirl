@@ -137,6 +137,17 @@ EXPECT_5XX: frozenset[str] = frozenset(
         # A heartbeat's call while its check is held by a delete: a 503, which curl sends
         # again. tests/checks/test_a_delete_holds_the_check_a_request_needs.py drives it.
         "/api/v1/ping/{token}",
+        # The four below answer 503 "busy, send it again" (AGENT_BUSY) while another write
+        # holds the agent or its checks. tests/check_results/test_report_beside_long_delete.py
+        # drives each there; tests/fixtures/agent_busy_alone.py fails on any other 5xx of them.
+        # The agent keeps the checks it has and asks again.
+        "/api/v1/agent/checks",
+        # The agent sends the artifact again, twice at most.
+        "/api/v1/agent/artifacts",
+        # The next heartbeat says the same.
+        "/api/v1/agent/heartbeat",
+        # The agent keeps the report on its disk and sends it again.
+        "/api/v1/agent/reports",
     }
 )
 
