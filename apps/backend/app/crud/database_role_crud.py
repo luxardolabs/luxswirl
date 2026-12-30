@@ -20,6 +20,9 @@ logger = get_logger("luxswirl.crud.database_role")
 _ROLES = table(
     "pg_roles", column("oid"), column("rolname", Text()), column("rolsuper", Boolean())
 )
+_MEMBERSHIPS = table(
+    "pg_auth_members", column("roleid"), column("member"), column("grantor")
+)
 
 
 class Place(NamedTuple):
@@ -109,7 +112,7 @@ class DatabaseRoleCRUD:
                 DO $$
                 DECLARE its text := current_setting('luxswirl.role');
                 BEGIN
-                    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = its) THEN
+                    IF to_regrole(quote_ident(its)) IS NULL THEN
                         EXECUTE format('CREATE ROLE %I', its);
                     END IF;
                     EXECUTE format(
@@ -126,39 +129,40 @@ class DatabaseRoleCRUD:
     async def take_back_memberships(db: AsyncSession, role: str) -> list[str]:
         """Take the role out of every other; which. As a member it has that role's
         rights, a superuser's too, or every statement of the server as it was typed."""
-        member_of = await db.scalars(
-            text(
-                "SELECT DISTINCT pg_get_userbyid(m.roleid)::text FROM pg_auth_members m "
-                "JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = :role ORDER BY 1"
-            ),
-            {"role": role},
-        )
-        left = list(member_of.all())
-        await DatabaseRoleCRUD._given(db, role=role)
-        await db.execute(
-            text(
-                """
-                DO $$
-                DECLARE given record;
-                BEGIN
-                    FOR given IN
-                        -- No server before PostgreSQL 16 is sure to know who gave it.
-                        SELECT o.rolname AS of_role, r.rolname AS its, g.rolname AS by_role
-                        FROM pg_auth_members m
-                        JOIN pg_roles o ON o.oid = m.roleid
-                        JOIN pg_roles r ON r.oid = m.member
-                        LEFT JOIN pg_roles g ON g.oid = m.grantor
-                        WHERE r.rolname = current_setting('luxswirl.role')
-                    LOOP
-                        EXECUTE format('REVOKE %I FROM %I', given.of_role, given.its)
-                            || COALESCE(format(' GRANTED BY %I', given.by_role), '')
-                            || ' CASCADE';
-                    END LOOP;
-                END $$
-                """
+        of, member, giver = (_ROLES.alias(name) for name in ("of", "member", "giver"))
+        memberships = (
+            await db.execute(
+                select(of.c.rolname, giver.c.rolname)
+                .select_from(_MEMBERSHIPS)
+                .join(of, of.c.oid == _MEMBERSHIPS.c.roleid)
+                .join(member, member.c.oid == _MEMBERSHIPS.c.member)
+                # No server before PostgreSQL 16 is sure to know who gave it.
+                .outerjoin(giver, giver.c.oid == _MEMBERSHIPS.c.grantor)
+                .where(member.c.rolname == role)
+                .order_by(of.c.rolname)
             )
-        )
-        return left
+        ).all()
+        for of_role, by_role in memberships:
+            await DatabaseRoleCRUD._given(
+                db, role=role, of_role=of_role, by_role=by_role or ""
+            )
+            await db.execute(
+                text(
+                    """
+                    DO $$
+                    DECLARE by_role text := current_setting('luxswirl.by_role');
+                    BEGIN
+                        EXECUTE format('REVOKE %I FROM %I',
+                                       current_setting('luxswirl.of_role'),
+                                       current_setting('luxswirl.role'))
+                            || CASE WHEN by_role = '' THEN ''
+                                    ELSE format(' GRANTED BY %I', by_role) END
+                            || ' CASCADE';
+                    END $$
+                    """
+                )
+            )
+        return [of_role for of_role, _ in memberships]
 
     @staticmethod
     async def create_statement_figures(db: AsyncSession, schema: str) -> None:
@@ -357,5 +361,5 @@ class DatabaseRoleCRUD:
                 """
             )
         )
-        changed = await db.scalar(text("SELECT current_setting('luxswirl.jobs')"))
+        changed = await db.scalar(select(func.current_setting("luxswirl.jobs")))
         return [int(job) for job in str(changed).split()]
