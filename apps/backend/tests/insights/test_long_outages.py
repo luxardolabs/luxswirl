@@ -282,6 +282,28 @@ async def test_a_page_that_could_read_nothing_never_says_that_nothing_was_down(
     assert "No check was down" not in page.text
 
 
+async def test_a_last_success_that_cannot_be_read_in_time_is_not_said_to_be_none(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    down, _ = await _fleet(db, AssignmentMode.MANUAL)
+    (read,) = (await InsightCoreService.fleet_health(db)).down
+    assert (read.check_id, read.last_success_known) == (down, True)
+    assert read.last_success_at is not None
+    async with _cut_off(db, monkeypatch, "last_successes", timedelta(0)):
+        (cut,) = (await InsightCoreService.fleet_health(db)).down
+    assert (cut.last_success_at, cut.last_success_known) == (None, False)
+
+
+async def test_flapping_checks_that_cannot_be_read_in_time_are_said_to_be_missing(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _fleet(db, AssignmentMode.MANUAL)
+    assert (await InsightCoreService.fleet_health(db)).flapping_counted_all
+    async with _cut_off(db, monkeypatch, "failure_runs", timedelta(0)):
+        cut = await InsightCoreService.fleet_health(db)
+    assert not cut.flapping_counted_all
+
+
 @pytest.mark.parametrize("mode", [AssignmentMode.MANUAL, AssignmentMode.REPLICATE])
 async def test_a_start_that_cannot_be_read_in_time_is_said_to_be_missing(
     db: AsyncSession, monkeypatch: pytest.MonkeyPatch, mode: AssignmentMode

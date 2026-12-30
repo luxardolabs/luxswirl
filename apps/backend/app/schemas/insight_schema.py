@@ -141,7 +141,12 @@ class DownCheck(BaseModel):
     last_success_at: datetime | None = Field(
         None,
         description=f"Null when it has not succeeded in the last {LAST_SUCCESS_DAYS} "
-        "days",
+        "days, or when `last_success_known` is false",
+    )
+    last_success_known: bool = Field(
+        True,
+        description="False when its results could not be read in time, so nothing says "
+        "when it last succeeded",
     )
 
 
@@ -196,6 +201,11 @@ class FleetHealth(BaseModel):
     counts: dict[str, int]
     down: list[DownCheck]
     flapping: list[FlappingCheck]
+    flapping_counted_all: bool = Field(
+        True,
+        description="False when the results of the time looked at could not all be read "
+        "in time: more checks may be flapping",
+    )
     slow: list[SlowCheck]
     degraded: list[DegradedCheck] = Field(
         default_factory=list, description="Up, and over their own latency_warn_ms"

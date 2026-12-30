@@ -12445,8 +12445,14 @@
                 "type": "null"
               }
             ],
-            "description": "Null when it has not succeeded in the last 40 days",
+            "description": "Null when it has not succeeded in the last 40 days, or when `last_success_known` is false",
             "title": "Last Success At"
+          },
+          "last_success_known": {
+            "default": true,
+            "description": "False when its results could not be read in time, so nothing says when it last succeeded",
+            "title": "Last Success Known",
+            "type": "boolean"
           }
         },
         "required": [
@@ -12963,6 +12969,12 @@
             },
             "title": "Flapping",
             "type": "array"
+          },
+          "flapping_counted_all": {
+            "default": true,
+            "description": "False when the results of the time looked at could not all be read in time: more checks may be flapping",
+            "title": "Flapping Counted All",
+            "type": "boolean"
           },
           "healthy": {
             "description": "Nothing below needs a look",

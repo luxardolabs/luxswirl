@@ -516,14 +516,14 @@ class InsightCoreService:
         degraded_rows, degraded = await CheckCoreService.list_checks_with_health(
             db, enabled_only=True, degraded=True, limit=_LISTED
         )
-        succeeded, _ = await OutageCoreService.last_up(
+        succeeded, never_did = await OutageCoreService.last_up(
             db,
             [check.id for check, _, _, _ in down_rows],
             now - _LAST_SUCCESS_WITHIN,
             # A result may be stamped ahead of this server's clock.
             now + _CLOCKS_APART,
         )
-        flapping = await InsightCoreService._flapping(db, now)
+        flapping, flapping_counted_all = await InsightCoreService._flapping(db, now)
         slow = await InsightCoreService._slow(db, now)
         agents, agent_total = await AgentCoreService.list_agents(db, limit=1_000)
         troubled = [
@@ -564,10 +564,12 @@ class InsightCoreService:
                     last_success_at=(
                         succeeded[check.id][0] if check.id in succeeded else None
                     ),
+                    last_success_known=check.id in succeeded or check.id in never_did,
                 )
                 for check, _, _, _ in down_rows
             ],
             flapping=flapping[:_LISTED],
+            flapping_counted_all=flapping_counted_all,
             slow=slow[:_LISTED],
             degraded=[
                 DegradedCheck(
@@ -600,10 +602,13 @@ class InsightCoreService:
         }
 
     @staticmethod
-    async def _flapping(db: AsyncSession, now: datetime) -> list[FlappingCheck]:
+    async def _flapping(
+        db: AsyncSession, now: datetime
+    ) -> tuple[list[FlappingCheck], bool]:
         """The checks with `FLAPPING_OUTAGES` outages in `FLAPPING_WINDOW`, the most
-        first."""
-        known = await OutageCoreService.begun_since(db, now - FLAPPING_WINDOW, now)
+        first, and whether the whole window was read."""
+        since = now - FLAPPING_WINDOW
+        known = await OutageCoreService.begun_since(db, since, now)
         found = [
             FlappingCheck(
                 check_id=check_id,
@@ -613,7 +618,8 @@ class InsightCoreService:
             for check_id, of_check in known.by_check.items()
             if len(of_check) >= FLAPPING_OUTAGES and of_check[0].check.enabled
         ]
-        return sorted(found, key=lambda each: (-each.outages, each.check_name))
+        found.sort(key=lambda each: (-each.outages, each.check_name))
+        return found, known.known_since == since
 
     @staticmethod
     async def _slow(db: AsyncSession, now: datetime) -> list[SlowCheck]:
