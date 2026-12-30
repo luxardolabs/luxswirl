@@ -80,6 +80,29 @@ async def test_the_admin_api_sets_shows_and_clears_it(
     assert api_body(cleared)["depends_on_check_id"] is None
 
 
+async def test_a_refusal_names_no_check_the_token_may_not_read(
+    db: AsyncSession, client: AsyncClient
+) -> None:
+    """Over the admin API and by an assistant, whose tokens reach agents alone."""
+    site, own, _ = await _two(db)
+    own.display_name = "secret-name"
+    await db.flush()
+    token = await _token(db, "editor", ["agents:read", "agents:write"])
+    client.headers["Authorization"] = f"Bearer {token}"
+    read = await client.get(f"/api/v1/admin/checks/{own.id}")
+    assert read.status_code == 403
+    changes = {"depends_on_check_id": str(own.id)}
+    refused = await client.patch(f"/api/v1/admin/agents/{site.id}", json=changes)
+    assert refused.status_code == 422
+    async with mcp_client(token) as mcp:
+        told = await mcp.refused(
+            "update_agent", {"agent_id": str(site.id), "changes": changes}
+        )
+    for said in (refused.text, told):
+        assert "runs on this agent alone" in said
+        assert "secret-name" not in said
+
+
 async def test_an_assistant_sets_it(db: AsyncSession) -> None:
     site, own, link = await _two(db)
     token = await _token(db, "editor", ["*"])

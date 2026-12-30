@@ -314,9 +314,10 @@ class AgentAssignmentCoreService:
         if set(await AgentAssignmentCoreService.agents_running(db, parent)) == {
             agent.id
         }:
+            # Not by its name: who may change an agent may not be one to read checks.
             raise ValidationException(
-                f"'{parent.display_name}' runs on this agent alone, so it says nothing "
-                "while the agent is silent: choose a check another agent runs"
+                "That check runs on this agent alone, so it says nothing while the agent "
+                "is silent: choose a check another agent runs"
             )
 
     @staticmethod
