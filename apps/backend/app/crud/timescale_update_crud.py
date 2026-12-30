@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 
 import asyncpg
-from sqlalchemy import make_url, text
+from sqlalchemy import func, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # A running server's statements queue behind one that waits for a lock, and end after 5.
@@ -154,38 +154,47 @@ class TimescaleUpdateCRUD:
         functions in the schema this one is in, and a call that names fewer finds one of
         those that takes just these. A superuser would run it with every right.
         """
-        statement = await db.scalar(
+        for name, value in (
+            ("job", str(job)),
+            ("next_start", next_start.isoformat() if next_start else ""),
+        ):
+            await db.execute(select(func.set_config(f"luxswirl.{name}", value, True)))
+        await db.execute(
             text(
                 """
-                SELECT format('SELECT %I.%I(%s)', n.nspname, p.proname, string_agg(
-                    format('CAST(%s AS %s)',
-                           CASE p.proargnames[a.place]
-                               WHEN 'job_id' THEN
-                                   quote_literal(CAST(:job AS integer)::text)
-                               WHEN 'next_start' THEN
-                                   quote_nullable(CAST(:next_start AS timestamptz)::text)
-                               ELSE COALESCE(
-                                   pg_get_function_arg_default(p.oid, a.place::int),
-                                   'NULL')
-                           END,
-                           format_type(a.type, NULL)),
-                    ', ' ORDER BY a.place))
-                FROM pg_proc p
-                JOIN pg_namespace n ON n.oid = p.pronamespace
-                JOIN pg_depend d ON d.classid = 'pg_catalog.pg_proc'::regclass
-                                AND d.objid = p.oid AND d.deptype = 'e'
-                JOIN pg_extension e
-                  ON d.refclassid = 'pg_catalog.pg_extension'::regclass
-                 AND e.oid = d.refobjid
-                CROSS JOIN LATERAL unnest(p.proargtypes)
-                    WITH ORDINALITY AS a(type, place)
-                WHERE e.extname = 'timescaledb' AND p.proname = 'alter_job'
-                GROUP BY n.nspname, p.oid, p.proname
+                DO $$
+                DECLARE call text;
+                BEGIN
+                    SELECT format('SELECT %I.%I(%s)', n.nspname, p.proname, string_agg(
+                        format('CAST(%s AS %s)',
+                               CASE p.proargnames[a.place]
+                                   WHEN 'job_id' THEN
+                                       quote_literal(current_setting('luxswirl.job'))
+                                   WHEN 'next_start' THEN quote_nullable(
+                                       NULLIF(current_setting('luxswirl.next_start'), ''))
+                                   ELSE COALESCE(
+                                       pg_get_function_arg_default(p.oid, a.place::int),
+                                       'NULL')
+                               END,
+                               format_type(a.type, NULL)),
+                        ', ' ORDER BY a.place))
+                    INTO STRICT call
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    JOIN pg_depend d ON d.classid = 'pg_catalog.pg_proc'::regclass
+                                    AND d.objid = p.oid AND d.deptype = 'e'
+                    JOIN pg_extension e
+                      ON d.refclassid = 'pg_catalog.pg_extension'::regclass
+                     AND e.oid = d.refobjid
+                    CROSS JOIN LATERAL unnest(p.proargtypes)
+                        WITH ORDINALITY AS a(type, place)
+                    WHERE e.extname = 'timescaledb' AND p.proname = 'alter_job'
+                    GROUP BY n.nspname, p.oid, p.proname;
+                    EXECUTE call;
+                END $$
                 """
-            ),
-            {"job": job, "next_start": next_start},
+            )
         )
-        await (await db.connection()).exec_driver_sql(str(statement))
 
     @staticmethod
     async def end_other_sessions(db: AsyncSession, keep: int | None) -> int:

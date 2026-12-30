@@ -22,16 +22,16 @@ from app.crud.timescale_update_crud import (
     TimescaleUpdateCRUD,
     TimescaleVersions,
 )
-from app.db.database import engine, one_off_session
+from app.db.database import engine, one_off_connection, one_off_session
 from app.services.core import timescale_update_core_service as update_service
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     is_older,
 )
 from fixtures._db_url import WORKER_DATABASE_URL
-from sqlalchemy import NullPool, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
@@ -115,8 +115,7 @@ def test_an_update_waits_for_another_run_to_end(
     waited: list[list[str]] = []
 
     async def migrates() -> None:
-        other = create_async_engine(WORKER_DATABASE_URL, poolclass=NullPool)
-        async with other.connect() as connection:
+        async with one_off_connection(WORKER_DATABASE_URL) as connection:
             await connection.execute(text("SELECT pg_advisory_lock(1826301600, 0)"))
             held.set()
             await asyncio.to_thread(let_go.wait, 30)
@@ -139,12 +138,14 @@ async def test_the_updates_own_turn_outlives_the_sessions_it_ends(
     real_commits: None,
 ) -> None:
     await engine.dispose()
-    there = create_async_engine(WORKER_DATABASE_URL, poolclass=NullPool)
-    async with there.connect() as turn, there.connect() as server:
+    async with (
+        one_off_connection(WORKER_DATABASE_URL) as turn,
+        one_off_connection(WORKER_DATABASE_URL) as server,
+        one_off_session(WORKER_DATABASE_URL) as db,
+    ):
         pid = await turn.scalar(text("SELECT pg_backend_pid()"))
         await server.execute(text("SELECT 1"))
-        async with AsyncSession(there) as db:
-            assert await TimescaleUpdateCRUD.end_other_sessions(db, pid) >= 1
+        assert await TimescaleUpdateCRUD.end_other_sessions(db, pid) >= 1
         assert await turn.scalar(text("SELECT 1")) == 1
         with pytest.raises(DBAPIError):
             await server.execute(text("SELECT 1"))

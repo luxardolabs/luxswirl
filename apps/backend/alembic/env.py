@@ -11,6 +11,7 @@ from alembic.util import CommandError
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
+from app.db.database import one_off_connection
 from app.db.migration_locks import (
     _UPGRADE_LOCK,
     PAUSE_SECONDS,
@@ -31,11 +32,7 @@ from app.services.core.timescale_update_core_service import (
 )
 from sqlalchemy import func, pool, select
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import (
-    AsyncSession,
-    async_engine_from_config,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncSession, async_engine_from_config
 from sqlalchemy.sql.schema import SchemaItem
 
 config = context.config
@@ -156,10 +153,9 @@ async def _turn(url: str) -> AsyncGenerator[int]:
     """`_take_turn`, asked in a session of its own each time: one that waited through
     another run's update has the version before it loaded, and gets nothing but errors.
     The session's process id."""
-    asked = create_async_engine(url, poolclass=pool.NullPool, hide_parameters=True)
     is_told = False
     while True:
-        async with asked.connect() as connection:
+        async with one_off_connection(url) as connection:
             taken, pid = (
                 await connection.execute(
                     select(

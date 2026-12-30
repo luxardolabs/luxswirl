@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from sqlalchemy import NullPool, TextClause, text
 from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
@@ -170,15 +171,25 @@ async def session_held_to(conditions: Conditions) -> AsyncGenerator[AsyncSession
 
 
 @asynccontextmanager
-async def one_off_session(url: str) -> AsyncGenerator[AsyncSession]:
-    """A session at an address of its own, for a command that signs in as somebody else
-    than the server. The caller commits, and the connection closes with the session."""
+async def one_off_connection(url: str) -> AsyncGenerator[AsyncConnection]:
+    """A connection to an address of its own, for a command that signs in as somebody
+    else than the server. One and the same until the caller is done with it."""
     own = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
     try:
-        async with AsyncSession(own, expire_on_commit=False) as session:
-            yield session
+        async with own.connect() as connection:
+            yield connection
     finally:
         await own.dispose()
+
+
+@asynccontextmanager
+async def one_off_session(url: str) -> AsyncGenerator[AsyncSession]:
+    """A session on a connection of its own (`one_off_connection`). The caller commits."""
+    async with (
+        one_off_connection(url) as connection,
+        AsyncSession(connection, expire_on_commit=False) as session,
+    ):
+        yield session
 
 
 @asynccontextmanager

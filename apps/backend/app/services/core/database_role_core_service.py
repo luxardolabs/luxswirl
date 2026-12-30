@@ -24,7 +24,8 @@ from sqlalchemy import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.database_role_crud import DatabaseRoleCRUD, Place
+from app.crud.database_role_crud import DatabaseRoleCRUD, Place, Relation
+from app.crud.timescale_update_crud import TimescaleUpdateCRUD
 from app.db.database import one_off_session, one_off_transaction
 from app.shared.logger import get_logger
 
@@ -124,17 +125,19 @@ class DatabaseRoleCoreService:
         # Before the tables change hands: another address would sign in elsewhere.
         await DatabaseRoleCoreService._require_same_database(app_url, role, owner.place)
         async with _as_superuser(owner_url) as db:
-            statements = await DatabaseRoleCRUD.not_yet_owned(db, role, schema)
-        for statement in statements:
-            await DatabaseRoleCoreService._hand_over(owner_url, statement, wait)
+            relations = await DatabaseRoleCRUD.not_yet_owned(db, role, schema)
+        for relation in relations:
+            await DatabaseRoleCoreService._hand_over(owner_url, role, relation, wait)
         async with _as_superuser(owner_url) as db:
             policies = await DatabaseRoleCRUD.hand_over_policies(db, role)
+            for policy in policies:
+                await TimescaleUpdateCRUD.alter_job(db, policy)
         logger.info(
             "The server's database role is ready",
             extra={
                 "role": role,
-                "handed_over": len(statements),
-                "policies": policies,
+                "handed_over": len(relations),
+                "policies": len(policies),
             },
         )
 
@@ -176,14 +179,17 @@ class DatabaseRoleCoreService:
             )
 
     @staticmethod
-    async def _hand_over(owner_url: str, statement: str, wait: timedelta) -> None:
+    async def _hand_over(
+        owner_url: str, role: str, relation: Relation, wait: timedelta
+    ) -> None:
         until = time.monotonic() + wait.total_seconds()
         for tried in itertools.count(1):
             try:
                 async with _as_superuser(owner_url) as db:
                     await DatabaseRoleCRUD.hand_over(
                         db,
-                        statement,
+                        role,
+                        relation,
                         _LOCK_WAIT if tried % 3 else _PAST_DEADLOCK_TIMEOUT,
                     )
             except DBAPIError as error:
@@ -192,7 +198,7 @@ class DatabaseRoleCoreService:
                 if time.monotonic() >= until:
                     raise DatabaseRoleRefusedError(
                         "a table stayed in use, so it could not be handed over "
-                        f"({statement}). What was handed over before it is, and the "
+                        f"({relation.kind} {relation.schema}.{relation.name}). What was handed over before it is, and the "
                         "server runs as before: run this again"
                     ) from None
                 await asyncio.sleep(_BETWEEN_TRIES_SECONDS)

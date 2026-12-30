@@ -164,7 +164,7 @@ if [ "${1:-}" = restore ]; then
       main = ENVIRON["role"] != "" ? "as " ENVIRON["role"] : is[ENVIRON["server"]] == "as" ? "as " ENVIRON["server"] : any != "" ? any : "as luxswirl"
       for (i = 1; i <= NR; i++) print (whose[i] == "server" ? main : whose[i]) "\t" entry[i]
     }')
-  missing=$(printf '%s\n' "$list" | awk -F '\t' 'sub(/^missing /, "", $1) { print $1; exit }')
+  missing=$(printf '%s\n' "$list" | awk -F '\t' 'sub(/^missing /, "", $1) && !told++ { print $1 }')
   [ -z "$missing" ] || die "some of the backup's tables belong to the role $missing, and this database has none of that name. Make it first (docker compose exec timescaledb psql -U luxswirl -c 'CREATE ROLE ...'), then run this again"
   entries() { printf '%s\n' "$list" | awk -F '\t' -v want="$1" '$1 == want { sub(/^[^\t]*\t/, ""); print }'; }
   # Those who are no superuser, and the order that all have their turn in: others have views of the

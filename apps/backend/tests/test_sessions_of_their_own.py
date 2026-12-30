@@ -22,6 +22,7 @@ OPENERS = {
     "get_session_maker",
     "AsyncSessionLocal",
     "get_engine",
+    "one_off_connection",
     "one_off_session",
     "one_off_transaction",
 }

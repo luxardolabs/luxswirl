@@ -71,13 +71,12 @@ class TimescaleUpdateCoreService:
             has = await TimescaleUpdateCRUD.versions(db)
         if has is None or not is_older(has.installed, has.available):
             return False
-        versions = {"installed": has.installed, "available": has.available}
         if not own or not has.may_update:
             logger.warning(
                 "The database's TimescaleDB is older than its server's, and is its "
                 "operator's to update: as a superuser, with psql -X, "
                 "ALTER EXTENSION timescaledb UPDATE",
-                extra=versions,
+                extra={"installed": has.installed, "available": has.available},
             )
             return False
         async with one_off_session(url) as db:
@@ -89,7 +88,11 @@ class TimescaleUpdateCoreService:
             ended = await TimescaleUpdateCRUD.end_other_sessions(db, keep)
         logger.info(
             "TimescaleDB is updated",
-            extra={**versions, "sessions_ended": ended},
+            extra={
+                "installed": has.installed,
+                "available": has.available,
+                "sessions_ended": ended,
+            },
         )
         return True
 
