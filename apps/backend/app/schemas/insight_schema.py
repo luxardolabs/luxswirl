@@ -48,8 +48,9 @@ class Outage(BaseModel):
     check_name: str
     check_type: CheckType
     started_at: datetime = Field(
-        description="Its first failure, looked for up to 7 days before the window, "
-        "or its first notification when that was sent earlier still"
+        description="Its first failure, looked for in the last 14 days, and further back "
+        "as far as results are kept unless very many failed, or its first notification "
+        "when that was sent earlier still"
     )
     began_earlier: bool = Field(description="It was failing before the window too")
     ended_at: datetime | None = Field(

@@ -11237,6 +11237,49 @@
         "title": "CheckType",
         "type": "string"
       },
+      "CheckUptimeFigures": {
+        "description": "How one check did.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "downtime_seconds": {
+            "title": "Downtime Seconds",
+            "type": "integer"
+          },
+          "outages": {
+            "title": "Outages",
+            "type": "integer"
+          },
+          "uptime_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of its results, those that passed; null when it had none",
+            "title": "Uptime Percent"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "uptime_percent",
+          "outages",
+          "downtime_seconds"
+        ],
+        "title": "CheckUptimeFigures",
+        "type": "object"
+      },
       "CoveredNow": {
         "description": "How much a window covers as the fleet is now, whether it is open or not.",
         "properties": {
@@ -11947,6 +11990,18 @@
         "title": "DataResponse[ProviderTestResult]",
         "type": "object"
       },
+      "DataResponse_RecurringOutages_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RecurringOutages"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[RecurringOutages]",
+        "type": "object"
+      },
       "DataResponse_RegistrationKeyCreated_": {
         "properties": {
           "data": {
@@ -12109,6 +12164,18 @@
           "data"
         ],
         "title": "DataResponse[Union[MaintenanceJobResponse, BulkCheckResult]]",
+        "type": "object"
+      },
+      "DataResponse_UptimeReport_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UptimeReport"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "DataResponse[UptimeReport]",
         "type": "object"
       },
       "DataResponse_UserPage_": {
@@ -16363,6 +16430,142 @@
         "title": "ReadinessResponse",
         "type": "object"
       },
+      "RecurringOutage": {
+        "description": "A check whose outages repeat, and the schedule they keep.",
+        "properties": {
+          "check_id": {
+            "format": "uuid",
+            "title": "Check Id",
+            "type": "string"
+          },
+          "check_name": {
+            "title": "Check Name",
+            "type": "string"
+          },
+          "check_type": {
+            "$ref": "#/components/schemas/CheckType"
+          },
+          "first_started_at": {
+            "format": "date-time",
+            "title": "First Started At",
+            "type": "string"
+          },
+          "last_started_at": {
+            "format": "date-time",
+            "title": "Last Started At",
+            "type": "string"
+          },
+          "missed": {
+            "description": "How many times since the first one was due and did not come, the weekends of a daily one that comes on working days alone among them",
+            "title": "Missed",
+            "type": "integer"
+          },
+          "other_outages": {
+            "description": "How many began at other times",
+            "title": "Other Outages",
+            "type": "integer"
+          },
+          "outages": {
+            "description": "How many began on the schedule",
+            "title": "Outages",
+            "type": "integer"
+          },
+          "period_minutes": {
+            "title": "Period Minutes",
+            "type": "integer"
+          },
+          "schedule": {
+            "description": "In words: every 12 h at 06:11 and 18:11",
+            "title": "Schedule",
+            "type": "string"
+          },
+          "time_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The zone of `schedule` and `times`: the one asked for, or UTC when only that clock keeps the schedule. Null with no `times`",
+            "title": "Time Zone"
+          },
+          "times": {
+            "description": "When they begin, HH:MM (a weekly one's with its day), by the clock of `time_zone`: the earliest a run of the check found it down. Empty for a period that keeps no time of day",
+            "items": {
+              "type": "string"
+            },
+            "title": "Times",
+            "type": "array"
+          },
+          "typical_duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The median of those on the schedule that ended",
+            "title": "Typical Duration Seconds"
+          }
+        },
+        "required": [
+          "check_id",
+          "check_name",
+          "check_type",
+          "schedule",
+          "period_minutes",
+          "times",
+          "time_zone",
+          "outages",
+          "missed",
+          "other_outages",
+          "typical_duration_seconds",
+          "first_started_at",
+          "last_started_at"
+        ],
+        "title": "RecurringOutage",
+        "type": "object"
+      },
+      "RecurringOutages": {
+        "description": "The checks whose outages repeat on a schedule, the ones with the most first.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringOutage"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "count": {
+            "description": "How many there are; `checks` holds at most 200",
+            "title": "Count",
+            "type": "integer"
+          },
+          "since": {
+            "description": "Since when outages were read: later than asked when there were more than one answer is made from",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "time_zone": {
+            "description": "The zone asked for, or the server's own",
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "time_zone",
+          "count",
+          "checks"
+        ],
+        "title": "RecurringOutages",
+        "type": "object"
+      },
       "RefusedLink": {
         "description": "A check on its ping check's machine that cannot depend on it.",
         "properties": {
@@ -18460,6 +18663,150 @@
           "near"
         ],
         "title": "UnwatchedPort",
+        "type": "object"
+      },
+      "UptimeGroup": {
+        "description": "How the checks of a tag or a status page did, or one check.",
+        "properties": {
+          "check_count": {
+            "title": "Check Count",
+            "type": "integer"
+          },
+          "downtime_seconds": {
+            "description": "The lengths of those outages, added up: two checks down for the same hour are two hours",
+            "title": "Downtime Seconds",
+            "type": "integer"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The status page's or the check's; null for a tag",
+            "title": "Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outages": {
+            "description": "Over all its checks",
+            "title": "Outages",
+            "type": "integer"
+          },
+          "uptime_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mean of its checks', each counted once however often it runs; null when none had a result",
+            "title": "Uptime Percent"
+          },
+          "worst_checks": {
+            "description": "At most 5 whose uptime was under 100, the lowest first; none when grouped by check",
+            "items": {
+              "$ref": "#/components/schemas/CheckUptimeFigures"
+            },
+            "title": "Worst Checks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "check_count",
+          "uptime_percent",
+          "outages",
+          "downtime_seconds",
+          "worst_checks"
+        ],
+        "title": "UptimeGroup",
+        "type": "object"
+      },
+      "UptimeGroupBy": {
+        "description": "What the checks of one line of the report share.",
+        "enum": [
+          "tag",
+          "status_page",
+          "check"
+        ],
+        "title": "UptimeGroupBy",
+        "type": "string"
+      },
+      "UptimeGroupPage": {
+        "description": "One page of the report, the lowest uptime first.",
+        "properties": {
+          "has_next": {
+            "title": "Has Next",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UptimeGroup"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "per_page": {
+            "title": "Per Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "per_page",
+          "total_pages",
+          "has_next"
+        ],
+        "title": "UptimeGroupPage",
+        "type": "object"
+      },
+      "UptimeReport": {
+        "description": "Uptime, outages and downtime over the last days.",
+        "properties": {
+          "groups": {
+            "$ref": "#/components/schemas/UptimeGroupPage"
+          },
+          "outages_known_since": {
+            "description": "Since when outages and downtime are counted. It is later than `since` where the results they are read from are no longer kept, or were too many; uptime is counted over the whole time all the same",
+            "format": "date-time",
+            "title": "Outages Known Since",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "outages_known_since",
+          "groups"
+        ],
+        "title": "UptimeReport",
         "type": "object"
       },
       "UserPage": {
@@ -22967,6 +23314,100 @@
         ]
       }
     },
+    "/api/v1/admin/checks/recurring-outages": {
+      "get": {
+        "description": "The checks whose outages repeat on a schedule: the period, the times they begin,\nand how long they usually last.",
+        "operationId": "admin_recurring_outages_api_v1_admin_checks_recurring_outages_get",
+        "parameters": [
+          {
+            "description": "How many days back outages are read. A schedule shows once it has repeated 4 times: ask for 31 to find a weekly one",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "description": "How many days back outages are read. A schedule shows once it has repeated 4 times: ask for 31 to find a weekly one",
+              "maximum": 31,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "IANA name of the time zone whose clock the times are told by; the server's display time zone when left out",
+            "in": "query",
+            "name": "time_zone",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "IANA name of the time zone whose clock the times are told by; the server's display time zone when left out",
+              "title": "Time Zone"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_RecurringOutages_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Recurring Outages",
+        "tags": [
+          "Admin API: Insights"
+        ]
+      }
+    },
     "/api/v1/admin/checks/runs/{run_id}": {
       "get": {
         "description": "A run you asked for (any, for an admin), kept for an hour after it ended.",
@@ -23197,6 +23638,154 @@
         "summary": "Admin Test Check",
         "tags": [
           "Admin API: Check runs"
+        ]
+      }
+    },
+    "/api/v1/admin/checks/uptime-report": {
+      "get": {
+        "description": "Uptime, outages, downtime and the worst checks of each tag, status page or check\nover 7, 30 or 90 days, the lowest uptime first.",
+        "operationId": "admin_uptime_report_api_v1_admin_checks_uptime_report_get",
+        "parameters": [
+          {
+            "description": "One line for each tag of a check, each status page or each check. A check with two tags counts in both",
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UptimeGroupBy",
+              "default": "tag",
+              "description": "One line for each tag of a check, each status page or each check. A check with two tags counts in both"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "enum": [
+                7,
+                30,
+                90
+              ],
+              "title": "Days",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only the tags, pages or checks whose name starts so, whatever its case: `customer:`",
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the tags, pages or checks whose name starts so, whatever its case: `customer:`",
+              "title": "Prefix"
+            }
+          },
+          {
+            "description": "Only checks with this tag, however they are grouped",
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only checks with this tag, however they are grouped",
+              "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataResponse_UptimeReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Client error"
+          },
+          "5XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "summary": "Admin Uptime Report",
+        "tags": [
+          "Admin API: Insights"
         ]
       }
     },

@@ -270,8 +270,9 @@ async def test_a_buffered_outage_told_after_the_others_recovery(
     db: AsyncSession, late: bool
 ) -> None:
     """Site two was down from 14 to 11 days ago. Site one went down 12 days ago and is
-    down still, so that is one outage of 14 days; the alert told of it, `late` once its agent, cut off from the server,
-    sent what it had buffered, after site two's recovery was told."""
+    down still: their failures overlap, so that is one outage, of 14 days. The alert
+    told of it, `late` once its agent, cut off from the server, sent what it had
+    buffered, after site two's recovery was told."""
     now = utc_now()
     (check,), (one, two) = await _replicates(db, 600, 2)
     await _fill(db, check, one, now - 20 * DAY, now - 12 * DAY, 600, True)
