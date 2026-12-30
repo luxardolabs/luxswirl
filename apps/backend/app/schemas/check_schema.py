@@ -650,6 +650,13 @@ class AgentCheckList(BaseSchema):
             "(Settings > Security). It always refuses cloud-metadata addresses"
         ),
     )
+    config_version: str | None = Field(
+        None,
+        description=(
+            "The version of this list, as the agent's heartbeats are answered it: one "
+            "answered another version has the agent fetch its checks again"
+        ),
+    )
 
 
 class BulkCheckCreateRequest(OneStatusRule):

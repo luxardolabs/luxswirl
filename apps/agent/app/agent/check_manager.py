@@ -101,6 +101,9 @@ class CheckManager:
         self.admission = admission if admission is not None else Admission()
         # Whether the last load_checks got its checks from the server.
         self.served = False
+        # The version the server gave the list it last served; None when it gave none
+        # (a server from before the list said one).
+        self.served_version: str | None = None
         # The checks the server last served, kept so a failed fetch leaves them
         # running where the cache could not be written.
         self._last_served: list[dict[str, Any]] | None = None
@@ -323,6 +326,8 @@ class CheckManager:
             data = response_data(response.json())
 
             checks: list[dict[str, Any]] = data.get("checks", [])
+            version = data.get("config_version")
+            self.served_version = version if isinstance(version, str) else None
             # Before any check runs: the first heartbeat may come later.
             apply_server_policy(data)
             self.logger.info(
@@ -401,7 +406,9 @@ class CheckManager:
                 extra={"check_count": len(check_configs)},
             )
             # Save to cache for offline capability
-            self.save_checks_cache(check_configs, self.config_version)
+            self.save_checks_cache(
+                check_configs, self.served_version or self.config_version
+            )
         except AgentKeptOut:
             # The server's own word: nothing runs, now or after a restart,
             # until it admits this agent again.

@@ -165,11 +165,9 @@ class CheckApiCoreService:
             AuthorizationException: If the agent left active meanwhile
         """
         agent = await AgentCoreService.get_agent_by_id(db, agent_id)
-        checks = judged_by(
-            await AgentAssignmentCoreService.get_checks_for_agent(db, agent),
-            agent_id,
-            features,
-        )
+        placed = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
+        version = await AgentAssignmentCoreService.config_version(db, agent, placed)
+        checks = judged_by(placed, agent_id, features)
         protection = await SettingsCoreService.get_network_protection(db)
         listed = CheckApiCoreService.build_check_list_response(checks, agent.agent_name)
         given = await given_secrets(db, agent, checks)
@@ -195,6 +193,7 @@ class CheckApiCoreService:
             enabled_count=listed.enabled_count,
             disabled_count=listed.disabled_count,
             block_private_networks=protection.block_private_networks,
+            config_version=version,
         )
         await AgentCoreService.require_still_admitted(db, agent_id, verified_key_hash)
         return response

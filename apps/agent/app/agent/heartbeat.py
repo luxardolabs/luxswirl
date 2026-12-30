@@ -138,8 +138,9 @@ class HeartbeatSender:
         # goes back to it.
         self._started_with: dict[str, Any] = {}
 
-        # Config version tracking: the first heartbeat response sets the
-        # baseline, and every change after it (to or from None too) reloads.
+        # Config version tracking: the version of the checks the agent has, as
+        # their list said it (`checks_loaded`), else as the first heartbeat
+        # response does. Any other version (to or from None too) reloads.
         self.config_version: str | None = None
         self.config_version_known = False
 
@@ -566,13 +567,26 @@ class HeartbeatSender:
             )
             root.setLevel(level)
 
+    def checks_loaded(self, *, served: bool, version: str | None) -> None:
+        """Take what the last load of the checks says of them: the `version` of the
+        list the server `served`, so that a heartbeat answered with another one
+        fetches again, the first included (an agent that starts fetches before the
+        server counts it online, without the distributed checks that come back to
+        it); and a load it did not serve is due again at the next heartbeat."""
+        if not served:
+            self.last_check_sync = float("-inf")
+        elif version is not None:
+            self.config_version = version
+            self.config_version_known = True
+
     async def _sync_checks(self, response_data: dict[str, Any]) -> None:
         """Re-fetch the checks when the server's version of this agent's check
-        list changes, or once `check_sync_interval` has passed since the last load.
+        list is not that of the checks it has, or once `check_sync_interval` has
+        passed since the last load.
 
-        The first version sets the baseline (the checks were just loaded at
-        startup); any later change reloads, None included, since a None from
-        a server means the agent's list changed as surely as a new digest. The
+        Where the list said no version (an older server), the first heartbeat's is
+        taken as its own; any later change reloads, None included, since a None
+        from a server means the agent's list changed as surely as a new digest. The
         interval is the server's (the agent's own, else the server default),
         checked at each heartbeat, so a sync is at most one heartbeat late.
         """
@@ -610,7 +624,7 @@ class HeartbeatSender:
                         "to_version": config_version,
                     },
                 )
-                # Store the new version before reloading so load_checks saves with correct version
+                # Before the reload, which puts the version its list says in its place.
                 self.config_version = config_version
                 reason = "config version changed"
         if (

@@ -415,6 +415,9 @@ class LuxSwirlAgent:
         self.checks = await self.check_manager.load_checks()
         # Update references in other modules
         self.heartbeat_sender.checks = self.checks
+        self.heartbeat_sender.checks_loaded(
+            served=self.check_manager.served, version=self.check_manager.served_version
+        )
         self.health_monitor.checks = self.checks
         if self.reporter.emergency is not None and self.checks:
             self.reporter.emergency.runs(check.name for check in self.checks)

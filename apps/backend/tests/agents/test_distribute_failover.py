@@ -27,6 +27,7 @@ from app.schemas.agent_schema import AgentHeartbeat
 from app.schemas.check_result_schema import AgentReportRequest, CheckResultCreate
 from app.services.core.agent_assignment_core_service import AgentAssignmentCoreService
 from app.services.core.agent_core_service import AgentCoreService
+from app.services.core.check_api_core_service import CheckApiCoreService
 from app.services.core.check_result_core_service import CheckResultCoreService
 from app.services.core.silence_alert_core_service import SilenceAlertCoreService
 from fixtures.factories import (
@@ -119,6 +120,61 @@ async def test_the_check_returns_at_the_agents_next_heartbeat(
 
     assert check.id in _ids(await checks_for(db, owner))
     assert check.id not in _ids(await checks_for(db, survivor))
+
+
+async def _listed(db: AsyncSession, agent: Agent) -> tuple[set[UUID], str | None]:
+    """What the agent is served now: its checks, and the version it is given."""
+    listed = await CheckApiCoreService.check_list_for_agent(
+        db, agent.id, verified_key_hash=agent.api_key_hash
+    )
+    return {check.id for check in listed.checks}, listed.config_version
+
+
+async def _beat(db: AsyncSession, agent: Agent) -> str | None:
+    answer = await AgentCoreService.process_heartbeat(
+        db,
+        agent.id,
+        AgentHeartbeat(
+            agent_id=agent.id, timestamp=utc_now(), status=AgentStatus.ONLINE
+        ),
+        using_agent_key=True,
+        verified_key_hash=agent.api_key_hash,
+        verified_secret_hash=None,
+    )
+    return answer.config_version
+
+
+async def test_a_returning_agent_is_told_its_list_is_not_the_one_it_fetched(
+    db: AsyncSession,
+) -> None:
+    """It fetches as it starts, before its first heartbeat."""
+    pool = await _pool(db)
+    (check,) = await _distributed(db, pool[0])
+    owner, survivor = _first_choice(check, pool)
+    await _go_offline(db, owner, timedelta(minutes=10))
+    fetched, version = await _listed(db, owner)
+    assert (fetched, version is not None) == (set(), True)
+    held = await _beat(db, survivor)
+
+    told = await _beat(db, owner)
+
+    assert told != version
+    assert await _listed(db, owner) == ({check.id}, told)
+    # The survivor hands it back at its own next heartbeat, after that.
+    assert await _beat(db, survivor) != held
+
+
+async def test_an_ordinary_start_is_told_the_version_it_fetched(
+    db: AsyncSession,
+) -> None:
+    (agent,) = await _pool(db, 1)
+    check = make_check(agent_id=agent.id)
+    db.add(check)
+    await _go_offline(db, agent, timedelta(minutes=10))
+    fetched, version = await _listed(db, agent)
+    assert fetched == {check.id}
+
+    assert await _beat(db, agent) == version
 
 
 async def test_a_missed_heartbeat_moves_nothing(db: AsyncSession) -> None:

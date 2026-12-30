@@ -469,8 +469,11 @@ class AgentAssignmentCoreService:
         return checks_to_run
 
     @staticmethod
-    async def config_version(db: AsyncSession, agent: Agent) -> str:
-        """The version of `agent`'s check list, sent on every heartbeat.
+    async def config_version(
+        db: AsyncSession, agent: Agent, checks: Sequence[Check] | None = None
+    ) -> str:
+        """The version of `agent`'s check list, sent on every heartbeat, and with the
+        list itself, of the `checks` read for it (`get_checks_for_agent`).
 
         The agent fetches its checks again whenever this changes, so it covers
         an edit to any check it runs, whichever agent owns it (each check's
@@ -481,7 +484,8 @@ class AgentAssignmentCoreService:
         decides whether this agent may have any: a script placed on it, perhaps by
         another agent's check, and a key a person was shown.
         """
-        checks = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
+        if checks is None:
+            checks = await AgentAssignmentCoreService.get_checks_for_agent(db, agent)
         stamp = agent.checks_updated_at.isoformat() if agent.checks_updated_at else ""
         served = ",".join(
             sorted(f"{check.id}@{check.updated_at.isoformat()}" for check in checks)
