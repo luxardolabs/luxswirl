@@ -199,14 +199,14 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # one's log stays in .install-test/. The image tag is this checkout's, so two worktrees never
 # install each other's build.
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
+# As many run at once as the machine has cores, so that none waits for the others within its limit.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
 INSTALL_TEST_PARTS := readme proxy operate change neighbours hostagent role timescale postgres pgcut pgback pgproxy pgdata pguser pgvolume pgdeploy pgstates settings
 # $(call run_install_test,<the images to install, as environment settings>)
 define run_install_test
 mkdir -p .install-test; \
-for part in $(INSTALL_TEST_PARTS); do \
-  { $(1) timeout 1200 tests/install/install_test.sh $$part > .install-test/$$part.log 2>&1; echo $$? > .install-test/$$part.exit; } & \
-done; wait; red=0; \
+printf '%s\n' $(INSTALL_TEST_PARTS) | $(1) xargs -P "$$(nproc 2>/dev/null || echo 4)" -I {} \
+  sh -c 'timeout 1200 tests/install/install_test.sh {} > .install-test/{}.log 2>&1; echo $$? > .install-test/{}.exit'; red=0; \
 for part in $(INSTALL_TEST_PARTS); do \
   if [ "$$(cat .install-test/$$part.exit)" = 0 ]; then tail -n 1 .install-test/$$part.log; \
   else red=1; echo "--- install test: $$part"; cat .install-test/$$part.log; fi; \

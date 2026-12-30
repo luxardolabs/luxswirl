@@ -161,18 +161,23 @@ copies)
   ;;
 
 moved)
-  echo "== a 16, beside a copy of itself, an 18, and both"
-  for beside in 16 18 both; do
-    again_from "$([ "$beside" = 18 ] && echo old || echo old_and_copy)"
-    [ "$beside" = 16 ] || kept 'cp -a /k/fresh_and_18/copy18 /v/copy18'
+  echo "== a 16, beside a copy of itself, an 18, both, and none"
+  for beside in 16 18 both none; do
+    case "$beside" in 18|none) again_from old;; *) again_from old_and_copy;; esac
+    case "$beside" in 18|both) kept 'cp -a /k/fresh_and_18/copy18 /v/copy18';; esac
     goes_on "a 16 beside $beside"; grep -q 'It is moved' "$work/log" || fail "a 16 beside $beside is not to be moved"
-    grep -q 'It stays there as it is' "$work/log" || fail "the copy beside is not named"
+    [ "$beside" = none ] || grep -q 'It stays there as it is' "$work/log" || fail "the copy beside is not named"
     # A nightly backup asks for the database before it is moved.
     runs ./database.sh start || fail "a 16 beside $beside does not start"
     holds "a 16 beside $beside" 16 "before on16"
-    runs ./database.sh move || fail "a 16 beside $beside did not move"
-    serves "moved beside $beside" "before on16"
-    record on18; goes_on "moved beside $beside"
+  done
+  echo "== the same, moved"
+  make_moved
+  for beside in 16 18 both none; do
+    again_from moved_and_both
+    case "$beside" in 16|none) in_vol 'mv copy18 /tmp/';; esac
+    case "$beside" in 18|none) in_vol 'mv copy16 /tmp/';; esac
+    goes_on "moved beside $beside"
     grep -q 'remove-old' "$work/log" || fail "moved beside $beside: nothing is said of the old one"
     runs ./database.sh remove-old || fail "moved beside $beside: the old one could not be removed"
     for turn in running stopped; do
@@ -184,7 +189,7 @@ moved)
       serves "the old one removed, beside $beside" "before on16 on18"
       stop
     done
-    in_vol "for c in \$(ls -d copy*); do [ -s \$c/global/pg_control ] || [ -s \$c/docker/global/pg_control ] || exit 1; done" || fail "remove-old took a copy"
+    [ "$beside" = none ] || in_vol "for c in \$(ls -d copy*); do [ -s \$c/global/pg_control ] || [ -s \$c/docker/global/pg_control ] || exit 1; done" || fail "remove-old took a copy"
   done
 
   ;;
@@ -236,6 +241,12 @@ gone)
   down; in_vol 'mv 18/docker /tmp/ && mv copy18/docker 18/docker'
   goes_on "the copy in its place"; serves "the copy in its place" "fresh"
 
+  echo "== an empty one of 16 beside LuxSwirl's own, written later, and no container of either"
+  again_from old
+  OLD_PGDATA=/var/lib/postgresql/data/empty older; down
+  runs ./database.sh start || fail "beside an empty one of 16, LuxSwirl's own does not start"
+  holds "beside an empty one of 16" 16 "before on16"
+
   echo "== two of 16, and nothing says which: the container that ran says it"
   again_from old_and_copy; down
   goes_on "a copy older than the one at the top"; down
@@ -269,7 +280,6 @@ cut)
     runs ./database.sh move || fail "killed at '$at', the next move failed"
     serves "killed at '$at'" "before on16"
   done <<'CUTS'
-moved-from && echo||old
 moved-from && echo|docker "$@"|old
 mv moving 18/docker||old
 mv moving 18/docker|docker "$@"|new

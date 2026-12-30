@@ -57,7 +57,7 @@ setting() {
 what=${1:-}
 case "$what" in
   check|move|back|start|remove-old|move-again) ;;
-  *) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 1;;
+  *) sed -n '2,/^# Which database/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; exit 1;;
 esac
 # Given by setup.sh, which starts LuxSwirl itself once its migrations are done: a word of its own run,
 # by which `back` knows the move it may undo.
@@ -161,10 +161,23 @@ is_own() {
   [ "$db" != "$to" ] || end "$to"
   [ "$tables" != 0 ]
 }
+# Whether an older database, in a directory of the volume, holds LuxSwirl's tables. One that does not
+# start is not the one LuxSwirl ran on.
+older_is_luxswirls() {
+  local at=$1 tables
+  old_major=$(in_volume "cat '$at/PG_VERSION'"); find_old_image
+  docker run -d --name "$from" --user "$(in_volume "stat -c %u:%g '$at/PG_VERSION'")" --network none --shm-size 1g --mount "type=$kind,source=$volume,target=$home/data" \
+    --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') -e "PGDATA=$home/data/$at" "$old_image" \
+    postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c autovacuum=off > /dev/null
+  old_major=- old_image=
+  tables=$(wait_for "$from" "the database in $at" 2> /dev/null && ask_in "$from" luxswirl "SELECT to_regclass('public.alembic_version')" 2> /dev/null) || tables=
+  end "$from"
+  [ -n "$tables" ]
+}
 # What there is to do, by the table at the top of this file: $state. The older database is
 # $old_major's, in $old_at of the volume, and $besides are others that are no business of LuxSwirl's.
 judge() {
-  local db ran='' was='' was_left others older='' moved_from at beside
+  local db ran='' was='' was_left others older='' moved_from at beside rivals=''
   old_major=- old_at=. besides='' ran_at=
   # A compose that was cut off leaves the container it was making beside the one it was to replace.
   # It never ran, and holds nothing.
@@ -228,11 +241,17 @@ judge() {
     return
   fi
   # Of several of an older PostgreSQL: the one that ran last, or the only one, or the one where every
-  # release on 16 has it, but not beside one that was written later.
+  # release on 16 has it, but not beside one of LuxSwirl's that was written later.
   if [ -n "$was" ] && grep -Fqx -e "$was" <<< "$older"; then at=$was
   elif [ "$(wc -l <<< "$older")" = 1 ]; then at=$older
-  elif grep -Fqx . <<< "$older" && [ -z "$(while read -r beside; do ! in_volume "[ '$beside/global/pg_control' -nt global/pg_control ] && ! cmp -s '$beside/global/pg_control' global/pg_control" || echo "$beside"; done <<< "$older")" ]; then at=.
   else
+    at=.
+    while read -r beside; do
+      if ! grep -Fqx . <<< "$older" || ! in_volume "[ '$beside/global/pg_control' -nt global/pg_control ] && ! cmp -s '$beside/global/pg_control' global/pg_control"; then continue; fi
+      if older_is_luxswirls "$beside"; then rivals+="$beside "; fi
+    done <<< "$older"
+  fi
+  if [ -n "$rivals" ] || ! grep -Fqx -e "$at" <<< "$older"; then
     die "the volume ($source) holds more than one database of an older PostgreSQL, and nothing says which is LuxSwirl's own:
 $(while read -r beside; do printf '  %s, last written at %s UTC\n' "$beside" "$(last_used "$beside")"; done <<< "$older")
 Start the release before this one once, on LuxSwirl's own, which shows it: its container is then asked. Or move the others out of the volume. Then run this again. Nothing was changed"

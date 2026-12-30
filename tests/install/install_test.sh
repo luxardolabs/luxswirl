@@ -1989,10 +1989,11 @@ pgdeploy)
 
 pgstates)
   git clone -q "$work/origin.git" "$work/luxswirl"
-  # Each group has a volume and containers of its own, so they go side by side.
+  # Two at a time, each with a volume and containers of its own.
   red=0 kids=
-  for group in copies moved chosen gone cut killed hba behind; do
-    STATES_NAME="luxswirl-install-$run-$group" "$repo/tests/install/states_test.sh" "$work/luxswirl" "$group" > "$work/$group.log" 2>&1 & kids+=" $group=$!"
+  for groups in "copies gone cut hba" "moved chosen killed behind"; do
+    # shellcheck disable=SC2086  # a list of groups
+    STATES_NAME="luxswirl-install-$run-${groups%% *}" "$repo/tests/install/states_test.sh" "$work/luxswirl" $groups > "$work/${groups%% *}.log" 2>&1 & kids+=" ${groups%% *}=$!"
   done
   for kid in $kids; do wait "${kid#*=}" || { red=1; echo "--- ${kid%=*}"; cat "$work/${kid%=*}.log"; }; done
   [ "$red" = 0 ] || fail "a database in the volume is taken for another"
