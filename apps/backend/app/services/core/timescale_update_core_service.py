@@ -54,10 +54,11 @@ class TimescaleUpdateCoreService:
     """Updates the TimescaleDB of a database."""
 
     @staticmethod
-    async def bring_up_to_date(url: str, *, own: bool) -> bool:
+    async def bring_up_to_date(url: str, *, own: bool, keep: int | None = None) -> bool:
         """Update the extension of the database at `url` where it is older than its
         image's, and the database is compose.yml's `own`; whether it did. Safe beside a
-        running server.
+        running server, whose sessions end; the caller's own, whose process id is `keep`,
+        does not.
 
         A database of the operator's own is left as it is, and so is one whose role may
         not update it: the log says so, and the migrations go on.
@@ -85,7 +86,7 @@ class TimescaleUpdateCoreService:
         await TimescaleUpdateCoreService._update(url, has, in_the_way)
         async with one_off_session(url) as db:
             await DatabaseRoleCRUD.find_only_postgres_own(db)
-            ended = await TimescaleUpdateCRUD.end_other_sessions(db)
+            ended = await TimescaleUpdateCRUD.end_other_sessions(db, keep)
         logger.info(
             "TimescaleDB is updated",
             extra={**versions, "sessions_ended": ended},
@@ -104,7 +105,9 @@ class TimescaleUpdateCoreService:
         logger.info("Failed policies run again soon", extra={"policies": policies})
 
     @staticmethod
-    async def _update(url: str, has: TimescaleVersions, in_the_way: list[InTheWay]) -> None:
+    async def _update(
+        url: str, has: TimescaleVersions, in_the_way: list[InTheWay]
+    ) -> None:
         for left in reversed(range(_TRIES)):
             try:
                 await TimescaleUpdateCRUD.update(url)

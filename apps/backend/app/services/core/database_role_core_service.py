@@ -11,6 +11,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import itertools
 import re
 import secrets
 import time
@@ -36,6 +37,10 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,62}")
 # A lock not free in time, and a deadlock with the server that still runs.
 _TRY_AGAIN = frozenset({"55P03", "40P01"})
 _BETWEEN_TRIES_SECONDS = 1.0
+# As a migration waits (alembic/env.py): less than PostgreSQL's deadlock_timeout (1 s), so
+# that in a crossing this gives way and no request does; and every third time longer, since
+# an autovacuum gives way to nothing shorter.
+_LOCK_WAIT, _PAST_DEADLOCK_TIMEOUT = timedelta(seconds=0.5), timedelta(seconds=1.5)
 
 
 class DatabaseRoleRefusedError(RuntimeError):
@@ -173,10 +178,14 @@ class DatabaseRoleCoreService:
     @staticmethod
     async def _hand_over(owner_url: str, statement: str, wait: timedelta) -> None:
         until = time.monotonic() + wait.total_seconds()
-        while True:
+        for tried in itertools.count(1):
             try:
                 async with _as_superuser(owner_url) as db:
-                    await DatabaseRoleCRUD.hand_over(db, statement)
+                    await DatabaseRoleCRUD.hand_over(
+                        db,
+                        statement,
+                        _LOCK_WAIT if tried % 3 else _PAST_DEADLOCK_TIMEOUT,
+                    )
             except DBAPIError as error:
                 if _sqlstate(error) not in _TRY_AGAIN:
                     raise

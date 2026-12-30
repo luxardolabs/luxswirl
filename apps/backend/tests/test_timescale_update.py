@@ -6,13 +6,15 @@ with an older one is upgraded, deployed and restored in tests/install/ (`timesca
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
 from alembic import command
-from alembic.config import Config
+from alembic.config import CommandLine, Config
 from alembic.util import CommandError
 from app.core.config import DatabaseSettings, settings
 from app.crud.timescale_update_crud import (
@@ -20,15 +22,16 @@ from app.crud.timescale_update_crud import (
     TimescaleUpdateCRUD,
     TimescaleVersions,
 )
-from app.db.database import one_off_session
+from app.db.database import engine, one_off_session
 from app.services.core import timescale_update_core_service as update_service
 from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     is_older,
 )
 from fixtures._db_url import WORKER_DATABASE_URL
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import NullPool, make_url, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 pytestmark = pytest.mark.integration
 
@@ -59,7 +62,7 @@ class Database:
             raise self.fails.pop(0)
         self.has = self.has._replace(installed=self.has.available)
 
-    async def end_other_sessions(self, db: AsyncSession) -> int:
+    async def end_other_sessions(self, db: AsyncSession, keep: int | None) -> int:
         self.did.append("end sessions")
         return 1
 
@@ -97,6 +100,54 @@ def test_a_deploy_updates_an_older_one_once(database: Database) -> None:
     assert database.did == ["update", "end sessions", "policies soon"]
     _deploy()
     assert database.did == ["update", "end sessions", "policies soon"]
+
+
+def test_a_command_that_only_reads_updates_nothing(database: Database) -> None:
+    CommandLine().main(["-c", "alembic.ini", "current"])
+    assert database.did == []
+
+
+def test_an_update_waits_for_another_run_to_end(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It ends every other session, and one that migrates would be cut off."""
+    held, let_go = threading.Event(), threading.Event()
+    waited: list[list[str]] = []
+
+    async def migrates() -> None:
+        other = create_async_engine(WORKER_DATABASE_URL, poolclass=NullPool)
+        async with other.connect() as connection:
+            await connection.execute(text("SELECT pg_advisory_lock(1826301600, 0)"))
+            held.set()
+            await asyncio.to_thread(let_go.wait, 30)
+
+    async def between_tries(seconds: float) -> None:
+        waited.append(list(database.did))
+        let_go.set()
+        other_run.join(30)
+
+    other_run = threading.Thread(target=lambda: asyncio.run(migrates()))
+    other_run.start()
+    assert held.wait(30)
+    monkeypatch.setattr("asyncio.sleep", between_tries)
+    _deploy()
+    assert waited == [[]]
+    assert database.did == ["update", "end sessions", "policies soon"]
+
+
+async def test_the_updates_own_turn_outlives_the_sessions_it_ends(
+    real_commits: None,
+) -> None:
+    await engine.dispose()
+    there = create_async_engine(WORKER_DATABASE_URL, poolclass=NullPool)
+    async with there.connect() as turn, there.connect() as server:
+        pid = await turn.scalar(text("SELECT pg_backend_pid()"))
+        await server.execute(text("SELECT 1"))
+        async with AsyncSession(there) as db:
+            assert await TimescaleUpdateCRUD.end_other_sessions(db, pid) >= 1
+        assert await turn.scalar(text("SELECT 1")) == 1
+        with pytest.raises(DBAPIError):
+            await server.execute(text("SELECT 1"))
 
 
 def test_one_that_fails_stops_the_migrations_and_says_what_to_do(
@@ -166,7 +217,8 @@ def test_a_function_is_named_where_the_error_names_it(database: Database) -> Non
         InTheWay("run_job(integer)", "DROP ROUTINE public.run_job(integer);"),
         InTheWay("run_job(text)", "DROP ROUTINE public.run_job(text);"),
     ]
-    with pytest.raises(CommandError, match=r"DROP ROUTINE public\.run_job\(integer\);"
+    with pytest.raises(
+        CommandError, match=r"DROP ROUTINE public\.run_job\(integer\);"
     ) as said:
         _deploy()
     assert "run_job(text)" not in str(said.value)

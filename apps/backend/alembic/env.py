@@ -3,13 +3,19 @@
 import asyncio
 import logging
 import re
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from alembic import context
 from alembic.util import CommandError
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
-from app.db.migration_locks import upgrade_with_short_locks
+from app.db.migration_locks import (
+    _UPGRADE_LOCK,
+    PAUSE_SECONDS,
+    upgrade_with_short_locks,
+)
 
 # The package, not base_model: importing app.models registers every table on
 # Base.metadata, which autogenerate compares against.
@@ -23,9 +29,13 @@ from app.services.core.timescale_update_core_service import (
     TimescaleUpdateCoreService,
     TimescaleUpdateRefusedError,
 )
-from sqlalchemy import pool
+from sqlalchemy import func, pool, select
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import AsyncSession, async_engine_from_config
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_engine_from_config,
+    create_async_engine,
+)
 from sqlalchemy.sql.schema import SchemaItem
 
 config = context.config
@@ -102,16 +112,14 @@ def get_url() -> str:
     )
 
 
-async def update_timescaledb() -> bool:
-    """Bring TimescaleDB to the version its image has, where no caller chose an address:
-    the superuser's work, and before anything a migration does with it. Whether it was
-    older."""
-    if config.get_main_option("sqlalchemy.url"):
-        return False
+async def update_timescaledb(turn: int) -> bool:
+    """Bring TimescaleDB to the version its image has: the superuser's work, and before
+    anything a migration does with it. Whether it was older. `turn` is the session that
+    holds this run's turn."""
     url = settings.database.migrates_as.superuser
     try:
         return await TimescaleUpdateCoreService.bring_up_to_date(
-            url, own=settings.database.is_own(url)
+            url, own=settings.database.is_own(url), keep=turn
         )
     except TimescaleUpdateRefusedError as refused:
         raise CommandError(f"the database was not migrated: {refused}") from refused
@@ -119,15 +127,58 @@ async def update_timescaledb() -> bool:
 
 async def prepare_role() -> None:
     """Make the server's own role, as the database's superuser, where the settings have
-    both addresses and no caller chose one (setup.sh; compose.yml, luxswirl_migrate)."""
+    both addresses (setup.sh; compose.yml, luxswirl_migrate)."""
     superuser, app = settings.database.migrates_as
-    if config.get_main_option("sqlalchemy.url") or not app or app == superuser:
+    if not app or app == superuser:
         return
     try:
         await DatabaseRoleCoreService.prepare(superuser, app)
     except DatabaseRoleRefusedError as refused:
         # Which alembic prints as it is, with no traceback, and exits.
         raise CommandError(f"the database was not migrated: {refused}") from refused
+
+
+async def prepare_database() -> None:
+    """What only the database's superuser can do, before the migrations and in a turn of
+    its own: an update ends every other session, one that migrates too. Not where a
+    caller chose an address, whose database is the caller's."""
+    if config.get_main_option("sqlalchemy.url"):
+        return
+    async with _turn(settings.database.migrates_as.superuser) as turn:
+        updated = await update_timescaledb(turn)
+        await prepare_role()
+    if updated:
+        await TimescaleUpdateCoreService.run_failed_policies_soon(get_url())
+
+
+@asynccontextmanager
+async def _turn(url: str) -> AsyncGenerator[int]:
+    """`_take_turn`, asked in a session of its own each time: one that waited through
+    another run's update has the version before it loaded, and gets nothing but errors.
+    The session's process id."""
+    asked = create_async_engine(url, poolclass=pool.NullPool, hide_parameters=True)
+    is_told = False
+    while True:
+        async with asked.connect() as connection:
+            taken, pid = (
+                await connection.execute(
+                    select(
+                        func.pg_try_advisory_lock(_UPGRADE_LOCK), func.pg_backend_pid()
+                    )
+                )
+            ).one()
+            await connection.rollback()
+            if taken:
+                yield pid
+                return
+        if not is_told:
+            _tell_of_another_run()
+            is_told = True
+        await asyncio.sleep(PAUSE_SECONDS)
+
+
+def _tell_of_another_run() -> None:
+    logger.warning("Another run migrates this database: waiting for its end")
 
 
 def run_migrations_offline() -> None:
@@ -199,10 +250,8 @@ def _refuse_several_steps() -> None:
 async def run_async_migrations() -> None:
     """Build a fresh async engine and run migrations against it."""
     _refuse_several_steps()
-    updated = await update_timescaledb()
-    await prepare_role()
-    if updated:
-        await TimescaleUpdateCoreService.run_failed_policies_soon(get_url())
+    if not only_reads():
+        await prepare_database()
     configuration = config.get_section(config.config_ini_section) or {}
     # get_url() consults the Config first, so this assignment re-states the
     # caller's own value rather than overriding it.

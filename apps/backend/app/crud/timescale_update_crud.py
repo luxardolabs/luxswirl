@@ -188,18 +188,21 @@ class TimescaleUpdateCRUD:
         await (await db.connection()).exec_driver_sql(str(statement))
 
     @staticmethod
-    async def end_other_sessions(db: AsyncSession) -> int:
+    async def end_other_sessions(db: AsyncSession, keep: int | None) -> int:
         """End the database's other client sessions, each of which has the version from
         before loaded and gets an error for every statement; how many. A server connects
-        again by itself."""
+        again by itself. The one whose process id is `keep` is left: it holds a lock, and
+        asks nothing more."""
         ended = await db.scalars(
             text(
                 """
                 SELECT pg_terminate_backend(pid) FROM pg_stat_activity
                 WHERE datname = current_database() AND pid <> pg_backend_pid()
+                  AND pid IS DISTINCT FROM CAST(:keep AS integer)
                   AND backend_type = 'client backend'
                 """
-            )
+            ),
+            {"keep": keep},
         )
         return len(ended.all())
 

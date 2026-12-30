@@ -990,7 +990,7 @@ SQL
   ./backup.sh "$work/own" >/dev/null
   query -c "ALTER ROLE mine RENAME TO away" </dev/null
   if new ./backup.sh restore "$work"/own/luxswirl-* > "$work/restore.log" 2>&1; then fail "a backup went back whose role is not there to sign in"; fi
-  grep -q "tables belong to the role mine, and this database has none" "$work/restore.log" || { tail -5 "$work/restore.log"; fail "the restore did not say which role is missing"; }
+  grep -q "belong to the role mine, and this database has none" "$work/restore.log" || { tail -5 "$work/restore.log"; fail "the restore did not say which role is missing"; }
   query -c "ALTER ROLE away RENAME TO mine" </dev/null
   new ./backup.sh restore "$work"/own/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "a backup of the operator's own role did not go back"; }
   [ "$(signed_in)" = mine ] || fail "after a restore the server does not sign in where the operator said"

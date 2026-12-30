@@ -22,6 +22,8 @@ OPENERS = {
     "get_session_maker",
     "AsyncSessionLocal",
     "get_engine",
+    "one_off_session",
+    "one_off_transaction",
 }
 # What runs with no request, or is the boundary itself.
 NOT_A_REQUEST = ("background/", "db/", "scripts/", "main.py")
@@ -93,7 +95,20 @@ NOTES_WHAT_WAS_SENT = {
     "services/core/alive_call_core_service.py": {"_call_and_note", "call_now"},
     "services/core/notification_core_service.py": {"test_provider"},
 }
+# The migration step, which no request reaches: as the database's superuser.
+MIGRATES = {
+    "services/core/database_role_core_service.py": {
+        "_as_superuser",
+        "_require_same_database",
+        "prepare",
+    },
+    "services/core/timescale_update_core_service.py": {
+        "bring_up_to_date",
+        "run_failed_policies_soon",
+    },
+}
 KINDS = (
+    MIGRATES,
     SIGN_IN,
     HOLDS_IT_ITSELF,
     AUDIT,

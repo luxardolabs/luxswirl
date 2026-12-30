@@ -5,7 +5,7 @@ Statements that name a role or a table take no bind parameter: PostgreSQL writes
 those here itself (`format('%I')`), from values bound to the query that asks for it.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from sqlalchemy import Boolean, Text, cast, column, func, literal, select, table, text
@@ -259,10 +259,16 @@ class DatabaseRoleCRUD:
         return list(statements.all())
 
     @staticmethod
-    async def hand_over(db: AsyncSession, statement: str) -> None:
-        """Run one of `not_yet_owned`'s, giving up on a lock after 4 seconds: a running
-        server's statements queue behind one that waits, and end after 5."""
-        await db.execute(text("SET LOCAL lock_timeout = '4s'"))
+    async def hand_over(db: AsyncSession, statement: str, wait: timedelta) -> None:
+        """Run one of `not_yet_owned`'s, giving up on a lock after `wait`: a running
+        server's statements queue behind one that waits, and end after 5 seconds."""
+        await db.execute(
+            select(
+                func.set_config(
+                    "lock_timeout", f"{wait // timedelta(milliseconds=1)}ms", True
+                )
+            )
+        )
         await DatabaseRoleCRUD._run(db, statement)
 
     @staticmethod
