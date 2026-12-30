@@ -9,10 +9,12 @@ from typing import Any
 import pytest
 from app.core.datetime_utils import utc_now
 from app.models.status_page_model import StatusPage
+from app.schemas.admin_status_page_schema import page_filter
 from app.services.core.aggregate_refresh_core_service import (
     AggregateRefreshCoreService,
 )
 from app.services.core.outage_core_service import KnownOutages, OutageCoreService
+from app.services.views._dashboard_render import DashboardRender
 from fixtures.factories import make_agent, make_check, make_check_result
 from fixtures.mcp_client import make_mcp_token, mcp_client
 from fixtures.outages import MINUTE, admin_api, outage
@@ -166,6 +168,73 @@ async def test_by_status_page(db: AsyncSession) -> None:
     }
     assert report["Named"]["id"] == str(made[0].id)
     assert (report["Grouped"]["outages"], report["Filtered"]["outages"]) == (2, 0)
+
+
+@pytest.mark.parametrize(
+    ("group", "page", "shown"),
+    [
+        ({"tags": ["customer:a"]}, None, {"web", "mail"}),
+        ({"tags": ["customer:a"], "exclude_tags": ["prod"]}, None, {"mail"}),
+        ({}, {"tags": ["customer:b"]}, {"mail"}),
+        ({"tags": ["prod"]}, {"tags": ["customer:b"]}, set()),
+        ({}, {"agent_id": "of nobody"}, set()),
+    ],
+    ids=["tags", "without_tags", "page_tags", "both", "unreadable"],
+)
+async def test_a_page_counts_the_checks_it_shows(
+    db: AsyncSession,
+    group: dict[str, Any],
+    page: dict[str, Any] | None,
+    shown: set[str],
+) -> None:
+    """Neither what a group's **Without tags** leaves out nor what the page's own filter
+    does. A filter nobody can read shows nothing."""
+    await _fleet(db)
+    made = StatusPage(
+        name="Shown",
+        slug="shown",
+        is_public=False,
+        items=[{"type": "group", "name": "g", "filter": group, "order": 0}],
+        config={"filter": page} if page else None,
+    )
+    db.add(made)
+    await db.flush()
+    drawn = await DashboardRender.match_filter_groups(
+        db, made.items, page_filter(made.config)
+    )
+    assert {check.display_name for check in drawn[0].checks} == shown
+    report = await _report(db, group_by="status_page")
+    assert report["Shown"]["check_count"] == len(shown)
+
+
+@pytest.mark.parametrize("on_page", [None, "other"])
+async def test_a_groups_agent_and_the_pages_are_both_asked_for(
+    db: AsyncSession, on_page: str | None
+) -> None:
+    fleet = await _fleet(db)
+    agent, other = fleet["agent"], make_agent()
+    db.add(other)
+    await db.flush()
+    filter = {"filter": {"agent_id": str(other.id)}} if on_page else None
+    db.add(
+        StatusPage(
+            name="Shown",
+            slug="shown",
+            is_public=False,
+            items=[
+                {
+                    "type": "group",
+                    "name": "g",
+                    "filter": {"agent_id": str(agent.id), "tags": ["customer:a"]},
+                    "order": 0,
+                }
+            ],
+            config=filter,
+        )
+    )
+    await db.flush()
+    report = await _report(db, group_by="status_page")
+    assert report["Shown"]["check_count"] == (0 if on_page else 2)
 
 
 async def test_an_outage_that_goes_on_counts_until_now(db: AsyncSession) -> None:

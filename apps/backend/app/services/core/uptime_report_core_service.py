@@ -23,7 +23,11 @@ from app.core.outage_span import OutageSpan
 from app.core.percent import shown_percent
 from app.crud.check_crud import CheckCRUD
 from app.models.enum_model import UptimeGroupBy
-from app.schemas.admin_status_page_schema import MAX_FILTER_GROUPS
+from app.schemas.admin_status_page_schema import (
+    MAX_FILTER_GROUPS,
+    PageFilter,
+    page_filter,
+)
 from app.schemas.pagination_schema import build_pagination
 from app.schemas.status_page_schema import StatusPageInDB
 from app.schemas.uptime_report_schema import (
@@ -173,21 +177,31 @@ class UptimeReportCoreService:
 
     @staticmethod
     async def _checks_on(db: AsyncSession, page: StatusPageInDB) -> set[UUID]:
-        """The checks a page shows; it resolves as many filter groups as the page does."""
+        """The checks a page shows, its groups' filters read as the page reads them
+        (`DashboardRender.get_checks_matching_filter`): each within the page's own, and
+        as many as the page resolves."""
         found = _named_ids(page.items)
+        of_page = page_filter(page.config) or PageFilter()
         filters = [
             each["filter"] or {}
             for each in page.items
             if each.get("type") == "group" and "filter" in each
         ]
         for each in filters[:MAX_FILTER_GROUPS]:
+            agent_id = each.get("agent_id")
+            if of_page.agent_id is not None:
+                if agent_id and str(agent_id) != str(of_page.agent_id):
+                    continue
+                agent_id = of_page.agent_id
             # n-plus-one: bounded by MAX_FILTER_GROUPS, each with a filter of its own
             found |= set(
                 await CheckResultCoreService.filtered_check_ids(
                     db,
-                    agent_id=each.get("agent_id"),
+                    agent_id=agent_id,
                     check_type=each.get("check_type"),
                     tags=each.get("tags") or None,
+                    exclude_tags=each.get("exclude_tags") or None,
+                    page_tags=of_page.tags or None,
                     search=each.get("search"),
                 )
             )
