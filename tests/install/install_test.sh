@@ -18,6 +18,7 @@
 #   install_test.sh neighbours   a second LuxSwirl beside the first, its volume copied and put back, a move behind a proxy
 #   install_test.sh hostagent    the agent moved to the machine's own network, and back
 #   install_test.sh role         the server's own database role: an upgrade, a deploy, a rollback, an older backup
+#   install_test.sh remote       a database on another machine: its certificate, and the servers that are refused
 #   install_test.sh timescale    a database whose TimescaleDB is older than its image: setup, a deploy, restores
 #   install_test.sh postgres     a release on PostgreSQL 16, filled, upgraded to 18: refused, then moved
 #   install_test.sh pgcut        that move cut off, by a lost terminal, Ctrl-C or a power cut, at each of its steps
@@ -418,6 +419,10 @@ case "$mode" in
 readme)
   install
   restricted "as installed"
+  for c in luxswirl_timescaledb luxswirl_server luxswirl_agent luxswirl_nginx; do
+    [ "$(docker inspect --format '{{.HostConfig.Memory}}' "$c$STACK_SUFFIX")" -gt 0 ] || fail "$c can take all of this machine's memory"
+  done
+  [ "$(query -c 'SHOW max_connections' </dev/null)" = 100 ] || fail "on a small machine the database has fewer connections than the server opens"
   echo "== browsers draw pages in the agent, for synthetic checks, and leave no process behind"
   ( cd "$work/luxswirl" && docker compose exec -T luxswirl_agent python - < tests/install/browser.py ) || fail "the agent's browser cannot draw a page, or left a process behind"
   echo "== a stop reaches the agent, which says its last word and ends in its time"
@@ -2113,6 +2118,106 @@ makes)
   esac
   ;;
 
+remote)
+  # The operator's own PostgreSQL, on a network of its own, with a certificate for db.example.
+  docker network create "$proxy" >/dev/null
+  mkdir "$work/tls"
+  certificates() { docker run --rm -i --network none --entrypoint python "$server_image" -I - db.example < "$repo/tests/install/certificate.py"; }
+  certificates > "$work/both.pem"
+  sed '/END CERT/q' "$work/both.pem" > "$work/tls/ca.pem"
+  sed '1,/END CERT/d' "$work/both.pem" > "$work/tls/server.pem"
+  certificates > "$work/both.pem"
+  sed '/END CERT/q' "$work/both.pem" > "$work/tls/another-ca.pem"
+  chmod 755 "$work/tls"; chmod 644 "$work"/tls/*
+  # shellcheck disable=SC2016  # for the container's shell
+  docker run -d --rm --name "luxswirl-remote-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "$proxy" \
+    -e POSTGRES_USER=mine -e POSTGRES_PASSWORD=my-own -e POSTGRES_DB=luxswirl --tmpfs /var/lib/postgresql -v "$work/tls:/tls:ro" --entrypoint bash \
+    timescale/timescaledb:latest-pg18 -c 'install -o postgres -m 600 /tls/server.pem /tmp/server.pem && exec docker-entrypoint.sh "$@"' - \
+    postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c log_connections=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server.pem >/dev/null
+  own() { docker exec -i "luxswirl-remote-$run" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U mine -d luxswirl -tAc "$1" </dev/null; }
+  for _ in $(seq 1 120); do
+    if own "SELECT 1" >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  # Every login there but this test's own, as PostgreSQL logs it: refused ones too.
+  logins() { docker logs "luxswirl-remote-$run" 2>&1 | grep -E 'connection auth|FATAL' | grep -vE 'application_name=psql|\[local\]|starting up' || :; }
+
+  git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
+  cd "$work/luxswirl"
+  ./setup.sh 127.0.0.1.example.com --no-start >/dev/null
+  domain=127.0.0.1.example.com
+  # The name the server finds it by, the authority it is given, and options of the address, which
+  # take the place of DATABASE__TLS.
+  leads_to() {
+    sed -i '/^DATABASE__/d' .env
+    printf '%s\n' "DATABASE__URL=postgresql+asyncpg://mine:my-own@$1:5432/luxswirl${3:-}" "DATABASE__APP_URL=postgresql+asyncpg://luxswirl_app:its-own@$1:5432/luxswirl${3:-}" >> .env
+    [ -n "${3:-}" ] || printf '%s\n' DATABASE__TLS=true DATABASE__TLS_CA_FILE=/app/database-ca.pem >> .env
+    cat > compose.override.yml <<EOF
+services:
+  luxswirl_server:
+    volumes:
+      - $work/tls/$2:/app/database-ca.pem:ro
+    extra_hosts:
+      - "$1:$(docker inspect --format "{{(index .NetworkSettings.Networks \"$proxy\").IPAddress}}" "luxswirl-remote-$run")"
+    networks:
+      own: {}
+networks:
+  own:
+    name: $proxy
+    external: true
+EOF
+  }
+  refused() {
+    if ./setup.sh > "$work/first.log" 2>&1; then fail "LuxSwirl was installed on a database server $1"; fi
+    grep -q "$2" "$work/first.log" || { tail -20 "$work/first.log"; fail "setup did not say why it refused a database server $1"; }
+    [ -z "$(logins | grep -v 'user=mine database=luxswirl application_name=psql')" ] || fail "LuxSwirl sent a login to a database server $1: $(logins)"
+    echo "refused, a server $1: $(grep -m 1 "$2" "$work/first.log")"
+  }
+
+  echo "== a server that offers no TLS, has another's name or an unknown authority hears no login"
+  leads_to db.example ca.pem
+  refused "that offers no TLS" 'rejected SSL upgrade'
+  own "ALTER SYSTEM SET ssl = on"; own "SELECT pg_reload_conf()" >/dev/null; sleep 2
+  [ "$(own 'SHOW ssl')" = on ] || fail "the operator's PostgreSQL offers no TLS, so this shows nothing"
+  leads_to another.example ca.pem
+  refused "with a certificate for another name" 'certificate is not valid for'
+  leads_to db.example another-ca.pem
+  refused "whose authority is unknown" 'certificate verify failed'
+
+  echo "== with its own authority's file, LuxSwirl installs there, and every connection is encrypted"
+  leads_to db.example ca.pem
+  ./setup.sh > "$work/first.log" 2>&1 || { tail -20 "$work/first.log"; fail "LuxSwirl did not install on a database with a certificate"; }
+  drive admin "$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)" >/dev/null
+  # The driver's own connection, which updates TimescaleDB, and has no cause to here.
+  docker compose exec -T -e AT="postgresql+asyncpg://mine:my-own@db.example:5432/luxswirl" luxswirl_server python -c 'import asyncio, os; from app.crud.timescale_update_crud import TimescaleUpdateCRUD as T; asyncio.run(T.update(os.environ["AT"]))' </dev/null || fail "TimescaleDB cannot be updated over TLS"
+  encrypted() {
+    for who in mine luxswirl_app; do logins | grep "authorized: user=$who " >/dev/null || fail "$1: nobody signed in as $who, so this shows nothing"; done
+    plain=$(logins | grep authorized: | grep -v 'SSL enabled' || :)
+    [ -z "$plain" ] || fail "$1: LuxSwirl signed in without TLS: $plain"
+  }
+  encrypted "with DATABASE__TLS"
+  says() { docker compose logs --no-log-prefix luxswirl_server 2>&1 | grep -c 'connection to the database leaves this container' || :; }
+  [ "$(says)" = 0 ] || fail "the server warns of a connection that is verified"
+
+  echo "== backup.sh, which is for compose.yml's own database, says so, and an upgrade goes on without it"
+  if ./backup.sh "$work/backups" > "$work/backup.log" 2>&1; then fail "a backup was made of a database the server does not use"; fi
+  grep -q "database is one of your own" "$work/backup.log" || { cat "$work/backup.log"; fail "backup.sh did not say whose database it cannot back up"; }
+  if ./database.sh move > "$work/move.log" 2>&1; then fail "database.sh moved a database the server does not use"; fi
+  grep -q "database is one of your own" "$work/move.log" || { cat "$work/move.log"; fail "database.sh did not say whose database it cannot move"; }
+  sed -i 's/^TAG=.*/TAG=2027.01.0/' .env
+  ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "an upgrade on a database of the operator's own failed"; }
+  grep -q "database is one of your own (DATABASE__URL), and setup backs up compose.yml's alone" "$work/again.log" || fail "the upgrade did not say that it made no backup"
+  drive links
+
+  echo "== an address that asks for TLS itself works as it did, and the server says once what it lacks"
+  leads_to db.example ca.pem '?ssl=require'
+  ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "an address with ?ssl=require does not work"; }
+  encrypted "with ?ssl=require"
+  [ "$(says)" = 1 ] || fail "the server says $(says) times that nothing verifies its database"
+  cd /
+  echo "PASS  a database on another machine is reached over verified TLS alone, and no other server hears a login"
+  ;;
+
 settings)
   git clone -q "$work/origin.git" "$work/luxswirl"
   cd "$work/luxswirl"
@@ -2148,6 +2253,11 @@ settings)
   is() { [ "$(sed -n "s/^$1=//p" .env)" = "$2" ] || fail "$3: $1 is $(sed -n "s/^$1=//p" .env)"; }
   settle() { ./setup.sh "$@" --no-start >/dev/null || fail "setup.sh $* was refused"; }
   settle; is HTTP_PORT 127.0.0.1:9000 "an install for this machine alone"
+  # Three quarters of the machine's memory, and what somebody wrote there stays.
+  is DB_MEM_LIMIT "$(docker info --format '{{.MemTotal}}' | awk '{ printf "%d", $1 * 3 / 4 / 1048576 }')m" "a new install"
+  sed -i 's/^DB_MEM_LIMIT=.*/DB_MEM_LIMIT=0/' .env; settle; is DB_MEM_LIMIT 0 "a limit the operator turned off"
+  TAG=1 FRONT_NGINX_ADDRESS=192.0.2.10 docker compose config timescaledb > "$work/unlimited"
+  ! grep mem_limit "$work/unlimited" || fail "a limit that is turned off is one"
   settle --port 9443; is HTTP_PORT 127.0.0.1:9443 "an install for this machine alone, on another port"
   settle a.example.com; is HTTP_PORT 9443 "an install tried on this machine, then given a name"
   settle localhost; is HTTP_PORT 127.0.0.1:9443 "an install taken back to this machine alone"; rm .env

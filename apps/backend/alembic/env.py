@@ -13,7 +13,7 @@ from alembic.util import CommandError, messaging
 from app.core.config import settings
 from app.core.logging_config import configure_logging
 from app.core.logging_options import logging_options
-from app.db.database import one_off_connection, one_off_session
+from app.db.database import one_off_connection, one_off_session, tls_arguments
 from app.db.migration_locks import (
     _UPGRADE_LOCK,
     PATIENCE_SECONDS,
@@ -440,6 +440,7 @@ async def run_async_migrations() -> None:
         # A failed migration statement's error carries no bound values (a
         # migration rewrites secrets: check configs, job params).
         hide_parameters=True,
+        connect_args=tls_arguments(),
     )
     _progress.follow(connectable.sync_engine)
 

@@ -180,12 +180,19 @@ services:
       - POSTGRES_DB=luxswirl
       - POSTGRES_USER=luxswirl
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?run ./setup.sh or set POSTGRES_PASSWORD in the env file}
+      # At the first start, for a database with little memory: it would be given room for 25
+      # connections, and the server alone opens up to 30.
+      - TS_TUNE_MAX_CONNS=100
     # PostgreSQL uses /dev/shm for parallel query workers, large sorts, and hash
     # joins. The Docker default of 64MB is enough for trivial workloads but any
     # multi-status notification_logs scan or TimescaleDB chunk aggregation will
     # hit `could not resize shared memory segment: No space left on device` and
     # poison the surrounding transaction. 1GB is a conservative production floor.
     shm_size: '1gb'
+    # No limit unless the env file has one: PostgreSQL's own settings are written for the
+    # memory it sees at its first start, so what fits is a share of this machine's memory, which
+    # setup.sh works out. docs/deployment/server.md, "Memory limits".
+    mem_limit: ${DB_MEM_LIMIT:-0}
     # Reached on the stack's network alone, and publishing no host port: psql
     # runs inside the container (`docker compose exec timescaledb psql -U luxswirl`).
     expose:
@@ -253,6 +260,7 @@ services:
   luxswirl_server:
     logging: *logging
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?run ./setup.sh or set TAG in the env file}
+    mem_limit: ${SERVER_MEM_LIMIT:-4g}
     container_name: luxswirl_server${STACK_SUFFIX:-}
     # The image's CMD starts the server alone (`python -m app.main`, PID 1). Migrations are not
     # run here: they are applied once, before the server restarts on a new image, by ./setup.sh
@@ -320,6 +328,7 @@ services:
   luxswirl_migrate:
     logging: *logging
     image: ${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:?run ./setup.sh or set TAG in the env file}
+    mem_limit: ${SERVER_MEM_LIMIT:-4g}
     scale: 0
     command: ["alembic", "-c", "/app/alembic.ini", "upgrade", "head"]
     environment:
@@ -384,6 +393,7 @@ services:
     profiles: ["nginx"]
     logging: *logging
     image: nginx:1.31-alpine
+    mem_limit: ${NGINX_MEM_LIMIT:-512m}
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
     volumes:
       - type: bind
@@ -417,6 +427,7 @@ services:
     profiles: ["proxy"]
     logging: *logging
     image: nginx:1.31-alpine
+    mem_limit: ${NGINX_MEM_LIMIT:-512m}
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
     environment:
       PROXY_FROM: ${PROXY_FROM:-}
@@ -459,6 +470,7 @@ services:
     profiles: ["dev-edge"]
     logging: *logging
     image: nginx:1.31-alpine
+    mem_limit: ${NGINX_MEM_LIMIT:-512m}
     container_name: luxswirl_nginx${STACK_SUFFIX:-}
     command: ["nginx", "-c", "/etc/luxswirl-nginx/nginx-dev.conf", "-g", "daemon off;"]
     volumes:

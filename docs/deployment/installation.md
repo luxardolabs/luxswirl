@@ -759,7 +759,8 @@ BACKUP_HEARTBEAT_URL=https://luxswirl.example.com/api/v1/ping/luxswirl_hb_...
 sudo git clone https://github.com/luxardolabs/luxswirl.git /opt/luxswirl
 cd /opt/luxswirl
 sudo git checkout v<the backup's version>      # TAG in the backup's env file, 2026.12.1 or later
-sudo cp <backup>/env .env
+sudo grep -vE '^(DB|SERVER)_MEM_LIMIT=' <backup>/env | sudo tee .env >/dev/null    # those are of the old machine
+sudo chmod 600 .env
 sudo ./setup.sh
 sudo ./backup.sh restore <backup>
 ```

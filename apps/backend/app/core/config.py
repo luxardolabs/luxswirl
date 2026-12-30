@@ -5,16 +5,24 @@ This replaces the old config.py with a more structured approach.
 """
 
 import json
+import ssl
 from functools import lru_cache
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple, Self
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
-from pydantic import AliasChoices, Field, ValidationInfo, field_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.core.database_tls import verifying_context
 from app.core.default_settings import MAX_RETENTION_DAYS, MIN_RETENTION_DAYS
 from app.core.rate_limit_format import check_rate_limit
 from app.core.trusted_host import AllowedHosts
@@ -46,6 +54,16 @@ class DatabaseSettings(BaseSettings):
         default="",
         description="The superuser's address, for `alembic upgrade` in the server's own "
         "container, whose DATABASE__URL is the server's. setup.sh gives it for that run",
+    )
+    tls: bool = Field(
+        default=False,
+        description="Encrypt every connection to the database and verify its "
+        "certificate; a server that offers no TLS is refused before the login is sent",
+    )
+    tls_ca_file: str = Field(
+        default="",
+        description="The authorities that sign the database's certificate, a PEM file "
+        "in the server's container. Empty: the ones public certificates are signed by",
     )
     echo: bool = Field(default=False, description="Echo SQL statements")
     pool_size: int = Field(default=20, ge=1, le=100, description="Connection pool size")
@@ -114,6 +132,28 @@ class DatabaseSettings(BaseSettings):
                 "special characters are percent-encoded: @ is %40, : is %3A, / is %2F"
             )
         return v
+
+    @property
+    def tls_context(self) -> ssl.SSLContext | None:
+        """What each connection is verified by, None where `tls` is off."""
+        return verifying_context(self.tls_ca_file) if self.tls else None
+
+    @model_validator(mode="after")
+    def validate_tls(self) -> Self:
+        """Refuse an authority's file that would go unused, or cannot be."""
+        if self.tls_ca_file and not self.tls:
+            raise ValueError(
+                "DATABASE__TLS_CA_FILE is set and DATABASE__TLS is not, so nothing would "
+                "be verified by it. Set DATABASE__TLS=true, or take the file out"
+            )
+        try:
+            _ = self.tls_context
+        except OSError as error:
+            raise ValueError(
+                "DATABASE__TLS_CA_FILE is no file of certificates (PEM) that the server "
+                f"can read: {error.strerror or error}"
+            ) from None
+        return self
 
     model_config = SettingsConfigDict(
         env_prefix="DATABASE_",

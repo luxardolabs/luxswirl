@@ -49,6 +49,15 @@ agent_data() {
 files="database.dump timescaledb-version env agent.tar nginx.tar"
 sums() { ( cd "$1" && for f in $files; do cksum "$f"; done ); }
 
+# Whether the server is on compose.yml's own database, the one this reads and writes: .env or a
+# compose.override.yml can give it another, and a backup of this one would then be of nothing.
+own_database() {
+  case "$(TAG=${TAG:-$(value TAG)} docker compose config luxswirl_server 2>/dev/null | sed -n 's/^ *DATABASE__URL: *//p')" in
+    ''|*@timescaledb[:/]*) ;;
+    *) die "the server's database is one of your own (DATABASE__URL), and this backs up and restores compose.yml's alone. Use that server's own backups (docs/deployment/server.md, \"A database on another machine\"). Nothing was changed";;
+  esac
+}
+
 # compose.yml resolves only with the front's address. An .env from before it has none until
 # setup.sh chooses it, and a backup, which leaves the front alone, does not wait for that.
 [ -n "$(value FRONT_NGINX_ADDRESS 2>/dev/null)" ] || [ "${1:-}" = restore ] || export FRONT_NGINX_ADDRESS="${FRONT_NGINX_ADDRESS:-192.0.2.10}"
@@ -64,6 +73,7 @@ if [ "${1:-}" = restore ]; then
   # The key the backup's stored credentials were written under. A wrong one would lock them.
   [ "$(value SECURITY__FIELD_ENCRYPTION_KEY)" = "$(value SECURITY__FIELD_ENCRYPTION_KEY "$from/env")" ] || \
     die "SECURITY__FIELD_ENCRYPTION_KEY in .env is not the one this backup was made under. Set it to the one in $from/env, then run this again"
+  own_database
   front_at=$(value FRONT_NGINX_ADDRESS)
   [ -n "$front_at" ] || ! grep -q 'FRONT_NGINX_ADDRESS:?' compose.yml || die "run ./setup.sh first: .env has no FRONT_NGINX_ADDRESS. Then run this again"
   version=$(value TAG "$from/env")
@@ -335,6 +345,7 @@ dir=${1:-./backups}
 case "$dir" in -*) die "unknown option $dir (./backup.sh [DIR], or ./backup.sh restore DIR)";; esac
 [ -f .env ] || die "there is no .env here: this backs up an install made with ./setup.sh"
 case "${KEEP_DAYS:-0}" in *[!0-9]*) die "KEEP_DAYS is a number of days";; esac
+own_database
 mkdir -p "$dir"
 to="$dir/luxswirl-$(date +%Y%m%d-%H%M%S)"
 # Under another name until it is whole, so a backup that failed is never taken for one.

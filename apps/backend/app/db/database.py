@@ -7,6 +7,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
+from ssl import SSLContext
 
 from sqlalchemy import NullPool, TextClause, text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
@@ -40,6 +41,13 @@ class PoolFigures:
     idle: int
 
 
+def tls_arguments() -> dict[str, SSLContext]:
+    """What every connection to the database gives its driver for TLS. Nothing where
+    `DATABASE__TLS` is off: the address then says, or the driver's own default does."""
+    context = settings.database.tls_context
+    return {} if context is None else {"ssl": context}
+
+
 # The engine and the ONE session maker every session in the app comes from, built
 # at import. Building them opens no connection: the pool connects on first use.
 # Every importer holds this same maker object, which is what lets the test harness
@@ -62,6 +70,7 @@ engine: AsyncEngine = create_async_engine(
     # connection strings and scripts.
     hide_parameters=True,
     connect_args={
+        **tls_arguments(),
         "server_settings": {
             "statement_timeout": "5000",
             "idle_in_transaction_session_timeout": "30000",
@@ -236,7 +245,7 @@ async def one_off_connection(
         url,
         poolclass=NullPool,
         hide_parameters=True,
-        connect_args={"server_settings": options},
+        connect_args={**tls_arguments(), "server_settings": options},
     )
     try:
         async with own.connect() as connection:

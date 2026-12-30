@@ -327,6 +327,8 @@ DATABASE__MAX_OVERFLOW=10
 
 In an install made with `setup.sh`, that address is the database's superuser, and the server signs in at `DATABASE__APP_URL` instead, which `compose.yml` hands it as its `DATABASE__URL`. `alembic upgrade head`, given both (once per deploy: `setup.sh` in the server's own container, a deploy in the `luxswirl_migrate` service), first makes that role as the superuser, gives it LuxSwirl's tables and TimescaleDB's policies, then migrates as it (`alembic/env.py`), so what a migration makes is the role's own. It makes `pg_stat_statements` too, which the role may not: a migration cannot create an extension of its own. See `DatabaseRoleCoreService` (`services/core/database_role_core_service.py`) and [The server's database role](../deployment/server.md#the-servers-database-role).
 
+With `DATABASE__TLS`, every connection is given one TLS context that verifies the server (`tls_arguments` in `app/db/database.py`, from `app/core/database_tls.py`): the engine, the one-off sessions, the migrations and the driver's own connection that updates TimescaleDB. A new way to connect takes it too. See [A database on another machine](../deployment/server.md#a-database-on-another-machine).
+
 The engine also applies a per-connection `statement_timeout` (5s) and `idle_in_transaction_session_timeout` (30s) so a stray web handler holding a transaction gets killed before it blocks other requests. The maintenance worker lifts these per-transaction with `SET LOCAL ... = 0` for cascading mutations.
 
 ## Performance Considerations

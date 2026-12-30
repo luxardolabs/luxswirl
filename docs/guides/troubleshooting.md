@@ -208,17 +208,7 @@ docker stats luxswirl_agent
 # Deploy additional agents and distribute checks
 ```
 
-**2. Increase container memory limit**:
-
-```yaml
-# compose.yml
-services:
-  agent:
-    deploy:
-      resources:
-        limits:
-          memory: 512M  # Increase from default 256M
-```
+**2. Raise the container's limit** (`4g` by default): `AGENT_MEM_LIMIT=6g` in `.env`, then `./setup.sh`. For an agent of its own, `mem_limit` in its compose file.
 
 **3. Reduce concurrent checks**:
 
@@ -279,15 +269,25 @@ cat .env | grep DATABASE
 
 For the user `luxswirl_app`, the [server's own role](../deployment/server.md#the-servers-database-role), run `./setup.sh`: it makes that role where there is none, and gives it the password in `DATABASE__APP_URL`.
 
-#### 3. Port 9000 already in use
+#### 3. A database on another machine is refused
+
+With `DATABASE__TLS=true` the server signs in only where it can verify the certificate. Its log says why it does not:
+
+- `rejected SSL upgrade`: that PostgreSQL offers no TLS (`ssl = on` there).
+- `certificate verify failed: unable to get local issuer certificate` (or `self-signed certificate`): `DATABASE__TLS_CA_FILE` is not the authority that signed it.
+- `certificate is not valid for 'db.example.com'`: the certificate is for another name. Use the name it has in `DATABASE__URL`.
+
+See [A database on another machine](../deployment/server.md#a-database-on-another-machine).
+
+#### 4. Port 9000 already in use
 
 `./setup.sh --port 9443`, or any free port.
 
-#### 4. Missing settings
+#### 5. Missing settings
 
 The server names the setting it lacks. `./setup.sh` adds what `.env` is missing; it refuses to make a new `SECURITY__FIELD_ENCRYPTION_KEY` for a database that already exists, since that database needs its own. Restore `.env` from a [backup](../deployment/installation.md#backup-and-disaster-recovery).
 
-#### 5. Database schema not initialized
+#### 6. Database schema not initialized
 
 ```bash
 # Error: "relation 'agents' does not exist"
@@ -359,26 +359,14 @@ A running server whose processes hold different keys can also log `Maintenance q
 **Diagnosis**:
 
 ```bash
-# Check for OOM (Out of Memory)
-docker inspect luxswirl_server | grep OOMKilled
-
-# Check memory usage before crash
+# How often it was started again, and how much it takes now
+docker inspect --format '{{.RestartCount}}' luxswirl_server
 docker stats luxswirl_server --no-stream
 ```
 
 **Solutions**:
 
-**1. Out of memory**:
-
-```yaml
-# compose.yml - Increase memory
-services:
-  server:
-    deploy:
-      resources:
-        limits:
-          memory: 2G  # Increase from 1G
-```
+**1. Out of memory**: see [A Container Runs Out of Memory](#a-container-runs-out-of-memory).
 
 **2. Too many database connections**:
 
@@ -399,6 +387,32 @@ SELECT alter_job(job_id, schedule_interval => INTERVAL '1 day')
 FROM timescaledb_information.jobs
 WHERE proc_name = 'policy_compression';
 ```
+
+______________________________________________________________________
+
+### A Container Runs Out of Memory
+
+Each container has a [memory limit](../deployment/server.md#memory-limits). Past it, the kernel ends a process in it, and the container goes on or starts again:
+
+| Which    | What you see                                                                                                                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database | `docker compose logs timescaledb`: `server process (PID 170) was terminated by signal 9: Killed`, then the statement that was running and `all server processes terminated; reinitializing`. Every connection is cut for some seconds, and no committed data is lost |
+| Server   | Its log ends in the middle and starts anew. The container's restart count goes up                                                                                                                                                                                    |
+| nginx    | Open pages lose their connection for a moment                                                                                                                                                                                                                        |
+
+The kernel's log names it in every case, by its process (`postgres`, `python`, `nginx`):
+
+```bash
+sudo dmesg -T | grep -i "memory cgroup out of memory"
+```
+
+`Memory cgroup` means the container's own limit; `Out of memory` without it means that the whole machine ran out.
+
+**Solutions**:
+
+1. **Raise the limit** in `.env` (`DB_MEM_LIMIT`, `SERVER_MEM_LIMIT`, `NGINX_MEM_LIMIT`), then `./setup.sh`. `0` turns it off.
+1. **The database is killed again and again after it moved to a smaller machine, or got a lower limit**: its settings are of the memory it was made with. Lower them as [Memory limits](../deployment/server.md#memory-limits) says.
+1. **The server grows without end**: keep the limit, and report it with the log of the hour before.
 
 ______________________________________________________________________
 
@@ -717,14 +731,11 @@ Web UI → Settings → Database Health → Enable compression
 
 #### 2. Increase database RAM
 
-```yaml
-# compose.yml
-services:
-  timescaledb:
-    environment:
-      # Add more memory (25% of host RAM)
-      shared_buffers: 2GB
-      effective_cache_size: 6GB
+A quarter of the memory it may take (`DB_MEM_LIMIT`), and three quarters:
+
+```bash
+docker compose exec timescaledb psql -U luxswirl -c "ALTER SYSTEM SET shared_buffers = '2GB'" -c "ALTER SYSTEM SET effective_cache_size = '6GB'"
+docker compose restart timescaledb
 ```
 
 #### 3. Reduce dashboard time range
@@ -752,6 +763,8 @@ ______________________________________________________________________
 - Intermittent 500 errors from API
 - Server logs: "QueuePool limit exceeded"
 - `luxswirl_database_pool_connections_in_use` at `luxswirl_database_pool_max_connections` on `/metrics`: [how full the pool is](../user-guide/settings.md#when-the-database-connections-run-out)
+
+A database first started before 2027.01.2 on a machine of 2 GB or less has room for 25 connections, and the server opens up to 30: raise it to 100.
 
 **Solutions**:
 
@@ -1106,11 +1119,7 @@ environment:
 
 #### Database:
 
-```yaml
-# Reduce shared_buffers
-environment:
-  shared_buffers: 512MB  # From 2GB
-```
+Lower what PostgreSQL gives itself: [Memory limits](../deployment/server.md#memory-limits).
 
 ______________________________________________________________________
 

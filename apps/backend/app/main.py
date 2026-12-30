@@ -60,6 +60,7 @@ from app.cli import bootstrap_on_startup
 from app.core import telemetry
 from app.core.agent_refusals import AgentRefusalMarkMiddleware
 from app.core.config import settings
+from app.core.database_tls import what_is_missing
 from app.core.default_settings import MIN_RETENTION_DAYS
 from app.core.display_settings import update_display_settings
 from app.core.exceptions import (
@@ -212,6 +213,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting LuxSwirl Server API server...")
     logger.info("Environment", extra={"environment": settings.server.environment})
     logger.info("Database", extra={"database_url": settings.database.url})
+    if not settings.database.tls and (
+        missing := what_is_missing(settings.database.url)
+    ):
+        logger.warning(
+            "The connection to the database leaves this container for another host. %s. "
+            "If that is another machine, set DATABASE__TLS=true (docs/deployment/"
+            "server.md, A database on another machine)",
+            missing,
+        )
     logger.info("CORS origins", extra={"cors_origins": settings.server.cors_origins})
 
     # Initialize database

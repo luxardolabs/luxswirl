@@ -300,6 +300,13 @@ for host in "$domain" luxswirl_server; do
   case ",$(value ALLOWED_HOSTS)," in *",$host,"*) ;; *) put ALLOWED_HOSTS "$(value ALLOWED_HOSTS),$host";; esac
 done
 keep SERVER__ENVIRONMENT production
+# So that neither the database nor the server can take all of this machine's memory from the rest
+# (docs/deployment/server.md, "Memory limits").
+share=$(docker info --format '{{.MemTotal}}' 2>/dev/null | awk '$1 > 0 { printf "%d", $1 * 3 / 4 / 1048576 }')
+if [ -n "$share" ]; then
+  keep DB_MEM_LIMIT "${share}m"
+  [ "$share" -ge 4096 ] || keep SERVER_MEM_LIMIT "${share}m"
+fi
 if [ -z "$start" ]; then
   say "The settings are in .env. Edit them, then run ./setup.sh"
   exit 0
@@ -354,11 +361,16 @@ docker image inspect "$agent" >/dev/null 2>&1 || die "could not pull $agent"
 to_move=$(./database.sh check)
 moves() { case "$to_move" in *"It is moved with all it holds"*) return 0;; esac; return 1; }
 [ -z "$to_move" ] || say "$to_move"
-if [ -n "$was" ] && [ "$was" != "$version" ]; then
-  say "Upgrading from $was to $version. First, a backup:"
-  ./backup.sh
+# A backup of compose.yml's own database, the one backup.sh is for (its own_database), after what is said.
+# The server's address is as compose has it: .env's, or an override's.
+back_up() {
+  case "$(server_url)" in
+    ''|*@timescaledb[:/]*) say "$1 First, a backup:"; ./backup.sh;;
+    *) say "$1 The server's database is one of your own (DATABASE__URL), and setup backs up compose.yml's alone. Be sure to have a backup of that server's own (docs/deployment/server.md, \"A database on another machine\")";;
+  esac
   BACKED_UP=1
-fi
+}
+if [ -n "$was" ] && [ "$was" != "$version" ]; then back_up "Upgrading from $was to $version."; fi
 # Before a move, and before the database starts on an image with a newer TimescaleDB, a backup is
 # made, unless this run made one, or volume.sh has a copy (BACKED_UP).
 timescale_new=
@@ -366,9 +378,9 @@ if [ -n "$was" ]; then
   # shellcheck disable=SC2016  # for the container's shell
   timescale_new=$(docker run --rm --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || timescale_new=
   if [ -z "${BACKED_UP:-}" ]; then
-    if moves; then say "First, a backup:"; ./backup.sh
+    if moves; then back_up "The database is to be moved."
     elif [ -n "$timescale_has" ] && [ -n "$timescale_new" ] && [ "$timescale_has" != "$timescale_new" ]; then
-      say "TimescaleDB in the database is to be updated. First, a backup:"; ./backup.sh
+      back_up "TimescaleDB in the database is to be updated."
     fi
   fi
 fi
@@ -651,8 +663,9 @@ tell_of_a_wait() {
 }
 # What a run that failed left. Where the database was moved first, that goes with the new one, which
 # go_back takes away. Else by its exit status: 3 is of one that did no migration, 4 of one that did
-# some, 6 of one that found a newer release's database (alembic/env.py). Any other is of a run that cannot know, since the database went away as a
-# migration was committed, that ended before it could say, or that never began.
+# some, 6 of one that found a newer release's database (alembic/env.py). Any other is of a run that
+# cannot know, since the database went away as a migration was committed, that ended before it could
+# say, or that never began.
 left_by() {
   if moves; then
     say "the database could not be migrated once it was moved. It goes back to the PostgreSQL it was on, as it was before this run, and the version that ran before is still the one in .env. Correct this, then run setup again, which moves it again:"

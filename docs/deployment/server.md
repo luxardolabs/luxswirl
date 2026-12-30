@@ -52,6 +52,8 @@ To create the first admin unattended, set `INITIAL_ADMIN_USERNAME` and `INITIAL_
 | ------------------------ | -------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `DATABASE__URL`          | **Yes**  | local default | The database's superuser, e.g. `postgresql+asyncpg://luxswirl:PW@timescaledb:5432/luxswirl`                                                      |
 | `DATABASE__APP_URL`      | No       | -             | The server's own role, e.g. `postgresql+asyncpg://luxswirl_app:PW2@timescaledb:5432/luxswirl`. Without it the server signs in at `DATABASE__URL` |
+| `DATABASE__TLS`          | No       | `false`       | `true` for [a database on another machine](#a-database-on-another-machine): encrypted, and its certificate verified                              |
+| `DATABASE__TLS_CA_FILE`  | No       | -             | The authority that signed that certificate, a PEM file in the server's container                                                                 |
 | `DATABASE__ECHO`         | No       | `false`       | Log SQL queries (debug)                                                                                                                          |
 | `DATABASE__POOL_SIZE`    | No       | `20`          | Connection pool size                                                                                                                             |
 | `DATABASE__MAX_OVERFLOW` | No       | `10`          | Max overflow connections                                                                                                                         |
@@ -456,6 +458,68 @@ Keep the line from then on. Without it the server still works, but it is a super
 
 To change the role's password, change it in `DATABASE__APP_URL` and run `./setup.sh`. A tool of your own that reads the database as `luxswirl` goes on working.
 
+### A database on another machine
+
+The database of `compose.yml` shares a private network with the server, and needs no TLS. One on another machine does: without it, anybody on the way can read LuxSwirl's login and all it stores, or answer in the database's place. In `.env`:
+
+```bash
+DATABASE__URL=postgresql+asyncpg://luxswirl:PW@db.example.com:5432/luxswirl
+DATABASE__TLS=true
+DATABASE__TLS_CA_FILE=/app/database-ca.pem      # leave it out for a certificate of a public authority
+```
+
+Every connection is then encrypted, the migrations' too, and the certificate has to be signed by that authority, in date, and for the name in the address. A server that offers no TLS, or fails any of these, is refused before the login is sent. With a file of your own, that authority alone counts. Give it to the server's container in a `compose.override.yml` beside `compose.yml`, readable for everybody (`chmod 644`), then run `./setup.sh`:
+
+```yaml
+services:
+  luxswirl_server:
+    volumes:
+      - ./database-ca.pem:/app/database-ca.pem:ro
+```
+
+Without `setup.sh`, `luxswirl_migrate` needs the same `volumes:`.
+
+- **`DATABASE__TLS` comes before the address.** An address that asks for less (`?ssl=disable`) is held to it all the same.
+- **Without it, the address decides**, as before. `?ssl=require` encrypts and verifies nothing, so another server can still take the database's place. An address that says nothing uses TLS where the server offers it, and plain text where it does not. The server never refuses either, and warns once at its start: `The connection to the database leaves this container for another host`. A database in another container of the same machine gets that line too, and needs nothing.
+- **It holds for each of the server's addresses**, `DATABASE__APP_URL` too. The database of `compose.yml` offers no TLS: leave the setting out for that one.
+- **Back it up where it is.** `backup.sh` and `volume.sh` are for the database of `compose.yml`. With another, `backup.sh` refuses, and `setup.sh` upgrades without a backup and says so. To dump it as strictly from a machine with PostgreSQL's tools:
+
+```bash
+pg_dump -Fc "host=db.example.com user=luxswirl dbname=luxswirl sslmode=verify-full sslrootcert=database-ca.pem" > luxswirl.dump
+```
+
+### Memory limits
+
+A container past its limit is stopped by the kernel and starts again, and the rest of the machine goes on. Each limit is a line in `.env`; change it, then run `./setup.sh`.
+
+| Setting            | For                            | Default                                                                                  |
+| ------------------ | ------------------------------ | ---------------------------------------------------------------------------------------- |
+| `DB_MEM_LIMIT`     | The database                   | Three quarters of this machine's memory, written by `setup.sh`. Without `setup.sh`: none |
+| `SERVER_MEM_LIMIT` | The server, and its migrations | `4g`, or three quarters of this machine's memory where that is less (`setup.sh`)         |
+| `NGINX_MEM_LIMIT`  | nginx                          | `512m`                                                                                   |
+| `AGENT_MEM_LIMIT`  | The agent                      | `4g` ([SECURITY.md](../../SECURITY.md#recommended-deployment-hardening))                 |
+
+`0` is no limit. What each was measured to take, with 10,000 checks and 8 million results:
+
+| What                                                                                       | Memory |
+| ------------------------------------------------------------------------------------------ | ------ |
+| Server, at rest                                                                            | 220 MB |
+| Server, an import of 10,000 checks                                                         | 430 MB |
+| Server, 20 readers of the whole fleet's health at once                                     | 1.3 GB |
+| Server, a report of 5,000 results with 60 KB of details each                               | 1.8 GB |
+| Migrations, from 2026.12.1                                                                 | 140 MB |
+| Database made for 4 GB: a dump, an index, `VACUUM FULL`, 40 queries at once, a compression | 1.6 GB |
+| nginx, 8,000 open connections                                                              | 300 MB |
+
+**Give the database a share of the machine, never a small fixed number.** At its first start TimescaleDB sets PostgreSQL up for the memory it sees (a quarter of it is `shared_buffers`), and writes that down. A limit that comes later does not change it: a database made on a 56 GB machine takes 14 GB for its buffers alone, and under a limit of `4g` it was killed at an ordinary `INSERT`. Three quarters leaves room for all that PostgreSQL gives itself. To go lower, lower its own settings first, and restart it:
+
+```bash
+docker compose exec timescaledb psql -U luxswirl -c "ALTER SYSTEM SET shared_buffers = '1GB'" -c "ALTER SYSTEM SET maintenance_work_mem = '256MB'"
+docker compose restart timescaledb
+```
+
+`setup.sh` leaves a limit that is there as it is. After the machine got more memory or less, or `.env` moved to another one, take `DB_MEM_LIMIT` and `SERVER_MEM_LIMIT` out of `.env` and run `./setup.sh`: it writes them anew. When a limit is hit: [Out of memory](../guides/troubleshooting.md#a-container-runs-out-of-memory).
+
 ## Troubleshooting
 
 ### Server Won't Start
@@ -543,7 +607,7 @@ docker stats luxswirl_server luxswirl_timescaledb
 
 - Compress sooner: [Database Defaults](../user-guide/settings.md#database-defaults)
 - Adjust retention: Default 90 days
-- Add more CPU/RAM: Update your compose file
+- Raise a limit that is hit: [Memory limits](#memory-limits)
 - [Tune PostgreSQL](installation.md#postgresql-tuning)
 
 ### Database Performance Issues

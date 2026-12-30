@@ -9,10 +9,12 @@ import asyncpg
 from sqlalchemy import func, make_url, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.database import ONLY_POSTGRES_OWN
+from app.db.database import ONLY_POSTGRES_OWN, tls_arguments
 
 # A running server's statements queue behind one that waits for a lock, and end after 5.
 _LOCK_TIMEOUT = "4s"
+# Options of an address that SQLAlchemy keeps to itself.
+_SQLALCHEMY_OWN = ("prepared_statement_cache_size", "prepared_statement_name_func")
 
 
 class TimescaleVersions(NamedTuple):
@@ -132,9 +134,14 @@ class TimescaleUpdateCRUD:
         version there is. SQLAlchemy asks the server a few things as it connects, so the
         connection is the driver's own.
         """
-        address = make_url(url).set(drivername="postgresql")
+        address = make_url(url)
+        # As the server's own connections read the address: its options are SQLAlchemy's
+        # (`?ssl=`), and the driver would take each for a setting of the database's.
+        _, given = address.get_dialect()().create_connect_args(address)
+        for own in _SQLALCHEMY_OWN:
+            given.pop(own, None)
         connection = await asyncpg.connect(
-            address.render_as_string(hide_password=False),
+            **{**given, **tls_arguments()},
             server_settings={
                 "lock_timeout": _LOCK_TIMEOUT,
                 "search_path": ONLY_POSTGRES_OWN,
