@@ -42,8 +42,9 @@ def run_time_text(seconds: float) -> str:
 
 
 def moment_text(at: datetime, now: datetime) -> str:
-    """The time of day of `at` on the display settings' clock, with its date when that
-    is not today's."""
+    """The time of day of `at` on the display settings' clock, whose zone it names, since
+    a mail and a schedule beside it have clocks of their own; with its date when that is
+    not today's."""
     display = current_display_settings()
     try:
         zone = ZoneInfo(display.timezone)
@@ -55,6 +56,7 @@ def moment_text(at: datetime, now: datetime) -> str:
         if display.time_format == "24h"
         else local.strftime("%-I:%M %p").lower()
     )
+    clock = f"{clock} {local.tzname()}"
     if local.date() == now.astimezone(zone).date():
         return clock
     return f"{clock} on {local.strftime('%B %-d')}"

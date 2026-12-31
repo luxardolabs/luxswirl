@@ -144,7 +144,7 @@ async def test_a_job_that_never_started_is_told_apart_from_one_that_hangs(
     await _call(db, token, START)
     assert await minute_pass(db, _at("2026-12-31 03:01")) == [check_id]
     hangs = await _last(db, check_id)
-    assert hangs.error == "The job started at 02:00 and has not finished"
+    assert hangs.error == "The job started at 02:00 UTC and has not finished"
     # No check above holds it: the job's host let it begin.
     assert missed_call_due(json.loads(hangs.metrics or "{}")) is None
 
@@ -168,7 +168,7 @@ async def test_a_run_past_its_limit_leaves_the_schedules_next_time_to_come(
     )
 
     assert (await _last(db, check_id)).error == (
-        "The job started at 02:00 and has not finished, over its limit of 3 h"
+        "The job started at 02:00 UTC and has not finished, over its limit of 3 h"
     )
     beat = await db.get(Heartbeat, check_id, populate_existing=True)
     assert beat is not None and beat.due_at == _at("2026-12-30 03:00")
