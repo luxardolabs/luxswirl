@@ -234,6 +234,10 @@ def new_check(page: Page, agent: OwnAgent, name: str, **fields: str) -> Locator:
 
 
 def own_checks(page: Page, agent: OwnAgent) -> Locator:
+    # A page left open asks the server again by itself: gone while it waits for an
+    # answer, it reports the request cut off.
+    page.wait_for_function("() => !document.querySelector('.htmx-request')")
+    page.goto("about:blank")
     page.goto(f"/dashboard?agent_id={agent.id}")
     return page.locator("[data-check-id]").filter(has=page.get_by_role("heading"))
 
