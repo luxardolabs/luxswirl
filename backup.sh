@@ -45,11 +45,17 @@ remove_once() {
     docker rm -v "$id"
   done
 }
+# A signal ends a run as a failure: with no trap for it, bash gives what a run does at its end a status of
+# 0. A second one must not end that as it begins.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+trap 'trap "" HUP INT TERM; exit 130' INT
+trap 'trap "" HUP INT TERM; exit 143' TERM
 # What every end of a run does with them, in a process group of its own and with no output, so that
 # neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
 # goes on making one whose client was stopped before it was there. That one holds no lock (9, database.sh's).
+# Given the run's exit status, where that is not the last command's.
 tidy() {
-  local failed=$?
+  local failed=${1:-$?}
   trap '' HUP INT TERM PIPE
   set +e
   set -m
@@ -374,7 +380,8 @@ part=
 ended() {
   status=$?
   trap - EXIT
-  tidy
+  tidy "$status"
+  case "$status" in 129|130|143) why="it was stopped";; esac
   [ -z "$part" ] || rm -rf "$part"
   [ "$status" = 0 ] || tell /fail "The backup failed: $why"
   exit "$status"
@@ -417,4 +424,6 @@ if [ "${KEEP_DAYS:-0}" != 0 ]; then
   done
 fi
 echo "Backed up to $to ($(du -sh "$to" | cut -f1))"
+# It is made, whatever ends the run now.
+trap tidy EXIT
 tell "" ""

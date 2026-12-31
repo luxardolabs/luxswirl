@@ -805,9 +805,14 @@ drop start upgrade head
 interrupt create upgrade head
 interrupt start nginx -t
 interrupt start default_version
+interrupt create default_version
+drop create nginx -t
 CUTS
   drive survives
   held interrupt start "-cf -" ./backup.sh "$work/more"
+  held interrupt create "-cf -" ./backup.sh "$work/more"
+  held interrupt create 60 ./database.sh check
+  held drop create 86400 ./database.sh check
   held interrupt start PG_MAJOR ./volume.sh copy "$work/volume"
   held drop start pg_controldata ./volume.sh copy "$work/volume"
   held drop start "nginx -t" ./backup.sh restore "$work"/backups/luxswirl-*

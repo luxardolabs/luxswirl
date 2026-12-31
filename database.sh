@@ -74,6 +74,7 @@ hold=; case "${2:-}" in --hold=?*) hold=${2#--hold=};; esac
 project=$(setting COMPOSE_PROJECT_NAME); project=${project:-luxswirl}
 # This script's own containers, by names a later run finds again.
 look="luxswirl-move-$project-look" from="luxswirl-move-$project-from" to="luxswirl-move-$project-to"
+own=(--label "luxswirl.run=$project/$$")
 home=/var/lib/postgresql
 # Where the new database is made, in the volume, until it is whole.
 part=moving
@@ -117,11 +118,17 @@ remove_once() {
     docker rm -v "$id"
   done
 }
+# A signal ends a run as a failure: with no trap for it, bash gives what a run does at its end a status of
+# 0. A second one must not end that as it begins.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+trap 'trap "" HUP INT TERM; exit 130' INT
+trap 'trap "" HUP INT TERM; exit 143' TERM
 # What every end of a run does with them, in a process group of its own and with no output, so that
 # neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
 # goes on making one whose client was stopped before it was there. That one holds no lock (9, database.sh's).
+# Given the run's exit status, where that is not the last command's.
 tidy() {
-  local failed=$?
+  local failed=${1:-$?}
   trap '' HUP INT TERM PIPE
   set +e
   set -m
@@ -145,7 +152,7 @@ masked() {
 look_inside() {
   local said
   docker rm -fv "$look" "$look-as-defined" > /dev/null 2>&1 || :
-  said=$(docker compose run -d --no-deps --name "$look-as-defined" --label "luxswirl.run=$project/$$" --entrypoint sleep timescaledb 60 2>&1 < /dev/null) || die "$said"
+  said=$(docker compose run -d --no-deps --name "$look-as-defined" "${own[@]}" --entrypoint sleep timescaledb 60 2>&1 < /dev/null) || die "$said"
   image=$(docker inspect --format '{{.Config.Image}}' "$look-as-defined")
   run_as=$(docker inspect --format '{{.Config.User}}' "$look-as-defined")
   # What it may take of this machine's memory, in MB (0: all of it), and what the image is told to
@@ -154,7 +161,7 @@ look_inside() {
   tuned_for=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$look-as-defined" | grep '^TS_TUNE_' || :)
   # Compose lists its own container among the service's, so one with the same mounts takes its place.
   docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$look-as-defined" | grep -E '^(PGDATA|POSTGRES_USER|POSTGRES_PASSWORD)=' | \
-    docker run -d --name "$look" --user 0 --network none --volumes-from "$look-as-defined" --env-file /dev/stdin --entrypoint sleep "$image" 86400 > /dev/null
+    docker run -d --name "$look" "${own[@]}" --user 0 --network none --volumes-from "$look-as-defined" --env-file /dev/stdin --entrypoint sleep "$image" 86400 > /dev/null
   docker rm -f "$look-as-defined" > /dev/null
   # The type, name or path, and place on this machine of what is mounted at $home.
   read -r kind volume source <<< "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Type}} {{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}} {{.Source}}{{end}}{{end}}' "$look")"
@@ -199,7 +206,7 @@ is_own() {
     [ "$id" = "$(docker inspect --format '{{.Id}}' "$look" | cut -c1-12)" ] || [ "$(data_of "$id")" != "$(data_of "$look")" ] || db=$id
   done
   if [ -z "$db" ]; then
-    docker run -d --name "$to" ${run_as:+--user "$run_as"} --network none --shm-size 1g --volumes-from "$look" --env-file <(docker exec "$look" env | grep -E '^(PGDATA|POSTGRES_USER|POSTGRES_PASSWORD)=') "$image" \
+    docker run -d --name "$to" "${own[@]}" ${run_as:+--user "$run_as"} --network none --shm-size 1g --volumes-from "$look" --env-file <(docker exec "$look" env | grep -E '^(PGDATA|POSTGRES_USER|POSTGRES_PASSWORD)=') "$image" \
       postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c autovacuum=off > /dev/null
     db=$to
   fi
@@ -214,7 +221,7 @@ is_own() {
 older_is_luxswirls() {
   local at=$1 tables
   old_major=$(in_volume "cat '$at/PG_VERSION'"); find_old_image
-  docker run -d --name "$from" --user "$(in_volume "stat -c %u:%g '$at/PG_VERSION'")" --network none --shm-size 1g --mount "type=$kind,source=$volume,target=$home/data" \
+  docker run -d --name "$from" "${own[@]}" --user "$(in_volume "stat -c %u:%g '$at/PG_VERSION'")" --network none --shm-size 1g --mount "type=$kind,source=$volume,target=$home/data" \
     --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') -e "PGDATA=$home/data/$at" "$old_image" \
     postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c autovacuum=off > /dev/null
   old_major=- old_image=
@@ -902,7 +909,7 @@ failed() {
   trap '' HUP INT TERM PIPE
   echo "database: the move did not finish, and the database is as it was, on PostgreSQL $old_major. Starting it again" >&2
   unstoppable put_back || echo "database: LuxSwirl did not start again. Run ./setup.sh" >&2
-  false; tidy
+  tidy 1
   remove_helpers
 }
 # LuxSwirl's own containers, on the new database. From here on there is no way back for `back`.
@@ -920,9 +927,6 @@ remove_old_files() {
 move() {
   local users began=$SECONDS said mount owner as_server=() memory from_limit=() to_limit=() as_limit=()
   trap failed EXIT
-  # `docker exec` cut off by a Ctrl-C can end as one that did its work.
-  # A second one must not end what puts it back as that begins.
-  trap 'trap "" HUP INT TERM; exit 130' HUP INT TERM
   mount="type=$kind,source=$volume,target="
   say "Stopping LuxSwirl, to move its database"
   docker compose stop luxswirl_server 2> /dev/null
@@ -948,14 +952,14 @@ move() {
   [ -z "$run_as" ] || as_server=(--user "$run_as")
   # The old one, reached by nobody else, changing nothing and running none of its jobs.
   # shellcheck disable=SC2016  # for the container's shell
-  docker run -d --name "$from" ${from_limit[@]+"${from_limit[@]}"} --user "$owner" -e "POSTGRES_USER=$user" -e "PGDATA=$home/data/$old_at" --network none --shm-size 1g --mount "$mount$home/data" --entrypoint sh "$old_image" -c '
+  docker run -d --name "$from" "${own[@]}" ${from_limit[@]+"${from_limit[@]}"} --user "$owner" -e "POSTGRES_USER=$user" -e "PGDATA=$home/data/$old_at" --network none --shm-size 1g --mount "$mount$home/data" --entrypoint sh "$old_image" -c '
     printf "local all all trust\nhost all all 127.0.0.1/32 trust\n" > /tmp/hba && chmod 644 /tmp/hba
     exec docker-entrypoint.sh postgres -c hba_file=/tmp/hba -c listen_addresses=127.0.0.1 -c port=5432 -c ssl=off -c archive_mode=off \
       -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c shared_buffers=128MB -c work_mem=16MB -c max_parallel_workers_per_gather=2 \
       -c autovacuum=off -c default_transaction_read_only=on' > /dev/null
   wait_for "$from" "the database on PostgreSQL $old_major"
   # The new one writes no byte twice and waits for no disk: were it cut off, it would be made again.
-  docker run -d --name "$to" ${as_server[@]+"${as_server[@]}"} --network "container:$from" --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" \
+  docker run -d --name "$to" "${own[@]}" ${as_server[@]+"${as_server[@]}"} --network "container:$from" --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" \
     -e "POSTGRES_USER=$user" -e POSTGRES_HOST_AUTH_METHOD=trust "$image" postgres -c listen_addresses= \
     -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 -c autovacuum=off \
     -c shared_buffers="$((memory / 8 < 4096 ? memory / 8 : 4096))MB" -c maintenance_work_mem="$((memory / 16 < 2048 ? memory / 16 : 2048))MB" -c work_mem=16MB -c max_parallel_workers_per_gather=2 \
@@ -985,8 +989,8 @@ move() {
   end "$to"
   end "$from"
   # Every byte on the disk, and started once as LuxSwirl will start it.
-  docker run --rm --name "$to" --network none --user "${run_as:-postgres}" --mount "$mount$home" --entrypoint initdb "$image" --sync-only -D "$home/$part" > /dev/null
-  docker run -d --name "$to" ${as_limit[@]+"${as_limit[@]}"} ${as_server[@]+"${as_server[@]}"} --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') --network none --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" "$image" \
+  docker run --rm --name "$to" "${own[@]}" --network none --user "${run_as:-postgres}" --mount "$mount$home" --entrypoint initdb "$image" --sync-only -D "$home/$part" > /dev/null
+  docker run -d --name "$to" "${own[@]}" ${as_limit[@]+"${as_limit[@]}"} ${as_server[@]+"${as_server[@]}"} --env-file <(docker exec "$look" env | grep -E '^POSTGRES_(USER|PASSWORD)=') --network none --shm-size 1g --mount "$mount$home" -e "PGDATA=$home/$part" "$image" \
     postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.max_background_workers=0 > /dev/null
   wait_for "$to" "the new database, with the settings of the old one,"
   end "$to"
@@ -1004,7 +1008,6 @@ move() {
     start_moved
   fi
   trap 'tidy; remove_helpers' EXIT
-  trap - HUP INT TERM
   began=$((SECONDS - began))
   say "The database is on PostgreSQL $major, after $((began / 60)) min $((began % 60)) s." \
     "What it was on PostgreSQL $old_major stays in the volume, $(mb "$size") MB. Once you are sure of the new one: ./database.sh remove-old"

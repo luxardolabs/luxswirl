@@ -50,11 +50,17 @@ remove_once() {
     docker rm -v "$id"
   done
 }
+# A signal ends a run as a failure: with no trap for it, bash gives what a run does at its end a status of
+# 0. A second one must not end that as it begins.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+trap 'trap "" HUP INT TERM; exit 130' INT
+trap 'trap "" HUP INT TERM; exit 143' TERM
 # What every end of a run does with them, in a process group of its own and with no output, so that
 # neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
 # goes on making one whose client was stopped before it was there. That one holds no lock (9, database.sh's).
+# Given the run's exit status, where that is not the last command's.
 tidy() {
-  local failed=$?
+  local failed=${1:-$?}
   trap '' HUP INT TERM PIPE
   set +e
   set -m
@@ -728,7 +734,7 @@ go_back() {
   put_back </dev/null &
   set +m
   wait "$!"
-  false; tidy
+  tidy "$status"
   [ -z "$before" ] || rm -f "$before"
   exit "$status"
 }

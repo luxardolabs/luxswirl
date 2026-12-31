@@ -14,10 +14,17 @@ trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL  $*"; cat "$work/log" 2>/dev/null || :; exit 1; }
 
 mkdir -p "$work/bin" "$work/install/data" "$work/install/nginx/conf.d" "$work/install/nginx/ssl"
-cp "$clone/backup.sh" "$clone/volume.sh" "$clone/database.sh" "$clone/compose.yml" "$work/install/"
+cp "$clone/setup.sh" "$clone/backup.sh" "$clone/volume.sh" "$clone/database.sh" "$clone/compose.yml" "$clone/VERSION" "$work/install/"
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
+if [ -n "${HANGS_AT:-}" ]; then
+  case "$*" in
+    *"ps -a --filter label=luxswirl.run "*) echo looked >> "$LOOKS";;
+    *"$HANGS_AT"*) touch "$LOOKS.hangs"; exec /bin/sleep 30;;
+  esac
+fi
 case "$*" in
+  "compose version --short") echo 2.40.0;;
   *"FROM pg_roles") echo "superuser luxswirl";;
   *"pg_restore -l"*)
     [ -z "${UNREADABLE:-}" ] || { echo "pg_restore: error: unsupported version (1.17) in file header" >&2; exit 1; }
@@ -127,6 +134,30 @@ for again in 1 2; do
   if runs ./database.sh remove-old; then fail "a stand-in for Docker had an old database"; fi
   ! grep -q 'by another run of this script' "$work/log" || fail "database.sh keeps its lock after it has failed ($again)"
 done
+
+echo "== whatever signal ends a script, it ends as one that failed, and looks once more for what Docker made late"
+printf '#!/bin/sh\n[ "$1" != 30 ] || exit 0\nexec /bin/sleep "$@"\n' > "$work/bin/sleep"; chmod +x "$work/bin/sleep"
+while read -r signal exits hangs script args; do
+  printf 'TAG=1\nPOSTGRES_PASSWORD=x\nSECURITY__FIELD_ENCRYPTION_KEY=x\nFRONT_NGINX_ADDRESS=192.0.2.10\n' > .env
+  rm -f "$work/looks" "$work/looks.hangs"; status=0
+  # shellcheck disable=SC2086  # its arguments
+  HANGS_AT=${hangs//+/ } LOOKS="$work/looks" runs python3 "$clone/tests/install/signalled.py" "$signal" "$work/looks.hangs" "./$script" $args || status=$?
+  [ "$status" = "$exits" ] || fail "$script $args, ended by SIG$signal, exits $status, not $exits"
+  for _ in $(seq 1 50); do [ "$(wc -l < "$work/looks")" -lt 2 ] || break; /bin/sleep 0.1; done
+  [ "$(wc -l < "$work/looks")" = 2 ] || fail "$script $args, ended by SIG$signal, looked $(wc -l < "$work/looks") times for what Docker made, not twice"
+  [ -z "$(find . -maxdepth 1 -name '.env.*')" ] || fail "$script $args, ended by SIG$signal, left $(find . -maxdepth 1 -name '.env.*')"
+done <<'STOPS'
+HUP 129 compose+pull setup.sh
+INT 130 compose+pull setup.sh
+TERM 143 compose+pull setup.sh
+HUP 129 pg_dump backup.sh out
+INT 130 pg_dump backup.sh out
+TERM 143 pg_dump backup.sh out
+HUP 129 compose+run+-d database.sh check
+INT 130 compose+run+-d database.sh check
+TERM 143 compose+run+-d database.sh check
+STOPS
+rm "$work/bin/sleep"
 
 echo "== the scripts read .env the same way, as compose does, and tidy up the same way"
 reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }

@@ -18,7 +18,7 @@ cp "$clone/backup.sh" "$clone/database.sh" "$work/install/"
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
-  *pg_dump*) [ -z "${DUMP_FAILS:-}" ] || { echo "no space left" >&2; exit 1; }; echo dump;;
+  *pg_dump*) [ -z "${HANGS:-}" ] || { touch "$HANGS"; exec sleep 30; }; [ -z "${DUMP_FAILS:-}" ] || { echo "no space left" >&2; exit 1; }; echo dump;;
   *pg_restore*) echo "1; TABLE DATA public checks luxswirl";;
   *extversion*) echo 2.17.2;;
   run*) cat /dev/null;;
@@ -71,6 +71,19 @@ said "/ping/s3cret-token " "a backup that was done"
 if DUMP_FAILS=1 backup "$work/out"; then fail "a dump that fails is a backup"; fi
 said "/ping/s3cret-token/fail The backup failed: pg_dump failed" "a dump that fails"
 [ -z "$(find "$work/out" -name '*.partial')" ] || fail "a failed backup left its parts"
+
+# Stopped, as by the end of the machine, a lost terminal or Ctrl-C.
+while read -r signal exits; do
+  sleep 1; : > "$work/calls"; rm -f "$work/hangs"; status=0
+  HANGS="$work/hangs" PATH="$work/bin:$PATH" python3 "$clone/tests/install/signalled.py" "$signal" "$work/hangs" ./backup.sh "$work/out" > "$work/log" 2>&1 || status=$?
+  [ "$status" = "$exits" ] || fail "a backup ended by SIG$signal exits $status, not $exits"
+  said "/ping/s3cret-token/fail The backup failed: it was stopped" "a backup ended by SIG$signal"
+  [ -z "$(find "$work/out" -name '*.partial')" ] || fail "a backup ended by SIG$signal left its parts"
+done <<'SIGNALS'
+HUP 129
+INT 130
+TERM 143
+SIGNALS
 
 : > "$work/a-file"
 if backup "$work/a-file/below"; then fail "a directory that cannot be made is a backup"; fi
