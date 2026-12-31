@@ -6,7 +6,15 @@ import re
 
 import pytest
 from app.models.heartbeat_group_model import HeartbeatGroup
-from fixtures.heartbeat_groups import make_group, read_group, the_jobs_machine
+from app.schemas.heartbeat_schema import HeartbeatUpdate
+from app.services.core.heartbeat_core_service import HeartbeatCoreService
+from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreService
+from fixtures.heartbeat_groups import (
+    EDITOR,
+    make_group,
+    read_group,
+    the_jobs_machine,
+)
 from fixtures.heartbeats import DAY, HOUR
 from fixtures.web_client import web_client_as
 from sqlalchemy import select
@@ -111,3 +119,42 @@ async def test_a_viewer_reads_the_heartbeats_and_no_key(db: AsyncSession) -> Non
         assert control not in panel.text
     assert (refused.status_code, "HX-Redirect" in refused.headers) == (204, True)
     assert (await read_group(db, group_id)).has_key
+
+
+async def test_the_page_tells_a_full_group_from_one_whose_key_is_revoked(
+    db: AsyncSession,
+) -> None:
+    group_id, path = await make_group(
+        db,
+        max_heartbeats=1,
+        description="Every night",
+        defaults={"period_seconds": DAY, "tags": ["rack-7"]},
+    )
+    async with the_jobs_machine() as http:
+        await http.post(f"{path}/web07?create=1")
+    (beat,) = (await read_group(db, group_id)).heartbeats
+    await HeartbeatCoreService.update(
+        db, beat.check_id, HeartbeatUpdate(display_name="Backup of web07")
+    )
+    revoked, _ = await make_group(db, "zz revoked")
+    await HeartbeatGroupCoreService.revoke_key(db, EDITOR, revoked)
+
+    async with web_client_as(db, "viewer") as client:
+        page = (await client.get("/heartbeat-groups")).text
+        panel = (await client.get(f"/heartbeat-groups/{group_id}")).text
+
+    for part in ("Every night", "Full", "rack-7", "Revoked"):
+        assert part in page
+    assert "Full: no more are made" in panel
+    assert "Shown as Backup of web07" in panel
+
+
+async def test_many_groups_are_read_page_by_page(db: AsyncSession) -> None:
+    for n in range(11):
+        await make_group(db, f"group {n:02}")
+    async with web_client_as(db, "viewer") as client:
+        first = (await client.get("/heartbeat-groups?per_page=10")).text
+        second = (await client.get("/heartbeat-groups?per_page=10&page=2")).text
+    assert "/heartbeat-groups?page=2&amp;per_page=10" in first
+    assert "/heartbeat-groups?page=1&amp;per_page=10" in second
+    assert ("group 10" in first, "group 10" in second) == (False, True)

@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from app.core.datetime_utils import utc_now
+from app.models.enum_model import NotificationStatus
+from app.models.status_page_model import StatusPage
 from app.models.summary_report_model import SummaryReport
+from app.services.core import (
+    summary_report_content_core_service as content_service,
+)
+from app.services.core.aggregate_refresh_core_service import (
+    AggregateRefreshCoreService,
+)
 from fixtures.summary_reports import (
     make_fleet,
     make_mail_provider,
@@ -104,3 +114,48 @@ async def test_with_no_email_provider_the_page_says_what_is_missing(
         page = (await client.get(PAGE)).text
     assert "there is none yet" in page
     assert "New Report" not in page
+
+
+async def test_a_long_report_that_did_not_arrive_is_read_whole(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The time before beside each check, what the lists leave out, and why it failed."""
+
+    async def always(db: AsyncSession) -> datetime:
+        return utc_now() - timedelta(days=60)
+
+    monkeypatch.setattr(AggregateRefreshCoreService, "results_known_from", always)
+    monkeypatch.setattr(content_service, "MAX_LISTED", 4)
+    monkeypatch.setattr(content_service, "MAX_NAMED", 1)
+    await make_fleet(db)
+    report = await make_report(db, scope="tags", tags=["customer", "prod", "rack-1"])
+    one = f"{PAGE}/{report.id}"
+    async with web_client_as(db, "editor") as client:
+        await client.post(f"{one}/send")
+        (send,) = await sends_of(db, report)
+        send.status, send.error_message = NotificationStatus.FAILED, "SMTPException"
+        await db.flush()
+        last = (await client.get(f"{one}/last")).text
+        page = (await client.get(PAGE)).text
+
+    for part in (
+        "SMTPException",
+        "before: ",
+        "more</p>",
+        "did better and are left out",
+    ):
+        assert part in last, part
+    assert last.count("before: ") >= 2
+    assert "rack-1" in page
+
+
+async def test_a_report_of_nothing_says_so(db: AsyncSession) -> None:
+    status_page = StatusPage(name="Empty", slug="empty", items=[])
+    db.add(status_page)
+    await db.flush()
+    report = await make_report(db, scope="status_page", status_page_id=status_page.id)
+    async with web_client_as(db, "editor") as client:
+        preview = (await client.get(f"{PAGE}/{report.id}/preview")).text
+        form = (await client.get(f"{PAGE}/{report.id}/edit")).text
+    assert "It is about no check at all." in preview
+    assert f'value="{status_page.id}" selected' in form

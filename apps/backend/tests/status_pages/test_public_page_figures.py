@@ -20,6 +20,7 @@ from app.models.check_model import Check
 from app.models.status_page_model import StatusPage
 from app.services.views.status_pages_view_service import public_renders
 from fixtures.factories import make_agent, make_check, make_check_result
+from fixtures.heartbeats import make_heartbeat, set_calls, stored_result
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
@@ -377,3 +378,19 @@ async def test_many_search_groups_read_the_checks_once(
 
     assert reads.searches == 1
     assert ("alpha" in body, "beta" in body, "gamma" in body) == (True, True, False)
+
+
+async def test_a_late_job_is_drawn_as_late(
+    visitor: AsyncClient, db: AsyncSession
+) -> None:
+    check_id, _ = await make_heartbeat(db, display_name="backup")
+    await stored_result(db, check_id, timedelta(days=1))
+    await set_calls(db, check_id, due=timedelta(minutes=5), called=-timedelta(days=1))
+    alone = {"type": "check", "order": 0, "check_id": str(check_id)}
+    group = {"type": "group", "name": "Jobs", "checks": [str(check_id)]}
+
+    for item in (alone, group):
+        page = await _page(db, [item])
+        drawn = (await visitor.get(f"/status/{page.slug}")).text
+        assert re.search(r">\s*Late\s*</p>", drawn), item
+        assert "Degraded Performance" in drawn

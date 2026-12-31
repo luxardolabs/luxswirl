@@ -230,7 +230,7 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/panels/agents/fields/actions.html": 2,
     "app/templates/web/partials/panels/agents/fields/delete_impact.html": 1,
     "app/templates/web/partials/panels/agents/fields/performance_config.html": 4,
-    "app/templates/web/partials/panels/checks/check_detail_panel.html": 3,
+    "app/templates/web/partials/panels/checks/check_detail_panel.html": 2,
     "app/templates/web/partials/panels/checks/check_form_panel.html": 2,
     "app/templates/web/partials/panels/checks/dependents_panel.html": 2,
     "app/templates/web/partials/panels/checks/fields/dns_fields.html": 7,

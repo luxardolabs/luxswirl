@@ -19,10 +19,12 @@ from app.main import app
 from app.models.enum_model import HeartbeatCallKind, UserRole
 from app.models.heartbeat_run_model import HeartbeatRun
 from app.schemas.heartbeat_activity_schema import CALLS_KEPT
+from app.schemas.heartbeat_schema import HeartbeatUpdate
 from app.services.core import heartbeat_activity_core_service as activity
 from app.services.core.heartbeat_activity_core_service import (
     HeartbeatActivityCoreService,
 )
+from app.services.core.heartbeat_core_service import HeartbeatCoreService
 from app.services.core.metrics_collector_core_service import (
     MetricsCollectorCoreService,
     registry,
@@ -346,6 +348,26 @@ async def test_the_panel_lists_them_as_the_reader_may_read_them(
         running = (await web.get(f"/check/{check_id}")).text
     assert "Running since" in running
     assert "Late: up" not in running
+
+
+async def test_the_panel_says_what_is_held_to_and_what_is_no_longer_kept(
+    db: AsyncSession, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(activity, "TEXT_KEPT_BYTES", 100)
+    check_id, token = await make_heartbeat(
+        db, max_run_seconds=90 * 60, must_contain=["OK"], tell_unusual_runs=True
+    )
+    for _ in range(2):
+        await _post(client, token, "/log", b"n" * 90)
+    await HeartbeatCoreService.update(db, check_id, HeartbeatUpdate(enabled=False))
+
+    async with web_client_as(db, "editor") as web:
+        page = (await web.get(f"/check/{check_id}")).text
+
+    assert "One run may take 1 h 30 min. Its text must have: OK." in page
+    assert "A run unlike the others is a failure." in page
+    assert "What it sent is no longer kept" in page
+    assert "Disabled: a missed call goes unnoticed" in page
 
 
 async def test_the_form_keeps_and_clears_what_runs_are_held_to(
