@@ -677,12 +677,11 @@ cat > "$work/database.sql" <<'SQL'
 \set ON_ERROR_STOP 1
 SELECT format(E'extension %s\t%s', extname, CASE extname WHEN 'timescaledb' THEN extversion END) FROM pg_extension;
 SELECT format(E'right to pg_stat_statements_reset\t%s', array_agg(CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END ORDER BY grantee::regrole::text)) FROM pg_proc, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' HAVING count(*) > 0;
--- The rights in force on an extension's own tables and schemas. A dump tells of them only by how they
--- differ from those the extension was made with, which are another role's where its tables have changed
--- hands. MAINTAIN is an owner's from PostgreSQL 17 on.
-SELECT format(E'extension''s defined: ACL %s\t%s', named, (SELECT array_agg(format('%s: %s by %s %s', CASE grantee WHEN owner THEN 'owner' WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END,
-    privilege_type, CASE grantor WHEN owner THEN 'owner' ELSE grantor::regrole::text END, is_grantable) ORDER BY grantee = owner, grantee::regrole::text, privilege_type, grantor::regrole::text)
-    FROM aclexplode(rights) WHERE privilege_type <> 'MAINTAIN'))
+-- What others than the owner and a superuser, who may do all, may do with an extension's own tables and
+-- schemas. A dump tells of these rights only by how they differ from those the extension was made with,
+-- which are another role's where its tables have changed hands. MAINTAIN is new in PostgreSQL 17.
+SELECT format(E'extension''s defined: ACL %s\t%s', named, (SELECT array_agg(DISTINCT format('%s: %s %s', coalesce(rolname, 'PUBLIC'), privilege_type, is_grantable))
+    FROM aclexplode(rights) LEFT JOIN pg_roles r ON r.oid = grantee WHERE grantee <> owner AND rolsuper IS NOT TRUE AND privilege_type <> 'MAINTAIN'))
   FROM (SELECT 'pg_class'::regclass AS kind, c.oid, relowner AS owner, format('%s.%s %s', nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, relname) AS named,
       coalesce(relacl, acldefault(CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char", relowner)) AS rights
     FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
