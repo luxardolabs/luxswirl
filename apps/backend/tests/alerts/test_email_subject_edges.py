@@ -144,8 +144,8 @@ async def test_latency_is_not_ok_while_another_agent_is_down(
     assert box.subjects[1:] == [last]
     # The message agrees with it, though it tells of the latency's own result.
     message = read(box.server.messages[1])
-    assert header(message)[1] == f"{'✓ LATENCY OK' if other_ok else '✗ DOWN'} {NAME}"
-    assert (f"Status: {'UP' if other_ok else 'DOWN'}") in body(message, "plain")
+    assert header(message)[1] == f"{'✅ LATENCY OK' if other_ok else '🔴 DOWN'} {NAME}"
+    assert (f"Status: {'✅ UP' if other_ok else '🔴 DOWN'}") in body(message, "plain")
 
 
 @pytest.mark.parametrize("ok", [True, False])
@@ -517,4 +517,4 @@ async def test_an_unnamed_sender_is_luxswirl_and_the_envelope_the_same(
     assert box.server.senders == [f"MAIL FROM:<{envelope}>"]
     (sender,) = message["From"].addresses
     assert (sender.display_name, sender.addr_spec) == ("LuxSwirl", envelope)
-    assert header(message)[1] == f"✗ DOWN {NAME}"
+    assert header(message)[1] == f"🔴 DOWN {NAME}"

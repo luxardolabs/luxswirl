@@ -41,7 +41,7 @@ A mail server that refuses some of the recipients and takes the message for the 
 
 Whether an email counts as received is what the server said of the message: one it refused (a 4xx or 5xx answer) reached nobody, whatever the server does afterwards, and one it was sent whole and never answered, or answered with something that is no SMTP reply, may have been. Every attempt at one notification carries the same `Message-ID`, so a mail server or reader that drops duplicates shows a repeated one once.
 
-Emails are sent as **HTML with a plain-text fallback**. The HTML version has a header that says the subject's word, in its color (green, red, amber or gray), an organized field layout, monospace technical details, and a mobile-responsive design.
+Emails are sent as **HTML with a plain-text fallback**. Both open with the subject's emoji and word, and the check's status has its own. The HTML version has them in a header of the news's color (green, red, amber or gray), an organized field layout, monospace technical details, and a mobile-responsive design.
 
 **Default subject:** an emoji, a word, the check's name and, where there is one, the reason. The word says what the alert found, so a slow answer or a certificate about to expire is never called UP, though the check itself succeeded.
 

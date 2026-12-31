@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import email
 import email.policy
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -139,7 +140,8 @@ def header(message: EmailMessage) -> tuple[str, str]:
     """The HTML header's colour and text."""
     html = body(message, "html")
     colour = html.split(".header { background: ")[1].split(";")[0]
-    return colour, html.split('<h2 style="margin: 0;">')[1].split("</h2>")[0]
+    heading = html.split('<h2 style="margin: 0;">')[1].split("</h2>")[0]
+    return colour, re.sub("<[^>]+>", "", heading)
 
 
 STATUS = {"on_status": ["error"], "consecutive_failures": 1}

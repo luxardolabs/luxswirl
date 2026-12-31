@@ -388,10 +388,17 @@ class BaseNotificationProvider(ABC):
             Formatted message body
         """
         if not template and context.told in PLATFORM_NEWS:
-            return f"{context.headline}\nTimestamp: {context.timestamp or 'N/A'}"
+            return (
+                f"{context.look.emoji} {context.headline}\n"
+                f"Timestamp: {context.timestamp or 'N/A'}"
+            )
         if not template:
+            shown = LOOKS[AlertNews(context.shown_status)]
             template = self.get_default_message_template().replace(
-                "{{STATUS}}", context.shown_status
+                "{{STATUS}}", f"{shown.emoji} {context.shown_status}"
+            )
+            template = (
+                f"{context.look.emoji} {context.told}: {{{{NAME}}}}\n\n{template}"
             )
 
         return self._substitute_variables(template, context)

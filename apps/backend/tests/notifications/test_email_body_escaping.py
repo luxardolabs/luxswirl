@@ -57,7 +57,7 @@ def test_hostile_values_are_escaped() -> None:
 def test_the_body_still_reports_the_check() -> None:
     body = _body(error_message="connection refused")
 
-    assert "✗ DOWN api-health" in body
+    assert "🔴</span> DOWN api-health" in body
     assert "1234.50ms" in body
     assert "connection refused" in body
     assert "503" in body

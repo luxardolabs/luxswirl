@@ -329,13 +329,14 @@ class EmailNotificationProvider(BaseNotificationProvider):
         return render_email(
             "check_status.html",
             status_color=look.colour,
-            status_text=f"{look.mark} {context.told}",
+            status_emoji=look.emoji,
+            status_text=context.told,
             check_name=context.check_name,
             note=TEST_NOTE if context.is_test else None,
             # (label, value, colour or None)
             fields=[
                 ("About", context.check_name, None),
-                ("Status", f"{shown.mark} {context.shown_status}", shown.colour),
+                ("Status", f"{shown.emoji} {context.shown_status}", shown.colour),
                 ("Timestamp", context.timestamp, None),
             ]
             if context.told in PLATFORM_NEWS
@@ -343,7 +344,7 @@ class EmailNotificationProvider(BaseNotificationProvider):
                 ("Check Name", context.check_name, None),
                 ("Type", context.check_type, None),
                 ("Target", context.target, None),
-                ("Status", f"{shown.mark} {context.shown_status}", shown.colour),
+                ("Status", f"{shown.emoji} {context.shown_status}", shown.colour),
                 ("Response Time", latency, None),
                 ("Agent", context.agent_name or "Unknown Agent", None),
                 ("Timestamp", context.timestamp, None),

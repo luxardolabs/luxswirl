@@ -301,10 +301,12 @@ Formatting is per provider (email HTML with a plain-text fallback, webhook and H
 ```
 Subject: 🔴 DOWN: Production API - Connection timeout after 30 seconds
 
+🔴 DOWN: Production API
+
 Check: Production API
 Type: http
 Target: https://api.example.com/health
-Status: DOWN
+Status: 🔴 DOWN
 Latency: N/A
 Agent: prod-agent-01
 Timestamp: 2024-01-15T14:32:01+00:00

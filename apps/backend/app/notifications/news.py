@@ -1,4 +1,4 @@
-"""What a notification's news is, in a word and a mark, and the one line that says it:
+"""What a notification's news is, in a word and an emoji, and the one line that says it:
 an email's subject.
 
 The word is the alert's finding, not the check's status: a latency over its limit
@@ -24,32 +24,31 @@ _GREEN, _RED, _AMBER, _GREY = "#10b981", "#ef4444", "#b45309", "#4b5563"
 
 @dataclass(frozen=True)
 class NewsLook:
-    """How one kind of news looks: its emoji on a mail reader's own background,
-    its mark in white on `colour`."""
+    """How one kind of news looks: its emoji, in an email's subject and in its body
+    alike, and the colour of the body's header."""
 
     emoji: str
-    mark: str
     colour: str
 
 
-_GOOD = NewsLook("✅", "✓", _GREEN)
-_WARNING = NewsLook("⚠️", "⚠", _AMBER)
+_GOOD = NewsLook("✅", _GREEN)
+_WARNING = NewsLook("⚠️", _AMBER)
 
 LOOKS: dict[AlertNews, NewsLook] = {
-    AlertNews.DOWN: NewsLook("🔴", "✗", _RED),
+    AlertNews.DOWN: NewsLook("🔴", _RED),
     AlertNews.UP: _GOOD,
     AlertNews.SLOW: _WARNING,
     AlertNews.LATENCY: _WARNING,
     AlertNews.LATENCY_OK: _GOOD,
     AlertNews.CERTIFICATE: _WARNING,
     AlertNews.CERTIFICATE_OK: _GOOD,
-    AlertNews.NO_DATA: NewsLook("⚪", "○", _GREY),
+    AlertNews.NO_DATA: NewsLook("⚪", _GREY),
     AlertNews.REPORTING: _GOOD,
-    AlertNews.OFFLINE: NewsLook("🔌", "🔌", _RED),
+    AlertNews.OFFLINE: NewsLook("🔌", _RED),
     AlertNews.ONLINE: _GOOD,
     AlertNews.PROBLEM: _WARNING,
     AlertNews.PROBLEM_OVER: _GOOD,
-    AlertNews.NEW_HEARTBEAT: NewsLook("🆕", "+", _GREY),
+    AlertNews.NEW_HEARTBEAT: NewsLook("🆕", _GREY),
 }
 
 # The news that is the status itself: a problem of LuxSwirl's own, an absence and its

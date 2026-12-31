@@ -55,8 +55,8 @@ async def test_a_check_down_and_up_again(db: AsyncSession) -> None:
         f"✅ UP: {NAME}",
     ]
     assert [header(m) for m in box.messages] == [
-        (RED, f"✗ DOWN {NAME}"),
-        (GREEN, f"✓ UP {NAME}"),
+        (RED, f"🔴 DOWN {NAME}"),
+        (GREEN, f"✅ UP {NAME}"),
     ]
     assert TARGET in body(box.messages[0], "html")
     assert TARGET in body(box.messages[0], "plain")
@@ -72,8 +72,8 @@ async def test_a_slow_check_is_slow_and_not_up(db: AsyncSession) -> None:
         f"✅ LATENCY OK: {NAME} - 120 ms",
     ]
     assert [header(m) for m in box.messages] == [
-        (AMBER, f"⚠ SLOW {NAME}"),
-        (GREEN, f"✓ LATENCY OK {NAME}"),
+        (AMBER, f"⚠️ SLOW {NAME}"),
+        (GREEN, f"✅ LATENCY OK {NAME}"),
     ]
 
 
@@ -106,7 +106,7 @@ async def test_a_breach_by_a_check_that_failed_is_down(db: AsyncSession) -> None
         f"🔴 DOWN: {NAME} - HTTP 503",
         f"🔴 DOWN: {NAME} - HTTP 500",
     ]
-    assert {header(m) for m in box.messages} == {(RED, f"✗ DOWN {NAME}")}
+    assert {header(m) for m in box.messages} == {(RED, f"🔴 DOWN {NAME}")}
 
 
 @pytest.mark.parametrize("ok", [True, False])
@@ -133,11 +133,11 @@ async def test_a_certificate_is_the_news_whether_the_check_passed_or_not(
         f"✅ CERTIFICATE OK: {NAME} - expires in 90 days",
     ]
     assert [header(m) for m in box.messages] == [
-        (AMBER, f"⚠ CERTIFICATE {NAME}"),
-        (GREEN, f"✓ CERTIFICATE OK {NAME}"),
+        (AMBER, f"⚠️ CERTIFICATE {NAME}"),
+        (GREEN, f"✅ CERTIFICATE OK {NAME}"),
     ]
     # The check's own status stays what it is.
-    status = "✓ UP" if ok else "✗ DOWN"
+    status = "✅ UP" if ok else "🔴 DOWN"
     assert all(status in body(m, "html") for m in box.messages)
 
 
@@ -159,8 +159,8 @@ async def test_a_silent_check_and_its_return(db: AsyncSession) -> None:
 
     assert box.subjects == [f"⚪ NO DATA: {NAME}", f"✅ REPORTING: {NAME}"]
     assert [header(m) for m in box.messages] == [
-        (GREY, f"○ NO DATA {NAME}"),
-        (GREEN, f"✓ REPORTING {NAME}"),
+        (GREY, f"⚪ NO DATA {NAME}"),
+        (GREEN, f"✅ REPORTING {NAME}"),
     ]
     # Nothing in it says that the check is up: nobody asked.
     for kind in ("plain", "html"):
@@ -183,7 +183,7 @@ async def test_an_agent_offline_and_back(db: AsyncSession) -> None:
     assert box.subjects == ["🔌 OFFLINE: prod-agent-01", "✅ ONLINE: prod-agent-01"]
     assert [header(m) for m in box.messages] == [
         (RED, "🔌 OFFLINE Agent prod-agent-01"),
-        (GREEN, "✓ ONLINE Agent prod-agent-01"),
+        (GREEN, "✅ ONLINE Agent prod-agent-01"),
     ]
 
 
