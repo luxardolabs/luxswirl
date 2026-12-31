@@ -52,7 +52,8 @@ begin() {
   runs=$!
   set +m
   : > "$work/$1.volumes"
-  for _ in $(seq 1 1200); do
+  # Two minutes were too short once, on a machine whose Docker was busy.
+  for _ in $(seq 1 6000); do
     if grep -qs '^made ' .install-test/makes.log || ! kill -0 "$runs" 2>/dev/null; then break; fi
     sleep 0.1
   done
