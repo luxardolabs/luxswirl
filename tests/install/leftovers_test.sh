@@ -57,7 +57,8 @@ begin() {
   done
   cp .install-test/makes.log "$work/$1.part.log" || fail "$1: the part was not started"
   run=$(name_in "$work/$1.part.log")
-  [ -n "$run" ] || fail "$1: nothing was made"
+  # With what it said of that, once it has ended.
+  [ -n "$run" ] || { kill -TERM "$runs" 2>/dev/null || :; wait "$runs" || :; runs=; fail "$1: nothing was made"; }
   docker ps -aq --filter "label=com.docker.compose.project=luxswirl-install-$run" --filter volume=/unnamed | \
     xargs -r docker inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' 2>/dev/null | grep -Ex '[0-9a-f]{64}' > "$work/$1.volumes" || :
 }

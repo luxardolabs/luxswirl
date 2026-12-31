@@ -135,11 +135,16 @@ once_at() {
 
 # The proxy's network, with addresses that can be pinned: the proxy is .2 there and LuxSwirl .3.
 proxy_network() {
-  # A range Docker found free, kept by naming it.
-  docker network create "$proxy" >/dev/null
-  range=$(docker network inspect "$proxy" --format '{{(index .IPAM.Config 0).Subnet}}')
-  docker network rm "$proxy" >/dev/null
-  docker network create --subnet "$range" "$proxy" >/dev/null
+  # A range Docker found free, kept by naming it. Another network can take it in between, and then it
+  # is another range.
+  local try
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    docker network create "$proxy" >/dev/null
+    range=$(docker network inspect "$proxy" --format '{{(index .IPAM.Config 0).Subnet}}')
+    docker network rm "$proxy" >/dev/null
+    if docker network create --subnet "$range" "$proxy" >/dev/null; then break; fi
+    [ "$try" != 10 ] || fail "no range that Docker found free stayed so"
+  done
   subnet=${range%.*}
   # Another container on it that answers to the server's own name: were nginx to look the server
   # up by name, this one would be sent people's sessions, and the steps below would fail.

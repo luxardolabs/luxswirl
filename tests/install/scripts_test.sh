@@ -103,6 +103,13 @@ for step in 'git checkout v1' "sed -i 's/^TAG=.*/TAG=1/' .env" 'docker compose r
 done
 rm "$work/bin/sleep"
 
+echo "== a run of database.sh that failed keeps no other out while it looks once more for what Docker made late"
+command -v flock >/dev/null || fail "this machine has no flock, so this shows nothing"
+for again in 1 2; do
+  if runs ./database.sh remove-old; then fail "a stand-in for Docker had an old database"; fi
+  ! grep -q 'by another run of this script' "$work/log" || fail "database.sh keeps its lock after it has failed ($again)"
+done
+
 echo "== the scripts read .env the same way, as compose does, and tidy up the same way"
 reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }
 [ -n "$(reads setup.sh)" ] || fail "setup.sh has no value()"

@@ -47,7 +47,7 @@ remove_once() {
 }
 # What every end of a run does with them, in a process group of its own and with no output, so that
 # neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
-# goes on making one whose client was stopped before it was there.
+# goes on making one whose client was stopped before it was there. That one holds no lock (9, database.sh's).
 tidy() {
   local failed=$?
   trap '' HUP INT TERM PIPE
@@ -55,7 +55,7 @@ tidy() {
   set -m
   remove_once < /dev/null > /dev/null 2>&1 &
   wait "$!"
-  [ "$failed" = 0 ] || { sleep 30; remove_once; } < /dev/null > /dev/null 2>&1 9>&- &
+  if [ "$failed" != 0 ]; then { sleep 30; remove_once; } < /dev/null > /dev/null 2>&1 9>&- & fi
   set +m
   return "$failed"
 }
