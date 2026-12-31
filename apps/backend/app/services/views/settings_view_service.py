@@ -7,7 +7,7 @@ Provides web-specific functionality like value parsing and template cache update
 import re
 from collections import defaultdict
 from datetime import timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,6 +76,63 @@ def build_metrics_card_urls(request: Request) -> MetricsCardUrls:
 def setting_row(request: Request, setting: SettingResponse) -> SettingRow:
     """`setting` with its card's update/reset links."""
     return SettingRow(**dict(setting), urls=build_setting_urls(request, setting.key))
+
+
+class _DefaultsSection(NamedTuple):
+    """A section of /settings/defaults, as the page draws it."""
+
+    id: str
+    title: str
+    description: str
+    icon: str
+    tone: str
+
+
+# By the category of the settings each holds, in the page's order.
+_DEFAULTS_SECTIONS = {
+    "check": _DefaultsSection(
+        id="check-defaults",
+        title="Check Defaults",
+        description="Default values automatically applied when creating new health checks",
+        icon="check-circle",
+        tone="blue",
+    ),
+    "alert": _DefaultsSection(
+        id="alert-defaults",
+        title="Alert Defaults",
+        description="Default notification and alerting behavior for new alert rules",
+        icon="bell",
+        tone="orange",
+    ),
+    "job": _DefaultsSection(
+        id="job-settings",
+        title="Job Settings",
+        description="Limits for network discovery scans",
+        icon="briefcase",
+        tone="purple",
+    ),
+    "security": _DefaultsSection(
+        id="security-settings",
+        title="Security Settings",
+        description="Authentication, session management, and account security policies",
+        icon="lock-open",
+        tone="red",
+    ),
+    "general": _DefaultsSection(
+        id="general-settings",
+        title="General Settings",
+        description="System-wide display preferences and default behaviors",
+        icon="adjustments-vertical",
+        tone="cyan",
+    ),
+    "database": _DefaultsSection(
+        id="database-settings",
+        title="Database & Retention",
+        description="Data retention policies, compression, and storage optimization (TimescaleDB)",
+        icon="circle-stack",
+        tone="green",
+    ),
+}
 
 
 class SettingsViewService:
@@ -430,18 +487,38 @@ class SettingsViewService:
                 await SettingsViewService.get_grouped_security_settings(db)
             ).items()
         }
+        # What each section holds, part by part; a part with no title is the whole of it.
+        parts = {
+            **{
+                name: [{"title": "", "rows": found}] if found else []
+                for name, found in rows.items()
+            },
+            "security": [
+                {"title": name, "rows": found}
+                for name, found in security_groups.items()
+                if found
+            ],
+        }
+        sections = [
+            section._asdict() | {"parts": parts[category]}
+            for category, section in _DEFAULTS_SECTIONS.items()
+        ]
         return {
             "request": request,
             "current_user": current_user,
-            "check_settings": rows["check"],
-            "alert_settings": rows["alert"],
-            "job_settings": rows["job"],
-            "security_groups": security_groups,
-            # The tab badge shows how many security settings there are across
-            # the subcategory groups.
-            "security_count": sum(len(rows) for rows in security_groups.values()),
-            "general_settings": rows["general"],
-            "database_settings": rows["database"],
+            "sections": sections,
+            "section_tabs": [
+                {
+                    "label": (
+                        f"{section['title']} "
+                        f"({sum(len(part['rows']) for part in section['parts'])})"
+                    ),
+                    "url": f"#{section['id']}",
+                    "active": False,
+                    "icon": "",
+                }
+                for section in sections
+            ],
             "page_title": "Settings - Defaults",
         }
 

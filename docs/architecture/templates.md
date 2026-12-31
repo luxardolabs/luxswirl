@@ -243,6 +243,7 @@ macros/
 ├── filters.html             # Filter controls
 ├── form_fields.html         # Form field components
 ├── jobs.html                # Job-specific components
+├── library/                 # Fields, buttons, links, page parts: emitted, edited in their EDIT THIS regions alone
 ├── page.html                # Page-level layout helpers
 ├── panels.html              # Side panel components
 ├── settings.html            # Settings-specific macros
@@ -250,25 +251,12 @@ macros/
 └── tables.html              # Table components
 ```
 
-> Note: there is no `macros/icons.html`. SVG icons live under `web/templates/icons/` (`icons/hero/` and `icons/weather/`), not in the macros directory.
+> The SVG files live under `templates/web/icons/`; `macros/icons.html` draws one (`icon('plus')`).
 
 **Example Macro File:**
 
 ```html
 {# macros/settings.html #}
-
-{% macro settings_nav(active_section, current_user) %}
-<!-- Horizontal tab navigation -->
-<div class="border-b border-dark-border">
-    <nav class="flex space-x-6" aria-label="Settings tabs">
-        <a href="/settings/notifications"
-           class="{% if active_section == 'notifications' %}border-brand-500 text-brand-500{% else %}border-transparent text-dark-text-muted hover:text-dark-text-primary{% endif %} border-b-2 py-3 px-1 font-medium text-sm transition-colors">
-            Notifications
-        </a>
-        {# More tabs... #}
-    </nav>
-</div>
-{% endmacro %}
 
 {% macro section_header(title, description, icon_svg) %}
 <div class="mb-6">
@@ -287,14 +275,17 @@ macros/
 {% endmacro %}
 ```
 
+The links that pages share (the sidebar, the settings tabs) are written in one place, `app/services/views/navigation_view_service.py`, by route name, with who is offered each. A template draws a group of `navigation.groups` and writes no list of its own.
+
 **Usage in Page:**
 
 ```html
-{% from 'macros/settings.html' import settings_nav, section_header %}
+{% from 'macros/library/navigation.html' import tabs %}
+{% from 'macros/settings.html' import section_header %}
 
 {% block content %}
+{{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 {{ section_header('Notifications', 'Configure how LuxSwirl sends alerts') }}
-{{ settings_nav('notifications', current_user) }}
 {# Rest of page... #}
 {% endblock %}
 ```
@@ -473,12 +464,13 @@ ______________________________________________________________________
 
 ```html
 {% extends "base.html" %}
-{% from 'macros/settings.html' import settings_nav, section_header %}
+{% from 'macros/library/navigation.html' import tabs %}
+{% from 'macros/settings.html' import section_header %}
 
 {% block content %}
 <div class="mb-6">
     <h1 class="text-2xl font-bold mb-4">Settings</h1>
-    {{ settings_nav('notifications', current_user) }}
+    {{ tabs(navigation.groups.settings, label='Settings') }}
 </div>
 
 {{ section_header(

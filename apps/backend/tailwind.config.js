@@ -8,6 +8,34 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        // The design tokens (docs/architecture/design-system.md): each is a variable of
+        // input.css ("R G B", so that a tint such as /20 works on it), and the macro library
+        // draws with nothing else.
+        canvas: 'rgb(var(--color-canvas) / <alpha-value>)',
+        surface: {
+          DEFAULT: 'rgb(var(--color-surface) / <alpha-value>)',
+          2: 'rgb(var(--color-surface-2) / <alpha-value>)',
+          muted: 'rgb(var(--color-surface-muted) / <alpha-value>)',
+        },
+        border: 'rgb(var(--color-border) / <alpha-value>)',
+        fg: {
+          DEFAULT: 'rgb(var(--color-fg) / <alpha-value>)',
+          muted: 'rgb(var(--color-fg-muted) / <alpha-value>)',
+          subtle: 'rgb(var(--color-fg-subtle) / <alpha-value>)',
+        },
+        accent: {
+          DEFAULT: 'rgb(var(--color-accent) / <alpha-value>)',
+          fg: 'rgb(var(--color-accent-fg) / <alpha-value>)',
+          text: 'rgb(var(--color-accent-text) / <alpha-value>)',
+        },
+        focus: 'rgb(var(--color-focus) / <alpha-value>)',
+        success: 'rgb(var(--color-success) / <alpha-value>)',
+        warning: 'rgb(var(--color-warning) / <alpha-value>)',
+        danger: {
+          DEFAULT: 'rgb(var(--color-danger) / <alpha-value>)',
+          fg: 'rgb(var(--color-danger-fg) / <alpha-value>)',
+          text: 'rgb(var(--color-danger-text) / <alpha-value>)',
+        },
         // Brand colors
         brand: {
           50: '#f0f9ff',
@@ -50,29 +78,30 @@ module.exports = {
             dark: '#1d4ed8', // blue-700
           },
         },
-        // Dark mode specific
+        // The same tokens under the names that pages not on the macro library yet use.
         dark: {
           bg: {
-            primary: '#0f172a',    // slate-900
-            secondary: '#1e293b',  // slate-800
-            tertiary: '#334155',   // slate-700
+            primary: 'rgb(var(--color-canvas) / <alpha-value>)',
+            secondary: 'rgb(var(--color-surface) / <alpha-value>)',
+            tertiary: 'rgb(var(--color-surface-2) / <alpha-value>)',
           },
-          border: '#334155',       // slate-700
+          border: 'rgb(var(--color-border) / <alpha-value>)',
           // The "unknown / disabled" state hue. Used as a tint (/10, /20) for
           // badge backgrounds and (/30) for their borders — one name for the
           // neutral that means "no signal", so it can't drift into a bare gray.
           surface: {
-            muted: '#475569',    // slate-600
+            muted: 'rgb(var(--color-surface-muted) / <alpha-value>)',
           },
           text: {
-            primary: '#f1f5f9',    // slate-100
-            secondary: '#cbd5e1',  // slate-300
-            muted: '#a1afc2',      // ↑ from slate-400 (#94a3b8): nudged one notch lighter so muted
-                                   //   text clears WCAG AA 4.5:1 on the lightest surface
-                                   //   (bg-dark-bg-tertiary / slate-700) — 4.04:1 → 4.65:1.
+            primary: 'rgb(var(--color-fg) / <alpha-value>)',
+            secondary: 'rgb(var(--color-fg-muted) / <alpha-value>)',
+            muted: 'rgb(var(--color-fg-subtle) / <alpha-value>)',
           },
         },
       },
+      // The library's focus outline is `outline-accent`. The accent is a button's fill, too
+      // dark for a line on a dark surface: the outline has a color of its own.
+      outlineColor: { accent: 'rgb(var(--color-focus) / <alpha-value>)' },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'Fira Code', 'monospace'],

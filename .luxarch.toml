@@ -207,6 +207,7 @@ gate_names = ["current_user.role"]
 destructive = [
   "icon_delete",
   "delete_icon_button",
+  "confirm_delete",
   "btn_delete_text",
   "btn_revoke",
   "btn_regenerate",
@@ -292,19 +293,36 @@ accessors = ["check.{field}", "Check.{field}"]
 enabled = true
 signals = ["metrics"]
 
+[target.design]
+# The written decisions, and what each token below is for.
+doc = "docs/architecture/design-system.md"
+# The tokens' neutrals are Tailwind's slate (fg-subtle is one shade between two).
+neutral = "slate"
+hues_in = ["apps/backend/app/templates/web/macros"]
+text_floor = "slate-400"
+
 [target.color_tokens]
-# luxswirl is a single-mode dark product — <html class="dark"> is fixed and no
-# template carries a `dark:` sibling. The palette below is still declared so the
-# floor is armed: if a light/dark pair is ever hand-rolled, the guard catches it
-# instead of letting a second, un-tokened neutral scale in.
-fg = "dark-text-primary"
-"fg-muted" = "dark-text-secondary"
-"fg-subtle" = "dark-text-muted"
-surface = "dark-bg-primary"
-"surface-2" = "dark-bg-secondary"
-"surface-3" = "dark-bg-tertiary"
-border = "dark-border"
-"surface-muted" = "dark-surface-muted"
+# luxswirl is a single-mode dark product: <html class="dark"> is fixed and no template
+# carries a `dark:` sibling. Each token is a variable of static/css/input.css, and
+# tailwind.config.js names it; pages not on the macro library yet reach the same variables
+# as dark-bg-*, dark-text-* and dark-border.
+canvas = "#0f172a"
+surface = "#1e293b"
+"surface-2" = "#334155"
+"surface-muted" = "#475569"
+border = "#334155"
+fg = "#f1f5f9"
+"fg-muted" = "#cbd5e1"
+"fg-subtle" = "#a1afc2"
+accent = "#0369a1"
+"accent-fg" = "#ffffff"
+"accent-text" = "#38bdf8"
+focus = "#0ea5e9"
+success = "#4ade80"
+warning = "#fde047"
+danger = "#dc2626"
+"danger-fg" = "#ffffff"
+"danger-text" = "#f87171"
 
 [target.route_smoke]
 # The asserter lives in tests/_route_smoke.py and is loaded as a pytest plugin

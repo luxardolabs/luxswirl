@@ -1,5 +1,7 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/settings.html' import settings_nav, section_header %}
+{% from 'macros/cards.html' import info_note %}
+{% from 'macros/library/navigation.html' import tabs %}
+{% from 'macros/settings.html' import section_header %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/buttons.html' import btn_create, text_btn, delete_icon_button, confirm_action_btn %}
 {%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
@@ -11,7 +13,7 @@
     description='Manage the keys monitoring agents join with, and Prometheus metrics authentication'
 ) }}
 
-{{ settings_nav('registration_keys', current_user, nav) }}
+{{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <!-- Registration Keys Content -->
 <div class="space-y-6">
@@ -33,11 +35,7 @@
     </div>
 
     <!-- Info box -->
-    <div class="card p-4 bg-blue-500/10 border-blue-500/30">
-        <div class="flex items-start gap-3">
-            <span class="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
-            <div class="flex-1 text-sm">
-                <p class="font-semibold text-blue-400 mb-1">About Registration Keys</p>
+    {% call info_note('About Registration Keys') %}
                 <p class="text-dark-text-muted">
                     A registration key lets a monitoring agent, the program that runs your checks, join LuxSwirl and recover its own key.
                     Create one key per environment (production, staging, etc.) or per deployment location.
@@ -47,9 +45,7 @@
                     To connect an AI agent (MCP) or a script (admin API), you need an API token instead:
                     create one under <strong>My Account</strong> → <strong>API Tokens</strong>.
                 </p>
-            </div>
-        </div>
-    </div>
+    {% endcall %}
 
     <!-- Key List -->
     {% if registration_keys %}
@@ -104,7 +100,7 @@
                 {% if key.revoked_at %}
                 <!-- Revocation Info -->
                 <div class="pt-2 border-t border-dark-border">
-                    <p class="text-xs text-red-400">
+                    <p class="text-xs text-danger-text">
                         Revoked: {{ key.revoked_at | format_datetime(date_only=True) }}
                     </p>
                     {% if key.revoked_reason %}

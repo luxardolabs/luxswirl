@@ -4,6 +4,27 @@
 
 /* Custom base styles */
 @layer base {
+  /* The design tokens, each as "R G B" (docs/architecture/design-system.md says what each is for, and why). */
+  :root {
+    --color-canvas: 15 23 42;
+    --color-surface: 30 41 59;
+    --color-surface-2: 51 65 85;
+    --color-surface-muted: 71 85 105;
+    --color-border: 51 65 85;
+    --color-fg: 241 245 249;
+    --color-fg-muted: 203 213 225;
+    --color-fg-subtle: 161 175 194;
+    --color-accent: 3 105 161;
+    --color-accent-fg: 255 255 255;
+    --color-accent-text: 56 189 248;
+    --color-focus: 14 165 233;
+    --color-success: 74 222 128;
+    --color-warning: 253 224 71;
+    --color-danger: 220 38 38;
+    --color-danger-fg: 255 255 255;
+    --color-danger-text: 248 113 113;
+  }
+
   html {
     @apply antialiased;
   }
@@ -152,13 +173,9 @@
     @apply transition-all duration-300;
   }
 
-  /* Navigation */
-  .nav-item {
-    @apply flex items-center gap-3 px-4 py-2.5 text-dark-text-secondary hover:text-dark-text-primary hover:bg-dark-bg-tertiary/50 transition-colors duration-150 rounded-md;
-  }
-
-  .nav-item-active {
-    @apply nav-item text-brand-400 bg-dark-bg-tertiary;
+  /* A choice drawn as a card: its box, then what it is and what it means (macros/choices.html) */
+  .choice-cards > label {
+    @apply flex items-start gap-3 rounded-lg border border-border bg-surface p-3 text-base shadow-sm cursor-pointer;
   }
 
   /* Stat card */
@@ -205,16 +222,21 @@
   }
 
   .btn-busy-only.htmx-request,
-  form.htmx-request button[type="submit"] > .btn-busy-only {
+  form.htmx-request button[type="submit"] .btn-busy-only {
     display: inline-flex;
   }
 
-  button:has(> .btn-busy-only.htmx-request) > .btn-idle-only,
-  form.htmx-request button[type="submit"] > .btn-idle-only {
+  button:has(.btn-busy-only.htmx-request) .btn-idle-only,
+  form.htmx-request button[type="submit"] .btn-idle-only {
     display: none;
   }
 
-  button:has(> .btn-busy-only.htmx-request),
+  /* A button with no icon of its own has room for the spinner only while it turns. */
+  button > span:has(> .btn-busy-only:only-child:not(.htmx-request)) {
+    display: none;
+  }
+
+  button:has(.btn-busy-only.htmx-request),
   form.htmx-request button[type="submit"] {
     cursor: wait;
   }
@@ -258,9 +280,21 @@
    style-src is 'self', so a page carries none of its own (the templates are
    scanned for them in tests/test_content_security_policy.py). */
 
-/* Sidebar collapsed: labels hidden (partials/sidebar.html) */
+/* Sidebar collapsed (partials/sidebar.html): the brand and the user go, and a link or
+   button keeps its icon. Its text has no size, so a screen reader still names it. */
 .sidebar-collapsed .sidebar-text {
   display: none;
+}
+
+.sidebar-collapsed > div {
+  padding-inline: 0.5rem;
+}
+
+.sidebar-collapsed li > a,
+.sidebar-collapsed button {
+  gap: 0;
+  padding-inline: 0.875rem;
+  font-size: 0;
 }
 
 /* Agent card sparklines (macros/agents.html) */

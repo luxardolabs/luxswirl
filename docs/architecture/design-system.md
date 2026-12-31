@@ -2,6 +2,36 @@
 
 This document defines the visual design standards for ALL UI components in LuxSwirl.
 
+## 0. DESIGN TOKENS AND THE MACRO LIBRARY
+
+A page takes its fields, buttons, links and page parts from the macro library (`apps/backend/app/templates/web/macros/library/`), and the library draws with the tokens below and nothing else. Each token is a variable of `apps/backend/app/static/css/input.css` (`--color-surface`, as "R G B"), named in `tailwind.config.js` (`bg-surface`, `text-fg-muted`) and declared in `.luxarch.toml`. A color is changed there, once. Settings > Components shows every macro.
+
+| Token           | Value     | What it is for, and why                                                                                          |
+| --------------- | --------- | ---------------------------------------------------------------------------------------------------------------- |
+| `canvas`        | `#0f172a` | The page behind everything, the darkest surface: depth is told by lighter surfaces, since a shadow does not show |
+| `surface`       | `#1e293b` | A card, a panel, the sidebar                                                                                     |
+| `surface-2`     | `#334155` | A field, a table's head, the current link                                                                        |
+| `surface-muted` | `#475569` | The tint of what is off or unknown                                                                               |
+| `border`        | `#334155` | Every line                                                                                                       |
+| `fg`            | `#f1f5f9` | Text: 13.4:1 on a card                                                                                           |
+| `fg-muted`      | `#cbd5e1` | Quieter text and links at rest: 9.9:1                                                                            |
+| `fg-subtle`     | `#a1afc2` | Help text: 6.6:1 on a card, 4.6:1 on `surface-2`. No text is darker than this                                    |
+| `accent`        | `#0369a1` | The main button's fill                                                                                           |
+| `accent-fg`     | `#ffffff` | The text on it: 5.9:1                                                                                            |
+| `accent-text`   | `#38bdf8` | A link, the current page: `accent` itself is too dark to read as text                                            |
+| `focus`         | `#0ea5e9` | The outline of what the keyboard is on, and a ticked box: 5.3:1 on a card                                        |
+| `success`       | `#4ade80` | The text and border of a button that turns something on                                                          |
+| `warning`       | `#fde047` | The same of one to be careful with, and text that asks for attention                                             |
+| `danger`        | `#dc2626` | The fill of a delete button                                                                                      |
+| `danger-fg`     | `#ffffff` | The text on it: 4.8:1                                                                                            |
+| `danger-text`   | `#f87171` | Error text and the mark of a required field: 5.3:1, where `danger` as text would be under the 4.5:1 of WCAG AA   |
+
+The neutrals are one family, slate. A raw hue (`text-red-400`) belongs in a macro, which names what it means; a page never writes one. Pages that are not on the library yet use the same variables by older names (`dark-bg-secondary` is `surface`, `dark-text-muted` is `fg-subtle`), and the older macros (`macros/buttons.html`, `macros/form_fields.html`).
+
+Macros of our own that add something call the library: `macros/actions.html` (a row's small buttons, and the two-click ones), `macros/choices.html` (radio buttons and a checkbox as cards), `macros/icons.html`.
+
+______________________________________________________________________
+
 ## 1. STATUS INDICATORS (Up/Down/Success/Error/etc)
 
 **Standard Pattern:** Transparent background with colored border, medium rounded corners, NO ICONS

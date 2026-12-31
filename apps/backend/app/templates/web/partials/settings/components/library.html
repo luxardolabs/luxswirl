@@ -1,0 +1,77 @@
+{% from 'macros/actions.html' import confirm_action, confirm_delete, icon_action %}
+{% from 'macros/choices.html' import choice_card, choice_cards %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button, confirm_button, post_button %}
+{% from 'macros/library/forms.html' import checkbox, file_input, form_error, input, radio_group, select, textarea, toggle %}
+{% from 'macros/library/layout.html' import collapsible, empty_state, section %}
+
+{# ═══════════════════════════════════════════════════════════════════════
+   THE LIBRARY: macros/library/, and this app's macros that draw with it.
+   A page takes its fields, buttons and links from here first.
+   ═══════════════════════════════════════════════════════════════════════ #}
+{% set choices = [{'value': 'one', 'label': 'One'}, {'value': 'two', 'label': 'Two'}] %}
+<section class="space-y-4">
+    <div>
+        <h2 class="mb-1 text-lg font-semibold text-fg">Macro Library</h2>
+        <p class="text-sm text-fg-subtle">Fields, buttons, links and page parts (<code class="text-accent-text">macros/library/</code>), colored by the design tokens alone, and the macros of our own that call them. The settings tabs above are its <code class="text-accent-text">tabs</code>, and the sidebar its <code class="text-accent-text">side_nav</code>.</p>
+    </div>
+
+    {% call section('Fields', description='library/forms.html') %}
+    <div class="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2">
+        {{ input('library-name', label='input', placeholder='Placeholder', required=true, help='What the field is for') }}
+        {{ input('library-refused', label='input, refused', value='300.1.2.3', error='Not an IP address') }}
+        {{ input('library-search', label='input, with an icon', icon=icon('magnifying-glass'), placeholder='Search') }}
+        {{ select('library-select', choices, label='select', value='two') }}
+        {{ textarea('library-text', label='textarea', placeholder='More than a line') }}
+        {{ file_input('library-file', label='file_input') }}
+        {{ radio_group('library-radio', choices, label='radio_group', value='one') }}
+        <div class="space-y-3">
+            {{ checkbox('library-checkbox', 'checkbox', checked=true) }}
+            {{ toggle('library-toggle', 'toggle', checked=true) }}
+            {{ form_error('form_error: what is wrong with the whole form') }}
+        </div>
+    </div>
+    {% endcall %}
+
+    {% call section('Buttons', description='library/buttons.html, with the icons of macros/icons.html') %}
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+        {{ button('Primary', icon=icon('plus')) }}
+        {{ button('Secondary', variant='secondary', icon=icon('x-circle')) }}
+        {{ button('Success', variant='success') }}
+        {{ button('Warning', variant='warning') }}
+        {{ button('Danger', variant='danger', icon=busy_icon('trash')) }}
+        {{ button('Ghost', variant='ghost') }}
+        {{ button('Link', variant='link', size='inline') }}
+        {{ button('Disabled', disabled=true) }}
+        {{ button('Small', variant='secondary', size='sm') }}
+        {{ confirm_button('confirm_button') }}
+        {{ post_button('post_button', action='#') }}
+    </div>
+    {% endcall %}
+
+    {% call section('Actions', description='macros/actions.html: what a row can have done') %}
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+        {{ icon_action('eye', 'View') }}
+        {{ icon_action('play-circle', 'Run now', tone='success') }}
+        {{ icon_action('arrow-path', 'Reset', tone='warning') }}
+        {{ icon_action('pause-circle', 'Turn off', tone='caution') }}
+        {{ confirm_action('Send now', hx_post='#', title='The second click sends it') }}
+        {% if current_user.role == 'admin' %}
+        {{ confirm_delete('#', target_id='library-nothing') }}
+        {% endif %}
+    </div>
+    {% endcall %}
+
+    {% call section('Choices', description='macros/choices.html: a choice that needs a line of explanation') %}
+    <div class="mt-4 max-w-2xl space-y-4">
+        {{ choice_cards('library-cards', [
+            {'value': 'all', 'label': 'Every check', 'note': 'And every job'},
+            {'value': 'tags', 'label': 'Some tags', 'note': 'Of a check or its agent'},
+        ], label='choice_cards', value='all') }}
+        {{ choice_card('library-card', 'choice_card', note='Yes or no') }}
+    </div>
+    {% endcall %}
+
+    {% call collapsible('collapsible') %}<p class="text-sm text-fg-muted">What opens.</p>{% endcall %}
+    {% call section() %}{{ empty_state('empty_state', description='What a list says when it holds nothing', icon=icon('envelope', 'mb-4 h-12 w-12 text-fg-subtle')) }}{% endcall %}
+</section>

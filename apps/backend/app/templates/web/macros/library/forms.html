@@ -31,17 +31,17 @@
 
 {# --- EDIT THIS: the skin. The classes for each part of a field; colours only by your tokens. #}
 {%- set field = {
-    "wrap": "space-y-1",
-    "label": "block text-sm font-medium text-fg",
+    "wrap": "",
+    "label": "mb-1.5 block text-sm font-medium text-fg",
     "required": "text-danger-text",
-    "control": "block w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-fg-muted",
+    "control": "block w-full rounded-md border border-border bg-surface-2 [color-scheme:dark] px-3 py-2 text-sm text-fg transition-colors placeholder:text-fg-subtle focus:border-focus focus:ring-0 [&:is(select)]:pl-4 [&:is(select)]:pr-12 [&:is(textarea)]:min-h-[80px] [&:is(textarea)]:resize-y",
     "with_icon": "pl-10",
-    "icon": "pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-fg-muted",
-    "box": "h-4 w-4 rounded border border-border bg-surface accent-accent",
-    "choice": "inline-flex items-center gap-2 text-sm text-fg",
-    "file": "block w-full text-sm text-fg-muted",
-    "help": "text-xs text-fg-muted",
-    "error": "text-sm text-danger-text",
+    "icon": "pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-fg-subtle",
+    "box": "h-4 w-4 shrink-0 border border-border bg-canvas text-focus focus:ring-0 focus:ring-offset-0 [&[type=checkbox]]:rounded [&[type=radio]:not(:checked)]:bg-surface-2",
+    "choice": "flex items-center gap-2 text-sm text-fg",
+    "file": "block w-full text-sm text-fg-subtle file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-sm file:text-fg",
+    "help": "mt-1 text-xs text-fg-subtle",
+    "error": "mt-1 text-sm text-danger-text",
 } -%}
 
 {%- macro _label(id, name, label, placeholder, required, hidden) -%}

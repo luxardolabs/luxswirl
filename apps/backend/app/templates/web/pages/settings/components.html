@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/page.html' import page_header %}
-{% from 'macros/settings.html' import settings_nav %}
+{% from 'macros/library/navigation.html' import tabs %}
 
 {% block content %}
 {{ page_header(
@@ -8,12 +8,15 @@
     description='Canonical reference for all LuxSwirl UI macros and design tokens. Every component on this page is rendered using macros only.'
 ) }}
 
-{{ settings_nav('components', current_user, nav) }}
+{{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <div class="space-y-10">
 
     {# Colors: brand palette, semantic colors, surface tokens #}
     {% include 'partials/settings/components/colors.html' %}
+
+    {# The macro library: fields, buttons, page parts, and our own macros that call it #}
+    {% include 'partials/settings/components/library.html' %}
 
     {# Badges: badge(), tag(), status_dot(), role_badge(), category_badge(), check_type_badge(), domain status badges #}
     {% include 'partials/settings/components/badges.html' %}

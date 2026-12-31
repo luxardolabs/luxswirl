@@ -39,6 +39,9 @@ The shared `data-close-panel` hook is preserved for backward compatibility —
 buttons keep working without per-template Alpine click handlers.
 #}
 
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+
 {# ─── panel_wrapper — self-contained slide-over overlay ─────────────────── #}
 {#
     Outer `fixed inset-0 z-50` overlay rendered into #panel-container. Backdrop
@@ -116,14 +119,8 @@ buttons keep working without per-template Alpine click handlers.
             <h2 id="panel-title" class="{{ h_class }} text-dark-text-primary truncate">{{ title }}</h2>
             {%- if extra_left -%}{{ extra_left | safe }}{%- endif -%}
         </div>
-        <button type="button"
-                data-close-panel
-                @click="close()"
-                class="p-2 hover:bg-dark-bg-tertiary rounded-lg transition-colors flex-shrink-0"
-                aria-label="Close panel"
-                title="Close panel">
-            <span class="w-6 h-6 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>
-        </button>
+        {{ button(icon=icon('x-mark', 'h-6 w-6'), title='Close panel', variant='ghost', size='icon_lg', class='flex-shrink-0',
+                  attrs={'data-close-panel': '', '@click': 'close()'}) }}
     </div>
     {%- if subtitle %}
     <p class="text-sm text-dark-text-muted mt-1">{{ subtitle }}</p>

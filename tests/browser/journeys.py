@@ -182,7 +182,7 @@ def test_every_sidebar_link_opens_its_page(
 ) -> None:
     page = page_as(role)
     page.goto("/dashboard")
-    sidebar = page.get_by_role("navigation", name="Main")
+    sidebar = page.get_by_role("complementary")
     offered = sidebar.get_by_role("link").evaluate_all(
         "links => links.map(link => link.getAttribute('href'))"
     )

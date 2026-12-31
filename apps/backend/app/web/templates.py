@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import StrictUndefined
 
 from app.services.views.nav_view_service import NavViewService
+from app.services.views.navigation_view_service import navigation_context
 from app.web.template_filters import register_filters
 
 # Single shared templates instance with all filters registered (package-relative
@@ -22,12 +23,13 @@ from app.web.template_filters import register_filters
 # Fleet-canonical location: app/templates/web/, a sibling of app/static/.
 # Refs inside templates stay relative to THIS root ("pages/x.html").
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[1] / "templates" / "web"
-# NavViewService.nav_context puts the shared layout's links (`nav`), resolved by
-# route name from the request, on every TemplateResponse: the sidebar is on every
-# page, so its hrefs are built in one place in the view layer, not spelled in the
-# template.
+# Two context processors put links on every TemplateResponse, resolved by route name:
+# navigation_context the lists the pages share (`navigation`: the sidebar, the settings
+# tabs), as the reader's role is offered them, and NavViewService.nav_context the
+# addresses a page's own text and forms name (`nav`).
 templates = Jinja2Templates(
-    directory=str(_TEMPLATE_ROOT), context_processors=[NavViewService.nav_context]
+    directory=str(_TEMPLATE_ROOT),
+    context_processors=[NavViewService.nav_context, navigation_context],
 )
 # StrictUndefined: a missing/renamed/typo'd context variable RAISES at render
 # instead of rendering an empty string, so a dropped view-model field is a loud

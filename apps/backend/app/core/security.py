@@ -349,7 +349,11 @@ async def get_current_user_web(
         raise _web_redirect(request, f"{change_password}?required=true")
 
     # Session is valid — convert to the DTO here, in session scope.
-    return CurrentUserDTO.model_validate(session.user)
+    user = CurrentUserDTO.model_validate(session.user)
+    # What the shared layout's links go by (`is_shown`, navigation_view_service.py),
+    # whatever the page's own context holds.
+    request.state.reader_is_admin = user.role == "admin"
+    return user
 
 
 async def require_admin_web(

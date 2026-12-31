@@ -156,6 +156,7 @@ class ApiActivityViewService:
                     "label": label,
                     "url": f"{page_url}?surface={s.value}&days={days}",
                     "active": s is surface,
+                    "icon": "",
                 }
                 for s, label in SURFACE_LABELS.items()
             ],

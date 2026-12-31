@@ -1,0 +1,36 @@
+{# Icons (the Heroicons outline set, templates/web/icons/hero/outline), as the markup a library
+   button takes for `icon`:
+
+       {% from 'macros/icons.html' import busy_icon, icon, icon_tile %}
+       {{ button('New Report', icon=icon('plus'), hx_get=url) }}
+       {{ button('Save', type='submit', icon=busy_icon('check')) }}
+       {{ icon_tile('bell', 'orange') }} Alert Defaults
+
+   `size` is its width and height. An icon says nothing to a screen reader: the text or the
+   title beside it does. #}
+
+{% macro icon(name, size='h-4 w-4') -%}
+<span class="flex {{ size }} [&>svg]:h-full [&>svg]:w-full" aria-hidden="true">{% include "icons/hero/outline/" ~ name ~ ".svg" %}</span>
+{%- endmacro %}
+
+{# The icon of a button that sends a write: it gives way to a spinner until the server answers
+   (.btn-idle-only and .btn-busy-only in input.css). A form's submit button needs no more. One
+   that sends its own request names its spinner: attrs={'hx-indicator': 'find .btn-busy-only'}.
+   With no `name` there is the spinner alone. #}
+{% macro busy_icon(name=none, size='h-4 w-4') -%}
+{% if name %}<span class="btn-idle-only flex">{{ icon(name, size) }}</span>{% endif %}<span class="btn-busy-only h-4 w-4 animate-spin items-center justify-center" aria-hidden="true">{{ icon('arrow-path') }}</span>
+{%- endmacro %}
+
+{# An icon in a tinted square, at the head of a card or a section: the tone tells the things of
+   one page apart, and means nothing by itself. #}
+{% macro icon_tile(name, tone, outlined=false) -%}
+{%- set tones = {
+    'blue': {'plain': 'bg-blue-500/10 text-blue-400', 'outlined': 'bg-gradient-to-br from-blue-500/20 to-blue-600/20 border border-blue-500/30 text-blue-400'},
+    'green': {'plain': 'bg-green-500/10 text-green-400', 'outlined': 'bg-gradient-to-br from-emerald-500/20 to-emerald-600/20 border border-emerald-500/30 text-emerald-400'},
+    'orange': {'plain': 'bg-orange-500/10 text-orange-500', 'outlined': 'bg-gradient-to-br from-orange-500/20 to-orange-600/20 border border-orange-500/30 text-orange-400'},
+    'purple': {'plain': 'bg-purple-500/10 text-purple-400', 'outlined': 'bg-gradient-to-br from-purple-500/20 to-purple-600/20 border border-purple-500/30 text-purple-400'},
+    'red': {'plain': 'bg-red-500/10 text-red-400', 'outlined': 'bg-gradient-to-br from-red-500/20 to-red-600/20 border border-red-500/30 text-red-400'},
+    'cyan': {'plain': 'bg-cyan-500/10 text-cyan-400', 'outlined': 'bg-gradient-to-br from-cyan-500/20 to-cyan-600/20 border border-cyan-500/30 text-cyan-400'},
+} -%}
+<span class="flex shrink-0 items-center justify-center rounded-lg {{ 'h-8 w-8' if outlined else 'h-10 w-10' }} {{ tones[tone].outlined if outlined else tones[tone].plain }}">{{ icon(name, 'h-4 w-4' if outlined else 'h-6 w-6') }}</span>
+{%- endmacro %}

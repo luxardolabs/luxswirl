@@ -1,5 +1,5 @@
-{% from 'macros/cards.html' import card %}
-{% from 'macros/cards.html' import stat_card, error_card %}
+{% from 'macros/cards.html' import card, error_card, info_note, stat_card %}
+{% from 'macros/icons.html' import icon, icon_tile %}
 {% from 'macros/badges.html' import check_type_badge, role_badge %}
 {% from 'macros/buttons.html' import icon_view, icon_edit, icon_delete, dashed_add_btn, text_btn, btn_save %}
 {% from 'macros/form_fields.html' import checkbox, input, select, textarea, render_field_from_schema, copy_value %}
@@ -8,7 +8,8 @@
 {% from 'macros/tables.html' import data_table, pagination_controls %}
 {% from 'macros/filters.html' import filter_card, filter_search, filter_select, filter_per_page %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
-{% from 'macros/settings.html' import section_header, settings_category_card, settings_nav %}
+{% from 'macros/library/navigation.html' import tabs %}
+{% from 'macros/settings.html' import section_header, settings_category_card %}
 {% from 'macros/charts.html' import latency_chart %}
 {% from 'macros/agents.html' import agent_row, sparkline %}
 {% from 'macros/status.html' import status_row_compressed, maintenance_badge %}
@@ -24,10 +25,10 @@
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">stat_card(label, value, change, icon, color)</h3>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {% set icon_checks %}<span class="w-6 h-6 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>{% endset %}
-                {% set icon_up %}<span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-long-up.svg" %}</span>{% endset %}
-                {% set icon_alert %}<span class="w-6 h-6 text-yellow-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>{% endset %}
-                {% set icon_down %}<span class="w-6 h-6 text-red-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-long-down.svg" %}</span>{% endset %}
+                {% set icon_checks = icon('check-circle', 'h-6 w-6 text-accent-text') %}
+                {% set icon_up = icon('arrow-long-up', 'h-6 w-6 text-success') %}
+                {% set icon_alert = icon('exclamation-triangle', 'h-6 w-6 text-warning') %}
+                {% set icon_down = icon('arrow-long-down', 'h-6 w-6 text-danger-text') %}
                 {{ stat_card("Total Checks", "142", icon=icon_checks, color="brand") }}
                 {{ stat_card("Online", "138", change="+2 today", icon=icon_up, color="green") }}
                 {{ stat_card("Warning", "3", icon=icon_alert, color="yellow") }}
@@ -38,6 +39,17 @@
         <div>
             <h3 class="text-sm font-medium text-dark-text-secondary mb-3">error_card(error)</h3>
             {{ error_card("Check 'web-01' could not be saved: the target is not a valid URL.") }}
+        </div>
+
+        <div>
+            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">info_note(title), icon_tile(name, tone)</h3>
+            {% call info_note('What this page is about') %}
+            <p class="text-dark-text-muted">Said once, at its top.</p>
+            {% endcall %}
+            <div class="mt-3 flex items-center gap-2">
+                {{ icon_tile('bell', 'orange') }}
+                {{ icon_tile('bell', 'orange', outlined=true) }}
+            </div>
         </div>
 
         <div>
@@ -224,10 +236,10 @@
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Settings Layout</h2>
-    <p class="text-sm text-dark-text-muted mb-4">The settings tab bar (<code class="text-brand-400">settings_nav</code>, also at the top of this page), section headers and the settings index cards.</p>
+    <p class="text-sm text-dark-text-muted mb-4">The settings tab bar (the library's <code class="text-brand-400">tabs</code>, also at the top of this page), section headers and the settings index cards.</p>
 
     {% call card(extra_classes='space-y-6') %}
-        {{ settings_nav('components', current_user, nav) }}
+        {{ tabs(navigation.groups.settings, label='Settings, as an example', class='mb-6') }}
         {{ section_header('Notifications', 'Where alerts are delivered', icon_svg=ICO_BELL) }}
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             {{ settings_category_card('Notifications', 'Email, webhook and Home Assistant providers', ICO_BELL, '#') }}

@@ -13,6 +13,41 @@
             {'label': 'Purpose'},
         ]) %}
                 <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/library/forms.html</td>
+                    <td class="text-xs text-dark-text-secondary">input, textarea, select, checkbox, toggle, radio_group, file_input, form_error</td>
+                    <td class="text-xs text-dark-text-muted">The fields of every page moved onto the library: each with its label, help and error. Use these, not form_fields.html, in new work.</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/library/buttons.html</td>
+                    <td class="text-xs text-dark-text-secondary">button, post_button, confirm_button</td>
+                    <td class="text-xs text-dark-text-muted">The buttons: variant says what it means, size how large it is, icon takes icon() or busy_icon().</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/library/navigation.html</td>
+                    <td class="text-xs text-dark-text-secondary">nav_bar, side_nav, nav_links, tabs, breadcrumbs</td>
+                    <td class="text-xs text-dark-text-muted">Links. The shared lists are app/services/views/navigation_view_service.py's.</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/library/layout.html</td>
+                    <td class="text-xs text-dark-text-secondary">skip_link, page_width, page_header, section, collapsible, empty_state</td>
+                    <td class="text-xs text-dark-text-muted">A page's title and actions, its titled parts, and what an empty list says.</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/icons.html</td>
+                    <td class="text-xs text-dark-text-secondary">icon, busy_icon, icon_tile</td>
+                    <td class="text-xs text-dark-text-muted">A Heroicon, and one that gives way to a spinner while its button's request runs; icon_tile is an icon in a tinted square.</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/actions.html</td>
+                    <td class="text-xs text-dark-text-secondary">icon_action, confirm_action, confirm_delete</td>
+                    <td class="text-xs text-dark-text-muted">What a row can have done: a small colored square, and the two-click actions.</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-brand-400">macros/choices.html</td>
+                    <td class="text-xs text-dark-text-secondary">choice_cards, choice_card</td>
+                    <td class="text-xs text-dark-text-muted">Radio buttons and a checkbox drawn as cards, each with a line of explanation.</td>
+                </tr>
+                <tr>
                     <td class="font-mono text-xs text-brand-400">macros/badges.html</td>
                     <td class="text-xs text-dark-text-secondary">badge, tag, status_badge, category_badge, status_dot, status_pip, role_badge, check_type_badge</td>
                     <td class="text-xs text-dark-text-muted">Semantic badges, metadata tags, and status indicators. badge() and tag() support extra_classes param. status_pip() for tiny inline check status dots.</td>
@@ -24,8 +59,8 @@
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/cards.html</td>
-                    <td class="text-xs text-dark-text-secondary">card, stat_card, error_card</td>
-                    <td class="text-xs text-dark-text-muted">card is the content box every page section sits in (a call block); dashboard statistics cards; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it)</td>
+                    <td class="text-xs text-dark-text-secondary">card, stat_card, error_card, info_note</td>
+                    <td class="text-xs text-dark-text-muted">card is the content box every page section sits in (a call block); dashboard statistics cards; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it); info_note says at a page's top what it is about</td>
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/page.html</td>
@@ -54,8 +89,8 @@
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/settings.html</td>
-                    <td class="text-xs text-dark-text-secondary">settings_nav, section_header, settings_category_card</td>
-                    <td class="text-xs text-dark-text-muted">Settings page navigation and layout</td>
+                    <td class="text-xs text-dark-text-secondary">section_header, settings_category_card</td>
+                    <td class="text-xs text-dark-text-muted">Settings page layout; its tabs are library/navigation.html's</td>
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-brand-400">macros/filters.html</td>

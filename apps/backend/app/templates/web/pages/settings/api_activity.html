@@ -1,5 +1,5 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/settings.html' import settings_nav %}
+{% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/buttons.html' import icon_view %}
@@ -19,7 +19,7 @@
     description='Every call made with a user\'s API token, over MCP and the admin API'
 ) }}
 
-{{ settings_nav('api_activity', current_user, nav) }}
+{{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <div class="mb-4">
     <h2 class="text-lg font-semibold">API Activity</h2>
@@ -29,16 +29,7 @@
     </p>
 </div>
 
-<div class="border-b border-dark-border mb-6">
-    <nav class="flex space-x-6" aria-label="Activity surfaces">
-        {% for tab in surface_tabs %}
-        <a href="{{ tab.url }}"
-           class="{% if tab.active %}border-brand-500 text-brand-500{% else %}border-transparent text-dark-text-muted hover:text-dark-text-primary hover:border-dark-border{% endif %} border-b-2 py-3 px-1 font-medium text-sm transition-colors">
-            {{ tab.label }}
-        </a>
-        {% endfor %}
-    </nav>
-</div>
+{{ tabs(surface_tabs, label='Activity surfaces', class='mb-6') }}
 
 {% call filter_card(list_url) %}
     <input type="hidden" name="surface" value="{{ surface }}">
@@ -108,7 +99,7 @@
             <td>{{ call.token_name or '(deleted token)' }}</td>
             <td><span class="font-mono text-sm">{{ call.tool_name }}</span></td>
             <td>{{ badge(row.outcome_label, row.outcome_variant) }}</td>
-            <td>{% if call.denial_code %}<span class="font-mono text-xs text-yellow-300">{{ call.denial_code.value }}</span>{% else %}<span class="text-dark-text-muted/50">—</span>{% endif %}</td>
+            <td>{% if call.denial_code %}<span class="font-mono text-xs text-warning">{{ call.denial_code.value }}</span>{% else %}<span class="text-dark-text-muted/50">—</span>{% endif %}</td>
             <td class="text-right font-mono">{% if call.duration_ms is not none %}{{ call.duration_ms }} ms{% else %}—{% endif %}</td>
             <td>
                 <span class="font-mono text-xs">{{ call.ip_address or 'not recorded' }}</span>

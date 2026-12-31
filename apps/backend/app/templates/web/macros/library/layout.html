@@ -1,0 +1,100 @@
+{# luxarch:layout-macros asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit layout-macros`.
+
+   The fleet's page structure. `luxarch --emit layout-macros`. Drop in, whole and alone in its file,
+   at app/templates/web/macros/library/layout.html. Your own macros live in other files under
+   macros/ and call these. How an app moves over: `luxarch --playbook component-macros`, "Moving an
+   app onto the library".
+
+       {% from "macros/library/layout.html" import skip_link, page_width, page_header, section %}
+       <body>
+         {{ skip_link() }}
+         <main id="main-content" class="{{ page_width() }}">
+           {% call page_header("Orders", description="Every order this year") %}
+             {{ button("New order", href=urls.new) }}
+           {% endcall %}
+           {% call section("Open") %}…{% endcall %}
+         </main>
+       </body>
+
+   A page's actions are the body of its `page_header` call; with none, call it with {{ }}.
+
+   STYLING: the skin is the EDIT THIS region and nothing else. Every colour in it is one of your
+   `[color_tokens]`. `luxarch --emit layout-macros --update` carries the region across. #}
+
+{# --- EDIT THIS: the skin. The page widths and each part's classes; colours only by your tokens. #}
+{%- set page = {
+    "width": {
+        "narrow": "max-w-3xl",
+        "standard": "max-w-7xl",
+        "full": "max-w-none",
+    },
+    "gutter": "mx-auto w-full px-4 py-6 sm:px-6 lg:px-8",
+    "header": "mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between",
+    "title": "mb-2 text-2xl font-bold text-fg",
+    "description": "text-fg-subtle",
+    "actions": "flex flex-wrap items-center gap-2 empty:hidden",
+    "section": "rounded-lg border border-border bg-surface p-4 shadow-sm",
+    "section_title": "mb-2 text-lg font-semibold text-fg",
+    "empty": "p-12 text-center",
+} -%}
+
+{# The first thing in <body>: a keyboard reaches the page's content past the navigation. #}
+{% macro skip_link(target="main-content", text="Skip to main content") -%}
+<a href="#{{ target }}" class="sr-only rounded-md bg-accent px-4 py-2 text-accent-fg focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50">{{ text }}</a>
+{%- endmacro %}
+
+{# The classes of the element that holds a page's content: narrow, standard or full. #}
+{% macro page_width(width="standard") -%}
+{{ page.gutter }} {{ page.width[width] }}
+{%- endmacro %}
+
+{% macro page_header(title, description=none, class="") -%}
+<div class="{{ page.header }} {{ class }}">
+  <div>
+    <h1 class="{{ page.title }}">{{ title }}</h1>
+    {%- if description %}
+    <p class="{{ page.description }}">{{ description }}</p>
+    {%- endif %}
+  </div>
+  {%- if caller is defined %}
+  <div class="{{ page.actions }}">{{ caller() }}</div>
+  {%- endif %}
+</div>
+{%- endmacro %}
+
+{# A titled part of a page. The call's body is its content. #}
+{% macro section(title=none, description=none, class="", id=none) -%}
+<section class="{{ page.section }} {{ class }}"{% if id %} id="{{ id }}"{% endif %}>
+  {%- if title %}
+  <h2 class="{{ page.section_title }}">{{ title }}</h2>
+  {%- endif %}
+  {%- if description %}
+  <p class="{{ page.description }}">{{ description }}</p>
+  {%- endif %}
+  {{ caller() }}
+</section>
+{%- endmacro %}
+
+{# A part of a page that opens and closes, with no script. The call's body is its content. #}
+{% macro collapsible(title, open=false, class="", id=none) -%}
+<details class="{{ page.section }} {{ class }}"{% if id %} id="{{ id }}"{% endif %}{% if open %} open{% endif %}>
+  <summary class="{{ page.section_title }} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{ title }}</summary>
+  {{ caller() }}
+</details>
+{%- endmacro %}
+
+{# What a list shows when it holds nothing. The call's body, where there is one, is what to do next. #}
+{% macro empty_state(title, description=none, icon=none, class="") -%}
+<div class="{{ page.empty }} {{ class }}">
+  {%- if icon %}
+  <div class="flex justify-center" aria-hidden="true">{{ icon }}</div>
+  {%- endif %}
+  <p class="{{ page.section_title }}">{{ title }}</p>
+  {%- if description %}
+  <p class="{{ page.description }}">{{ description }}</p>
+  {%- endif %}
+  {%- if caller is defined %}
+  <div class="mt-6">{{ caller() }}</div>
+  {%- endif %}
+</div>
+{%- endmacro %}

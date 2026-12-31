@@ -94,3 +94,52 @@ def test_a_callers_own_indicator_comes_first_and_wins() -> None:
     assert html.index('hx-indicator="#ping-spinner"') < html.index(
         'hx-indicator="find .btn-busy-only"'
     )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "{{ icon_action('trash', 'Go', hx_post='/x') }}",
+        "{{ icon_action('trash', 'Go', hx_delete='/x') }}",
+        "{{ confirm_action('Send now', hx_post='/x') }}",
+        "{{ confirm_delete('/x', target_id='row') }}",
+    ],
+)
+def test_an_action_drawn_by_the_library_is_held_with_its_spinner(call: str) -> None:
+    html = _library(call)
+    assert html.count("hx-disabled-elt=") == 1
+    assert 'hx-disabled-elt="this"' in html
+    assert 'hx-indicator="find .btn-busy-only"' in html
+    assert 'class="btn-busy-only' in html
+
+
+def test_a_two_click_action_describes_its_request() -> None:
+    """sendConfirmedAction reads these from the button at the second click."""
+    html = _library("{{ confirm_delete('/x', target_id='row') }}")
+    for part in (
+        'data-ajax-method="DELETE"',
+        'data-ajax-url="/x"',
+        'data-ajax-target="#row"',
+        'data-ajax-swap="outerHTML"',
+        "sendConfirmedAction($el)",
+        'title="Delete"',
+        '<span class="sr-only">Delete</span>',
+    ):
+        assert part in html, part
+    assert "hx-delete" not in html
+
+
+def test_an_action_that_only_reads_has_no_spinner() -> None:
+    html = _library("{{ icon_action('eye', 'View', hx_get='/x') }}")
+    assert "hx-indicator" not in html
+    assert "btn-busy-only" not in html
+
+
+def _library(call: str) -> str:
+    source = (
+        '{% from "macros/actions.html" import confirm_action, confirm_delete, '
+        "icon_action %}" + call
+    )
+    html = templates.env.from_string(source).render()
+    # xmlattr writes $el and the arrow of a script as text, escaped.
+    return re.sub(r"\s+", " ", html).replace("&#39;", "'").replace("&gt;", ">")

@@ -1,0 +1,28 @@
+{# Choices that need a line of explanation each, drawn as cards: the library's radio buttons and
+   checkbox, whose label says what the choice is and, under it, what it means.
+
+       {% from 'macros/choices.html' import choice_cards, choice_card %}
+       {{ choice_cards('scope', [{'value': 'all', 'label': 'Every check', 'note': 'And every job'}, …],
+                       label='About', value=form.scope, class='grid-cols-1 md:grid-cols-3') }}
+       {{ choice_card('is_enabled', 'Send it by itself', note='…', checked=form.is_enabled) }}
+
+   `class` of choice_cards is the grid's columns. The box is .choice-cards in input.css. #}
+{% from 'macros/library/forms.html' import checkbox, radio_group %}
+
+{%- macro _says(label, note, size) -%}
+<span class="{{ size }} font-medium text-fg">{{ label }}</span><span class="block text-xs text-fg-subtle">{{ note }}</span>
+{%- endmacro %}
+
+{# One of several. #}
+{% macro choice_cards(name, options, label, value='', id=none, class='grid-cols-2') -%}
+{%- set cards = namespace(options=[]) -%}
+{%- for option in options -%}
+{%- set cards.options = cards.options + [{'value': option.value, 'label': _says(option.label, option.note, 'text-base')}] -%}
+{%- endfor -%}
+{{ radio_group(name, cards.options, label, value=value, id=id, class='choice-cards grid gap-4 [&_input]:mt-1 ' ~ class) }}
+{%- endmacro %}
+
+{# Yes or no. #}
+{% macro choice_card(name, label, note, checked=false, id=none) -%}
+{{ checkbox(name, _says(label, note, 'text-sm'), checked=checked, id=id, class='choice-cards [&>label]:p-4 [&_input]:mt-0.5') }}
+{%- endmacro %}

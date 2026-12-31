@@ -1,0 +1,116 @@
+{# luxarch:navigation-macros asset v1 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit navigation-macros`.
+
+   The fleet's navigation. `luxarch --emit navigation-macros`. Drop in, whole and alone in its file,
+   at app/templates/web/macros/library/navigation.html. The links are not written here or in any
+   template: they are the groups of the one registry, app/services/views/navigation_view_service.py
+   (`luxarch --emit navigation-registry`), which hands every template `navigation`. How an app moves
+   over: `luxarch --playbook component-macros`, "Moving an app onto the library".
+
+       {% from "macros/library/navigation.html" import nav_bar, side_nav, nav_links, tabs, breadcrumbs %}
+       {% call nav_bar(navigation, navigation.groups.main) %}LuxExample{% endcall %}
+       {{ side_nav(navigation.groups.admin, label="Admin") }}
+       {{ nav_links(navigation.groups.footer, label="Footer") }}
+       {{ tabs(order.tabs, label="Order") }}
+       {{ breadcrumbs(order.trail) }}
+
+   An item is {label, url, active, icon, children}. `nav_bar`, `side_nav` and `nav_links` take a
+   group of the registry. `tabs` and `breadcrumbs` belong to one record, so its view service builds
+   them, as the registry's NavItem. The current item carries aria-current="page".
+   Each <nav> has a `label`; two on one page need two labels.
+
+   STYLING: the skin is the two EDIT THIS regions and nothing else. Every colour in them is one of
+   your `[color_tokens]`. `nav_icon` draws an item's icon: call your own icon macro there.
+   `luxarch --emit navigation-macros --update` carries the regions across. #}
+
+{# --- EDIT THIS: the skin. The classes for each part; colours only by your tokens. #}
+{%- set nav = {
+    "bar": "border-b border-border bg-surface",
+    "inner": "mx-auto flex min-h-16 max-w-7xl flex-wrap items-center gap-6 px-4 sm:px-6 lg:px-8",
+    "brand": "flex items-center gap-2 text-lg font-bold text-fg",
+    "row": "flex flex-wrap items-center gap-1",
+    "column": "flex flex-col gap-1",
+    "link": "flex items-center gap-3 rounded-md px-4 py-2.5 transition-colors duration-150",
+    "current": "bg-surface-2 text-accent-text",
+    "other": "text-fg-muted hover:text-fg",
+    "heading": "mb-1 block h-px overflow-hidden bg-border",
+    "tabs": "flex gap-6 overflow-x-auto overflow-y-hidden border-b border-border [&_a]:whitespace-nowrap [&_a]:rounded-none [&_a]:border-b-2 [&_a]:border-transparent [&_a]:px-1 [&_a]:py-3 [&_a]:text-sm [&_a]:font-medium [&_a]:text-fg-subtle [&_a:hover]:border-border [&_a:hover]:bg-transparent [&_a:hover]:text-fg [&_a[aria-current]]:border-focus [&_a[aria-current]]:bg-transparent [&_a[aria-current]]:text-focus",
+    "trail": "flex flex-wrap items-center gap-2 text-sm text-fg-muted",
+} -%}
+
+{# --- EDIT THIS: the icon. `name` is an item's `icon`; the default draws none. #}
+{% macro nav_icon(name) -%}
+<span class="block h-5 w-5 shrink-0 [&>svg]:h-full [&>svg]:w-full">{% include "icons/hero/outline/" ~ name ~ ".svg" %}</span>
+{%- endmacro %}
+
+{%- macro _link(item) -%}
+<a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %} class="{{ nav.link }} {% if item.active %}{{ nav.current }}{% else %}{{ nav.other }}{% endif %} hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+  {%- if item.icon %}<span aria-hidden="true">{{ nav_icon(item.icon) }}</span>{% endif -%}
+  {{ item.label }}</a>
+{%- endmacro %}
+
+{%- macro _list(items, shape) -%}
+<ul class="m-0 list-none p-0 {{ shape }}">
+  {%- for item in items %}
+  <li>
+    {%- if item.url %}{{ _link(item) }}{% else %}<span class="{{ nav.heading }}">{{ item.label }}</span>{% endif %}
+    {%- if item.children %}{{ _list(item.children, shape) }}{% endif %}
+  </li>
+  {%- endfor %}
+</ul>
+{%- endmacro %}
+
+{# The bar at the top of every page: the brand (the call's body, a link home), a group's links, and
+   the sign-out button where the registry has one. On a small screen the links open from a menu. #}
+{% macro nav_bar(navigation, items, label="Main", menu_text="Menu") -%}
+<header class="{{ nav.bar }}">
+  <div class="{{ nav.inner }}">
+    <a href="{{ navigation.home }}" class="{{ nav.brand }} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{ caller() }}</a>
+    <nav aria-label="{{ label }}" class="hidden flex-1 md:block">{{ _list(items, nav.row) }}</nav>
+    <details class="ml-auto md:hidden">
+      <summary class="{{ nav.link }} {{ nav.other }} cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{ menu_text }}</summary>
+      <nav aria-label="{{ label }}">{{ _list(items, nav.column) }}</nav>
+    </details>
+    {%- if navigation.sign_out %}
+    <form method="post" action="{{ navigation.sign_out.url }}">
+      <button type="submit" class="{{ nav.link }} {{ nav.other }} hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{ navigation.sign_out.label }}</button>
+    </form>
+    {%- endif %}
+  </div>
+</header>
+{%- endmacro %}
+
+{# A group down the side of a page. An item with no url is a heading over its children. #}
+{% macro side_nav(items, label, class="") -%}
+<nav aria-label="{{ label }}" class="{{ class }}">{{ _list(items, nav.column) }}</nav>
+{%- endmacro %}
+
+{# A group in a row: a footer's links, a header of your own. #}
+{% macro nav_links(items, label, class="") -%}
+<nav aria-label="{{ label }}" class="{{ class }}">{{ _list(items, nav.row) }}</nav>
+{%- endmacro %}
+
+{# The pages of one record, or the views of one list. #}
+{% macro tabs(items, label="Tabs", class="") -%}
+<nav aria-label="{{ label }}" class="{{ class }}">
+  <ul class="m-0 list-none p-0 {{ nav.tabs }}">
+    {%- for item in items %}
+    <li>{{ _link(item) }}</li>
+    {%- endfor %}
+  </ul>
+</nav>
+{%- endmacro %}
+
+{# The way back up from this page, the page itself last. #}
+{% macro breadcrumbs(items, label="Breadcrumb", class="") -%}
+<nav aria-label="{{ label }}" class="{{ class }}">
+  <ol class="m-0 list-none p-0 {{ nav.trail }}">
+    {%- for item in items %}
+    <li>
+      {%- if loop.last %}<span aria-current="page">{{ item.label }}</span>
+      {%- else %}<a href="{{ item.url }}" class="hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{ item.label }}</a> <span aria-hidden="true">/</span>
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ol>
+</nav>
+{%- endmacro %}

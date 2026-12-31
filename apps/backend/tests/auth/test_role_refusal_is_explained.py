@@ -56,5 +56,5 @@ async def test_the_sidebar_names_the_status_pages_as_their_page_does(
 ) -> None:
     async with web_client_as(db, "viewer") as client:
         shown = await client.get("/status-pages")
-    assert 'aria-label="Status Pages"' in shown.text
+    assert "Status Pages</a>" in shown.text
     assert "Public Pages" not in shown.text

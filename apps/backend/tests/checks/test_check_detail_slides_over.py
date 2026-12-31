@@ -35,7 +35,7 @@ async def test_a_checks_detail_slides_over_where_there_is_no_split_screen(
     markup = answer.text
     slides_over = target == "panel-container"
     assert ('role="dialog"' in markup) is slides_over
-    assert ('aria-label="Close panel"' in markup) is slides_over
+    assert ('title="Close panel"' in markup) is slides_over
     # Its range, its toggle and its delete put their answer here, on every page.
     assert markup.count('id="check-detail-panel"') == int(slides_over)
     assert 'data-ajax-target="#check-detail-panel"' in markup

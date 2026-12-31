@@ -57,3 +57,16 @@
     </div>
 </div>
 {% endmacro %}
+
+{# info_note: what a page is about, said once at its top; the call's body is its text. #}
+{% macro info_note(title) %}
+<div class="card p-4 bg-blue-500/10 border-blue-500/30">
+    <div class="flex items-start gap-3">
+        <span class="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
+        <div class="flex-1 text-sm">
+            <p class="font-semibold text-blue-400 mb-1">{{ title }}</p>
+            {{ caller() }}
+        </div>
+    </div>
+</div>
+{% endmacro %}

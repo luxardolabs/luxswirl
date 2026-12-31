@@ -1,5 +1,7 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/settings.html' import settings_nav, section_header %}
+{% from 'macros/icons.html' import icon_tile %}
+{% from 'macros/library/navigation.html' import tabs %}
+{% from 'macros/settings.html' import section_header %}
 {% from 'macros/page.html' import page_header %}
 {% from 'macros/buttons.html' import icon_edit, icon_btn, btn_create, confirm_action_btn %}
 {% from 'macros/badges.html' import badge, role_badge %}
@@ -12,7 +14,7 @@
     description='Manage user accounts, roles, and permissions'
 ) }}
 
-{{ settings_nav('users', current_user, nav) }}
+{{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <!-- Users Content -->
 <div class="mb-6 flex items-center justify-between">
@@ -27,9 +29,7 @@
 <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
     <div class="card p-4">
         <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/users.svg" %}</span>
-            </div>
+            {{ icon_tile('users', 'blue') }}
             <div>
                 <p class="text-2xl font-bold text-dark-text-primary">{{ stats.total_users }}</p>
                 <p class="text-xs text-dark-text-muted">Total Users</p>
@@ -39,9 +39,7 @@
 
     <div class="card p-4">
         <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-            </div>
+            {{ icon_tile('check-circle', 'green') }}
             <div>
                 <p class="text-2xl font-bold text-dark-text-primary">{{ stats.active_users }}</p>
                 <p class="text-xs text-dark-text-muted">Active</p>
@@ -51,9 +49,7 @@
 
     <div class="card p-4">
         <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-purple-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-text.svg" %}</span>
-            </div>
+            {{ icon_tile('document-text', 'purple') }}
             <div>
                 <p class="text-lg font-bold text-dark-text-primary">
                     {{ stats.admin_count }}/{{ stats.editor_count }}/{{ stats.viewer_count }}
@@ -65,9 +61,7 @@
 
     <div class="card p-4">
         <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-red-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/lock-open.svg" %}</span>
-            </div>
+            {{ icon_tile('lock-open', 'red') }}
             <div>
                 <p class="text-2xl font-bold text-dark-text-primary">{{ stats.locked_accounts }}</p>
                 <p class="text-xs text-dark-text-muted">Locked</p>
