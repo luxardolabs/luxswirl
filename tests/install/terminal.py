@@ -32,7 +32,9 @@ while True:
     except OSError:
         # The command has ended, and its side of the terminal is closed.
         break
-    if not (os.path.exists(text[1:]) if text.startswith("@") else text.encode() in printed):
+    if not (
+        os.path.exists(text[1:]) if text.startswith("@") else text.encode() in printed
+    ):
         continue
     if how == "drop":
         break

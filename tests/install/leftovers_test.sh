@@ -8,7 +8,19 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # A checkout of its own, whose killed runs are no business of the one that runs this.
 work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-leftovers.XXXXXX")
 built="luxswirl-leftovers-$$:built"
-trap 'docker image rm "$built" >/dev/null 2>&1 || :; rm -rf "$work"' EXIT
+runs=
+# A run that goes on is a process group of its own, so whoever stops this part does not reach it. It is
+# waited for, since it needs its files to remove what it made.
+ended() {
+  trap '' HUP INT TERM
+  [ -z "$runs" ] || ! kill -TERM "$runs" 2>/dev/null || wait "$runs" || :
+  docker image rm "$built" >/dev/null 2>&1 || :
+  rm -rf "$work"
+}
+trap ended EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 fail() { echo "FAIL  $*"; tail -n 20 "$work"/*.log 2>/dev/null; exit 1; }
 git clone -q "$repo" "$work/clone"
 cp "$repo"/tests/install/* "$work/clone/tests/install/"
