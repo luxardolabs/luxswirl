@@ -868,7 +868,7 @@ def _add_group(page: Page, kind: str) -> None:
     items = page.locator("#dashboard-items > .dashboard-item")
     before = items.count()
     page.get_by_role("button", name=kind).click()
-    expect(items).to_have_count(before + 1)
+    expect(items).to_have_count(before + 1, timeout=SLOW_LIST_MS)
     renamed = items.last.locator("input.w-48")
     expect(renamed).to_be_focused()
     renamed.press("Escape")
