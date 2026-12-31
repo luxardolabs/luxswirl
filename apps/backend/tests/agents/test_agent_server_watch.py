@@ -223,6 +223,12 @@ async def test_it_is_shown_on_the_card_and_the_alerting_page_and_to_an_assistant
         page = await web.get("/alerting")
         assert "None: no agent tells you itself" in page.text
 
+        untried = {"way": "email", "last_tried_at": None, "last_sent_at": None}
+        await _beat(beating, server_watch=WATCH | {"ways": [untried]})
+        assert "watches LuxSwirl: not tried yet" in (await web.get("/agents")).text
+        page = await web.get("/alerting")
+        assert "No email message sent yet" in page.text
+
         await _beat(beating, server_watch=WATCH)
         card = await web.get("/agents")
         assert "watches LuxSwirl</span>" in _tight(card.text)

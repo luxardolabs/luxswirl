@@ -56,7 +56,9 @@ TOOLS: list[Tool] = [
             "the kinds of alert there is none of: add_starter_alerts makes them. "
             "left_out are checks an alert leaves out by its own exclude_tags, on "
             "purpose, and no finding; can_be_accepted names what may be a choice too, "
-            "for accept_alerting_finding; accepted is what somebody accepted. Use "
+            "for accept_alerting_finding; accepted is what somebody accepted. "
+            "watching_agents are the agents that tell their owner themselves when this "
+            "server is down or cannot send alerts, and how their last message went. Use "
             "this after setting alerting up, and for 'would I be told?'."
         ),
         inputSchema=_NOTHING,
