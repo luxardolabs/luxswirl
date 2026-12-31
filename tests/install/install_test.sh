@@ -15,6 +15,7 @@
 #   install_test.sh proxy        the same install, behind a proxy on its own Docker network
 #   install_test.sh operate      a port in use, a damaged backup, an upgrade
 #   install_test.sh change       another domain, options that cannot work, an interrupted restore
+#   install_test.sh halfmade     setup and a restore cut off as Docker makes a container that is there for a moment
 #   install_test.sh neighbours   a second LuxSwirl beside the first, its volume copied and put back, a move behind a proxy
 #   install_test.sh hostagent    the agent moved to the machine's own network, and back
 #   install_test.sh role         the server's own database role: an upgrade, a deploy, a rollback, an older backup
@@ -746,6 +747,77 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
   drive survives
   cd /
   echo "PASS  a new domain takes, options that cannot work are refused, and an interrupted restore can be run again"
+  ;;
+
+halfmade)
+  install
+  cd "$work/luxswirl"
+  ./backup.sh "$work/backups" >/dev/null
+  echo "== cut off as Docker makes a container that is there for a moment: it goes, and nobody else's does"
+  # As somebody else's `docker compose run` has them: one that goes on, and one that is to start only now.
+  # And one that a script of another install made, whose run has ended too.
+  oneoff=(--label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --label com.docker.compose.oneoff=True --label com.docker.compose.service=luxswirl_server --network none)
+  docker run -d --name "luxswirl-theirs-$run" "${oneoff[@]}" nginx:1.31-alpine sleep 3600 >/dev/null
+  docker create --name "luxswirl-to-start-$run" "${oneoff[@]}" nginx:1.31-alpine true >/dev/null
+  docker create --name "$COMPOSE_PROJECT_NAME-other" --label "luxswirl.run=${COMPOSE_PROJECT_NAME}b/999999999" --network none nginx:1.31-alpine true >/dev/null
+  all_containers() { docker ps -a --no-trunc --format '{{.Names}} {{.Label "luxswirl.run"}} {{.Mounts}}' | grep -E "$run|$work" | cut -d' ' -f1 | sort; }
+  before=$(all_containers)
+  # Docker with the step held back at which a container is started, or made, whose command holds WORDS.
+  hold_docker() {
+    rm -f "$work/held.sock" "$work/held"
+    python3 "$repo/tests/install/held_docker.py" "$1" "$2" "$work/held.sock" "$work/held" & held_by=$!
+    for _ in $(seq 1 50); do [ ! -S "$work/held.sock" ] || return 0; sleep 0.1; done
+    fail "there is no Docker to hold a step back"
+  }
+  let_docker_go() { kill "$held_by"; wait "$held_by" 2>/dev/null || :; }
+  # Cuts COMMAND off by HOW at that step.
+  held() {
+    local how=$1 step=$2 words=$3 new made_late=; shift 3
+    hold_docker "$step" "$words"
+    if DOCKER_HOST="unix://$work/held.sock" python3 "$repo/tests/install/terminal.py" "$how" "@$work/held" "$work/cut.log" "$@"; then cat "$work/cut.log"; fail "$1 $2 was not stopped as '$words' was made"; fi
+    [ -e "$work/held" ] || { cat "$work/cut.log"; fail "$1 $2 never came to '$words', so this shows nothing"; }
+    new=$(comm -13 <(echo "$before") <(all_containers))
+    if [ "$step" = create ]; then
+      # Docker makes it only after the client has gone, and the script may have ended by then.
+      for _ in $(seq 1 60); do
+        new=$(comm -13 <(echo "$before") <(all_containers))
+        if [ -n "$new" ]; then made_late=1; elif [ -n "$made_late" ]; then break; fi
+        sleep 1
+      done
+    fi
+    let_docker_go
+    [ -z "$new" ] || { cat "$work/cut.log"; docker ps -a --filter "name=$run" --format '{{.Names}} {{.Status}}'; fail "$1 $2, cut off ($how) as '$words' was made, left $new"; }
+    [ "$before" = "$(all_containers)" ] || fail "$1 $2 took a container that is not its own: $(comm -23 <(echo "$before") <(all_containers))"
+    echo "nothing is left of '$words' ($1 $2, $how, $step)"
+  }
+  while read -r how step words <&3; do
+    held "$how" "$step" "$words" ./setup.sh
+  done 3<<'CUTS'
+interrupt start upgrade head
+drop start upgrade head
+interrupt create upgrade head
+interrupt start nginx -t
+interrupt start default_version
+CUTS
+  drive survives
+  held interrupt start "-cf -" ./backup.sh "$work/more"
+  held interrupt start PG_MAJOR ./volume.sh copy "$work/volume"
+  held drop start pg_controldata ./volume.sh copy "$work/volume"
+  held drop start "nginx -t" ./backup.sh restore "$work"/backups/luxswirl-*
+  held interrupt start "upgrade head" ./backup.sh restore "$work"/backups/luxswirl-*
+
+  echo "== what a killed run left goes at the end of the next one"
+  hold_docker start "upgrade head"
+  DOCKER_HOST="unix://$work/held.sock" setsid ./setup.sh > "$work/killed.log" 2>&1 & group=$!
+  timeout 120 bash -c "until [ -e $work/held ]; do sleep 0.1; done" || { cat "$work/killed.log"; fail "setup never came to its migrations"; }
+  kill -9 -- "-$group"; wait "$group" 2>/dev/null || :
+  let_docker_go
+  [ "$before" != "$(all_containers)" ] || fail "a killed run left nothing, so this shows nothing"
+  ./setup.sh > "$work/after.log" 2>&1 || { tail -20 "$work/after.log"; fail "setup did not run after one that was killed"; }
+  [ "$before" = "$(all_containers)" ] || fail "setup left what a killed run made: $(comm -3 <(echo "$before") <(all_containers))"
+  drive survives
+  cd /
+  echo "PASS  whatever ends a script, no container that it made for a moment is left"
   ;;
 
 neighbours)

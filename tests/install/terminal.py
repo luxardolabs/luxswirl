@@ -4,17 +4,23 @@ terminal.py drop|interrupt TEXT LOG COMMAND...
 
 Once the command has printed TEXT, `drop` takes the terminal away, as a lost ssh connection does,
 and `interrupt` presses Ctrl-C, and twice more while the command is ending. What it printed goes to
-LOG, and its exit code is this one's.
+LOG, and its exit code is this one's. TEXT can be @FILE: once that file is there.
+
+Ctrl-C and the end of the terminal end the command as they do a user's, whatever this was started with: a
+shell without job control starts what it puts in the background deaf to Ctrl-C, as `make check` does its legs.
 """
 
 import os
 import pty
+import signal
 import sys
 import time
 
 how, text, log, *command = sys.argv[1:]
 child, terminal = pty.fork()
 if child == 0:
+    for heard in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+        signal.signal(heard, signal.SIG_DFL)
     os.execvp(command[0], command)
 os.set_blocking(terminal, False)
 printed, presses, press_at = b"", 0, 0.0
@@ -26,7 +32,7 @@ while True:
     except OSError:
         # The command has ended, and its side of the terminal is closed.
         break
-    if text.encode() not in printed:
+    if not (os.path.exists(text[1:]) if text.startswith("@") else text.encode() in printed):
         continue
     if how == "drop":
         break

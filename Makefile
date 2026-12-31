@@ -200,7 +200,7 @@ build: backend-image agent-image ## Build both LOCALLY as :$(VERSION) (bare name
 # Their tag is this checkout's, so two worktrees never install each other's build.
 # A part takes about 6 minutes alone and over 10 on a busy machine: its limit ends one that hangs.
 INSTALL_TEST_TAG := install-$(shell printf '%s' '$(notdir $(CURDIR))' | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')
-INSTALL_TEST_PARTS := pgcut pgback pgrole postgres role remote timescale pgdata pguser pgvolume pgdeploy pgproxy pgstates neighbours change operate readme proxy hostagent leftovers settings
+INSTALL_TEST_PARTS := pgcut pgback pgrole postgres role remote timescale pgdata pguser pgvolume pgdeploy pgproxy pgstates neighbours change halfmade operate readme proxy hostagent leftovers settings
 
 # Where this host has a runner of rented machines (as `make test` finds it, the test block's
 # "ELSEWHERE"), the whole target runs there, and its exit is this one's. The runner answers 1, 75, 126

@@ -28,12 +28,14 @@ $left"
   [ ! -e "$made_in/$run" ] || fail "$1: its record is left"
 }
 no_image() { [ -z "$(docker image ls -q "$built")" ] || fail "$1: the image that was built for it is left"; }
-# Starts run.sh with the part, in a process group of its own, and waits until all is made.
+# Starts run.sh with the part, in a process group of its own, and waits until all is made. It hears each
+# stop, as one that a user started does: `make check` starts its legs in the background of a shell without
+# job control, so all of this is deaf to INT there, and a shell that starts so cannot trap it.
 begin() {
   local run
   rm -f .install-test/makes.log
   set -m
-  MAKES=$2 MADE=$built BUILD="docker tag nginx:1.31-alpine $built" tests/install/run.sh makes > "$work/$1.log" 2>&1 < /dev/null &
+  MAKES=$2 MADE=$built BUILD="docker tag nginx:1.31-alpine $built" env --default-signal=HUP,INT,TERM tests/install/run.sh makes > "$work/$1.log" 2>&1 < /dev/null &
   runs=$!
   set +m
   : > "$work/$1.volumes"
