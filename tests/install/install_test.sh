@@ -1976,7 +1976,7 @@ volumes:
 dd if=/dev/zero of=/v/ballast bs=1M count=$(($(df -Pm /v | awk 'END { print $4 }') - 130)) && [ -s /v/ballast ]
 FILL
   # shellcheck disable=SC2016  # for the stand-in's shell
-  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from --user "*|"run -d --name luxswirl-move-"*"-from -e "*) docker exec '"$keeper"' sh /tmp/fill 2>/dev/null || exit 99;; esac'
+  stand_in "$work/roomy" 'case "$*" in *"df -Pk"*) echo "disk 1 1 9999999 1% /"; exit;; "run -d --name luxswirl-move-"*"-from "*) docker exec '"$keeper"' sh /tmp/fill 2>/dev/null || exit 99;; esac'
   if PATH="$work/roomy:$PATH" new ./setup.sh > "$work/full.log" 2>&1; then fail "a move went on with no room left"; fi
   grep -q -e 'No space left on device' -e 'Check free disk space' "$work/full.log" || { tail "$work/full.log"; fail "the disk did not fill up, or setup did not say so"; }
   still_sixteen "a disk that filled up"
@@ -2133,14 +2133,14 @@ remote)
   docker run -d --rm --name "luxswirl-remote-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "$proxy" \
     -e POSTGRES_USER=mine -e POSTGRES_PASSWORD=my-own -e POSTGRES_DB=luxswirl --tmpfs /var/lib/postgresql -v "$work/tls:/tls:ro" --entrypoint bash \
     timescale/timescaledb:latest-pg18 -c 'install -o postgres -m 600 /tls/server.pem /tmp/server.pem && exec docker-entrypoint.sh "$@"' - \
-    postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c log_connections=on -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server.pem >/dev/null
+    postgres -c shared_preload_libraries=timescaledb,pg_stat_statements -c log_connections=authorization -c ssl_cert_file=/tmp/server.pem -c ssl_key_file=/tmp/server.pem >/dev/null
   own() { docker exec -i "luxswirl-remote-$run" psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -U mine -d luxswirl -tAc "$1" </dev/null; }
   for _ in $(seq 1 120); do
     if own "SELECT 1" >/dev/null 2>&1; then break; fi
     sleep 1
   done
   # Every login there but this test's own, as PostgreSQL logs it: refused ones too.
-  logins() { docker logs "luxswirl-remote-$run" 2>&1 | grep -E 'connection auth|FATAL' | grep -vE 'application_name=psql|\[local\]|starting up|background worker' || :; }
+  logins() { docker logs "luxswirl-remote-$run" 2>&1 | grep -E 'connection authorized|FATAL' | grep -vE 'application_name=psql|\[local\]|starting up|background worker' || :; }
 
   git clone -q https://github.com/luxardolabs/luxswirl.git "$work/luxswirl"
   cd "$work/luxswirl"
@@ -2206,7 +2206,7 @@ EOF
   grep -q "database is one of your own" "$work/move.log" || { cat "$work/move.log"; fail "database.sh did not say whose database it cannot move"; }
   sed -i 's/^TAG=.*/TAG=2027.01.0/' .env
   ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "an upgrade on a database of the operator's own failed"; }
-  grep -q "database is one of your own (DATABASE__URL), and setup backs up compose.yml's alone" "$work/again.log" || fail "the upgrade did not say that it made no backup"
+  grep -q "database is one of your own (DATABASE__URL): it is neither moved nor backed up here" "$work/again.log" || fail "the upgrade did not say that it made no backup"
   drive links
 
   echo "== an address that asks for TLS itself works as it did, and the server says once what it lacks"

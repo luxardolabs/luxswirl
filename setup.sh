@@ -366,7 +366,7 @@ moves() { case "$to_move" in *"It is moved with all it holds"*) return 0;; esac;
 back_up() {
   case "$(server_url)" in
     ''|*@timescaledb[:/]*) say "$1 First, a backup:"; ./backup.sh;;
-    *) say "$1 The server's database is one of your own (DATABASE__URL), and setup backs up compose.yml's alone. Be sure to have a backup of that server's own (docs/deployment/server.md, \"A database on another machine\")";;
+    *) say "$1 The server's database is one of your own (DATABASE__URL): it is neither moved nor backed up here. Be sure to have a backup of it (docs/deployment/server.md, \"A database on another machine\")";;
   esac
   BACKED_UP=1
 }
