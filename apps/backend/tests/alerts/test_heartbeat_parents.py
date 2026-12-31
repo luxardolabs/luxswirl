@@ -9,11 +9,13 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from app.core import rate_limit
+from app.core import rate_limit, server_start
 from app.core.datetime_utils import utc_now
+from app.core.heartbeat_call import HeartbeatCall
 from app.core.missed_call import missed_call_due, missed_call_metrics
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
+from app.models.enum_model import HeartbeatCallKind
 from app.models.heartbeat_model import Heartbeat
 from app.models.notification_log_model import NotificationLog
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
@@ -33,6 +35,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
+NIGHTLY = {
+    "period_seconds": None,
+    "schedule": {"type": "cron", "lines": ["0 2 * * *"], "time_zone": "UTC"},
+}
 # Minutes before the call is found missing, and whether the host's ping passed then. The
 # call was due 61 minutes before: its grace is an hour, and the pass comes a minute late.
 UP = ((120, True), (62, True), (30, True), (1, True))
@@ -119,15 +125,17 @@ async def _reasons(db: AsyncSession, check_id: UUID) -> list[str | None]:
         (DOWN_BEFORE_IT_WAS_DUE, ["down"]),
     ],
 )
+@pytest.mark.parametrize("when", [{}, NIGHTLY], ids=["period", "schedule"])
 async def test_a_missed_call_is_held_when_the_host_was_down_while_it_was_due(
     db: AsyncSession,
     wire: Wire,
     host: Sequence[tuple[float, bool]],
     told: list[str],
+    when: dict[str, Any],
 ) -> None:
     await watch_all(db)
     parent = await _ping(db)
-    check_id, _ = await make_heartbeat(db, depends_on_check_id=parent.id)
+    check_id, _ = await make_heartbeat(db, **when, depends_on_check_id=parent.id)
     await _ran(db, parent, host)
 
     await _miss(db, check_id)
@@ -138,6 +146,28 @@ async def test_a_missed_call_is_held_when_the_host_was_down_while_it_was_due(
         if told
         else ["Suppressed: parent check 'host' was down when the call was due"]
     )
+
+
+async def test_a_run_that_began_and_hangs_is_told_while_the_host_is_down(
+    db: AsyncSession, wire: Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The host let the job begin, so what it has to say is no missed call's."""
+    monkeypatch.setattr(server_start, "STARTED_AT", utc_now() - timedelta(days=2))
+    await watch_all(db)
+    parent = await _ping(db)
+    check_id, token = await make_heartbeat(db, depends_on_check_id=parent.id)
+    await set_calls(db, check_id, due=timedelta(), called=-timedelta(hours=25))
+    begun = HeartbeatCall(kind=HeartbeatCallKind.START)
+    assert await HeartbeatCoreService.record_call(db, token, begun)
+    await _ran(db, parent, DOWN_NOW)
+
+    assert await minute_pass(db, utc_now() + timedelta(minutes=1)) == [check_id]
+    await _alerts(db)
+
+    assert wire.told() == ["down"]
+    ((_, sent),) = wire.got
+    assert sent.error_message.endswith("and has not finished")
+    assert await _reasons(db, check_id) == []
 
 
 async def test_the_check_above_the_parent_holds_it_too(
