@@ -352,6 +352,24 @@ async def test_the_end_waits_until_the_server_knows_that_it_can_alert(
     assert agent.box.events() == ["server_unreachable", "server_back"]
 
 
+async def test_no_way_is_told_late_while_the_server_starts(tmp_path: Path) -> None:
+    """One way was told of the outage and the other was not: the end waits, and so
+    does the beginning."""
+    clock = Clock()
+    mail, hook = Mailbox(clock, "email"), Mailbox(clock)
+    agent = Agent(tmp_path, clock, [mail, hook])
+    mail.refuses = True
+    await agent.live(700, DOWN)
+    agent.watch.answered(STARTING)
+    mail.refuses = False
+    agent.result("Shop", False)
+    clock.at += 3600
+    await agent.live(100, STARTING)
+    await agent.live(100, GOOD)
+    assert mail.events() == []
+    assert hook.events() == ["server_unreachable", "server_back"]
+
+
 async def test_contact_that_returns_as_the_message_goes_is_told_after_it(
     tmp_path: Path,
 ) -> None:
