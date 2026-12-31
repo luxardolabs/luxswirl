@@ -47,6 +47,15 @@ unstoppable() {
   set +m
   wait "$!"
 }
+# A signal ends a run as a failure, once the command that runs has ended. With no trap for it, bash does what
+# is for a run's end from inside the signal, and can wait there for good. A second one must not end that as
+# it begins.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+hear_stops() {
+  trap 'trap "" HUP INT TERM; exit 130' INT
+  trap 'trap "" HUP INT TERM; exit 143' TERM
+}
+hear_stops
 # What every EXIT trap does: says why, and runs what puts things right.
 ended() {
   set +e
@@ -56,8 +65,8 @@ ended() {
 }
 # The one container of this run's own, by name, so that it can be ended with the run.
 helper="luxswirl-volume-$$"
-# And once more later: Docker goes on making one whose client was stopped before it was there.
-remove_helper() { docker rm -fv "$helper"; { sleep 30; docker rm -fv "$helper"; } & }
+# And twice more later: Docker goes on making one whose client was stopped before it was there.
+remove_helper() { docker rm -fv "$helper"; { sleep 30; docker rm -fv "$helper"; sleep 120; docker rm -fv "$helper"; } & }
 # What each `docker run` below has.
 once=(--rm --name "$helper" --network none --log-driver none)
 # A tar as a container's first process would not hear a Ctrl-C.
@@ -209,7 +218,7 @@ if [ "$what" = copy ]; then
   started=0
   [ -z "$ran" ] || echo "The database is copied. Starting LuxSwirl again" || :
   unstoppable start_again || started=1
-  trap - INT TERM
+  hear_stops
   [ "$started" = 0 ] || echo "volume: LuxSwirl did not start again. Run ./setup.sh" >&2 || :
   ran=
   sums "$part" > "$part/checksums"

@@ -50,14 +50,16 @@ remove_once() {
     docker rm -v "$id"
   done
 }
-# A signal ends a run as a failure: with no trap for it, bash gives what a run does at its end a status of
-# 0. A second one must not end that as it begins.
+# A signal ends a run as a failure, once the command that runs has ended. With no trap for it, bash does what
+# is for a run's end from inside the signal, with a status of 0, and can wait there for good. A second one
+# must not end that as it begins.
 trap 'trap "" HUP INT TERM; exit 129' HUP
 trap 'trap "" HUP INT TERM; exit 130' INT
 trap 'trap "" HUP INT TERM; exit 143' TERM
 # What every end of a run does with them, in a process group of its own and with no output, so that
-# neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
-# goes on making one whose client was stopped before it was there. That one holds no lock (9, database.sh's).
+# neither a second Ctrl-C nor the end of this terminal stops it. After a failure twice more later: Docker
+# goes on making one whose client was stopped before it was there, and a busy one takes its time. What
+# looks later holds no lock (9, database.sh's).
 # Given the run's exit status, where that is not the last command's.
 tidy() {
   local failed=${1:-$?}
@@ -66,7 +68,7 @@ tidy() {
   set -m
   remove_once < /dev/null > /dev/null 2>&1 &
   wait "$!"
-  if [ "$failed" != 0 ]; then { sleep 30; remove_once; } < /dev/null > /dev/null 2>&1 9>&- & fi
+  if [ "$failed" != 0 ]; then { sleep 30; remove_once; sleep 120; remove_once; } < /dev/null > /dev/null 2>&1 9>&- & fi
   set +m
   return "$failed"
 }

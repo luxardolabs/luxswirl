@@ -20,7 +20,7 @@ cat > "$work/bin/docker" <<'STUB'
 if [ -n "${HANGS_AT:-}" ]; then
   case "$* ${COMPOSE_FILE:-}" in
     *"ps -a --filter label=luxswirl.run "*) echo looked >> "$LOOKS";;
-    *"$HANGS_AT"*) touch "$LOOKS.hangs"; exec /bin/sleep 30;;
+    *"$HANGS_AT"*) touch "$LOOKS.hangs"; exec /bin/sleep "${HANGS_FOR:-30}";;
   esac
 fi
 case "$*" in
@@ -135,18 +135,19 @@ for again in 1 2; do
   ! grep -q 'by another run of this script' "$work/log" || fail "database.sh keeps its lock after it has failed ($again)"
 done
 
-echo "== whatever signal ends a script, it ends as one that failed, and looks once more for what Docker made late"
-printf '#!/bin/sh\n[ "$1" != 30 ] || exit 0\nexec /bin/sleep "$@"\n' > "$work/bin/sleep"; chmod +x "$work/bin/sleep"
+echo "== whatever signal ends a script, it ends as one that failed, and looks twice more for what Docker made late"
+printf '#!/bin/sh\ncase "$1" in 30|120) exit 0;; esac\nexec /bin/sleep "$@"\n' > "$work/bin/sleep"; chmod +x "$work/bin/sleep"
 # With an override, over which setup.sh lays a file of its own for a moment.
 printf 'services: {}\n' > compose.override.yml
 while read -r signal exits hangs script args; do
   printf 'TAG=1\nPOSTGRES_PASSWORD=x\nSECURITY__FIELD_ENCRYPTION_KEY=x\nFRONT_NGINX_ADDRESS=192.0.2.10\n' > .env
   rm -f "$work/looks" "$work/looks.hangs"; status=0
+  # What the script alone hears ends it once the step that runs has ended.
   # shellcheck disable=SC2086  # its arguments
-  HANGS_AT=${hangs//+/ } LOOKS="$work/looks" runs python3 "$clone/tests/install/signalled.py" "$signal" "$work/looks.hangs" "./$script" $args || status=$?
+  HANGS_AT=${hangs//+/ } HANGS_FOR=$(case "$signal" in *-ALONE) echo 3;; *) echo 30;; esac) LOOKS="$work/looks" runs python3 "$clone/tests/install/signalled.py" "$signal" "$work/looks.hangs" "./$script" $args || status=$?
   [ "$status" = "$exits" ] || fail "$script $args, ended by SIG$signal, exits $status, not $exits"
-  for _ in $(seq 1 50); do [ "$(wc -l < "$work/looks")" -lt 2 ] || break; /bin/sleep 0.1; done
-  [ "$(wc -l < "$work/looks")" = 2 ] || fail "$script $args, ended by SIG$signal, looked $(wc -l < "$work/looks") times for what Docker made, not twice"
+  for _ in $(seq 1 50); do [ "$(wc -l < "$work/looks")" -lt 3 ] || break; /bin/sleep 0.1; done
+  [ "$(wc -l < "$work/looks")" = 3 ] || fail "$script $args, ended by SIG$signal, looked $(wc -l < "$work/looks") times for what Docker made, not three times"
   [ -z "$(find . -maxdepth 1 -name '.env.*')" ] || fail "$script $args, ended by SIG$signal, left $(find . -maxdepth 1 -name '.env.*')"
 done <<'STOPS'
 HUP 129 compose+pull setup.sh
@@ -156,6 +157,8 @@ INT 130 .env.trial setup.sh
 HUP 129 pg_dump backup.sh out
 INT 130 pg_dump backup.sh out
 TERM 143 pg_dump backup.sh out
+TERM-ALONE 143 pg_dump backup.sh out
+HUP-ALONE 129 compose+pull setup.sh
 HUP 129 compose+run+-d database.sh check
 INT 130 compose+run+-d database.sh check
 TERM 143 compose+run+-d database.sh check

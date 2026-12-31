@@ -2,14 +2,16 @@
 
 terminal.py drop|interrupt TEXT LOG COMMAND...
 
-Once the command has printed TEXT, `drop` takes the terminal away, as a lost ssh connection does,
-and `interrupt` presses Ctrl-C, and twice more while the command is ending. What it printed goes to
-LOG, and its exit code is this one's. TEXT can be @FILE: once that file is there.
+Once the command has printed TEXT, `drop` takes the terminal away, as a lost ssh connection does, and
+hangs up on the command and all that it runs, as the login shell then does. `interrupt` presses Ctrl-C,
+and twice more while the command is ending. What it printed goes to LOG, and its exit code is this one's.
+TEXT can be @FILE: once that file is there.
 
 Ctrl-C and the end of the terminal end the command as they do a user's, whatever this was started with: a
 shell without job control starts what it puts in the background deaf to Ctrl-C, as `make check` does its legs.
 """
 
+import contextlib
 import os
 import pty
 import signal
@@ -42,6 +44,9 @@ while True:
         os.write(terminal, b"\x03")
         presses, press_at = presses + 1, time.monotonic() + 2
 os.close(terminal)
+if how == "drop":
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(child, signal.SIGHUP)
 with open(log, "wb") as kept:
     kept.write(printed)
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) % 256)

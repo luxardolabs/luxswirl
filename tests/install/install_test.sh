@@ -786,7 +786,7 @@ halfmade)
     if [ "$step" = create ]; then
       # Docker makes it only after the client has gone, and the script may have ended by then.
       timeout 60 bash -c "until [ -e $work/held.made ]; do sleep 0.1; done" && grep -q '"Id"' "$work/held.made" || fail "Docker never made '$words', so this shows nothing"
-      for _ in $(seq 1 60); do
+      for _ in $(seq 1 180); do
         new=$(comm -13 <(echo "$before") <(all_containers))
         [ -n "$new" ] || break
         sleep 1
