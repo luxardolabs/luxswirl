@@ -7,11 +7,13 @@ from __future__ import annotations
 import json
 import time
 from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import httpx
 import pytest
+from app.checks import _json_assertions
 from app.checks import json as json_check
 from app.checks._answer_query import JsonQuestion, quick_verdict
 from app.checks.base import CheckConfigError
@@ -177,7 +179,8 @@ async def test_a_query_that_finds_nothing_holds_nothing(
     assert result["error"].endswith("found nothing")
 
 
-NOW = datetime.now(UTC)
+# What the agent's clock says while an age is judged (`clock`).
+NOW = datetime(2026, 12, 30, 12, 0, 45, tzinfo=UTC)
 EAST = timezone(timedelta(hours=5, minutes=30))
 FRESH = [
     (NOW - timedelta(minutes=5)).isoformat(),
@@ -195,7 +198,15 @@ FRESH = [
 ]
 
 
-# Named by number: a time in a name differs from one test process to the next.
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent's clock stands at NOW, however long the suite has run."""
+    stands = SimpleNamespace(time=NOW.timestamp)
+    monkeypatch.setattr(_json_assertions, "time", stands)
+
+
+# Named by number: a time in a name says nothing of what it tries.
+@pytest.mark.usefixtures("clock")
 @pytest.mark.parametrize("stamp", FRESH, ids=map(str, range(len(FRESH))))
 async def test_a_time_newer_than_the_limit_holds(
     monkeypatch: pytest.MonkeyPatch, stamp: object
@@ -223,6 +234,7 @@ STALE = [
 ]
 
 
+@pytest.mark.usefixtures("clock")
 @pytest.mark.parametrize(("stamp", "said"), STALE, ids=map(str, range(len(STALE))))
 async def test_a_time_that_is_old_or_none_fails_saying_so(
     monkeypatch: pytest.MonkeyPatch, stamp: object, said: str | None
