@@ -1026,7 +1026,10 @@ SQL
   drive survives
   [ "$(query -c "SELECT tableowner FROM pg_tables WHERE tablename = 'alembic_version'" </dev/null)" = luxswirl_app ] || fail "the tables are another role's than before"
   # As an install whose tables were always that role's.
-  query -c "REASSIGN OWNED BY luxswirl_app TO mine" </dev/null
+  # The server writes meanwhile, and the two can wait for each other: PostgreSQL then ends one.
+  given=
+  for _ in 1 2 3 4 5; do query -c "REASSIGN OWNED BY luxswirl_app TO mine" </dev/null && { given=1; break; }; sleep 2; done
+  [ -n "$given" ] || fail "the tables could not be given to the operator's role"
   ./backup.sh "$work/own" >/dev/null
   query -c "ALTER ROLE mine RENAME TO away" </dev/null
   if new ./backup.sh restore "$work"/own/luxswirl-* > "$work/restore.log" 2>&1; then fail "a backup went back whose role is not there to sign in"; fi
