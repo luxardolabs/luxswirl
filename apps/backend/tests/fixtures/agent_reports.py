@@ -106,7 +106,8 @@ async def seed_agent_with_checks(
 
 
 async def statements_run(db: AsyncSession, report: AgentReportRequest) -> list[str]:
-    """The SQL statements processing `report` runs, whitespace folded."""
+    """The SQL statements processing `report` runs, whitespace folded, but for the
+    note of the key's use, which every report sent with a key makes."""
     connection = (await db.connection()).sync_connection
     assert connection is not None
     seen: list[str] = []
@@ -119,7 +120,7 @@ async def statements_run(db: AsyncSession, report: AgentReportRequest) -> list[s
         await send_report(db, report)
     finally:
         event.remove(connection, "before_cursor_execute", count)
-    return seen
+    return [s for s in seen if not s.startswith("UPDATE agents SET api_key_last_used=")]
 
 
 def agent_row_writes(statements: list[str]) -> int:
