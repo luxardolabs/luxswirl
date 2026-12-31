@@ -231,7 +231,6 @@ class CheckResultCoreService:
         result["check_runs_waiting"] = await CheckRunCRUD.any_waiting(
             db, submission.agent_id
         )
-        await AgentKeyCoreService.note_key_used(db, submission.agent_id)
         return result
 
     @staticmethod
@@ -582,31 +581,19 @@ class CheckResultCoreService:
             except Exception:
                 logger.exception("Error updating Prometheus metrics")
 
-        # The results' alerts are queued for the alert decision worker, never
-        # decided here: the report holds the agent's row and its checks only
-        # for its reads and inserts. Those it stored alone: a result already
-        # stored (the agent sending again a report the server stored but never
-        # answered) was queued in the transaction that stored it.
-        await AlertDecisionCoreService.queue_report_results(
-            db,
-            [(result.check_id, result.timestamp) for result in inserted_results],
-            delivery=report.delivery,
-            agent=agent,
-            traces={
-                (result.check_id, result.timestamp): traces[result.id]
-                for result in inserted_results
-                if result.id in traces
-            },
-        )
-
-        # The agent row is written last, so a report holds no write lock on
-        # it through its inserts. The clock lead skips a row another
-        # transaction holds, never waited for: the agent's next report writes
-        # it. The refusal count is never skipped: each refused result's id is
-        # kept first (a report sent again adds none, and counts nothing), and
-        # the count grows by the ids added; it waits for a heartbeat holding
-        # the row, briefly, and as a locker of the row already (the admission
-        # above) never behind an operator's FOR UPDATE queued meanwhile.
+        # The agent's row is written once the results are in, so a report holds no
+        # write lock on it through its inserts, and before what follows waits for
+        # another report of the agent (its row in `agent_backlogs`). The first
+        # result of a day makes the day's chunk, whose foreign keys keep every
+        # write of `agents` out until that report commits: one that waited there
+        # with the agent's backlog held would be waited for in turn. The clock lead
+        # and the key's use skip a row another transaction holds, never waited for:
+        # the agent's next report writes them. The refusal count is never skipped:
+        # each refused result's id is kept first (a report sent again adds none, and
+        # counts nothing), and the count grows by the ids added; it waits for a
+        # heartbeat holding the row, briefly, and as a locker of the row already
+        # (the admission above) never behind an operator's FOR UPDATE queued
+        # meanwhile.
         if clock_lead is not None:
             await AgentCRUD.set_clock_ahead(
                 db,
@@ -628,6 +615,24 @@ class CheckResultCoreService:
                     received_at,
                     new_episode_before=received_at - FUTURE_REFUSAL_SHOWN_FOR,
                 )
+        await AgentKeyCoreService.note_key_used(db, agent.id)
+
+        # The results' alerts are queued for the alert decision worker, never
+        # decided here: the report holds the agent's row and its checks only
+        # for its reads and inserts. Those it stored alone: a result already
+        # stored (the agent sending again a report the server stored but never
+        # answered) was queued in the transaction that stored it.
+        await AlertDecisionCoreService.queue_report_results(
+            db,
+            [(result.check_id, result.timestamp) for result in inserted_results],
+            delivery=report.delivery,
+            agent=agent,
+            traces={
+                (result.check_id, result.timestamp): traces[result.id]
+                for result in inserted_results
+                if result.id in traces
+            },
+        )
 
         return {
             "status": "ok",

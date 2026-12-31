@@ -267,9 +267,10 @@ class AgentKeyCoreService:
     async def note_key_used(db: AsyncSession, agent_id: UUID) -> None:
         """Note that a request came with the agent's own key, for the pages that show
         when it last did. A request that writes does it last, since it holds the
-        agent's row; a heartbeat writes it with the rest of what it says, and a fetch
-        of its checks, which only reads, leaves it to that. While another write holds
-        the row it is left to the agent's next request. With authentication off no key
-        is checked, and none noted."""
+        agent's row, and a report before it queues its results, which can wait for
+        another of the agent's; a heartbeat writes it with the rest of what it says,
+        and a fetch of its checks, which only reads, leaves it to that. While another
+        write holds the row it is left to the agent's next request. With
+        authentication off no key is checked, and none noted."""
         if settings.security.auth_enabled:
             await AgentCRUD.note_key_used(db, agent_id, utc_now())
