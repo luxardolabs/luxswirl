@@ -37,6 +37,33 @@ value() {
     -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
     -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
 }
+# A container that a script starts for a moment has a label: its install, and the process that made it.
+# Cut off as it was made it never starts, and no --rm removes it. The same in setup.sh, backup.sh and
+# database.sh, down to `tidy`.
+# Removes those of this install that do not run, once that process has ended, or is this one.
+remove_once() {
+  local id of pid
+  docker ps -a --filter label=luxswirl.run --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label "luxswirl.run"}}' | while read -r id of; do
+    pid=${of##*/}
+    [ "$of" = "$project/$pid" ] || continue
+    if [ "$pid" != "$$" ] && { kill -0 "$pid" || ps -p "$pid"; }; then continue; fi
+    docker rm -v "$id"
+  done
+}
+# What every end of a run does with them, in a process group of its own and with no output, so that
+# neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
+# goes on making one whose client was stopped before it was there.
+tidy() {
+  local failed=$?
+  trap '' HUP INT TERM PIPE
+  set +e
+  set -m
+  remove_once < /dev/null > /dev/null 2>&1 &
+  wait "$!"
+  [ "$failed" = 0 ] || { sleep 30; remove_once; } < /dev/null > /dev/null 2>&1 9>&- &
+  set +m
+  return "$failed"
+}
 # Adds NAME=VALUE to .env unless .env already gives NAME a value.
 keep() {
   [ -z "$(value "$1")" ] || return 0
@@ -217,7 +244,10 @@ export FRONT_NGINX_ADDRESS=${FRONT_NGINX_ADDRESS:-192.0.2.10}
 # What a run changes is put back when nginx cannot start on it (below).
 running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
 before=
-if [ -f .env ] && [ -n "$running" ]; then before=$(mktemp .env.before.XXXXXX); cat .env > "$before"; trap 'rm -f "$before"' EXIT; fi
+if [ -f .env ] && [ -n "$running" ]; then before=$(mktemp .env.before.XXXXXX); cat .env > "$before"; fi
+project=${COMPOSE_PROJECT_NAME:-${name:+luxswirl-$name}}; project=${project:-$(value COMPOSE_PROJECT_NAME)}; project=${project:-luxswirl}
+once=(--rm --label "luxswirl.run=$project/$$")
+trap 'tidy; [ -z "$before" ] || rm -f "$before"' EXIT
 
 # ── .env ─────────────────────────────────────────────────────────────────────
 was=$(value TAG)
@@ -376,7 +406,7 @@ if [ -n "$was" ] && [ "$was" != "$version" ]; then back_up "Upgrading from $was 
 timescale_new=
 if [ -n "$was" ]; then
   # shellcheck disable=SC2016  # for the container's shell
-  timescale_new=$(docker run --rm --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || timescale_new=
+  timescale_new=$(docker run "${once[@]}" --network none --entrypoint sh "$(docker compose config --images timescaledb)" -c 'sed -n "s/^default_version = .\(.*\).$/\1/p" "$(pg_config --sharedir)/extension/timescaledb.control"' 2>/dev/null) || timescale_new=
   if [ -z "${BACKED_UP:-}" ]; then
     if moves; then back_up "The database is to be moved."
     elif [ -n "$timescale_has" ] && [ -n "$timescale_new" ] && [ "$timescale_has" != "$timescale_new" ]; then
@@ -392,7 +422,7 @@ if [ "$ssl" = ./nginx/ssl ] && { [ ! -f "$ssl/fullchain.pem" ] || \
   { [ -f "$ssl/self-signed" ] && [ "$(cat "$ssl/self-signed")" != "$(made "$domain")" ] && [ "$(head -n 1 "$ssl/self-signed")" = "$(cksum < "$ssl/fullchain.pem")" ]; }; }; then
   mkdir -p "$ssl"
   # Made by the server's image, so the host needs no openssl.
-  docker run --rm -i --network none --entrypoint python "$server" -I - "$domain" > "$ssl/both.pem" <<'PY'
+  docker run "${once[@]}" -i --network none --entrypoint python "$server" -I - "$domain" > "$ssl/both.pem" <<'PY'
 import datetime
 import ipaddress
 import sys
@@ -463,7 +493,7 @@ chmod 755 nginx nginx/conf.d; chmod 644 nginx/conf.d/luxswirl.conf nginx/nginx.c
 data="data/$(value DATA_DIR)"; data="${data%/}/agent"
 mkdir -p "$data"
 if [ -z "$(find "$data" -prune -user 1000)" ]; then
-  docker run --rm --network none --user 0 --cap-drop ALL --cap-add CHOWN --entrypoint chown \
+  docker run "${once[@]}" --network none --user 0 --cap-drop ALL --cap-add CHOWN --entrypoint chown \
     -v "$PWD/$data:/data" "$agent" 1000:1000 /data
 fi
 
@@ -471,7 +501,6 @@ fi
 # The server believes the front alone about a client's address, so the front sits at a fixed one
 # (compose.yml, FORWARDED_ALLOW_IPS), and behind a proxy the server does too
 # (nginx/proxy.conf.template). That takes a range of the network's own: one Docker finds free.
-project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME)}; project=${project:-luxswirl}
 network="${project}_luxswirl-front"
 subnet_of() { docker network inspect "$1" --format '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null; }
 # Gives the front and the server their addresses in a range, for compose.
@@ -547,7 +576,7 @@ networks:
     name: $network
     external: true
 EOF
-  out=$(COMPOSE_FILE="$(compose_files):$trial" COMPOSE_PATH_SEPARATOR=: PROXY_ADDRESS='' docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || :
+  out=$(COMPOSE_FILE="$(compose_files):$trial" COMPOSE_PATH_SEPARATOR=: PROXY_ADDRESS='' docker compose run "${once[@]}" -T --no-deps "$front" nginx -t 2>&1 </dev/null) || :
   rm -f "$trial"
   case "$out" in *'[emerg]'*) ;; *) return 0;; esac
   printf '%s\n' "$out" | grep emerg
@@ -607,11 +636,11 @@ start_front() {
   ! has_profile proxy || { front=nginx_proxy; other=nginx; listen=443; }
   # nginx judges its whole configuration, certificate and site included, before the front that
   # runs is touched.
-  message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS=$(spare) docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 </dev/null) || { printf '%s\n' "$message" | grep -E 'emerg|rror' || printf '%s\n' "$message"; return 1; }
+  message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS=$(spare) docker compose run "${once[@]}" -T --no-deps "$front" nginx -t 2>&1 </dev/null) || { printf '%s\n' "$message" | grep -E 'emerg|rror' || printf '%s\n' "$message"; return 1; }
   # A port the running front has not got is tried first, while that front still runs.
   want=$(value HTTP_PORT)
   if [ "$front" = nginx ] && ! docker compose --profile nginx port nginx 9000 2>/dev/null | grep -q ":${want##*:}\$"; then
-    message=$(docker run --rm -p "$want:9000" --entrypoint true nginx:1.31-alpine 2>&1) || { printf 'cannot listen on %s: %s\n' "$want" "$(printf '%s\n' "$message" | tail -n 1)"; return 1; }
+    message=$(docker run "${once[@]}" -p "$want:9000" --entrypoint true nginx:1.31-alpine 2>&1) || { printf 'cannot listen on %s: %s\n' "$want" "$(printf '%s\n' "$message" | tail -n 1)"; return 1; }
   fi
   # The two fronts share a container name.
   old=$(docker compose --profile nginx --profile proxy ps -aq "$other" 2>/dev/null || :)
@@ -646,7 +675,7 @@ keep_role() { [ -z "$app_url" ] || put DATABASE__APP_URL "$app_url"; }
 # certificate, a key. The superuser's address is this one run's. With no fixed address of its own:
 # the running server has it, on an upgrade.
 migrate() {
-  FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$app_url docker compose run --rm \
+  FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$app_url docker compose run "${once[@]}" \
     -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1
 }
 # Hands on what it reads, and shows of it, as file 3, that the run waits: up to 5 minutes, with
@@ -699,6 +728,7 @@ go_back() {
   put_back </dev/null &
   set +m
   wait "$!"
+  false; tidy
   [ -z "$before" ] || rm -f "$before"
   exit "$status"
 }
@@ -721,7 +751,7 @@ $(printf '%s\n' "$message" | tail -n 20)"
 # From here on the new version writes to it, so there is no way back (database.sh, back).
 # shellcheck disable=SC2016  # for the container's shell
 docker compose exec -T timescaledb sh -c 'rm -f "$PGDATA/held" && sync' </dev/null
-trap '[ -z "$before" ] || rm -f "$before"' EXIT
+trap 'tidy; [ -z "$before" ] || rm -f "$before"' EXIT
 keep_role
 put TAG "$version"
 say "Starting LuxSwirl $version"

@@ -774,8 +774,8 @@ halfmade)
   held() {
     local how=$1 step=$2 words=$3 new made_late=; shift 3
     hold_docker "$step" "$words"
-    if DOCKER_HOST="unix://$work/held.sock" python3 "$repo/tests/install/terminal.py" "$how" "@$work/held" "$work/cut.log" "$@"; then cat "$work/cut.log"; fail "$1 $2 was not stopped as '$words' was made"; fi
-    [ -e "$work/held" ] || { cat "$work/cut.log"; fail "$1 $2 never came to '$words', so this shows nothing"; }
+    if DOCKER_HOST="unix://$work/held.sock" python3 "$repo/tests/install/terminal.py" "$how" "@$work/held" "$work/cut.log" "$@"; then cat "$work/cut.log"; fail "$1 ${2:-} was not stopped as '$words' was made"; fi
+    [ -e "$work/held" ] || { cat "$work/cut.log"; fail "$1 ${2:-} never came to '$words', so this shows nothing"; }
     new=$(comm -13 <(echo "$before") <(all_containers))
     if [ "$step" = create ]; then
       # Docker makes it only after the client has gone, and the script may have ended by then.
@@ -786,9 +786,9 @@ halfmade)
       done
     fi
     let_docker_go
-    [ -z "$new" ] || { cat "$work/cut.log"; docker ps -a --filter "name=$run" --format '{{.Names}} {{.Status}}'; fail "$1 $2, cut off ($how) as '$words' was made, left $new"; }
-    [ "$before" = "$(all_containers)" ] || fail "$1 $2 took a container that is not its own: $(comm -23 <(echo "$before") <(all_containers))"
-    echo "nothing is left of '$words' ($1 $2, $how, $step)"
+    [ -z "$new" ] || { cat "$work/cut.log"; docker ps -a --filter "name=$run" --format '{{.Names}} {{.Status}}'; fail "$1 ${2:-}, cut off ($how) as '$words' was made, left $new"; }
+    [ "$before" = "$(all_containers)" ] || fail "$1 ${2:-} took a container that is not its own: $(comm -23 <(echo "$before") <(all_containers))"
+    echo "nothing is left of '$words' ($1 ${2:-}, $how, $step)"
   }
   while read -r how step words <&3; do
     held "$how" "$step" "$words" ./setup.sh

@@ -114,9 +114,9 @@ find_volume() {
   }
 }
 
+trap 'ended "" remove_helper' EXIT
 if [ "$what" = try ]; then
   find_volume
-  trap 'ended "" remove_helper' EXIT
   # In a volume with no name, which goes with the container, and on no network.
   # A copy from before PostgreSQL 18 is of the whole volume, and starts on the PostgreSQL it says.
   # shellcheck disable=SC2016  # for the container's shell
@@ -195,7 +195,7 @@ trap 'ended "stopped, with the database as it was.${ran:+ Starting LuxSwirl agai
 users=$(docker ps --filter "volume=$volume" --format '{{.Names}}')
 [ -z "$users" ] || die "the volume $volume is in use by $users. Stop that first"
 # Empty where the volume holds no database, as a restore cut off halfway can leave it.
-state=$(docker run --rm --network none --user postgres -v "$volume:/db:ro" "$image" \
+state=$(docker run "${once[@]}" --user postgres -v "$volume:/db:ro" "$image" \
   sh -c "[ ! -e /db/$at/global/pg_control ] || pg_controldata /db/$at" | sed -n 's/^Database cluster state: *//p') || state="its state cannot be read"
 
 if [ "$what" = copy ]; then

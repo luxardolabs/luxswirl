@@ -32,6 +32,35 @@ value() {
     -e 's/^"\(.*\)"[[:blank:]]*\(#.*\)\{0,1\}$/\1/;t' -e "s/^'\(.*\)'[[:blank:]]*\(#.*\)\{0,1\}\$/\1/;t" \
     -e 's/ #.*$//' -e 's/[[:blank:]]*$//'
 }
+# A container that a script starts for a moment has a label: its install, and the process that made it.
+# Cut off as it was made it never starts, and no --rm removes it. The same in setup.sh, backup.sh and
+# database.sh, down to `tidy`.
+# Removes those of this install that do not run, once that process has ended, or is this one.
+remove_once() {
+  local id of pid
+  docker ps -a --filter label=luxswirl.run --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label "luxswirl.run"}}' | while read -r id of; do
+    pid=${of##*/}
+    [ "$of" = "$project/$pid" ] || continue
+    if [ "$pid" != "$$" ] && { kill -0 "$pid" || ps -p "$pid"; }; then continue; fi
+    docker rm -v "$id"
+  done
+}
+# What every end of a run does with them, in a process group of its own and with no output, so that
+# neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
+# goes on making one whose client was stopped before it was there.
+tidy() {
+  local failed=$?
+  trap '' HUP INT TERM PIPE
+  set +e
+  set -m
+  remove_once < /dev/null > /dev/null 2>&1 &
+  wait "$!"
+  [ "$failed" = 0 ] || { sleep 30; remove_once; } < /dev/null > /dev/null 2>&1 9>&- &
+  set +m
+  return "$failed"
+}
+project=${COMPOSE_PROJECT_NAME:-$(value COMPOSE_PROJECT_NAME 2>/dev/null || :)}; project=${project:-luxswirl}
+once=(--rm --label "luxswirl.run=$project/$$")
 # As the database's superuser, which finds PostgreSQL's own functions alone: the server's role may
 # make others in the same database, and one of those would run with every right. With the password,
 # which pg_hba.conf may ask for on the socket too.
@@ -43,7 +72,7 @@ sql() { db psql -X -q -v ON_ERROR_STOP=1 -U luxswirl -d "$1" -tAc "$2" < /dev/nu
 agent_data() {
   local data; data="data/$(value DATA_DIR)"; data="${data%/}/agent"
   mkdir -p "$data"
-  docker run --rm -i --network none --user 0 --entrypoint tar -v "$PWD/$data:/data" \
+  docker run "${once[@]}" -i --network none --user 0 --entrypoint tar -v "$PWD/$data:/data" \
     "$(docker inspect --format '{{.Image}}' "$(docker compose ps -q timescaledb)")" "$@"
 }
 files="database.dump timescaledb-version env agent.tar nginx.tar"
@@ -247,7 +276,7 @@ if [ "${1:-}" = restore ]; then
   # A database in use cannot be renamed, and TimescaleDB's own workers use it.
   sql postgres "ALTER DATABASE $new ALLOW_CONNECTIONS false"
   sql postgres "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$new'" > /dev/null
-  trap 'echo "backup: stopped while changing databases. Run the same restore again" >&2' EXIT
+  trap 'tidy; echo "backup: stopped while changing databases. Run the same restore again" >&2' EXIT
   sql postgres "DROP DATABASE IF EXISTS luxswirl WITH (FORCE)"
   sql postgres "ALTER DATABASE $new RENAME TO luxswirl"
   sql postgres "ALTER DATABASE luxswirl ALLOW_CONNECTIONS true"
@@ -275,16 +304,16 @@ if [ "${1:-}" = restore ]; then
     sleep 1
   done
   # Nothing to do where the backup is of this release's own schema.
-  trap 'echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
+  trap 'tidy; echo "backup: the database is restored, and LuxSwirl did not start on it. Run ./setup.sh once the cause above is put right" >&2' EXIT
   # In the server's own container, as setup.sh does (migrate).
   status=0
-  message=$(FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$(value DATABASE__APP_URL) docker compose run --rm --no-deps \
+  message=$(FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$(value DATABASE__APP_URL) docker compose run "${once[@]}" --no-deps \
     -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1) || status=$?
   # Of a database that a newer release migrated (alembic/env.py), as one is that was backed up after
   # going back to this release: there is no migration to run, and the server starts on it.
   if [ "$status" = 6 ]; then
     echo "backup: a newer release migrated this database, so no migration was run. LuxSwirl $tag starts on it as it is" >&2
-    trap 'echo "backup: the database is restored, and LuxSwirl $tag did not start on it, which a newer release migrated. Upgrade to that release: git checkout main && git pull && ./setup.sh" >&2' EXIT
+    trap 'tidy; echo "backup: the database is restored, and LuxSwirl $tag did not start on it, which a newer release migrated. Upgrade to that release: git checkout main && git pull && ./setup.sh" >&2' EXIT
   elif [ "$status" != 0 ]; then
     printf '%s\n' "$message" | tail -n 20 >&2; exit 1
   fi
@@ -299,7 +328,7 @@ if [ "${1:-}" = restore ]; then
   spare=$((${front_at##*.} + 1)); [ "${front_at%.*}.$spare" != "$(value FRONT_SERVER_ADDRESS)" ] || spare=$((spare + 1))
   spare="${front_at%.*}.$spare"
   # The backup's site may be one nginx refuses. The one that was here is then put back.
-  if ! message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS="$spare" docker compose run --rm -T --no-deps "$front" nginx -t 2>&1 < /dev/null); then
+  if ! message=$(PROXY_ADDRESS='' FRONT_NGINX_ADDRESS="$spare" docker compose run "${once[@]}" -T --no-deps "$front" nginx -t 2>&1 < /dev/null); then
     printf "backup: nginx refuses the backup's own files, so the ones from before the restore stay:\n%s\n" "$(printf '%s\n' "$message" | grep emerg || :)" >&2
     # A file the backup alone has goes too: nginx reads every one there.
     find nginx/conf.d -mindepth 1 -delete
@@ -339,6 +368,7 @@ part=
 ended() {
   status=$?
   trap - EXIT
+  tidy
   [ -z "$part" ] || rm -rf "$part"
   [ "$status" = 0 ] || tell /fail "The backup failed: $why"
   exit "$status"

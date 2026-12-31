@@ -103,10 +103,13 @@ for step in 'git checkout v1' "sed -i 's/^TAG=.*/TAG=1/' .env" 'docker compose r
 done
 rm "$work/bin/sleep"
 
-echo "== setup.sh, backup.sh, volume.sh and database.sh read .env the same way, and as compose does"
+echo "== the scripts read .env the same way, as compose does, and tidy up the same way"
 reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }
 [ -n "$(reads setup.sh)" ] || fail "setup.sh has no value()"
 for script in backup.sh volume.sh database.sh; do [ "$(reads setup.sh)" = "$(reads "$script")" ] || fail "$script reads .env in another way than setup.sh"; done
+tidies() { sed -n '/^# A container that a script starts for a moment/,/^tidy() {$/p;/^tidy() {$/,/^}$/p' "$clone/$1"; }
+[ "$(tidies setup.sh | grep -c '^}$')" = 2 ] || fail "setup.sh has no remove_once() and tidy()"
+for script in backup.sh database.sh; do [ "$(tidies setup.sh)" = "$(tidies "$script")" ] || fail "$script removes what it started for a moment in another way than setup.sh"; done
 printf 'services:\n  a:\n    image: a\n    environment:\n' > "$work/one.yml"
 : > "$work/lines"
 while IFS= read -r line; do

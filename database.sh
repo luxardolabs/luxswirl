@@ -95,6 +95,33 @@ wait_for_lock=-n; [ "$what" != back ] || wait_for_lock="-w 900"
 # shellcheck disable=SC2086  # an option, and its value
 if command -v flock > /dev/null; then flock $wait_for_lock 9 || die "the database is being moved or started by another run of this script. Wait for that one"; fi
 remove_helpers() { docker rm -fv "$look" "$look-as-defined" "$from" "$to" > /dev/null 2>&1 || :; }
+# A container that a script starts for a moment has a label: its install, and the process that made it.
+# Cut off as it was made it never starts, and no --rm removes it. The same in setup.sh, backup.sh and
+# database.sh, down to `tidy`.
+# Removes those of this install that do not run, once that process has ended, or is this one.
+remove_once() {
+  local id of pid
+  docker ps -a --filter label=luxswirl.run --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label "luxswirl.run"}}' | while read -r id of; do
+    pid=${of##*/}
+    [ "$of" = "$project/$pid" ] || continue
+    if [ "$pid" != "$$" ] && { kill -0 "$pid" || ps -p "$pid"; }; then continue; fi
+    docker rm -v "$id"
+  done
+}
+# What every end of a run does with them, in a process group of its own and with no output, so that
+# neither a second Ctrl-C nor the end of this terminal stops it. After a failure once more later: Docker
+# goes on making one whose client was stopped before it was there.
+tidy() {
+  local failed=$?
+  trap '' HUP INT TERM PIPE
+  set +e
+  set -m
+  remove_once < /dev/null > /dev/null 2>&1 &
+  wait "$!"
+  [ "$failed" = 0 ] || { sleep 30; remove_once; } < /dev/null > /dev/null 2>&1 9>&- &
+  set +m
+  return "$failed"
+}
 # The containers of a service, not one of a `docker compose run` of it: those that run, or, with -a, all.
 service() { docker ps -q "${@:2}" --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1" --filter label=com.docker.compose.oneoff=False; }
 
@@ -109,7 +136,7 @@ masked() {
 look_inside() {
   local said
   docker rm -fv "$look" "$look-as-defined" > /dev/null 2>&1 || :
-  said=$(docker compose run -d --no-deps --name "$look-as-defined" --entrypoint sleep timescaledb 60 2>&1 < /dev/null) || die "$said"
+  said=$(docker compose run -d --no-deps --name "$look-as-defined" --label "luxswirl.run=$project/$$" --entrypoint sleep timescaledb 60 2>&1 < /dev/null) || die "$said"
   image=$(docker inspect --format '{{.Config.Image}}' "$look-as-defined")
   run_as=$(docker inspect --format '{{.Config.User}}' "$look-as-defined")
   # What it may take of this machine's memory, in MB (0: all of it), and what the image is told to
@@ -812,6 +839,7 @@ failed() {
   trap '' HUP INT TERM PIPE
   echo "database: the move did not finish, and the database is as it was, on PostgreSQL $old_major. Starting it again" >&2
   unstoppable put_back || echo "database: LuxSwirl did not start again. Run ./setup.sh" >&2
+  false; tidy
   remove_helpers
 }
 # LuxSwirl's own containers, on the new database. From here on there is no way back for `back`.
@@ -908,10 +936,10 @@ move() {
   in_volume "mv $part $place && sync"
   if [ -z "$hold" ]; then
     docker compose up -d --no-deps --wait --wait-timeout 180 timescaledb 2> /dev/null 9>&-
-    trap 'remove_helpers' EXIT
+    trap 'tidy; remove_helpers' EXIT
     start_moved
   fi
-  trap 'remove_helpers' EXIT
+  trap 'tidy; remove_helpers' EXIT
   trap - HUP INT TERM
   began=$((SECONDS - began))
   say "The database is on PostgreSQL $major, after $((began / 60)) min $((began % 60)) s." \
@@ -932,7 +960,7 @@ own_database() {
 # shellcheck disable=SC2016  # for the container's shell
 if [ "$what" = start ] && answers "$(service timescaledb)" && docker exec "$(service timescaledb)" sh -c '[ "${PG_MAJOR:-0}" -lt 18 ] || [ -e "$PGDATA/$1" ]' sh "$mark"; then exit 0; fi
 remove_helpers
-trap remove_helpers EXIT
+trap 'tidy; remove_helpers' EXIT
 judge
 # Of two databases that both went on, the older one goes only by this word.
 recorded_since=recorded-on-$old_major
