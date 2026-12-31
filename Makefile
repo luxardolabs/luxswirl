@@ -6489,6 +6489,8 @@ agent_TEST_FLOOR     := apps/agent/.luxlint.toml
 # in the agent suite, which runs shared's tests; the backend suite leaves it out.
 agent_TEST_MOUNTS    := $(call shared_overlay,/repo/apps/agent/app)
 agent_TEST_OVERLAY_COV := 1
+# What one worker of the server's suite holds at its peak: 724 to 913 MB, measured on 14,821 tests.
+backend_TEST_WORKER_MIB := 1000
 TEST_MOUNTS          := $(call shared_overlay,/repo/apps/backend/app)
 # The suite reads TEST_DATABASE_URL (a name the app never reads, so an exported dev
 # DATABASE__URL can never aim the schema-dropping harness at the dev DB); DATABASE__URL
