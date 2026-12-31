@@ -52,6 +52,10 @@ REVOKE USAGE ON SCHEMA own FROM grp;
 REVOKE SELECT (n) ON own.t FROM grp;
 -- finds: luxswirl: defined: ACL public.TABLE checks
 REVOKE SELECT ON checks FROM reader;
+-- finds: luxswirl: defined: ACL _timescaledb_catalog.TABLE hypertable
+GRANT INSERT ON _timescaledb_catalog.hypertable TO reader;
+-- finds: luxswirl: defined: ACL SCHEMA _timescaledb_config
+REVOKE USAGE ON SCHEMA _timescaledb_config FROM PUBLIC;
 -- finds: luxswirl: defined: DEFAULT ACL own.DEFAULT PRIVILEGES FOR TABLES
 ALTER DEFAULT PRIVILEGES IN SCHEMA own REVOKE SELECT ON TABLES FROM grp;
 -- finds: luxswirl: defined: USER MAPPING USER MAPPING reader SERVER away
@@ -82,3 +86,6 @@ DELETE FROM precious WHERE n = 7;
 -- finds: latin: rows of public.w
 \c latin
 UPDATE w SET t = 'x';
+-- finds: aged: defined: ACL _timescaledb_catalog.SEQUENCE chunk_id_seq
+\c aged
+GRANT USAGE ON SEQUENCE _timescaledb_catalog.chunk_id_seq TO reader;

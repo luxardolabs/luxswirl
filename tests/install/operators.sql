@@ -142,7 +142,12 @@ CREATE DATABASE aged;
 \c aged
 DROP EXTENSION IF EXISTS timescaledb;
 \c aged
+-- And by another superuser, who handed it on: its tables' rights are then not the ones it was made with.
+CREATE ROLE first_admin SUPERUSER;
+SET ROLE first_admin;
 CREATE EXTENSION timescaledb VERSION '2.13.0';
+RESET ROLE;
+REASSIGN OWNED BY first_admin TO luxswirl;
 CREATE TABLE old_readings (t timestamptz NOT NULL, who int, v float8);
 SELECT create_hypertable('old_readings', 't');
 INSERT INTO old_readings SELECT now() - i * interval '1 hour', i % 5, i FROM generate_series(1, 1000) i;

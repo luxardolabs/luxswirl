@@ -677,6 +677,17 @@ cat > "$work/database.sql" <<'SQL'
 \set ON_ERROR_STOP 1
 SELECT format(E'extension %s\t%s', extname, CASE extname WHEN 'timescaledb' THEN extversion END) FROM pg_extension;
 SELECT format(E'right to pg_stat_statements_reset\t%s', array_agg(CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END ORDER BY grantee::regrole::text)) FROM pg_proc, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' HAVING count(*) > 0;
+-- The rights in force on an extension's own tables and schemas. A dump tells of them only by how they
+-- differ from those the extension was made with, which are another role's where its tables have changed
+-- hands. MAINTAIN is an owner's from PostgreSQL 17 on.
+SELECT format(E'extension''s defined: ACL %s\t%s', named, (SELECT array_agg(format('%s: %s by %s %s', CASE grantee WHEN owner THEN 'owner' WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END,
+    privilege_type, CASE grantor WHEN owner THEN 'owner' ELSE grantor::regrole::text END, is_grantable) ORDER BY grantee = owner, grantee::regrole::text, privilege_type, grantor::regrole::text)
+    FROM aclexplode(rights) WHERE privilege_type <> 'MAINTAIN'))
+  FROM (SELECT 'pg_class'::regclass AS kind, c.oid, relowner AS owner, format('%s.%s %s', nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, relname) AS named,
+      coalesce(relacl, acldefault(CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char", relowner)) AS rights
+    FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+    UNION ALL SELECT 'pg_namespace'::regclass, oid, nspowner, 'SCHEMA ' || nspname, coalesce(nspacl, acldefault('n', nspowner)) FROM pg_namespace) o
+  WHERE EXISTS (SELECT 1 FROM pg_depend WHERE classid = kind AND objid = o.oid AND deptype = 'e');
 -- The record of what TimescaleDB's jobs did begins again.
 SELECT format(E'sequence %I.%I\t%s', schemaname, sequencename, last_value) FROM pg_sequences WHERE sequencename <> 'bgw_job_stat_history_id_seq';
 SELECT format(E'materialized view %s\t%s', oid::regclass, relispopulated) FROM pg_class WHERE relkind = 'm';
@@ -742,7 +753,9 @@ holds() {
   psql -XqAt -v ON_ERROR_STOP=1 -d template1 -f "$work/server.sql"
   while IFS= read -r d <&3; do
     named="dbname='$(printf '%s' "$d" | sed "s/[\\\\']/\\\\&/g")'"
-    { defined -d "$named"; psql -XqAt -d "$named" -f "$work/database.sql"; tables "$named"; } | D=$d awk '{ print ENVIRON["D"] ": " $0 }'
+    # Of what database.sql tells the rights itself, the dump's word is passed over.
+    { psql -XqAt -d "$named" -f "$work/database.sql"; defined -d "$named"; tables "$named"; } |
+      D=$d awk -F '\t' '{ told = sub(/^extension\047s /, "") } told { own[$1] } told || !($1 in own) { print ENVIRON["D"] ": " $0 }'
   done 3< "$work/databases"
 }
 [ -n "${2:-}" ] || sed -i "s/WHERE datname <> 'template0'/WHERE datname NOT IN ('template0', 'template1')/" "$work/server.sql"
