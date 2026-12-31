@@ -288,6 +288,10 @@ if [ "${1:-}" = restore ]; then
   elif [ "$status" != 0 ]; then
     printf '%s\n' "$message" | tail -n 20 >&2; exit 1
   fi
+  # TimescaleDB's own scheduler was ended with the rest above, to rename the database, and starts
+  # by itself only with PostgreSQL: until then nothing old is deleted, and no figures are brought
+  # up to date.
+  sql luxswirl "SELECT _timescaledb_functions.start_background_workers()" > /dev/null
   docker compose up -d --wait luxswirl_server
   [ -z "$(value LUXSWIRL_AUTH_KEY)" ] || docker compose up -d --no-deps "$agent"
   # nginx looks the server's address up once, when it starts.

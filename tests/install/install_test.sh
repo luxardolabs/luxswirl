@@ -593,8 +593,7 @@ operate)
   echo "== TimescaleDB's own job meets a backup, on a restored database: whoever reads goes on, and the job does its work afterwards"
   waits_for() { timeout 90 bash -c "until [ \"\$(docker compose exec -T timescaledb psql -X -U luxswirl -d luxswirl -tAc \"\$1\" </dev/null)\" = t ]; do sleep 0.2; done" _ "$1"; }
   job=$(query -c "SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'check_artifacts'" </dev/null)
-  # TimescaleDB looks for a new database once a minute.
-  waits_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'TimescaleDB Background Worker Scheduler')" || fail "TimescaleDB runs no job on the restored database"
+  waits_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'TimescaleDB Background Worker Scheduler')" || fail "TimescaleDB runs no job on a restored database"
   query -c "SELECT alter_job($job, next_start => now() + interval '1 day')" </dev/null >/dev/null
   query -c "INSERT INTO check_artifacts (id, check_id, check_result_id, check_result_timestamp, artifact_type, content_type, filename, size_bytes, data, created_at) SELECT gen_random_uuid(), id, gen_random_uuid(), now() - interval '99 days', 'screenshot', 'image/png', 'old.png', 1, 'x', now() - interval '99 days' FROM checks LIMIT 1" </dev/null
   old_artifacts() { query -c "SELECT count(*) FROM check_artifacts WHERE created_at < now() - interval '90 days'" </dev/null; }
