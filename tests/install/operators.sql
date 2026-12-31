@@ -142,12 +142,16 @@ CREATE DATABASE aged;
 \c aged
 DROP EXTENSION IF EXISTS timescaledb;
 \c aged
--- And by another superuser, who handed it on: its tables' rights are then not the ones it was made with.
+-- And by another superuser, who handed it on, with others: the rights on what is theirs are then not
+-- the ones they were made with.
 CREATE ROLE first_admin SUPERUSER;
 SET ROLE first_admin;
 CREATE EXTENSION timescaledb VERSION '2.13.0';
+CREATE EXTENSION dblink;
+CREATE EXTENSION pgstattuple;
 RESET ROLE;
 REASSIGN OWNED BY first_admin TO luxswirl;
+GRANT EXECUTE ON FUNCTION pgstattuple(text) TO reader;
 CREATE TABLE old_readings (t timestamptz NOT NULL, who int, v float8);
 SELECT create_hypertable('old_readings', 't');
 INSERT INTO old_readings SELECT now() - i * interval '1 hour', i % 5, i FROM generate_series(1, 1000) i;
@@ -157,4 +161,24 @@ CREATE MATERIALIZED VIEW old_daily WITH (timescaledb.continuous) AS SELECT time_
 SELECT add_continuous_aggregate_policy('old_daily', NULL, interval '1 hour', interval '1 hour'), add_compression_policy('old_readings', interval '20 days'), add_retention_policy('old_readings', interval '2 years');
 \c aged
 ALTER EXTENSION timescaledb UPDATE;
+
+-- One whose extensions a superuser made who is gone since, and that has another owner now, to whom
+-- TimescaleDB gives rights of its own.
+CREATE DATABASE left_over OWNER reader;
+\c left_over
+DROP EXTENSION IF EXISTS timescaledb;
+\c left_over
+CREATE ROLE second_admin SUPERUSER;
+SET ROLE second_admin;
+CREATE EXTENSION timescaledb;
+CREATE EXTENSION pgstattuple;
+RESET ROLE;
+REASSIGN OWNED BY second_admin TO luxswirl;
+DROP ROLE second_admin;
+ALTER DATABASE left_over OWNER TO grp;
+-- And an extension that a role made which is no superuser.
+GRANT CREATE ON DATABASE left_over TO reader;
+SET ROLE reader;
+CREATE EXTENSION hstore SCHEMA public;
+RESET ROLE;
 \c luxswirl

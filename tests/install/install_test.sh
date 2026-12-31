@@ -1663,6 +1663,7 @@ $missed"; }
   hold
   new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not move the database"; }
   grep -E 'rows in|after .* min' "$work/moved.log"
+  grep -q 'the owner of an extension.*: hstore in the database left_over, made by the role reader$' "$work/moved.log" || fail "setup did not say whose extension becomes the superuser's"
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
   is_as_held "the move"
   [ "$(query -c 'SHOW data_checksums' </dev/null)" = on ] || fail "the new database has no checksums"

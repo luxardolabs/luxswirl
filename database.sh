@@ -508,7 +508,7 @@ ${server:+  docker stop $server
 }Nothing was changed"
 }
 judge_move() {
-  local d version shut elsewhere missing pending slots kept all behind=() newest server
+  local d version shut elsewhere missing pending slots kept all made='' behind=() newest server
   find_old_image
   # A server that is not started as root cannot give itself a directory.
   # shellcheck disable=SC2016  # for the container's shell
@@ -535,10 +535,13 @@ judge_move() {
     kept=$(ask "$d" "SELECT nspname FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'pg_stat_statements' AND nspname <> 'public'
       AND EXISTS (SELECT 1 FROM pg_proc, aclexplode(proacl) WHERE pronamespace = n.oid AND proname = 'pg_stat_statements_reset' AND grantee <> proowner)")
     [ -z "$kept" ] || die "in the database $d, rights were given on $kept.pg_stat_statements_reset, which is another function in PostgreSQL $major. Take them back (REVOKE ALL ON FUNCTION $kept.pg_stat_statements_reset FROM ...), run this again, and give them again after it. Nothing was changed"
+    made+=$(ask "$d" "SELECT string_agg(format('; %s in the database %s, made by the role %s', extname, current_database(), rolname), '' ORDER BY extname) FROM pg_extension JOIN pg_roles r ON r.oid = extowner WHERE NOT rolsuper")
   done
   [ "${#behind[@]}" = 0 ] || die_behind "${behind[@]}"
   # What a copy cannot hold, said while there is still a choice.
   leaves=("what PostgreSQL and TimescaleDB count of themselves, which begins again: the slowest statements on the Database Health page, and the record of past TimescaleDB jobs")
+  # PostgreSQL gives an extension to whoever makes it, and to nobody after that.
+  [ -z "$made" ] || leaves+=("the owner of an extension that a role made which is no superuser. It belongs to $user, the superuser, afterwards, and works as before: ${made#; }")
   slots=$(ask template1 "SELECT string_agg(slot_name, ', ') FROM pg_replication_slots")
   [ -z "$slots" ] || leaves+=("replication slots ($slots): make them again on PostgreSQL $major, and start each standby or reader of them anew")
   slots=$(ask template1 "SELECT string_agg(subname, ', ') FROM pg_subscription")
@@ -616,8 +619,12 @@ BEGIN
 END $$;
 CREATE EVENT TRIGGER luxswirl_move ON ddl_command_end WHEN TAG IN ('ALTER FUNCTION') EXECUTE FUNCTION luxswirl_move.as_its_owner();
 OWNERS
+  # The dump takes back what an extension's maker had, and names one that was dropped since by its number.
+  makers=$(old psql -XAtd "$named" -c "SELECT DISTINCT grantee FROM pg_init_privs, aclexplode(initprivs) WHERE grantee <> 0 AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE oid = grantee)")
+  for maker in $makers; do one -d "$named" -c "CREATE ROLE \"$maker\""; done
   # No -j: TimescaleDB's catalogue does not survive it.
   quietly old pg_dump -Fc -Z0 -d "$named" | quietly pg_restore -d "$named" --exit-on-error
+  for maker in $makers; do one -d "$named" -c "DROP OWNED BY \"$maker\"" -c "DROP ROLE \"$maker\""; done
   if [ -n "$counted" ]; then
     one -d "$named" -c "ALTER EXTENSION pg_stat_statements UPDATE" 2> "$work/update" || {
       grep -q 'other objects depend on it' "$work/update" || { cat "$work/update" >&2; exit 1; }
@@ -676,17 +683,8 @@ SQL
 cat > "$work/database.sql" <<'SQL'
 \set ON_ERROR_STOP 1
 SELECT format(E'extension %s\t%s', extname, CASE extname WHEN 'timescaledb' THEN extversion END) FROM pg_extension;
-SELECT format(E'right to pg_stat_statements_reset\t%s', array_agg(CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END ORDER BY grantee::regrole::text)) FROM pg_proc, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' HAVING count(*) > 0;
--- What others than the owner and a superuser, who may do all, may do with an extension's own tables and
--- schemas. A dump tells of these rights only by how they differ from those the extension was made with,
--- which are another role's where its tables have changed hands. MAINTAIN is new in PostgreSQL 17.
-SELECT format(E'extension''s defined: ACL %s\t%s', named, (SELECT array_agg(DISTINCT format('%s: %s %s', coalesce(rolname, 'PUBLIC'), privilege_type, is_grantable))
-    FROM aclexplode(rights) LEFT JOIN pg_roles r ON r.oid = grantee WHERE grantee <> owner AND rolsuper IS NOT TRUE AND privilege_type <> 'MAINTAIN'))
-  FROM (SELECT 'pg_class'::regclass AS kind, c.oid, relowner AS owner, format('%s.%s %s', nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, relname) AS named,
-      coalesce(relacl, acldefault(CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char", relowner)) AS rights
-    FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
-    UNION ALL SELECT 'pg_namespace'::regclass, oid, nspowner, 'SCHEMA ' || nspname, coalesce(nspacl, acldefault('n', nspowner)) FROM pg_namespace) o
-  WHERE EXISTS (SELECT 1 FROM pg_depend WHERE classid = kind AND objid = o.oid AND deptype = 'e');
+SELECT format(E'right to pg_stat_statements_reset\t%s', array_agg(CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END ORDER BY grantee::regrole::text)) FROM pg_proc, aclexplode(proacl)
+  WHERE proname = 'pg_stat_statements_reset' AND EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_proc'::regclass AND objid = pg_proc.oid AND deptype = 'e') HAVING count(*) > 0;
 -- The record of what TimescaleDB's jobs did begins again.
 SELECT format(E'sequence %I.%I\t%s', schemaname, sequencename, last_value) FROM pg_sequences WHERE sequencename <> 'bgw_job_stat_history_id_seq';
 SELECT format(E'materialized view %s\t%s', oid::regclass, relispopulated) FROM pg_class WHERE relkind = 'm';
@@ -705,6 +703,25 @@ SELECT format(E'job %s\t%s', job_id, to_jsonb(j) - 'next_start' - CASE WHEN job_
 -- A hypertable's rows, all its chunks' together, whatever form they are in.
 SELECT format('SELECT %L || count(*) FROM %s', format(E'rows in the chunks of %I.%I\t', hypertable_schema, hypertable_name), format('%I.%I', hypertable_schema, hypertable_name)) FROM timescaledb_information.hypertables \gexec
 \endif
+SQL
+# Who may do what with an extension's own tables, schemas and functions, a line for each right, under the
+# name that a dump gives it: what each has ("has"), and what the extension itself gave as it was made
+# ("given"). The owner and a superuser may do all. MAINTAIN is new in PostgreSQL 17, and a function that
+# has another form there has a line of its own above.
+cat > "$work/members.sql" <<'SQL'
+\set ON_ERROR_STOP 1
+WITH members AS (
+  SELECT 'pg_class'::regclass AS kind, c.oid, relowner AS owner, relacl AS acl, CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char" AS type, format('%s.%s %s', nspname, CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, relname) AS named
+    FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+  UNION ALL SELECT 'pg_namespace'::regclass, oid, nspowner, nspacl, 'n', 'SCHEMA ' || nspname FROM pg_namespace
+  UNION ALL SELECT 'pg_proc'::regclass, p.oid, proowner, proacl, 'f', format('%s.%s %s(%s)', nspname, CASE prokind WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END, proname,
+      CASE WHEN prokind = 'a' AND pronargs = 0 THEN '*' ELSE pg_get_function_identity_arguments(p.oid) END) FROM pg_proc p JOIN pg_namespace n ON n.oid = pronamespace
+), own AS (SELECT * FROM members m WHERE EXISTS (SELECT 1 FROM pg_depend WHERE classid = kind AND objid = m.oid AND deptype = 'e'))
+SELECT format(E'defined: ACL %s\towner\t%s', named, pg_get_userbyid(owner)) FROM own
+UNION ALL SELECT DISTINCT format(E'defined: ACL %s\t%s\t%s: %s %s', named, which, CASE grantee WHEN 0 THEN 'PUBLIC' ELSE rolname END, privilege_type, is_grantable)
+  FROM own LEFT JOIN pg_init_privs i ON i.classoid = kind AND i.objoid = own.oid AND i.objsubid = 0, LATERAL (VALUES ('has', acl), ('given', initprivs)) r (which, rights),
+    aclexplode(coalesce(rights, acldefault(type, owner))) LEFT JOIN pg_roles r2 ON r2.oid = grantee
+  WHERE grantee <> owner AND (grantee = 0 OR NOT rolsuper) AND privilege_type <> 'MAINTAIN' AND named !~ '[.]FUNCTION pg_stat_statements_reset[(]';
 SQL
 # Run four times at once, each for its own part of the tables, which are the same in each run.
 cat > "$work/tables.sql" <<'SQL'
@@ -739,7 +756,7 @@ defined() {
     /^SET default_|^--( .*)?$|^$|^.(un)?restrict / { next }
     rights { print label "\t" plain($0); next }
     { sub(/^[ \t]+/, ""); text = text " " $0 }
-    END { flush() }' | sed '/^defined: ACL [^ ]*FUNCTION pg_stat_statements_reset(/d' || { tail -n 5 "$work/messages" >&2; return 1; }
+    END { flush() }' || { tail -n 5 "$work/messages" >&2; return 1; }
 }
 tables() {
   local part said pids=()
@@ -748,19 +765,40 @@ tables() {
   for part in "${pids[@]}"; do wait "$part"; done
   cat "$said"/*
 }
+# All that one side, "old" or "new", holds.
 holds() {
+  : > "$work/members.$1"
   psql -XqAt -v ON_ERROR_STOP=1 -d template1 -f "$work/server.sql"
   while IFS= read -r d <&3; do
     named="dbname='$(printf '%s' "$d" | sed "s/[\\\\']/\\\\&/g")'"
-    # Of what database.sql tells the rights itself, the dump's word is passed over.
+    psql -XqAt -d "$named" -f "$work/members.sql" > "$work/members.$1.one"
+    D=$d awk '{ print ENVIRON["D"] ": " $0 }' "$work/members.$1.one" >> "$work/members.$1"
+    # A dump tells of the rights on what is an extension's only by how they differ from those it was made
+    # with, which are another's where it has changed hands. So its word on them is passed over.
     { psql -XqAt -d "$named" -f "$work/database.sql"; defined -d "$named"; tables "$named"; } |
-      D=$d awk -F '\t' '{ told = sub(/^extension\047s /, "") } told { own[$1] } told || !($1 in own) { print ENVIRON["D"] ": " $0 }'
+      D=$d awk -F '\t' 'FILENAME != "-" { own[$1]; next } !($1 in own) { print ENVIRON["D"] ": " $0 }' "$work/members.$1.one" -
   done 3< "$work/databases"
 }
+# The rights on what is an extension's that one side has and the other has not, but those that the
+# extension itself gave there alone: another version of it, or another owner of the database, to whom
+# TimescaleDB gives some. Nor is it a loss where one had them as the owner.
+rights_of() {
+  awk -F '\t' -v side="$1" '
+    { file = FILENAME ~ /old$/ ? 1 : 2 }
+    $2 == "owner" { owner[file, $1] = $3; next }
+    { is[file, $1, $2, $3]; if (file == side && $2 == "has") { at[++n] = $1; right[n] = $3 } }
+    END { for (i = 1; i <= n; i++) {
+      other = 3 - side; what = at[i]; who = right[i]; sub(/: [A-Z]+ [a-z]+$/, "", who)
+      if ((other, what, "has", right[i]) in is || owner[other, what] == who) continue
+      if (((side, what, "given", right[i]) in is) && !((other, what, "given", right[i]) in is)) continue
+      print what "\t" right[i] } }' "$work/members.old" "$work/members.new"
+}
 [ -n "${2:-}" ] || sed -i "s/WHERE datname <> 'template0'/WHERE datname NOT IN ('template0', 'template1')/" "$work/server.sql"
-{ PGHOST=127.0.0.1 holds | LC_ALL=C sort > "$work/old"; } & other=$!
-holds | LC_ALL=C sort > "$work/new"
+{ PGHOST=127.0.0.1 holds old > "$work/old.all"; } & other=$!
+holds new > "$work/new.all"
 wait "$other"
+rights_of 1 | LC_ALL=C sort - "$work/old.all" > "$work/old"
+rights_of 2 | LC_ALL=C sort - "$work/new.all" > "$work/new"
 # LuxSwirl's tables are there to be found, but where its server is on a database of the operator's own.
 if [ -n "$(PGHOST=127.0.0.1 psql -XqAt -d luxswirl -c "SELECT to_regclass('public.alembic_version')")" ]; then
   for kind in 'rows of' 'defined: TABLE'; do grep -q ": $kind " "$work/old" || { echo "no table was found to compare" >&2; exit 1; }; done

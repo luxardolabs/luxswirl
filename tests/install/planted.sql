@@ -89,3 +89,10 @@ UPDATE w SET t = 'x';
 -- finds: aged: defined: ACL _timescaledb_catalog.SEQUENCE chunk_id_seq
 \c aged
 GRANT USAGE ON SEQUENCE _timescaledb_catalog.chunk_id_seq TO reader;
+-- finds: aged: defined: ACL public.FUNCTION pgstattuple(relname text,
+REVOKE EXECUTE ON FUNCTION pgstattuple(text) FROM reader;
+-- finds: aged: defined: ACL public.FUNCTION dblink_connect_u(text)
+GRANT EXECUTE ON FUNCTION dblink_connect_u(text) TO reader;
+-- finds: left_over: defined: ACL _timescaledb_internal.TABLE bgw_job_stat_history
+\c left_over
+GRANT INSERT ON _timescaledb_internal.bgw_job_stat_history TO reader;
