@@ -239,19 +239,25 @@ class SummaryReportsViewService:
     # ── The form ─────────────────────────────────────────────────────────────
 
     @staticmethod
+    def _options(names: dict[UUID, str]) -> list[dict[str, Any]]:
+        """What a select offers, by name."""
+        by_name = sorted(names.items(), key=lambda named: named[1].lower())
+        return [{"value": value, "label": name} for value, name in by_name]
+
+    @staticmethod
     async def _choices(db: AsyncSession, tags: list[str]) -> dict[str, Any]:
         in_use = {*tags, *await CheckCoreService.get_all_tags_combined(db)}
         return {
             "tags": sorted(in_use),
-            "pages": sorted(
-                (await SummaryReportsViewService._pages(db)).items(),
-                key=lambda page: page[1].lower(),
+            "pages": SummaryReportsViewService._options(
+                await SummaryReportsViewService._pages(db)
             ),
-            "providers": sorted(
-                (await SummaryReportsViewService._mail_providers(db)).items(),
-                key=lambda provider: provider[1].lower(),
+            "providers": SummaryReportsViewService._options(
+                await SummaryReportsViewService._mail_providers(db)
             ),
-            "weekdays": [day.value for day in Weekday],
+            "weekdays": [
+                {"value": day.value, "label": day.value.capitalize()} for day in Weekday
+            ],
             "time_zones": time_zone_names(),
         }
 

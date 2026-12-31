@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -87,6 +88,54 @@ async def test_the_form_makes_one_and_changes_it(db: AsyncSession) -> None:
             refused = await client.post(PAGE, data={**form, **missing})
             assert said in refused.text + refused.headers.get("HX-Trigger", "")
         assert len(list(await db.scalars(select(SummaryReport)))) == 1
+
+
+async def test_the_form_draws_what_a_report_has(db: AsyncSession) -> None:
+    """Each control keeps its name, its id, its label and its limits, and each choice its
+    own id: the script that shows a choice's fields finds them by name."""
+    await make_fleet(db)
+    report = await make_report(
+        db, frequency="monthly", weekday=None, month_day=31, tags=["prod"], scope="tags"
+    )
+    async with web_client_as(db, "editor") as client:
+        form = (await client.get(f"{PAGE}/{report.id}/edit")).text
+
+    def tag(kind: str, **has: str) -> str:
+        (found,) = (
+            one
+            for one in re.findall(rf"<{kind}\b[^>]*>", form)
+            if all(f'{name}="{value}"' in one for name, value in has.items())
+        )
+        return found
+
+    for kind, name, field_id in (
+        ("input", "name", "report-name"),
+        ("select", "notification_provider_id", "report-provider"),
+        ("select", "weekday", "report-weekday"),
+        ("input", "month_day", "report-month-day"),
+        ("input", "send_time", "report-time"),
+        ("input", "time_zone", "report-zone"),
+        ("select", "status_page_id", "report-page"),
+    ):
+        tag(kind, name=name, id=field_id)
+        tag("label", **{"for": field_id})
+    assert 'maxlength="255"' in tag("input", id="report-name")
+    # A day is a whole number, and the browser says so.
+    day = tag("input", id="report-month-day")
+    assert all(
+        part in day for part in ('min="1"', 'max="31"', 'step="1"', 'value="31"')
+    )
+    assert 'list="report-zones"' in tag("input", id="report-zone")
+    assert " checked" in tag("input", name="frequency", value="monthly")
+    assert " checked" not in tag("input", name="frequency", value="weekly")
+    assert " checked" in tag("input", name="tags", value="prod")
+    assert " checked" not in tag("input", name="tags", value="customer")
+    assert " checked" in tag("input", name="is_enabled", value="true")
+    assert " disabled" in tag("fieldset", **{"data-shown-for": "frequency:weekly"})
+    assert " disabled" not in tag("fieldset", **{"data-shown-for": "scope:tags"})
+    ids = re.findall(r'\bid="([^"]+)"', form)
+    assert len(ids) == len(set(ids)), ids
+    assert set(re.findall(r'<label for="([^"]+)"', form)) <= set(ids)
 
 
 async def test_a_report_is_previewed_sent_and_read(db: AsyncSession) -> None:

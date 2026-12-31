@@ -7,48 +7,48 @@
     {% call panel_content() %}
     <div class="space-y-6">
         <div>
-            <p class="text-sm text-dark-text-muted">{{ went }}</p>
-            {% if error %}<p class="text-sm text-red-300">{{ error }}</p>{% endif %}
-            <h3 class="font-semibold text-dark-text-primary mt-2 break-words">{{ subject }}</h3>
-            <p class="text-sm text-dark-text-secondary break-words">About {{ report.about }}</p>
-            <p class="text-sm text-dark-text-secondary">{{ report.since }} to {{ report.made_at }} ({{ report.time_zone }})</p>
+            <p class="text-sm text-fg-subtle">{{ went }}</p>
+            {% if error %}<p class="text-sm text-danger-text">{{ error }}</p>{% endif %}
+            <h3 class="font-semibold text-fg mt-2 break-words">{{ subject }}</h3>
+            <p class="text-sm text-fg-muted break-words">About {{ report.about }}</p>
+            <p class="text-sm text-fg-muted">{{ report.since }} to {{ report.made_at }} ({{ report.time_zone }})</p>
         </div>
 
         <section aria-labelledby="report-needs">
             <h3 id="report-needs" class="font-semibold mb-2">Needs a look</h3>
             {% for need in report.needs_a_look %}
-            <h4 class="text-sm font-medium text-red-300 mt-3">{{ need.title }} ({{ need.count }})</h4>
+            <h4 class="text-sm font-medium text-danger-text mt-3">{{ need.title }} ({{ need.count }})</h4>
             <ul class="text-sm list-disc ml-5">
                 {% for check in need.checks %}
-                <li class="break-words"><span class="text-dark-text-primary">{{ check.name }}</span> <span class="text-dark-text-secondary">{{ check.says }}</span></li>
+                <li class="break-words"><span class="text-fg">{{ check.name }}</span> <span class="text-fg-muted">{{ check.says }}</span></li>
                 {% endfor %}
             </ul>
-            {% if need.unnamed %}<p class="text-sm text-dark-text-muted">and {{ need.unnamed }} more</p>{% endif %}
+            {% if need.unnamed %}<p class="text-sm text-fg-subtle">and {{ need.unnamed }} more</p>{% endif %}
             {% else %}
-            <p class="text-sm text-dark-text-secondary">{{ 'Nothing.' if report.total else 'It is about no check at all.' }}</p>
+            <p class="text-sm text-fg-muted">{{ 'Nothing.' if report.total else 'It is about no check at all.' }}</p>
             {% endfor %}
         </section>
 
         {% if report.total %}
         <section aria-labelledby="report-checks">
             <h3 id="report-checks" class="font-semibold mb-2">All {{ report.total }} check{{ '' if report.total == 1 else 's' }}, the worst first</h3>
-            <p class="text-sm text-dark-text-secondary">{{ report.states }}</p>
-            <p class="text-sm text-dark-text-secondary">{{ report.overall }}</p>
-            {% if report.overall_before %}<p class="text-sm text-dark-text-muted">before: {{ report.overall_before }}</p>{% endif %}
+            <p class="text-sm text-fg-muted">{{ report.states }}</p>
+            <p class="text-sm text-fg-muted">{{ report.overall }}</p>
+            {% if report.overall_before %}<p class="text-sm text-fg-subtle">before: {{ report.overall_before }}</p>{% endif %}
             <ul class="mt-3">
                 {% for check in report.checks %}
-                <li class="py-2 border-t border-dark-border text-sm break-words">
-                    <span class="font-medium text-dark-text-primary">{{ check.name }}</span> {{ badge(check.state, check.variant) }}
-                    <p class="text-dark-text-secondary">{{ check.period }}</p>
-                    {% if check.before %}<p class="text-dark-text-muted">before: {{ check.before }}</p>{% endif %}
+                <li class="py-2 border-t border-border text-sm break-words">
+                    <span class="font-medium text-fg">{{ check.name }}</span> {{ badge(check.state, check.variant) }}
+                    <p class="text-fg-muted">{{ check.period }}</p>
+                    {% if check.before %}<p class="text-fg-subtle">before: {{ check.before }}</p>{% endif %}
                 </li>
                 {% endfor %}
             </ul>
-            {% if report.left_out %}<p class="text-sm text-dark-text-secondary mt-3">{{ report.left_out }}</p>{% endif %}
+            {% if report.left_out %}<p class="text-sm text-fg-muted mt-3">{{ report.left_out }}</p>{% endif %}
         </section>
         {% endif %}
         {% for said in report.not_known %}
-        <p class="text-sm text-dark-text-muted">{{ said }}</p>
+        <p class="text-sm text-fg-subtle">{{ said }}</p>
         {% endfor %}
     </div>
     {% endcall %}
