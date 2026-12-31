@@ -84,6 +84,16 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+# Where a step that no message goes with ends the part.
+set -E
+trap 'echo "stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+# What compose says of a step is shown only when the step fails.
+quietly() {
+  local status=0
+  "$@" 2> "$work/quietly.log" || status=$?
+  [ "$status" = 0 ] || { echo "line ${BASH_LINENO[0]}: exit $status from: $*"; tail -n 30 "$work/quietly.log"; }
+  return "$status"
+}
 # A stop ends in the cleanup too, a lost terminal's included. `timeout` hands on a TERM that the whole
 # group got already, and the second one, heard as the cleanup begins, would end it there.
 trap 'trap "" HUP INT TERM; exit 129' HUP
@@ -189,13 +199,13 @@ sign_up() {
 }
 agent_stops() {
   cd "$work/luxswirl"
-  docker compose stop luxswirl_agent 2>/dev/null
+  quietly docker compose stop luxswirl_agent
   ended=$(docker inspect --format '{{.State.ExitCode}}' "luxswirl_agent$STACK_SUFFIX")
   [ "$ended" = 0 ] || fail "the agent did not end by itself when stopped (exit code $ended)"
   docker compose logs --no-log-prefix luxswirl_agent 2>&1 | grep 'Shutdown complete' >/dev/null || fail "the agent logged no end of its stop"
   said=$(docker compose exec -T timescaledb psql -U luxswirl -d luxswirl -tAc "SELECT status FROM agents WHERE NOT is_server" </dev/null)
   [ "$said" = offline ] || fail "the server did not hear the agent stop (its status there: $said)"
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
   cd /
 }
 again() {
@@ -334,9 +344,9 @@ on_sixteen() {
   ./setup.sh agent "$key" >/dev/null 2>&1
   drive check
   # With LuxSwirl stopped, whose own upkeep of the tables can be in the way of a new chunk.
-  docker compose stop luxswirl_server luxswirl_agent 2>/dev/null
+  quietly docker compose stop luxswirl_server luxswirl_agent
   query < "$repo/tests/install/fill.sql" >/dev/null
-  docker compose start luxswirl_server luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_server luxswirl_agent
   docker compose restart "$(case "$via" in proxy) echo nginx_proxy;; *) echo nginx;; esac)" 2>/dev/null
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "$earlier did not start again after it was filled"
   [ "$(runs_on)" = 16 ] || fail "$earlier does not run on PostgreSQL 16, so this shows nothing"
@@ -346,7 +356,7 @@ runs_on() { query -c "SELECT current_setting('server_version_num')::int / 10000"
 new() { env "${as_new[@]}" "$@"; }
 # What a move has to leave as it was, up to the moment the agent stopped.
 hold() {
-  docker compose stop luxswirl_agent 2>/dev/null
+  quietly docker compose stop luxswirl_agent
   query -c "SELECT now()" </dev/null > "$work/moment"
   rows_held > "$work/rows"
   timescale > "$work/held"
@@ -514,15 +524,15 @@ operate)
   # An older release's install: its name in .env, no address for its front, on a network whose range
   # Docker chose, and its schema, one migration short of this one's.
   no_addresses() {
-    docker compose rm -sf nginx luxswirl_server 2>/dev/null
+    quietly docker compose rm -sf nginx luxswirl_server
     docker network rm "${COMPOSE_PROJECT_NAME}_luxswirl-front" >/dev/null
-    FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
+    quietly env FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server
     sed -i '/^FRONT_/d' .env
   }
   no_addresses
   export FRONT_NGINX_ADDRESS=192.0.2.10
   new=$(sed -n 's/^TAG=//p' .env)
-  docker compose stop luxswirl_server 2>/dev/null
+  quietly docker compose stop luxswirl_server
   docker compose run --rm luxswirl_server alembic -c /app/alembic.ini downgrade -1 >/dev/null 2>&1
   unset FRONT_NGINX_ADDRESS
   sed -i 's/^TAG=.*/TAG=0.0.1/' .env
@@ -727,7 +737,7 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
     drive survives
   done
   cp "$work/site" nginx/conf.d/luxswirl.conf
-  docker compose down 2>/dev/null
+  quietly docker compose down
   docker network create --subnet "$range" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" "$proxy" >/dev/null
   ./setup.sh > "$work/range.log" 2>&1 || { tail -5 "$work/range.log"; fail "setup did not start with its range taken"; }
   grep -q "^The range in .env, $wanted, could not be had" "$work/range.log" || fail "setup took another range and did not say so"
@@ -742,7 +752,7 @@ print(ec.generate_private_key(ec.SECP256R1()).private_bytes(s.Encoding.PEM, s.Pr
   rm nginx/ssl/self-signed; own=$(cksum < nginx/ssl/privkey.pem)
   echo '# newer than the backup' >> nginx/conf.d/luxswirl.conf
   # As one stopped between dropping the old database and naming the new one leaves it, a minute on.
-  docker compose stop luxswirl_server luxswirl_agent 2>/dev/null
+  quietly docker compose stop luxswirl_server luxswirl_agent
   for q in "ALTER DATABASE luxswirl ALLOW_CONNECTIONS false" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'luxswirl'" "ALTER DATABASE luxswirl RENAME TO luxswirl_restoring"; do
     docker compose exec -T timescaledb psql -q -v ON_ERROR_STOP=1 -U luxswirl -d postgres -tAc "$q" >/dev/null </dev/null
   done
@@ -859,7 +869,7 @@ services:
     profiles: [beside]
     networks: [luxswirl-network]
 EOF
-  as_second docker compose --profile beside up -d --no-deps beside 2>/dev/null
+  quietly as_second docker compose --profile beside up -d --no-deps beside
   beside_runs() { [ "$(docker inspect -f '{{.State.Running}}' "luxswirl_beside_$second")" = true ]; }
   mv "$work/second/data" "$work/second/disk"; ln -s disk "$work/second/data"
   sql "_$second" "CREATE TABLE marked AS SELECT 'copied' AS word"
@@ -986,7 +996,7 @@ hostagent)
   [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$host")" = host ] || fail "the agent is not on this machine's network"
   drive survives
   runs luxswirl_agent_standalone "moved"
-  docker compose up -d 2>/dev/null
+  quietly docker compose up -d
   runs luxswirl_agent_standalone "after a plain compose up"
 
   echo "== a backup and a restore stop and start that agent"
@@ -1008,7 +1018,7 @@ hostagent)
   runs luxswirl_agent "moved back"
 
   echo "== one started by hand beside the server is not put on Docker's network by an upgrade"
-  docker compose rm -sf luxswirl_agent 2>/dev/null
+  quietly docker compose rm -sf luxswirl_agent
   LUXSWIRL_SERVER_URL="http://$server:9000" docker compose --profile standalone-agent up -d --no-deps luxswirl_agent_standalone 2> "$work/byhand.log" || { cat "$work/byhand.log"; fail "the agent did not start by hand"; }
   if ./setup.sh > "$work/byhand.log" 2>&1; then fail "setup replaced the agent started by hand"; fi
   grep -q 'started by hand' "$work/byhand.log" || { cat "$work/byhand.log"; fail "setup did not say how to keep the agent started by hand"; }
@@ -1017,14 +1027,14 @@ hostagent)
   git clone -q "$work/origin.git" "$work/beside"
   ( cd "$work/beside" && unset HTTP_PORT && ./setup.sh a.example.com --name beside --port 127.0.0.1:9443 --no-start ) > "$work/beside.log" 2>&1 || { cat "$work/beside.log"; fail "another install's agent stopped a second install"; }
   docker rm -f "luxswirl_agent$STACK_SUFFIX" >/dev/null
-  docker compose up -d --no-deps luxswirl_agent 2>/dev/null
+  quietly docker compose up -d --no-deps luxswirl_agent
 
   echo "== a deploy, which runs compose alone, moves it too"
   cp "$work/host" .env
   drive target "$server:9000"
   docker compose up -d --wait > "$work/deploy.log" 2>&1 || { tail -20 "$work/deploy.log"; fail "compose did not move the agent"; }
   # The server's address in this .env is another one, and the published nginx looks it up at its start.
-  docker compose restart nginx 2>/dev/null
+  quietly docker compose restart nginx
   # Started beside the server, it may have run on the checks it kept: it reads the new target now.
   docker restart "$host" >/dev/null
   drive survives
@@ -1141,7 +1151,7 @@ PY
   docker compose rm -sf >/dev/null 2>&1
   docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
   cp .env "$work/env"; sed -i '/^DATABASE__APP_URL=/d' .env
-  docker compose up -d --wait timescaledb 2>/dev/null
+  quietly docker compose up -d --wait timescaledb
   cp "$work/env" .env
   new ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go onto a new server"; }
   drive survives
@@ -1197,7 +1207,7 @@ SQL
   query -c "SET ROLE luxswirl_app" -c "DROP VIEW check_results" -c "ALTER TABLE real_results RENAME TO check_results" </dev/null
   # Made again, so that its log holds nothing of that.
   new docker compose up -d --wait --force-recreate luxswirl_server 2>/dev/null || fail "the server does not start on its own table again"
-  docker compose restart nginx 2>/dev/null
+  quietly docker compose restart nginx
   ./volume.sh copy "$work/copy2" > "$work/volume.log" 2>&1 || { tail -5 "$work/volume.log"; fail "the volume was not copied"; }
   new ./volume.sh restore "$work/copy2" > "$work/volume.log" 2>&1 || { tail -20 "$work/volume.log"; fail "the copy did not go back"; }
   untouched "after a volume's restore"
@@ -1308,7 +1318,7 @@ the dash's false false" ] || fail "after the restore things belong to others tha
   query -c "DROP SCHEMA dash CASCADE" -c "DROP OWNED BY \"the dash's\"" -c "DROP ROLE \"the dash's\"" -c "DROP VIEW alembic_version" -c "ALTER TABLE alembic_hidden RENAME TO alembic_version" -c "ALTER ROLE mine SUPERUSER" </dev/null 2>/dev/null
 
   echo "== so is one an override alone gives the server, with a host and a network of its own"
-  docker compose down 2>/dev/null
+  quietly docker compose down
   docker network create "$proxy" >/dev/null
   docker run -d --name "luxswirl-own-$run" --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --network "$proxy" --rm \
     -e POSTGRES_USER=mine -e POSTGRES_PASSWORD=my-own -e POSTGRES_DB=luxswirl --tmpfs /var/lib/postgresql/data timescale/timescaledb:latest-pg16 postgres -c shared_preload_libraries=timescaledb,pg_stat_statements >/dev/null
@@ -1444,11 +1454,11 @@ PY
   drive survives
   # The install as it was then, on the older image, in whose place a pull puts a newer one.
   as_then() {
-    docker compose stop 2>/dev/null
+    quietly docker compose stop
     docker run --rm --network none -v "luxswirl_${VOLUME_PREFIX}db_data:/db" -v "$work/copy:/copy:ro" "$database_image" sh -c 'find /db -mindepth 1 -delete && tar -C /db -xpf /copy/db_data.tar'
     docker tag "timescale/timescaledb:$older-pg18" "$database_image"
-    docker compose up -d --wait 2>/dev/null
-    docker compose restart nginx 2>/dev/null
+    quietly docker compose up -d --wait
+    quietly docker compose restart nginx
     [ "$(has) $(newest)" = "$older $older" ] || fail "the install is not on the older image, so this shows nothing"
   }
   publish timescale/timescaledb:latest-pg18
@@ -1477,22 +1487,22 @@ PY
   echo "== so is a plain pull and up"
   as_then
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
-  docker compose up -d --wait --wait-timeout 180 2>/dev/null
+  quietly docker compose up -d --wait --wait-timeout 180
   current "after a pull and an up"
   docker compose logs --no-log-prefix timescaledb > "$work/start.log" 2>&1
   sed -i '/database system is shut down/,$d' "$work/start.log"
   grep -q "luxswirl: TimescaleDB is updated" "$work/start.log" || fail "the log has no end of the server that updates, so this shows nothing"
   ! grep "background worker launcher connected" "$work/start.log" || fail "the server that updates runs policies, which end with it"
   began=$(docker inspect --format '{{.State.StartedAt}}' "luxswirl_timescaledb$STACK_SUFFIX")
-  docker compose restart timescaledb 2>/dev/null
-  docker compose up -d --wait 2>/dev/null
+  quietly docker compose restart timescaledb
+  quietly docker compose up -d --wait
   [ "$(docker compose logs --since "$began" timescaledb 2>&1 | grep -c 'luxswirl: TimescaleDB')" = 1 ] || fail "a restart updated the database again"
 
   echo "== on the newer image, not updated, as an earlier release leaves it: the policy fails, and the server tells"
   as_then
   printf '    entrypoint: ["docker-entrypoint.sh"]\n' >> compose.override.yml
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
-  docker compose up -d --wait 2>/dev/null
+  quietly docker compose up -d --wait
   [ "$(has)" = "$older" ] && [ "$(newest)" != "$older" ] || fail "the image is no newer, so this shows nothing"
   for n in 1 2 3; do
     [ -z "$(told)" ] || fail "the server told of the policy after $((n - 1)) failures"
@@ -1527,8 +1537,8 @@ PY
   for made in 'TABLE _timescaledb_internal.saved_privs' 'ROUTINE public.remove_compaction_policy(regclass,boolean)'; do
     if BACKED_UP=1 ./setup.sh > "$work/refused.log" 2>&1; then fail "the update takes such a name, so this shows nothing"; fi
     began=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    docker compose restart timescaledb 2>/dev/null
-    docker compose up -d --wait 2>/dev/null
+    quietly docker compose restart timescaledb
+    quietly docker compose up -d --wait
     docker compose logs --since "$began" timescaledb > "$work/start.log" 2>&1
     ! grep -hF '(text)' "$work/refused.log" "$work/start.log" || fail "a function that is not in the update's way is to be dropped"
     grep -qF "DROP $made;" "$work/refused.log" || { tail -n 3 "$work/refused.log"; fail "setup does not name what stands in the update's way ($made)"; }
@@ -1558,10 +1568,10 @@ PY
   as_then
   query -c "CREATE FUNCTION public.slow() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN PERFORM pg_sleep(20); END \$\$" \
     -c "CREATE EVENT TRIGGER slow ON ddl_command_start WHEN TAG IN ('ALTER EXTENSION') EXECUTE FUNCTION public.slow()" </dev/null
-  docker compose stop 2>/dev/null
+  quietly docker compose stop
   docker compose pull --quiet --ignore-pull-failures 2>/dev/null || :
   # A database is started on the newer image by whoever wants that, and not by a restore.
-  docker compose up -d --no-deps timescaledb 2>/dev/null
+  quietly docker compose up -d --no-deps timescaledb
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log" | cut -c1-600; fail "the restore did not wait for the database's own update"; }
   # The trigger costs that update its place as its session's first statement, so it ends in a refusal.
   docker compose logs timescaledb 2>&1 | grep "luxswirl: TimescaleDB could not be updated from $older" >/dev/null || fail "the database had nothing to update, so this shows nothing"
@@ -1570,7 +1580,7 @@ PY
   # Its networks stay: another part of this test would be given their ranges.
   docker compose rm -sf >/dev/null 2>&1
   docker volume rm "luxswirl_${VOLUME_PREFIX}db_data" >/dev/null
-  docker compose up -d --wait timescaledb 2>/dev/null
+  quietly docker compose up -d --wait timescaledb
   ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go onto a new machine"; }
   current "after a restore onto a new machine"
 
@@ -1625,7 +1635,7 @@ postgres)
   move_refuses "a tablespace" 'tablespaces of your own (apart)' new ./setup.sh
   query -c "DROP TABLESPACE apart" </dev/null
   still_sixteen "a refusal"
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
 
   echo "== a deploy that forgot the move is refused by its migration, before it stops anything"
   if new docker compose run --rm --no-deps -T luxswirl_server alembic -c /app/alembic.ini upgrade head > "$work/deploy.log" 2>&1 </dev/null; then fail "a release for PostgreSQL 18 migrated a database on 16"; fi
@@ -1637,7 +1647,7 @@ postgres)
 
   echo "== differences planted in the new database are found, each by its name, and nothing is moved"
   hold
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
   # Of the programs that go to the new server, the comparison is the second.
   : > "$work/programs"
   stand_in "$work/planted" "case \"\$*\" in \"exec -i luxswirl-move-$COMPOSE_PROJECT_NAME-to bash -s\"*) echo >> $work/programs
@@ -1651,9 +1661,9 @@ $missed"; }
   echo "$(grep -c '^-- finds: ' "$repo/tests/install/planted.sql") planted differences found"
 
   echo "== compose alone starts no empty database in its place, and setup goes on from there"
-  docker compose up -d --no-deps timescaledb 2>/dev/null
+  quietly docker compose up -d --no-deps timescaledb
   timeout 60 bash -c "until docker logs luxswirl_timescaledb$STACK_SUFFIX 2>&1 | grep -q 'there appears to be PostgreSQL data in'; do sleep 1; done" || fail "PostgreSQL 18 did not refuse to start beside a database of 16"
-  docker compose down 2>/dev/null
+  quietly docker compose down
   # One of another PostgreSQL that does start, on an empty directory of the same volume, is never
   # healthy, so nothing is migrated on it or served from it.
   printf 'services:\n  timescaledb:\n    image: timescale/timescaledb:latest-pg16\n    environment: ["PGDATA=/var/lib/postgresql/empty"]\n' > compose.override.yml
@@ -1701,7 +1711,7 @@ pgcut)
   git checkout -q install-test
   echo "== cut off, by a lost terminal or Ctrl-C, LuxSwirl is back on PostgreSQL 16"
   hold
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
   while read -r how at <&3; do
     CUT_AT=$at cut_off "$how" "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
     still_sixteen "a move cut off at '$at' ($how)"
@@ -1716,10 +1726,10 @@ drop Preparing the database
 CUTS
   # Of a release from before nginx's network had a range of its own, setup makes that again first,
   # and the server and nginx with it.
-  docker compose rm -sf nginx luxswirl_server 2>/dev/null
+  quietly docker compose rm -sf nginx luxswirl_server
   docker network rm "${COMPOSE_PROJECT_NAME}_luxswirl-front" >/dev/null
   sed -i '/^FRONT_/d' .env
-  FRONT_NGINX_ADDRESS=192.0.2.10 FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server 2>/dev/null
+  quietly env FRONT_NGINX_ADDRESS=192.0.2.10 FRONT_SUBNET='' FRONT_IP_RANGE='' docker compose up --no-start --no-deps luxswirl_server
   # As where one name holds every version's image.
   leftovers image "$run" "luxswirl-install-$run-backend:$earlier"
   docker tag "ghcr.io/luxardolabs/luxswirl-backend:$earlier" "luxswirl-install-$run-backend:$earlier"
@@ -1762,7 +1772,7 @@ CUTS
   grep -q 'Run it again first' "$work/early.log" || { cat "$work/early.log"; fail "remove-old did not say what comes first"; }
   # After a power cut the machine starts LuxSwirl by itself, or a user does, and it goes on on 18. A
   # later run that fails takes nothing of that away.
-  docker compose up -d --wait --wait-timeout 180 luxswirl_server luxswirl_agent nginx 2>/dev/null
+  quietly docker compose up -d --wait --wait-timeout 180 luxswirl_server luxswirl_agent nginx
   query -c "CREATE TABLE made_on_eighteen (n int)" </dev/null
   CUT_AT="Preparing the database" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
   [ "$(runs_on)" = 18 ] || fail "a later run's Ctrl-C took LuxSwirl back to PostgreSQL 16, without what was recorded on 18"
@@ -1774,7 +1784,7 @@ CUTS
 
   echo "== used again on 16 since: the old one goes only by the word that says so, and never while it is in use"
   git checkout -q "v$earlier"
-  docker compose up -d --wait --no-deps timescaledb 2>/dev/null
+  quietly docker compose up -d --wait --no-deps timescaledb
   [ "$(runs_on)" = 16 ] || fail "$earlier did not start on the old database"
   query -c "CREATE TABLE made_on_sixteen (n int)" </dev/null
   git checkout -q install-test
@@ -1784,7 +1794,7 @@ CUTS
     grep -q 'in use, by' "$work/used.log" || { cat "$work/used.log"; fail "remove-old $word did not say that the old database is in use"; }
   done
   [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_on_sixteen'" </dev/null)" = 1 ] || fail "remove-old took something of the database in use"
-  docker compose stop -t 60 timescaledb 2>/dev/null
+  quietly docker compose stop -t 60 timescaledb
   if ./database.sh remove-old > "$work/used.log" 2>&1; then fail "remove-old deleted what was recorded on PostgreSQL 16 since, with no word of it"; fi
   grep -q 'remove-old recorded-on-16' "$work/used.log" || { cat "$work/used.log"; fail "remove-old did not say what would go"; }
   ./database.sh remove-old recorded-on-16 > "$work/used.log" 2>&1 || { cat "$work/used.log"; fail "remove-old did not take the word it gave"; }
@@ -1809,7 +1819,7 @@ pgback)
   ./database.sh move > "$work/moved.log" 2>&1 || { tail "$work/moved.log"; fail "a move that was cut off could not be finished"; }
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || { cat "$work/moved.log"; fail "database.sh said that there is nothing to move, and left the server stopped"; }
   is_as_held "a move by hand"
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
   drive survives
   new ./setup.sh > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "setup did not go on after a move by hand"; }
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
@@ -1871,7 +1881,7 @@ pgback)
   [ -n "$(docker compose exec -T timescaledb sh -c 'ls -d /var/lib/postgresql/18/set-aside-*' </dev/null)" ] || fail "remove-old took what was set aside, with no word of it"
   ./database.sh remove-old set-aside
   [ "$(docker compose exec -T timescaledb ls -A /var/lib/postgresql/18 </dev/null)" = docker ] || fail "something that was set aside is left"
-  docker compose restart timescaledb 2>/dev/null
+  quietly docker compose restart timescaledb
   timeout 60 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_timescaledb$STACK_SUFFIX)\" = healthy ]; do sleep 1; done"
   is_as_held "removing the old database"
   drive survives
@@ -1885,7 +1895,7 @@ pgback)
   drive survives
 
   echo "== the release before runs on PostgreSQL 18 too, with all that was recorded there"
-  new docker compose stop luxswirl_server luxswirl_agent 2>/dev/null
+  quietly new docker compose stop luxswirl_server luxswirl_agent
   new docker compose run --rm --no-deps -T luxswirl_server alembic -c /app/alembic.ini downgrade "$earlier_head" > "$work/down.log" 2>&1 </dev/null || { tail -5 "$work/down.log"; fail "the migrations could not be undone"; }
   git checkout -q "v$earlier"
   printf 'services:\n  timescaledb:\n    image: timescale/timescaledb:latest-pg18\n    volumes: !override\n      - luxswirl_db_data:/var/lib/postgresql\n' > compose.override.yml
@@ -1935,7 +1945,7 @@ SQL
   git checkout -q install-test
   password() { query -c "SELECT rolpassword FROM pg_authid WHERE rolname = 'luxswirl_app'" </dev/null; }
   hold; keep_as "the move"; was=$(password)
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
 
   ./backup.sh "$work/on16" >/dev/null
   echo "== a move whose migration fails goes back whole, and setup says that nothing of it stays"
@@ -1965,7 +1975,7 @@ SQL
   # Whose each of these is, and that none was left to run as its owner.
   what=$(query -c "SELECT count(*) || ' ' || bool_or(prosecdef) FROM pg_proc WHERE pg_get_userbyid(proowner) = 'luxswirl_app' AND proname IN ('planted', 'planted_cast')" </dev/null)
   [ "$what" = "2 false" ] || fail "the move changed the functions of the server's role ($what)"
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
   new ./setup.sh > "$work/again.log" 2>&1 || { tail -20 "$work/again.log"; fail "setup did not run after the move"; }
   restricted "after setup"
   drive survives
@@ -2000,7 +2010,7 @@ pgproxy)
   query -c "SELECT pg_reload_conf()" </dev/null >/dev/null
   if docker compose exec -T timescaledb psql -w -U luxswirl -d luxswirl -c 'SELECT 1' >/dev/null 2>&1 </dev/null; then fail "the database asks for no password, so this shows nothing"; fi
   hold
-  docker compose start luxswirl_agent 2>/dev/null
+  quietly docker compose start luxswirl_agent
   CUT_AT="Copying it" cut_off interrupt "$COMPOSE_PROJECT_NAME" env "${as_new[@]}" ./setup.sh
   still_sixteen "a move cut off behind a proxy"
   hold
@@ -2025,16 +2035,16 @@ pgdata)
   [ "$before" = "$(started)" ] || fail "setup stopped LuxSwirl before it refused PGDATA"
   # As a deploy would, or a user in a hurry.
   if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database beside the old one was taken for healthy"; fi
-  docker compose down 2>/dev/null
+  quietly docker compose down
   rm compose.override.yml
   if docker compose up -d --wait --wait-timeout 90 --no-deps timescaledb > "$work/empty.log" 2>&1; then fail "an empty database in 18/docker was taken for healthy beside the old one"; fi
   docker inspect --format '{{range .State.Health.Log}}{{.Output}}{{end}}' "luxswirl_timescaledb$STACK_SUFFIX" | grep 'the database in .*/pgdata was not moved' >/dev/null || fail "the health check does not say what it found"
-  docker compose down 2>/dev/null
+  quietly docker compose down
   ./database.sh check > "$work/check.log" 2>&1 || { cat "$work/check.log"; fail "an empty database keeps LuxSwirl's own from being moved"; }
   grep -q 'It is set aside in the volume' "$work/check.log" || { cat "$work/check.log"; fail "nothing says what becomes of the empty database"; }
 
   echo "== it is moved, cut off and whole"
-  docker compose down 2>/dev/null
+  quietly docker compose down
   git checkout -q "v$earlier"
   printf '%s\n' "$OVERRIDE" > compose.override.yml
   # By its own setup.sh, since another stack may have been given the network's range meanwhile.
@@ -2181,7 +2191,7 @@ pgdeploy)
   [ "$before" = "$(every)" ] || fail "the deploy's migration recreated something"
   sed -i "s/^TAG=.*/TAG=$newer/" .env
   new docker compose up -d --wait --wait-timeout 180 > "$work/deploy.log" 2>&1 || { tail "$work/deploy.log"; fail "the new release did not start"; }
-  docker compose restart nginx 2>/dev/null
+  quietly docker compose restart nginx
   [ "$(runs_on)" = 18 ] || fail "the deploy left the database on another PostgreSQL"
   drive survives
   cd /
