@@ -137,6 +137,8 @@ done
 
 echo "== whatever signal ends a script, it ends as one that failed, and looks once more for what Docker made late"
 printf '#!/bin/sh\n[ "$1" != 30 ] || exit 0\nexec /bin/sleep "$@"\n' > "$work/bin/sleep"; chmod +x "$work/bin/sleep"
+# With an override, over which setup.sh lays a file of its own for a moment.
+printf 'services: {}\n' > compose.override.yml
 while read -r signal exits hangs script args; do
   printf 'TAG=1\nPOSTGRES_PASSWORD=x\nSECURITY__FIELD_ENCRYPTION_KEY=x\nFRONT_NGINX_ADDRESS=192.0.2.10\n' > .env
   rm -f "$work/looks" "$work/looks.hangs"; status=0
@@ -158,7 +160,7 @@ HUP 129 compose+run+-d database.sh check
 INT 130 compose+run+-d database.sh check
 TERM 143 compose+run+-d database.sh check
 STOPS
-rm "$work/bin/sleep"
+rm "$work/bin/sleep" compose.override.yml
 
 echo "== the scripts read .env the same way, as compose does, and tidy up the same way"
 reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }
