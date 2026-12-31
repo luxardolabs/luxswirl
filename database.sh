@@ -89,11 +89,20 @@ by_hand=by-hand
 # One at a time: two servers on one data directory destroy it, and in containers of their own
 # neither sees the other. What a killed run left goes once its lock is free.
 [ -e .database.lock ] || ( umask 022; : >> .database.lock )
-exec 9< .database.lock
+# Open for writing where this user may: a network drive (NFS) gives a lock on no other file.
+if [ -w .database.lock ]; then exec 9<> .database.lock; else exec 9< .database.lock; fi
 # setup.sh, ended together with a move, comes back here while that still puts things right.
 wait_for_lock=-n; [ "$what" != back ] || wait_for_lock="-w 900"
-# shellcheck disable=SC2086  # an option, and its value
-if command -v flock > /dev/null; then flock $wait_for_lock 9 || die "the database is being moved or started by another run of this script. Wait for that one"; fi
+if command -v flock > /dev/null; then
+  locked=0
+  # shellcheck disable=SC2086  # an option, and its value
+  why=$(flock $wait_for_lock 9 2>&1) || locked=$?
+  case "$locked" in
+    0) ;;
+    1) die "the database is being moved or started by another run of this script. Wait for that one";;
+    *) die "the lock that keeps two runs of this script apart cannot be taken here, on $PWD/.database.lock ($why). Run this as root, or as the owner of that file. Nothing was changed";;
+  esac
+fi
 remove_helpers() { docker rm -fv "$look" "$look-as-defined" "$from" "$to" > /dev/null 2>&1 || :; }
 # A container that a script starts for a moment has a label: its install, and the process that made it.
 # Cut off as it was made it never starts, and no --rm removes it. The same in setup.sh, backup.sh and

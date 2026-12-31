@@ -71,6 +71,24 @@ of 2027.01.10; grep -q 'the database is as it was' "$work/log" || fail "an older
 of 2026.12.7; grep -q 'this backup is of LuxSwirl 2027.01.1 and this is 2026.12.7' "$work/log" || fail "a newer release's backup was taken"
 of sha-1; grep -q 'this backup is of LuxSwirl' "$work/log" || fail "a backup of another build was taken"
 
+echo "== database.sh takes its lock on a network drive, and says when it cannot"
+# As NFS answers: no lock on a file that is open for reading alone.
+cat > "$work/bin/flock" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${NO_LOCKS:-}" ] || { echo "flock: 9: No locks available" >&2; exit 71; }
+case "$(sed -n 's/^flags:[[:blank:]]*//p' "/proc/$$/fdinfo/9")" in *[12]) exit "${HELD:-0}";; esac
+echo "flock: 9: Bad file descriptor" >&2; exit 65
+STUB
+chmod +x "$work/bin/flock"
+printf 'TAG=1\nFRONT_NGINX_ADDRESS=192.0.2.10\n' > .env
+runs ./database.sh check || :
+! grep -Eq 'another run of this script|cannot be taken' "$work/log" || fail "database.sh takes no lock on a network drive"
+if HELD=1 runs ./database.sh check; then fail "database.sh went on without its lock"; fi
+grep -q 'another run of this script' "$work/log" || fail "database.sh did not say that another run has the lock"
+if NO_LOCKS=1 runs ./database.sh check; then fail "database.sh went on where no lock can be had"; fi
+grep -q 'cannot be taken here.*No locks available' "$work/log" || fail "database.sh did not say why it has no lock"
+rm "$work/bin/flock"
+
 echo "== volume.sh reads .env as compose does, comments and all"
 copy="$work/copy"
 mkdir "$copy"
