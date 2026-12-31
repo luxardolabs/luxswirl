@@ -53,6 +53,12 @@ Files starting with `_` (e.g. `_dashboard_render.py`) are **shared helpers** and
 | Session writes (`db.add/flush/refresh/delete`)        | CRUD          |
 | Hypertable DDL (`add_retention_policy`, etc.)         | CRUD          |
 
+## A core method judges who asks
+
+A core method that writes for a user is also reached by a worker or a CLI, with no route in front of it. So it takes the id of who asks and refuses one who may not act, before its first write and with an exception of the app's own. That id is `actor_id` where the method also takes the `user_id` it acts on, and `user_id` where users act for themselves. The checks the user, session and API token services share are in `services/core/_acting_user.py`.
+
+The suite holds each one to it (`tests/auth/test_core_mutations.py`): list a new method in `MUTATIONS` and give it a case in `tests/fixtures/core_mutations.py`, with a user who may not act and one who may.
+
 ## Running the architecture checks
 
 Everything runs in Docker via the Makefile (the only host requirements are `make` + `docker`):
