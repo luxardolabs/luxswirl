@@ -764,7 +764,7 @@ halfmade)
   before=$(all_containers)
   # Docker with the step held back at which a container is started, or made, whose command holds WORDS.
   hold_docker() {
-    rm -f "$work/held.sock" "$work/held"
+    rm -f "$work/held.sock" "$work/held" "$work/held.made"
     python3 "$repo/tests/install/held_docker.py" "$1" "$2" "$work/held.sock" "$work/held" & held_by=$!
     for _ in $(seq 1 50); do [ ! -S "$work/held.sock" ] || return 0; sleep 0.1; done
     fail "there is no Docker to hold a step back"
@@ -772,16 +772,17 @@ halfmade)
   let_docker_go() { kill "$held_by"; wait "$held_by" 2>/dev/null || :; }
   # Cuts COMMAND off by HOW at that step.
   held() {
-    local how=$1 step=$2 words=$3 new made_late=; shift 3
+    local how=$1 step=$2 words=$3 new; shift 3
     hold_docker "$step" "$words"
     if DOCKER_HOST="unix://$work/held.sock" python3 "$repo/tests/install/terminal.py" "$how" "@$work/held" "$work/cut.log" "$@"; then cat "$work/cut.log"; fail "$1 ${2:-} was not stopped as '$words' was made"; fi
     [ -e "$work/held" ] || { cat "$work/cut.log"; fail "$1 ${2:-} never came to '$words', so this shows nothing"; }
     new=$(comm -13 <(echo "$before") <(all_containers))
     if [ "$step" = create ]; then
       # Docker makes it only after the client has gone, and the script may have ended by then.
+      timeout 60 bash -c "until [ -e $work/held.made ]; do sleep 0.1; done" && grep -q '"Id"' "$work/held.made" || fail "Docker never made '$words', so this shows nothing"
       for _ in $(seq 1 60); do
         new=$(comm -13 <(echo "$before") <(all_containers))
-        if [ -n "$new" ]; then made_late=1; elif [ -n "$made_late" ]; then break; fi
+        [ -n "$new" ] || break
         sleep 1
       done
     fi

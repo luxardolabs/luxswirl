@@ -5,7 +5,7 @@ held_docker.py start|create WORDS SOCKET MARK
 It hands all it is asked on to Docker. The first time that a container whose command holds WORDS is to be
 started (`start`), that never reaches Docker, so the container stays as it was made. With `create`, the
 request that makes it reaches Docker only 5 seconds after whoever asked has gone, as from a busy machine.
-MARK is written as the step is held back.
+MARK is written as the step is held back, and MARK.made, with Docker's answer, once it has made one.
 """
 
 import json
@@ -30,7 +30,9 @@ def docker() -> socket.socket:
 def command_of(container: str) -> str:
     """Return the command that a container was made with."""
     with docker() as there:
-        there.sendall(f"GET /containers/{container}/json HTTP/1.0\r\nHost: docker\r\n\r\n".encode())
+        there.sendall(
+            f"GET /containers/{container}/json HTTP/1.0\r\nHost: docker\r\n\r\n".encode()
+        )
         answer = b"".join(iter(lambda: there.recv(65536), b""))
     return " ".join(json.loads(answer.split(b"\r\n\r\n", 1)[1])["Config"]["Cmd"] or [])
 
@@ -40,7 +42,9 @@ def is_the_one(request: bytes) -> bool:
     line, _, rest = request.partition(b"\r\n")
     if how == "create":
         body = rest.partition(b"\r\n\r\n")[2]
-        return b"/containers/create" in line and words in " ".join(json.loads(body).get("Cmd") or [])
+        return b"/containers/create" in line and words in " ".join(
+            json.loads(body).get("Cmd") or []
+        )
     started = re.match(rb"POST \S*/containers/(\w+)/start", line)
     return bool(started) and words in command_of(started[1].decode())
 
@@ -70,14 +74,19 @@ def serve(client: socket.socket) -> None:
         while data := client.recv(65536):
             while re.match(rb"POST \S*/containers/create", data) and not whole(data):
                 data += client.recv(65536)
-            if data.startswith(b"POST ") and is_the_one(data) and first.acquire(blocking=False):
+            if (
+                data.startswith(b"POST ")
+                and is_the_one(data)
+                and first.acquire(blocking=False)
+            ):
                 mark.touch()
                 while client.recv(65536):
                     pass
                 if how == "create":
                     time.sleep(5)
-                    there.sendall(data)
-                    time.sleep(20)
+                    with docker() as late:
+                        late.sendall(data)
+                        mark.with_suffix(".made").write_bytes(late.recv(65536))
                 return
             there.sendall(data)
         there.shutdown(socket.SHUT_WR)
@@ -89,4 +98,6 @@ with socket.socket(socket.AF_UNIX) as listening:
     listening.bind(path)
     listening.listen(64)
     while True:
-        threading.Thread(target=serve, args=(listening.accept()[0],), daemon=True).start()
+        threading.Thread(
+            target=serve, args=(listening.accept()[0],), daemon=True
+        ).start()
