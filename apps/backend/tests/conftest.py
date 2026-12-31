@@ -53,6 +53,7 @@ pytest_plugins = [
     "fixtures.db",
     "fixtures.collector",
     "fixtures.committed_db",
+    "fixtures.display_preferences",
     "fixtures.encryption",
     "fixtures.logs",
     "fixtures.notification_providers",
