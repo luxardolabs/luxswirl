@@ -161,6 +161,10 @@ CREATE MATERIALIZED VIEW old_daily WITH (timescaledb.continuous) AS SELECT time_
 SELECT add_continuous_aggregate_policy('old_daily', NULL, interval '1 hour', interval '1 hour'), add_compression_policy('old_readings', interval '20 days'), add_retention_policy('old_readings', interval '2 years');
 \c aged
 ALTER EXTENSION timescaledb UPDATE;
+-- A function of the very form that a newer pg_stat_statements makes.
+CREATE EXTENSION pg_stat_statements;
+GRANT EXECUTE ON FUNCTION pg_stat_statements_reset TO reader;
+CREATE FUNCTION public.pg_stat_statements_reset(oid, oid, bigint, boolean) RETURNS int LANGUAGE sql AS 'SELECT 1';
 
 -- One whose extensions a superuser made who is gone since, and that has another owner now, to whom
 -- TimescaleDB gives rights of its own.
@@ -182,3 +186,5 @@ SET ROLE reader;
 CREATE EXTENSION hstore SCHEMA public;
 RESET ROLE;
 \c luxswirl
+-- Of the name of one of pg_stat_statements' own, as the server's role can make one.
+CREATE FUNCTION public.pg_stat_statements_reset(n int) RETURNS int LANGUAGE sql AS 'SELECT 1';

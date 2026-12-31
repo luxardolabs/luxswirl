@@ -65,7 +65,7 @@ ALTER TABLE own.t ALTER COLUMN p SET DEFAULT 2;
 -- finds: luxswirl: defined: TABLE own.pairs
 ALTER TABLE own.pairs OWNER TO reader;
 -- finds: luxswirl: right to pg_stat_statements_reset
-REVOKE EXECUTE ON FUNCTION pg_stat_statements_reset FROM reader;
+REVOKE EXECUTE ON FUNCTION pg_stat_statements_reset(oid, oid, bigint) FROM reader;
 -- finds: luxswirl: job 1
 SELECT alter_job(:retention, config => jsonb_set(config, '{drop_after}', '"1 day"')) FROM timescaledb_information.jobs WHERE job_id = :retention;
 -- finds: role reader

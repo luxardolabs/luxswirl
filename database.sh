@@ -533,7 +533,7 @@ judge_move() {
     missing=$(ask "$d" "SELECT extname FROM pg_extension" | docker exec -i "$look" sh -c 'cd "$(pg_config --sharedir)/extension" && while read -r e; do [ -f "$e.control" ] || echo "$e"; done' | tr '\n' ' ')
     [ -z "$missing" ] || die "the database $d uses extensions that the image of PostgreSQL $major, $image, does not have: $missing. Drop them there (DROP EXTENSION), or name an image that has them in compose.override.yml, then run this again. Nothing was changed"
     kept=$(ask "$d" "SELECT nspname FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'pg_stat_statements' AND nspname <> 'public'
-      AND EXISTS (SELECT 1 FROM pg_proc, aclexplode(proacl) WHERE pronamespace = n.oid AND proname = 'pg_stat_statements_reset' AND grantee <> proowner)")
+      AND EXISTS (SELECT 1 FROM pg_proc p, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' AND grantee <> proowner AND EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_proc'::regclass AND objid = p.oid AND deptype = 'e'))")
     [ -z "$kept" ] || die "in the database $d, rights were given on $kept.pg_stat_statements_reset, which is another function in PostgreSQL $major. Take them back (REVOKE ALL ON FUNCTION $kept.pg_stat_statements_reset FROM ...), run this again, and give them again after it. Nothing was changed"
     made+=$(ask "$d" "SELECT string_agg(format('; %s in the database %s, made by the role %s', extname, current_database(), rolname), '' ORDER BY extname) FROM pg_extension JOIN pg_roles r ON r.oid = extowner WHERE NOT rolsuper")
   done
@@ -627,10 +627,14 @@ OWNERS
   for maker in $makers; do one -d "$named" -c "DROP OWNED BY \"$maker\"" -c "DROP ROLE \"$maker\""; done
   if [ -n "$counted" ]; then
     one -d "$named" -c "ALTER EXTENSION pg_stat_statements UPDATE" 2> "$work/update" || {
-      grep -q 'other objects depend on it' "$work/update" || { cat "$work/update" >&2; exit 1; }
-      echo "pg_stat_statements stays at version $counted in the database $d, since something of your own is made of it. To bring it up: drop that, ALTER EXTENSION pg_stat_statements UPDATE, and make it again"
+      if grep -q 'other objects depend on it' "$work/update"; then why="is made of it" again=", and make it again"
+      elif grep -q 'already exists' "$work/update"; then why="has the name of what the newer one makes ($(sed -n 's/.*ERROR: *//p' "$work/update" | head -n 1))" again=
+      else cat "$work/update" >&2; exit 1; fi
+      echo "pg_stat_statements stays at version $counted in the database $d, since something of your own $why. To bring it up: drop that, ALTER EXTENSION pg_stat_statements UPDATE$again"
     }
-    old psql -XAtd "$named" -c "SELECT format('GRANT EXECUTE ON FUNCTION public.pg_stat_statements_reset TO %s;', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END)
+    # By the form it has here: the server's role may have made others of its name.
+    reset=$(one -tA -d "$named" -c "SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_depend ON classid = 'pg_proc'::regclass AND objid = p.oid AND deptype = 'e' JOIN pg_extension e ON refclassid = 'pg_extension'::regclass AND e.oid = refobjid WHERE extname = 'pg_stat_statements' AND proname = 'pg_stat_statements_reset'")
+    old psql -XAtd "$named" -c "SELECT format('GRANT EXECUTE ON FUNCTION $reset TO %s;', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END)
       FROM pg_proc, aclexplode(proacl) WHERE proname = 'pg_stat_statements_reset' AND grantee <> proowner AND EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_proc'::regclass AND objid = pg_proc.oid AND deptype = 'e')" > "$work/rights.sql"
     one -d "$named" -f "$work/rights.sql"
   fi

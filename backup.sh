@@ -269,9 +269,15 @@ if [ "${1:-}" = restore ]; then
   fi
   sql "$new" "SELECT public.timescaledb_post_restore()" > /dev/null || die "TimescaleDB could not end the restore, for the reason above. Where that is a function of its own name that is not its own, somebody has been in the server: restore an older backup"
   if [ -n "$counted" ]; then
-    rights=$(sql "$new" "SELECT string_agg(format('GRANT EXECUTE ON FUNCTION public.pg_stat_statements_reset TO %s', CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END), '; ') FROM pg_proc, aclexplode(proacl) WHERE oid = 'public.pg_stat_statements_reset(oid, oid, bigint)'::regprocedure AND grantee <> proowner")
-    sql "$new" "ALTER EXTENSION pg_stat_statements UPDATE"
-    [ -z "$rights" ] || sql "$new" "$rights"
+    rights=$(sql "$new" "SELECT string_agg(CASE grantee WHEN 0 THEN 'PUBLIC' ELSE grantee::regrole::text END, ', ') FROM pg_proc, aclexplode(proacl) WHERE oid = 'public.pg_stat_statements_reset(oid, oid, bigint)'::regprocedure AND grantee <> proowner")
+    # Something made of it, or of the name of what the newer version makes, keeps it as it is, and
+    # that runs here as well.
+    message=$(sql "$new" "ALTER EXTENSION pg_stat_statements UPDATE" 2>&1) || case "$message" in
+      *"other objects depend on it"*|*"already exists"*) echo "backup: pg_stat_statements stays at version 1.10, since something of your own is made of it, or has the name of what the newer one makes: $(sed -n 's/.*ERROR: *//p' <<< "$message" | head -n 1)" >&2;;
+      *) printf '%s\n' "$message" >&2; exit 1;;
+    esac
+    # By the form it has here: the server's role may have made others of its name.
+    [ -z "$rights" ] || sql "$new" "GRANT EXECUTE ON FUNCTION $(sql "$new" "SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_depend ON classid = 'pg_proc'::regclass AND objid = p.oid AND deptype = 'e' JOIN pg_extension e ON refclassid = 'pg_extension'::regclass AND e.oid = refobjid WHERE extname = 'pg_stat_statements' AND proname = 'pg_stat_statements_reset'") TO $rights"
   fi
   # A database in use cannot be renamed, and TimescaleDB's own workers use it.
   sql postgres "ALTER DATABASE $new ALLOW_CONNECTIONS false"

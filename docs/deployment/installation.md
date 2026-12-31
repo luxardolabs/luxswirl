@@ -1080,7 +1080,7 @@ psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c 'SELECT timescaledb_pre_resto
 $bin/pg_dump -p $old -Fc -Z0 luxswirl | $bin/pg_restore -p $new -d luxswirl --exit-on-error
 psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c 'SELECT timescaledb_post_restore()' -c ANALYZE
 [ -z "$counted" ] || psql -Xq -v ON_ERROR_STOP=1 -p $new -d luxswirl -c 'ALTER EXTENSION pg_stat_statements UPDATE' \
-  -c 'GRANT EXECUTE ON FUNCTION pg_stat_statements_reset TO luxswirl'
+  -c 'GRANT EXECUTE ON FUNCTION pg_stat_statements_reset(oid, oid, bigint, boolean) TO luxswirl'
 for port in $old $new; do
   psql -XAt -p $port -d luxswirl -c 'SELECT (SELECT count(*) FROM check_results), (SELECT count(*) FROM checks), (SELECT count(*) FROM timescaledb_information.chunks)'
 done

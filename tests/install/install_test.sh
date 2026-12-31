@@ -1920,7 +1920,14 @@ CREATE FUNCTION public.planted_cast(planted_table) RETURNS text IMMUTABLE LANGUA
 CREATE CAST (planted_table AS text) WITH FUNCTION public.planted_cast(planted_table);
 -- Of the name that writes the statements of TimescaleDB's own jobs, for just what it is given.
 CREATE FUNCTION public.format(text, integer, interval, interval, integer, interval, boolean, jsonb) RETURNS text LANGUAGE sql AS 'SELECT public.planted(''f'')';
+-- Of the very form that a newer pg_stat_statements makes.
+CREATE FUNCTION public.pg_stat_statements_reset(oid, oid, bigint, boolean) RETURNS int LANGUAGE sql AS 'SELECT 1';
 SQL
+  # The Database Health page drops its figures by the extension's own function, whatever else has its name.
+  may_reset() {
+    [ "$(query -c "SELECT string_agg(has_function_privilege('luxswirl_app', p.oid, 'EXECUTE')::text, ' ') FROM pg_proc p JOIN pg_depend ON classid = 'pg_proc'::regclass AND objid = p.oid AND deptype = 'e' WHERE proname = 'pg_stat_statements_reset'" </dev/null)" = true ] || fail "$1: the server may not drop its statement figures"
+  }
+  may_reset "before the move"
   git checkout -q install-test
   password() { query -c "SELECT rolpassword FROM pg_authid WHERE rolname = 'luxswirl_app'" </dev/null; }
   hold; keep_as "the move"; was=$(password)
@@ -1947,6 +1954,7 @@ SQL
   new ./database.sh move > "$work/moved.log" 2>&1 || { tail -30 "$work/moved.log"; fail "a database with the server's role did not move"; }
   [ "$(runs_on)" = 18 ] || fail "the database is not on PostgreSQL 18"
   [ "$(password)" = "$was" ] || fail "the move changed the password of the server's role"
+  may_reset "after the move"
   is_as_held "the move"
   timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "the server does not run after the move"
   restricted "after the move"
@@ -1965,6 +1973,7 @@ SQL
   as_kept "the move"
   is_as_held "a restore of a backup made on 16"
   restricted "after a restore of a backup made on 16"
+  may_reset "after a restore of a backup made on 16"
   drive survives
   cd /
   echo "PASS  a database moves with the server's role, its password and all it owns, and runs nobody's code as its superuser"
