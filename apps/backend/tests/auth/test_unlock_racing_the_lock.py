@@ -18,6 +18,7 @@ from app.models.user_model import User
 from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -57,7 +58,7 @@ async def _race(worker_db, username: str, reset: Reset) -> User:
 
 
 async def _unlock(db: AsyncSession, uid: UUID, _login: str) -> object:
-    return await UserCoreService().unlock_user(db, uid)
+    return await UserCoreService().unlock_user(db, uid, actor_id=await an_admin(db))
 
 
 async def _cli_reset(db: AsyncSession, _uid: UUID, login: str) -> object:

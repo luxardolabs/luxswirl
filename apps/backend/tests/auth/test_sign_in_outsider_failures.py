@@ -20,6 +20,7 @@ from app.services.core import admin_bootstrap_core_service as core_module
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.password_core_service import PasswordCoreService
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,7 +106,9 @@ async def test_the_owner_signs_in_after_100_outsider_failures(
     await _fail(db, user, 100)
     password = PASSWORD
     if reset:
-        await AuthCoreService().reset_password(db, user.id, NEW_PASSWORD, False)
+        await AuthCoreService().reset_password(
+            db, user.id, NEW_PASSWORD, False, actor_id=await an_admin(db)
+        )
         await db.flush()
         password = NEW_PASSWORD
 
@@ -117,9 +120,11 @@ async def test_a_reset_then_an_unlock_lets_the_owner_in(db: AsyncSession) -> Non
     db.add(user)
     await db.flush()
     await _fail(db, user, 99)
-    await AuthCoreService().reset_password(db, user.id, NEW_PASSWORD, False)
+    await AuthCoreService().reset_password(
+        db, user.id, NEW_PASSWORD, False, actor_id=await an_admin(db)
+    )
     await db.flush()
-    await UserCoreService().unlock_user(db, user.id)
+    await UserCoreService().unlock_user(db, user.id, actor_id=await an_admin(db))
     await db.flush()
 
     assert await _guess(db, user.username, NEW_PASSWORD, OWNER) is not None

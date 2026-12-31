@@ -2,8 +2,8 @@
 Admin user core service - user accounts as the admin API serves them.
 
 An admin's alone, as in the web UI: every change re-reads that the acting
-user is an active admin (`UserCoreService.require_active_admin`), whoever calls
-it. The rules are `UserCoreService`'s and
+user is an active admin, whoever calls it, here or in the method it hands the
+actor to. The rules are `UserCoreService`'s and
 `AuthCoreService`'s, whichever path asks: the password policy, the last active
 admin, no deleting your own account, and a reset ending the user's sessions
 and API tokens.
@@ -73,11 +73,10 @@ class AdminUserCoreService:
         db: AsyncSession, actor_id: UUID, user_id: UUID, data: AdminUserUpdate
     ) -> UserResponse:
         await UserCoreService.require_active_admin(db, actor_id)
-        return await UserCoreService().update_user(db, user_id, data)
+        return await UserCoreService().update_user(db, user_id, data, actor_id=actor_id)
 
     @staticmethod
     async def delete_user(db: AsyncSession, actor_id: UUID, user_id: UUID) -> None:
-        await UserCoreService.require_active_admin(db, actor_id)
         await UserCoreService().delete_user(db, user_id, actor_id=actor_id)
 
     @staticmethod
@@ -85,9 +84,8 @@ class AdminUserCoreService:
         db: AsyncSession, actor_id: UUID, user_id: UUID, data: AdminPasswordReset
     ) -> UserResponse:
         """Set the user's password; their sessions and API tokens end."""
-        await UserCoreService.require_active_admin(db, actor_id)
         await AuthCoreService().reset_password(
-            db, user_id, data.new_password, data.must_change
+            db, user_id, data.new_password, data.must_change, actor_id=actor_id
         )
         return await AdminUserCoreService.get_user(db, user_id)
 
@@ -96,5 +94,4 @@ class AdminUserCoreService:
         db: AsyncSession, actor_id: UUID, user_id: UUID
     ) -> UserResponse:
         """Clear the user's failed sign-ins and lock."""
-        await UserCoreService.require_active_admin(db, actor_id)
-        return await UserCoreService().unlock_user(db, user_id)
+        return await UserCoreService().unlock_user(db, user_id, actor_id=actor_id)

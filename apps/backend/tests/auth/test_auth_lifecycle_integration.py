@@ -248,7 +248,7 @@ class TestMultiSessionHelpers:
         for _ in range(3):
             await auth.create_session(db, user.id)
 
-        deleted = await auth.logout_all_sessions(db, user.id)
+        deleted = await auth.logout_all_sessions(db, user.id, actor_id=user.id)
         assert deleted == 3
         # All gone
         assert await auth.get_user_sessions(db, user.id) == []
@@ -261,7 +261,7 @@ class TestMultiSessionHelpers:
         await auth.create_session(db, user.id)
         await auth.create_session(db, other.id)
 
-        assert await auth.logout_all_sessions(db, user.id) == 1
+        assert await auth.logout_all_sessions(db, user.id, actor_id=user.id) == 1
         assert len(await auth.get_user_sessions(db, other.id)) == 1
 
 

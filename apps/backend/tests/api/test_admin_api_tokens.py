@@ -22,12 +22,12 @@ from app.core.exceptions import NotFoundException
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.crud.api_token_crud import ApiTokenCRUD
 from app.main import app
-from app.models.enum_model import UserRole
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.user_core_service import UserCoreService
 from fastapi import HTTPException
+from fixtures.acting_admin import an_admin
 from fixtures.envelope import api_body
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
@@ -131,7 +131,7 @@ async def test_a_revoked_token_is_refused(
 ) -> None:
     user = await _user(db, role="viewer")
     token_id, plaintext = await _token(db, user)
-    await ApiTokenCoreService.revoke_token(db, UUID(token_id), user.id, user.role)
+    await ApiTokenCoreService.revoke_token(db, UUID(token_id), user.id)
 
     assert (await client.get(ME, headers=_bearer(plaintext))).status_code == 401
 
@@ -202,12 +202,10 @@ async def test_a_user_cannot_revoke_another_users_token_but_an_admin_can(
     token_id, plaintext = await _token(db, owner)
 
     with pytest.raises(NotFoundException):
-        await ApiTokenCoreService.revoke_token(
-            db, UUID(token_id), other.id, UserRole.EDITOR
-        )
+        await ApiTokenCoreService.revoke_token(db, UUID(token_id), other.id)
     assert (await client.get(ME, headers=_bearer(plaintext))).status_code == 200
 
-    await ApiTokenCoreService.revoke_token(db, UUID(token_id), admin.id, UserRole.ADMIN)
+    await ApiTokenCoreService.revoke_token(db, UUID(token_id), admin.id)
     assert (await client.get(ME, headers=_bearer(plaintext))).status_code == 401
 
 
@@ -231,10 +229,10 @@ async def test_deleting_a_user_deletes_their_tokens(
     db: AsyncSession, client: AsyncClient
 ) -> None:
     owner = await _user(db, role="editor")
-    await _user(db, role="admin")  # the last active admin is never the one deleted
+    admin = await _user(db, role="admin")
     _, plaintext = await _token(db, owner)
 
-    assert await UserCoreService().delete_user(db, owner.id)
+    assert await UserCoreService().delete_user(db, owner.id, actor_id=admin.id)
     await db.flush()
 
     assert (
@@ -267,7 +265,11 @@ async def test_an_admin_password_reset_revokes_the_users_tokens(
     _, plaintext = await _token(db, user)
 
     await AuthCoreService().reset_password(
-        db, user.id, "R3set-Strong-Passw0rd!", force_change=False
+        db,
+        user.id,
+        "R3set-Strong-Passw0rd!",
+        force_change=False,
+        actor_id=await an_admin(db),
     )
     await db.flush()
 

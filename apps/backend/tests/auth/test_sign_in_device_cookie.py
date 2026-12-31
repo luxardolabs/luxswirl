@@ -23,6 +23,7 @@ from app.services.core.admin_bootstrap_core_service import (
     AdminBootstrapCoreService,
 )
 from app.services.core.auth_core_service import AuthCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -135,7 +136,9 @@ async def test_an_admin_reset_revokes_the_device_cookies(db: AsyncSession) -> No
     await db.flush()
     before = datetime.now(UTC)
 
-    await AuthCoreService().reset_password(db, user.id, NEW_PASSWORD)
+    await AuthCoreService().reset_password(
+        db, user.id, NEW_PASSWORD, actor_id=await an_admin(db)
+    )
 
     cut_off = admin_bootstrap_crud.devices_valid_after(user)
     assert isinstance(cut_off, datetime) and cut_off >= before
@@ -148,6 +151,6 @@ async def test_a_sign_out_revokes_no_device_cookie(db: AsyncSession) -> None:
     await db.flush()
     await AuthCoreService().create_session(db, user.id)
 
-    await AuthCoreService().logout_all_sessions(db, user.id)
+    await AuthCoreService().logout_all_sessions(db, user.id, actor_id=user.id)
 
     assert admin_bootstrap_crud.devices_valid_after(user) is None

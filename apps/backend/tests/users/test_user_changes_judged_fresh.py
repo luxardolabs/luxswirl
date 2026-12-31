@@ -91,7 +91,9 @@ async def test_a_web_change_is_refused_once_the_actor_is_no_admin(
         assert seen is not None and seen.role == "admin"
         if lost is not None:
             async with worker_db() as s:
-                await svc.update_user(s, actor.id, UserUpdate.model_validate(lost))
+                await svc.update_user(
+                    s, actor.id, UserUpdate.model_validate(lost), actor_id=actor.id
+                )
                 await s.commit()
 
         error = await change(request, actor.id, target.id)
@@ -105,7 +107,9 @@ async def test_the_actor_check_reads_past_a_user_the_session_holds(worker_db) ->
     async with worker_db() as request:
         held = await request.get(User, actor.id)
         async with worker_db() as s:
-            await svc.update_user(s, actor.id, UserUpdate(role="viewer"))
+            await svc.update_user(
+                s, actor.id, UserUpdate(role="viewer"), actor_id=actor.id
+            )
             await s.commit()
         with pytest.raises(AuthorizationException):
             await svc.require_active_admin(request, actor.id)
@@ -113,12 +117,16 @@ async def test_the_actor_check_reads_past_a_user_the_session_holds(worker_db) ->
 
 
 async def test_a_disable_that_meets_an_enable_is_not_lost(worker_db) -> None:
-    user = make_user(role="editor", is_active=False)
-    await _seed(worker_db, user)
+    user, admin = make_user(role="editor", is_active=False), make_user(role="admin")
+    await _seed(worker_db, user, admin)
     async with worker_db() as enabling, worker_db() as disabling:
-        await svc.update_user(enabling, user.id, UserUpdate(is_active=True))
+        await svc.update_user(
+            enabling, user.id, UserUpdate(is_active=True), actor_id=admin.id
+        )
         disable = asyncio.create_task(
-            svc.update_user(disabling, user.id, UserUpdate(is_active=False))
+            svc.update_user(
+                disabling, user.id, UserUpdate(is_active=False), actor_id=admin.id
+            )
         )
         await asyncio.sleep(0.3)
         assert not disable.done(), "the disable did not wait for the enable"
@@ -135,24 +143,27 @@ async def test_a_disable_that_meets_an_enable_is_not_lost(worker_db) -> None:
 async def test_admins_removed_at_the_same_moment_never_deadlock(
     worker_db, removal: str
 ) -> None:
-    """Each removal takes its own admin first and then weighs the others."""
+    """Each removal takes its own admin first and then weighs the others. Of two who
+    delete each other, the later is refused as no admin once the first is through."""
     for _ in range(5):
         a, b = make_user(role="admin"), make_user(role="admin")
         await _seed(worker_db, a, b)
 
-        async def remove(user_id: UUID) -> bool:
+        async def remove(user_id: UUID, by: UUID) -> bool:
             async with worker_db() as s:
                 try:
                     if removal == "delete":
-                        await svc.delete_user(s, user_id)
+                        await svc.delete_user(s, user_id, actor_id=by)
                     else:
-                        await svc.update_user(s, user_id, UserUpdate(role="viewer"))
-                except LastActiveAdminException:
+                        await svc.update_user(
+                            s, user_id, UserUpdate(role="viewer"), actor_id=by
+                        )
+                except LastActiveAdminException, AuthorizationException:
                     return False
                 await s.commit()
                 return True
 
-        removed = await asyncio.gather(remove(a.id), remove(b.id))
+        removed = await asyncio.gather(remove(a.id, b.id), remove(b.id, a.id))
 
         assert sorted(removed) == [False, True]
         async with worker_db() as s:
@@ -164,12 +175,18 @@ async def test_admins_removed_at_the_same_moment_never_deadlock(
 
 
 async def test_a_user_made_admin_as_they_are_deleted_still_counts(worker_db) -> None:
-    """The delete judges the row as the promotion left it: the last active admin."""
-    user = make_user(role="viewer")
-    await _seed(worker_db, user)
+    """The delete judges the row as the promotion left it: the last active admin,
+    since the admin who made them one stepped down with it."""
+    user, admin = make_user(role="viewer"), make_user(role="admin")
+    await _seed(worker_db, user, admin)
     async with worker_db() as promoting, worker_db() as deleting:
-        await svc.update_user(promoting, user.id, UserUpdate(role="admin"))
-        delete = asyncio.create_task(svc.delete_user(deleting, user.id))
+        for one, role in ((user, "admin"), (admin, "viewer")):
+            await svc.update_user(
+                promoting, one.id, UserUpdate(role=role), actor_id=admin.id
+            )
+        delete = asyncio.create_task(
+            svc.delete_user(deleting, user.id, actor_id=admin.id)
+        )
         await asyncio.sleep(0.3)
         await promoting.commit()
         with pytest.raises(LastActiveAdminException):

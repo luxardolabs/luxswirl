@@ -15,6 +15,7 @@ from app.core.datetime_utils import utc_now
 from app.models.user_model import User
 from app.schemas.user_schema import UserCreate, UserUpdate
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from sqlalchemy import select
 
@@ -48,7 +49,9 @@ async def test_update_user_is_committed(worker_db) -> None:
     user = make_user(full_name="Before")
     await _seed(worker_db, user)
     async with worker_db() as s:
-        await svc.update_user(s, user.id, UserUpdate(full_name="After"))
+        await svc.update_user(
+            s, user.id, UserUpdate(full_name="After"), actor_id=user.id
+        )
         await s.commit()
     stored = await _stored(worker_db, user.id)
     assert stored is not None and stored.full_name == "After"
@@ -58,7 +61,7 @@ async def test_delete_user_is_committed(worker_db) -> None:
     keep, gone = make_user(role="admin"), make_user(role="viewer")
     await _seed(worker_db, keep, gone)
     async with worker_db() as s:
-        assert await svc.delete_user(s, gone.id) is True
+        assert await svc.delete_user(s, gone.id, actor_id=keep.id) is True
         await s.commit()
     assert await _stored(worker_db, gone.id) is None
     assert await _stored(worker_db, keep.id) is not None
@@ -70,7 +73,7 @@ async def test_unlock_user_is_committed(worker_db) -> None:
     )
     await _seed(worker_db, user)
     async with worker_db() as s:
-        await svc.unlock_user(s, user.id)
+        await svc.unlock_user(s, user.id, actor_id=await an_admin(s))
         await s.commit()
     stored = await _stored(worker_db, user.id)
     assert stored is not None and stored.locked_until is None

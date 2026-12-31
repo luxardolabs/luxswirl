@@ -26,7 +26,7 @@ from app.crud.api_token_crud import ApiTokenCRUD
 from app.crud.user_crud import UserCRUD
 from app.db import require_at_commit, settle
 from app.models.api_token_model import ApiToken
-from app.models.enum_model import ApiTokenAccess, UserRole
+from app.models.enum_model import ApiTokenAccess
 from app.schemas.api_token_schema import (
     ApiPrincipal,
     ApiTokenCreate,
@@ -34,6 +34,11 @@ from app.schemas.api_token_schema import (
     ApiWhoAmIResponse,
 )
 from app.schemas.auth_schema import CurrentUserDTO
+from app.services.core._acting_user import (
+    is_active_admin,
+    require_active_user,
+    require_self_or_active_admin,
+)
 from app.shared.logger import get_logger
 from app.shared.own_credential import API_TOKEN_PREFIX
 
@@ -69,9 +74,11 @@ class ApiTokenCoreService:
         """A new token for `user_id`, and its plaintext, which is never stored.
 
         Raises:
+            AuthorizationException: the user is not active
             ApiTokenLimitException: the user holds `MAX_LIVE_TOKENS` live tokens
         """
         await ApiTokenCRUD.hold_creates(db, user_id)
+        await require_active_user(db, user_id)
         live = await ApiTokenCRUD.count_live_for_user(db, user_id, utc_now())
         if live >= MAX_LIVE_TOKENS:
             raise ApiTokenLimitException(
@@ -112,19 +119,17 @@ class ApiTokenCoreService:
         return [ApiTokenResponse.model_validate(t) for t in tokens]
 
     @staticmethod
-    async def revoke_token(
-        db: AsyncSession, token_id: UUID, actor_id: UUID, actor_role: UserRole
-    ) -> None:
+    async def revoke_token(db: AsyncSession, token_id: UUID, actor_id: UUID) -> None:
         """Revoke a token: its owner's, or any token for an admin.
 
         Raises:
             NotFoundException: no such token, or it is another user's and the
-                actor is not an admin (the same answer, so a token's existence
+                actor is no active admin (the same answer, so a token's existence
                 is not disclosed).
         """
         token = await ApiTokenCRUD.get_by_id(db, token_id)
         if token is None or (
-            token.user_id != actor_id and actor_role != UserRole.ADMIN
+            token.user_id != actor_id and not await is_active_admin(db, actor_id)
         ):
             raise NotFoundException(
                 f"API token not found: {token_id}", {"token_id": str(token_id)}
@@ -144,8 +149,15 @@ class ApiTokenCoreService:
         )
 
     @staticmethod
-    async def revoke_all_for_user(db: AsyncSession, user_id: UUID, reason: str) -> int:
-        """Revoke every token of `user_id` (a password change or reset)."""
+    async def revoke_all_for_user(
+        db: AsyncSession, user_id: UUID, reason: str, *, actor_id: UUID
+    ) -> int:
+        """Revoke every token of `user_id` (a password change or reset, a disable).
+
+        Raises:
+            AuthorizationException: the actor is another user, and no active admin
+        """
+        await require_self_or_active_admin(db, actor_id, user_id)
         await settle(db, user_id)
         count = await ApiTokenCRUD.revoke_all_for_user(db, user_id, utc_now())
         if count:

@@ -126,9 +126,7 @@ class ProfileViewService:
     ) -> dict[str, Any]:
         """Revoke one of the user's tokens (an admin's: anyone's); the section."""
         try:
-            await ApiTokenCoreService.revoke_token(
-                db, token_id, current_user.id, current_user.role
-            )
+            await ApiTokenCoreService.revoke_token(db, token_id, current_user.id)
         except NotFoundException:
             return await ProfileViewService.api_tokens_context(
                 db, request, current_user, error="That API token no longer exists"
@@ -150,7 +148,9 @@ class ProfileViewService:
         user_service = UserCoreService()
         update_data = UserUpdate(full_name=full_name if full_name else None)
         try:
-            updated_user = await user_service.update_user(db, user.id, update_data)
+            updated_user = await user_service.update_user(
+                db, user.id, update_data, actor_id=user.id
+            )
         except ValueError as e:
             return "error", value_error_message(e)
         if not updated_user:

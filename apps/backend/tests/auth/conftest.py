@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter
 from app.main import app
 from app.services.core.auth_core_service import AuthCoreService
+from fixtures.core_mutations import Case, cases_of
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,3 +34,9 @@ async def web_signed_in_client(
         client.cookies.set(settings.security.session_cookie_name, token)
         yield client
     limiter.reset()
+
+
+@pytest_asyncio.fixture
+async def core_mutation_cases(db: AsyncSession) -> dict[str, list[Case]]:
+    """What test_core_mutations.py calls each core method that writes for a user with."""
+    return cases_of(db)

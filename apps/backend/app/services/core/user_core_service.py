@@ -8,7 +8,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import (
-    AuthorizationException,
     DuplicateResourceException,
     LastActiveAdminException,
     UserNotFoundException,
@@ -24,11 +23,19 @@ from app.schemas.user_schema import (
     UserStatsResponse,
     UserUpdate,
 )
+from app.services.core._acting_user import (
+    is_active_admin,
+    require_active_admin,
+    require_active_user,
+)
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.services.user")
+
+# What a user may change of their own account; the rest is an admin's.
+_OWN_FIELDS = frozenset({"full_name"})
 
 
 class UserCoreService:
@@ -128,9 +135,7 @@ class UserCoreService:
     @staticmethod
     async def is_active_admin(db: AsyncSession, user_id: UUID | None) -> bool:
         """Whether `user_id` is, right now, an active admin (a job's owner, say)."""
-        if user_id is None:
-            return False
-        return await UserCRUD.active_role(db, user_id) == UserRole.ADMIN
+        return await is_active_admin(db, user_id)
 
     @staticmethod
     async def require_active_admin(db: AsyncSession, actor_id: UUID) -> None:
@@ -139,8 +144,7 @@ class UserCoreService:
         Raises:
             AuthorizationException: The actor is not an active admin.
         """
-        if not await UserCoreService.is_active_admin(db, actor_id):
-            raise AuthorizationException("Admin access required")
+        await require_active_admin(db, actor_id)
 
     async def get_user_by_id(self, db: AsyncSession, user_id: UUID) -> User | None:
         """
@@ -189,24 +193,36 @@ class UserCoreService:
         return [UserResponse.model_validate(u) for u in users], total
 
     async def update_user(
-        self, db: AsyncSession, user_id: UUID, user_data: UserUpdate
+        self,
+        db: AsyncSession,
+        user_id: UUID,
+        user_data: UserUpdate,
+        *,
+        actor_id: UUID,
     ) -> UserResponse:
         """
-        Update user information.
+        Update user information: an admin any user's, a user their own name.
 
         Args:
             db: Database session
             user_id: User UUID
             user_data: User update data
+            actor_id: Who asks
 
         Returns:
             Updated User object
 
         Raises:
+            AuthorizationException: The actor is no active admin, and asks for
+                more than their own name.
             UserNotFoundException: No user has the id.
             LastActiveAdminException: The change leaves no active admin.
         """
         update_data = user_data.model_dump(exclude_unset=True)
+        if actor_id == user_id and update_data.keys() <= _OWN_FIELDS:
+            await require_active_user(db, actor_id)
+        else:
+            await require_active_admin(db, actor_id)
         stays_active_admin = (
             update_data.get("role", UserRole.ADMIN) == UserRole.ADMIN
             and update_data.get("is_active", True) is True
@@ -223,39 +239,39 @@ class UserCoreService:
 
         # Track if role is changing (security: invalidate sessions on privilege escalation)
         original_role = user.role
-        was_active = user.is_active
-        role_changed = False
+        new_role = update_data.get("role", original_role)
+        disabled = user.is_active and update_data.get("is_active") is False
 
         if not stays_active_admin:
             await self._assert_an_active_admin_remains(db, user)
 
-        # Update fields
-        for field, value in update_data.items():
-            if field == "role" and value != original_role:
-                role_changed = True
-            setattr(user, field, value)
-
+        # The sessions and tokens go before any field is set, so a refusal on the way
+        # leaves no changed user behind for the session's commit to write.
         # Security: If role changed, invalidate all sessions to prevent session fixation
         # User must re-login to get session with new privileges
-        if role_changed:
-            session_count = await self.auth_service.logout_all_sessions(db, user_id)
+        if new_role != original_role:
+            session_count = await self.auth_service.logout_all_sessions(
+                db, user_id, actor_id=actor_id
+            )
             logger.warning(
                 "Role changed for user - sessions invalidated, must re-login",
                 extra={
                     "username": user.username,
                     "user_id": str(user.id),
                     "from_role": original_role,
-                    "to_role": user.role,
+                    "to_role": new_role,
                     "session_count": session_count,
                 },
             )
 
         # Security: a disable ends every session and API token of the user, so turning
         # the account back on revives none of them (a stolen cookie or token included).
-        if was_active and user.is_active is False:
-            session_count = await self.auth_service.logout_all_sessions(db, user_id)
+        if disabled:
+            session_count = await self.auth_service.logout_all_sessions(
+                db, user_id, actor_id=actor_id
+            )
             await ApiTokenCoreService.revoke_all_for_user(
-                db, user_id, "user_deactivated"
+                db, user_id, "user_deactivated", actor_id=actor_id
             )
             logger.warning(
                 "User deactivated - sessions and API tokens ended",
@@ -265,6 +281,9 @@ class UserCoreService:
                     "session_count": session_count,
                 },
             )
+
+        for field, value in update_data.items():
+            setattr(user, field, value)
 
         try:
             user = await UserCRUD.save_user_in_savepoint(db, user)
@@ -294,10 +313,10 @@ class UserCoreService:
             )
 
     async def delete_user(
-        self, db: AsyncSession, user_id: UUID, actor_id: UUID | None = None
+        self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
     ) -> bool:
         """
-        Delete user.
+        Delete user, for an admin.
 
         Args:
             db: Database session
@@ -308,11 +327,13 @@ class UserCoreService:
             True if user was deleted
 
         Raises:
+            AuthorizationException: The actor is not an active admin.
             ValidationException: The user is the one asking.
             UserNotFoundException: No user has the id.
             LastActiveAdminException: The user is the last active admin.
         """
-        if actor_id is not None and actor_id == user_id:
+        await require_active_admin(db, actor_id)
+        if actor_id == user_id:
             raise ValidationException("Cannot delete your own account")
         await UserCRUD.hold_admin_removal(db)
         user = await UserCRUD.get_by_id_for_update(db, user_id)
@@ -356,20 +377,25 @@ class UserCoreService:
             locked_accounts=locked_accounts,
         )
 
-    async def unlock_user(self, db: AsyncSession, user_id: UUID) -> UserResponse:
+    async def unlock_user(
+        self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
+    ) -> UserResponse:
         """
-        Unlock a locked user account.
+        Unlock a locked user account, for an admin.
 
         Args:
             db: Database session
             user_id: User UUID
+            actor_id: Who asks
 
         Returns:
             Updated User object
 
         Raises:
+            AuthorizationException: The actor is not an active admin.
             UserNotFoundException: No user has the id.
         """
+        await require_active_admin(db, actor_id)
         # Read fresh and row-locked: a sign-in that is locking the account holds
         # the row, so this waits for its commit and clears the lock it wrote. A
         # plain read saw `locked_until` as None, and the flush, writing only what

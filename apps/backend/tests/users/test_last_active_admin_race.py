@@ -64,8 +64,8 @@ async def test_concurrent_demote_and_deactivate_leave_an_active_admin(
 
     await _race(
         worker_db,
-        lambda s: svc.update_user(s, a.id, UserUpdate(is_active=False)),
-        lambda s: svc.update_user(s, b.id, UserUpdate(role="editor")),
+        lambda s: svc.update_user(s, a.id, UserUpdate(is_active=False), actor_id=a.id),
+        lambda s: svc.update_user(s, b.id, UserUpdate(role="editor"), actor_id=b.id),
     )
 
     assert await _active_admins(worker_db) == 1
@@ -79,8 +79,23 @@ async def test_concurrent_delete_and_deactivate_leave_an_active_admin(
 
     await _race(
         worker_db,
-        lambda s: svc.delete_user(s, a.id),
-        lambda s: svc.update_user(s, b.id, UserUpdate(is_active=False)),
+        lambda s: svc.delete_user(s, a.id, actor_id=b.id),
+        lambda s: svc.update_user(s, b.id, UserUpdate(is_active=False), actor_id=b.id),
+    )
+
+    assert await _active_admins(worker_db) == 1
+
+
+async def test_two_admins_who_delete_each_other_leave_an_active_admin(
+    worker_db,
+) -> None:
+    a, b = make_user(role="admin"), make_user(role="admin")
+    await _seed(worker_db, a, b)
+
+    await _race(
+        worker_db,
+        lambda s: svc.delete_user(s, a.id, actor_id=b.id),
+        lambda s: svc.delete_user(s, b.id, actor_id=a.id),
     )
 
     assert await _active_admins(worker_db) == 1
@@ -92,11 +107,11 @@ async def test_removing_one_of_two_admins_one_after_the_other_refuses_the_second
     a, b = make_user(role="admin"), make_user(role="admin")
     await _seed(worker_db, a, b)
     async with worker_db() as s1:
-        await svc.update_user(s1, a.id, UserUpdate(is_active=False))
+        await svc.update_user(s1, a.id, UserUpdate(is_active=False), actor_id=a.id)
         await s1.commit()
 
     async with worker_db() as s2:
         with pytest.raises(LastActiveAdminException, match="last active admin"):
-            await svc.update_user(s2, b.id, UserUpdate(role="editor"))
+            await svc.update_user(s2, b.id, UserUpdate(role="editor"), actor_id=b.id)
 
     assert await _active_admins(worker_db) == 1

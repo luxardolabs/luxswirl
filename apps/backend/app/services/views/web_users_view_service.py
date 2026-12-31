@@ -199,7 +199,9 @@ class WebUsersViewService:
         update_data = UserUpdate.model_validate(fields)
         try:
             await self.user_service.require_active_admin(db, actor_id)
-            user = await self.user_service.update_user(db, user_id, update_data)
+            user = await self.user_service.update_user(
+                db, user_id, update_data, actor_id=actor_id
+            )
             if not user:
                 return None, "User not found"
             return user, None
@@ -266,7 +268,7 @@ class WebUsersViewService:
                 return None, "User not found"
 
             await self.auth_service.reset_password(
-                db, user.id, data.new_password, data.must_change
+                db, user.id, data.new_password, data.must_change, actor_id=actor_id
             )
             return user, None
         except ValueError as e:
@@ -292,7 +294,8 @@ class WebUsersViewService:
         """
         try:
             await self.user_service.require_active_admin(db, actor_id)
-            return await self.user_service.unlock_user(db, user_id), None
+            user = await self.user_service.unlock_user(db, user_id, actor_id=actor_id)
+            return user, None
         except ValueError as e:
             return None, value_error_message(e)
         except LuxSwirlException as e:

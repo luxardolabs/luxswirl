@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
+    AuthorizationException,
     LoginBusyException,
     NotFoundException,
     SessionEndedException,
@@ -26,6 +27,10 @@ from app.db import require_at_commit, settle
 from app.models.session_model import Session
 from app.models.user_model import User
 from app.schemas.auth_schema import CurrentUserResponse, SessionResponse
+from app.services.core._acting_user import (
+    require_active_admin,
+    require_self_or_active_admin,
+)
 from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
 from app.services.core.mcp_audit_core_service import (
@@ -160,7 +165,11 @@ class AuthCoreService:
     ) -> int:
         """Count one wrong password where it is stored, locking the account at
         the limit (DB settings): a concurrent failure waits and adds to it.
-        Logs the lock when this failure reached it; returns the limit."""
+        Logs the lock when this failure reached it; returns the limit.
+
+        unguarded: nobody is signed in to act, and the user is the account whose
+        password was wrong.
+        """
         max_attempts: int = security_settings["max_failed_attempts"]
         lock_duration = security_settings["account_lock_duration_minutes"]
         await UserCRUD.record_failed_login(
@@ -348,11 +357,17 @@ class AuthCoreService:
 
         Returns:
             Tuple of (Session object, plain session token)
+
+        Raises:
+            NotFoundException: No user has the id.
+            AuthorizationException: The account is disabled.
         """
         # Re-read the user for the audit line below; the caller hands us an id.
         user = await UserCRUD.get_by_id(db, user_id)
         if user is None:
             raise NotFoundException(f"User {user_id} not found")
+        if not user.is_active:
+            raise AuthorizationException("This account is not active")
 
         # Get security settings from database
         security_settings = await SettingsCoreService.get_security_settings(db)
@@ -531,17 +546,24 @@ class AuthCoreService:
             for s in await SessionCRUD.list_active_for_user(db, user_id)
         ]
 
-    async def logout_all_sessions(self, db: AsyncSession, user_id: UUID) -> int:
+    async def logout_all_sessions(
+        self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
+    ) -> int:
         """
-        Logout all sessions for a user.
+        Logout all sessions for a user: their own, or any user's for an admin.
 
         Args:
             db: Database session
             user_id: User UUID
+            actor_id: Who asks
 
         Returns:
             Number of sessions deleted
+
+        Raises:
+            AuthorizationException: The actor is another user, and no active admin.
         """
+        await require_self_or_active_admin(db, actor_id, user_id)
         # The user row first: a sign-in in flight holds it until its session is
         # committed, so the purge waits for that session and ends it as well.
         await UserCRUD.lock_row(db, user_id)
@@ -700,7 +722,7 @@ class AuthCoreService:
 
         # Security: Invalidate all sessions to prevent session hijacking
         # If attacker had stolen a session, they can no longer use it after password change
-        session_count = await self.logout_all_sessions(db, user.id)
+        session_count = await self.logout_all_sessions(db, user.id, actor_id=user.id)
         logger.info(
             "Invalidated sessions for user due to password change",
             extra={
@@ -710,7 +732,9 @@ class AuthCoreService:
             },
         )
         # A token minted from a stolen session must not outlive it either.
-        await ApiTokenCoreService.revoke_all_for_user(db, user.id, "password_changed")
+        await ApiTokenCoreService.revoke_all_for_user(
+            db, user.id, "password_changed", actor_id=user.id
+        )
 
         logger.info(
             "Password changed",
@@ -729,6 +753,8 @@ class AuthCoreService:
         user_id: UUID,
         new_password: str,
         force_change: bool = True,
+        *,
+        actor_id: UUID,
     ) -> None:
         """
         Reset user password (admin function).
@@ -740,11 +766,15 @@ class AuthCoreService:
                 `luxarch --playbook view-seam`.
             new_password: New password
             force_change: Whether to force user to change password on next login
+            actor_id: Who asks
 
         Raises:
+            AuthorizationException: The actor is not an active admin.
             ValidationException: The new password does not meet the policy.
             UserNotFoundException: If the user no longer exists
         """
+        await require_active_admin(db, actor_id)
+
         # Validate new password complexity
         valid, error_message = await self.validate_password_complexity(db, new_password)
         if not valid:
@@ -756,17 +786,22 @@ class AuthCoreService:
         if user is None:
             raise UserNotFoundException(user_id)
 
-        user.password_hash = await self.hash_password_threaded(new_password)
+        password_hash = await self.hash_password_threaded(new_password)
+        # A reset answers a compromised account: its sessions and API tokens
+        # stop with it. They go before any field is set, so a refusal on the way
+        # leaves no changed user behind for the session's commit to write.
+        await self.logout_all_sessions(db, user.id, actor_id=actor_id)
+        await ApiTokenCoreService.revoke_all_for_user(
+            db, user.id, "password_reset", actor_id=actor_id
+        )
+
+        user.password_hash = password_hash
         user.password_changed_at = utc_now()
         # Every device cookie the account had stops being trusted.
         user.devices_valid_after = user.password_changed_at
         user.must_change_password = force_change
         user.failed_login_attempts = 0
         user.locked_until = None
-        # A reset answers a compromised account: its sessions and API tokens
-        # stop with it.
-        await self.logout_all_sessions(db, user.id)
-        await ApiTokenCoreService.revoke_all_for_user(db, user.id, "password_reset")
 
         logger.info(
             "Password reset",

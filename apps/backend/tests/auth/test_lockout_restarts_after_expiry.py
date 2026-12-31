@@ -14,6 +14,7 @@ from app.core.rate_limit import limiter
 from app.main import app
 from app.models.user_model import User
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
@@ -125,7 +126,7 @@ async def test_control_an_admin_unlock_resets_the_count(worker_db, auth_on) -> N
             assert await _post(c, username, WRONG) == 401
     uid = (await _stored(worker_db, username)).id
     async with worker_db() as s:
-        await UserCoreService().unlock_user(s, uid)
+        await UserCoreService().unlock_user(s, uid, actor_id=await an_admin(s))
         await s.commit()
     user = await _stored(worker_db, username)
     assert user.failed_login_attempts == 0

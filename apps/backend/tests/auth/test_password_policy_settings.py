@@ -25,6 +25,7 @@ from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreSer
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -169,7 +170,9 @@ async def test_reset_honours_a_stored_shorter_minimum(db: AsyncSession) -> None:
     user = make_user()
     db.add(user)
     await db.flush()
-    await AuthCoreService().reset_password(db, user.id, "Ab3dEf7")
+    await AuthCoreService().reset_password(
+        db, user.id, "Ab3dEf7", actor_id=await an_admin(db)
+    )
     assert AuthCoreService.verify_password("Ab3dEf7", user.password_hash)
 
 
@@ -246,8 +249,9 @@ async def test_admin_reset_with_nul_cannot_set_a_3_char_password(
     user = make_user()
     db.add(user)
     await db.flush()
+    admin = await an_admin(db)
     with pytest.raises(ValidationException, match="cannot be stored"):
-        await AuthCoreService().reset_password(db, user.id, CYCLED)
+        await AuthCoreService().reset_password(db, user.id, CYCLED, actor_id=admin)
     assert AuthCoreService.verify_password("TestPass123!", user.password_hash)
 
 
@@ -373,8 +377,9 @@ async def test_admin_reset_refuses_a_password_that_draws_nothing(
     user = make_user()
     db.add(user)
     await db.flush()
+    admin = await an_admin(db)
     with pytest.raises(ValidationException, match="blank"):
-        await AuthCoreService().reset_password(db, user.id, blank)
+        await AuthCoreService().reset_password(db, user.id, blank, actor_id=admin)
     assert AuthCoreService.verify_password("TestPass123!", user.password_hash)
 
 

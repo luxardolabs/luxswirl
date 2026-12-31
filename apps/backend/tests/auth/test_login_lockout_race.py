@@ -23,6 +23,7 @@ from app.core.exceptions import LoginBusyException
 from app.models.session_model import Session
 from app.models.user_model import User
 from app.services.core.auth_core_service import AuthCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from sqlalchemy import func, select
 
@@ -217,8 +218,10 @@ async def test_a_sign_in_racing_a_password_reset_opens_no_session(worker_db) -> 
     auth = AuthCoreService()
     async with worker_db() as s:
         uid = (await s.scalars(select(User.id).where(User.username == "rst"))).one()
+        admin = await an_admin(s)
+        await s.commit()
     async with worker_db() as s_reset, worker_db() as s_login:
-        await auth.reset_password(s_reset, uid, "Br4nd-New!Pass-xyz")
+        await auth.reset_password(s_reset, uid, "Br4nd-New!Pass-xyz", actor_id=admin)
 
         async def sign_in() -> bool:
             user = await auth.authenticate_user(

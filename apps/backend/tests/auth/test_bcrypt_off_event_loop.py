@@ -34,6 +34,7 @@ from app.services.core.registration_key_core_service import (
 )
 from app.services.core.user_core_service import UserCoreService
 from fastapi import HTTPException
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_agent, make_user
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -161,7 +162,9 @@ async def test_a_password_reset_runs_bcrypt_off_the_event_loop(
     await db.flush()
     await _off_loop(
         bcrypt_calls,
-        AuthCoreService().reset_password(db, user.id, "Br4nd-New!Pass-xyz"),
+        AuthCoreService().reset_password(
+            db, user.id, "Br4nd-New!Pass-xyz", actor_id=await an_admin(db)
+        ),
     )
 
 

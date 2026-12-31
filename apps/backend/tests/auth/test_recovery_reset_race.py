@@ -20,6 +20,7 @@ from app.schemas.user_schema import UserUpdate
 from app.services.core.admin_bootstrap_core_service import AdminBootstrapCoreService
 from app.services.core.auth_core_service import AuthCoreService
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from sqlalchemy import select
 
@@ -58,7 +59,9 @@ async def _race(worker_db, username: str, reset) -> list[Session]:
 
 async def test_control_admin_reset_after_sign_in_ends_its_session(worker_db) -> None:
     async def reset(db, uid, _login):
-        await AuthCoreService().reset_password(db, uid, "Br4nd-New!Pass-xyz")
+        await AuthCoreService().reset_password(
+            db, uid, "Br4nd-New!Pass-xyz", actor_id=await an_admin(db)
+        )
 
     assert await _race(worker_db, "admin_reset", reset) == []
 
@@ -79,6 +82,7 @@ async def test_a_role_change_ends_a_session_signed_in_in_flight(worker_db) -> No
     async with worker_db() as s:
         user = make_user(username="role_ed", role=UserRole.EDITOR)
         s.add(user)
+        admin = await an_admin(s)
         await s.commit()
         uid = user.id
     auth = AuthCoreService()
@@ -90,7 +94,7 @@ async def test_a_role_change_ends_a_session_signed_in_in_flight(worker_db) -> No
         await auth.create_session(s_login, signed_in.id)
         change = asyncio.create_task(
             UserCoreService().update_user(
-                s_change, uid, UserUpdate(role=UserRole.VIEWER)
+                s_change, uid, UserUpdate(role=UserRole.VIEWER), actor_id=admin
             )
         )
         await asyncio.sleep(0.8)

@@ -146,9 +146,7 @@ async def test_an_unknown_or_revoked_token_is_refused_alike(db: AsyncSession) ->
     token = await _token(db, "admin", ["*"])
     principal = await ApiTokenCoreService.authenticate(db, token)
     assert principal is not None
-    await ApiTokenCoreService.revoke_token(
-        db, principal.token_id, principal.user.id, principal.user.role
-    )
+    await ApiTokenCoreService.revoke_token(db, principal.token_id, principal.user.id)
     async with wire_client() as client:
         unknown = await client.post(
             "/mcp/", headers=_headers("lsw_" + "x" * 43), json=_rpc("tools/list")

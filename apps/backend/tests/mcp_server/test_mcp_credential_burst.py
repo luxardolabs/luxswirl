@@ -28,7 +28,6 @@ from app.core.rate_limit import (
 )
 from app.db.database import AsyncSessionLocal
 from app.main import app
-from app.models.enum_model import UserRole
 from app.schemas.api_token_schema import ApiPrincipal, ApiTokenCreate
 from app.services.core.agent_core_service import AgentCoreService
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -263,9 +262,7 @@ async def test_a_revoked_token_is_refused_past_a_spent_limit_and_then_limited(
         for wrong in _wrong(ALLOWED):
             assert await _send(http, wrong) == 401
         async with AsyncSessionLocal() as session:
-            await ApiTokenCoreService.revoke_token(
-                session, token_id, user_id, UserRole.VIEWER
-            )
+            await ApiTokenCoreService.revoke_token(session, token_id, user_id)
             await session.commit()
         assert [await _send(http, token) for _ in range(2)] == [401, 429]
 
@@ -285,9 +282,7 @@ async def test_a_revoked_token_sent_many_times_at_once_is_held_to_the_limit(
     async with mcp_http() as http:
         assert await _send(http, token) == 200
         async with AsyncSessionLocal() as session:
-            await ApiTokenCoreService.revoke_token(
-                session, token_id, user_id, UserRole.VIEWER
-            )
+            await ApiTokenCoreService.revoke_token(session, token_id, user_id)
             await session.commit()
         lookups = _Lookups(monkeypatch)
         codes = await asyncio.gather(*(_send(http, token) for _ in range(50)))

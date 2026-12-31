@@ -16,6 +16,7 @@ from app.core.exceptions import (
 from app.crud.user_crud import UserCRUD
 from app.schemas.user_schema import UserCreate, UserUpdate
 from app.services.core.user_core_service import UserCoreService
+from fixtures.acting_admin import an_admin
 from fixtures.factories import make_user
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,6 +122,7 @@ class TestUpdateUser:
             db,
             u.id,
             UserUpdate(role="editor", full_name="Renamed Person"),
+            actor_id=await an_admin(db),
         )
         assert updated.role == "editor"
         assert updated.full_name == "Renamed Person"
@@ -134,13 +136,15 @@ class TestUpdateUser:
             db,
             u.id,
             UserUpdate(full_name="Just the name"),
+            actor_id=u.id,
         )
         assert updated.role == "admin"  # untouched
         assert updated.full_name == "Just the name"
 
     async def test_missing_user_raises(self, db: AsyncSession, svc):
+        admin = await an_admin(db)
         with pytest.raises(UserNotFoundException):
-            await svc.update_user(db, uuid4(), UserUpdate(role="admin"))
+            await svc.update_user(db, uuid4(), UserUpdate(role="admin"), actor_id=admin)
 
 
 # ---------------------------------------------------------------------------
@@ -151,15 +155,16 @@ class TestUpdateUser:
 class TestDeleteAndUnlock:
     async def test_delete_user(self, db: AsyncSession, svc):
         u = await svc.create_user(db, _create_data())
-        ok = await svc.delete_user(db, u.id)
+        ok = await svc.delete_user(db, u.id, actor_id=await an_admin(db))
         assert ok is True
         # The request's commit flushes; the app's sessions do not autoflush.
         await db.flush()
         assert await svc.get_user_by_id(db, u.id) is None
 
     async def test_delete_missing_raises(self, db: AsyncSession, svc):
+        admin = await an_admin(db)
         with pytest.raises(UserNotFoundException):
-            await svc.delete_user(db, uuid4())
+            await svc.delete_user(db, uuid4(), actor_id=admin)
 
     async def test_unlock_clears_locked_until(self, db: AsyncSession, svc):
         from datetime import timedelta
@@ -171,7 +176,7 @@ class TestDeleteAndUnlock:
         await db.flush()
         assert u.is_locked is True
 
-        unlocked = await svc.unlock_user(db, u.id)
+        unlocked = await svc.unlock_user(db, u.id, actor_id=await an_admin(db))
         assert unlocked.locked_until is None
 
         # is_locked is computed on the ORM row; confirm the row agrees with the
