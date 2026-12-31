@@ -301,7 +301,7 @@ restricted() {
   ! grep -qF "$(sed -n 's/^POSTGRES_PASSWORD=//p' "$work/luxswirl/.env")" "$work/server.env" || fail "$1: the server's container holds the superuser's password"
   rm "$work/server.env"
   ( cd "$work/luxswirl" && docker compose logs --no-log-prefix 2>&1 ) > "$work/all.log"
-  ! grep -q 'TimescaleDB setup step failed' "$work/all.log" || fail "$1: the server could not set TimescaleDB up as its role"
+  ! grep 'TimescaleDB setup step failed' "$work/all.log" || fail "$1: the server could not set TimescaleDB up as its role"
   for word in $(sed -nE -e 's/^POSTGRES_PASSWORD=//p' -e 's#^DATABASE__APP_URL=[^:]*://[^:]*:([^@]*)@.*#\1#p' "$work/luxswirl/.env"); do
     ! grep -lF "$word" "$work"/*.log || fail "$1: a password of the database's is in what was printed or logged"
   done
