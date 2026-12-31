@@ -1,1 +1,0 @@
-Nothing to do for the upgrade. Add to this release's rollback steps: the release before does not know a status page group's **Without tags** (`exclude_tags`) and shows the checks it leaves out, on a public page too. Before going back, make each public page that uses it private, or give its groups an agent or tags that keep those checks out.

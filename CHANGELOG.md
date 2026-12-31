@@ -9,6 +9,7 @@ For the user-facing view of a release, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## Versions
 
+- [2027.01.1](apps/backend/app/change_logs/2027.01.1.md) — an Outages page, uptime reports and failures that keep a schedule, an agent's own alert while its server is down, one notification for one outage, and a server that is no longer its database's superuser
 - [2027.01.0](apps/backend/app/change_logs/2027.01.0.md) — certificates of JSON checks, checks that name themselves, a history of each agent's runs, the database's slowest statements, and a filter for a whole status page
 - [2026.12.7](apps/backend/app/change_logs/2026.12.7.md) — stored secrets, request headers, shared browser scripts, a degraded state, alerts about LuxSwirl itself, and traces and metrics by OpenTelemetry
 - [2026.12.6](apps/backend/app/change_logs/2026.12.6.md) — an agent that clears its dead browser processes, dependency chains, page and JSON assertions, a try before a check is saved, and maintenance windows
