@@ -11,7 +11,8 @@
 # writes a new one beside it, in the same volume, holds the two against each other, and only then
 # puts the new one in place, by a rename. Until that moment nothing has changed: whatever ends the
 # move starts LuxSwirl again on the old one, or, after a power cut, the next run begins again. The
-# old one is never changed or deleted by a move.
+# old one is never deleted by a move, nor changed, but for the TimescaleDB of "postgres" and "template1"
+# where nobody has a table there and the new image lacks the version they have.
 #
 # Which database in the volume is LuxSwirl's own is said by a mark in it, the file luxswirl-database,
 # which holds the path of the directory it lies in. A move writes it before the new database takes its
@@ -515,8 +516,28 @@ ${server:+  docker stop $server
 }${first}${each}${server:+  docker start $server
 }Nothing was changed"
 }
+# Whether a database is one of those that every image makes, and nobody has a table or a view in it.
+is_unused() {
+  case "$1" in postgres|template1) ;; *) return 1;; esac
+  [ "$(ask "$1" "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p', 'v', 'm', 'f') AND nspname NOT IN ('pg_catalog', 'information_schema') AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE classid = 'pg_class'::regclass AND objid = c.oid AND deptype = 'e')")" = 0 ]
+}
+# The newest TimescaleDB that a database can be brought to here and that the new image has too.
+# shellcheck disable=SC2016  # for the container's shell
+brought_to() {
+  ask "$1" "SELECT target FROM pg_extension_update_paths('timescaledb') WHERE source = '$2' AND path IS NOT NULL" | \
+    docker exec -i "$look" sh -c 'cd "$(pg_config --sharedir)/extension" && while read -r v; do [ ! -f "timescaledb--$v.sql" ] || echo "$v"; done' | sort -V | tail -n 1
+}
+# Brings the unused ones up, on the old server. Only a move does this: setup.sh has its backup by then.
+bring_up_unused() {
+  local i said
+  for ((i = 0; i < ${#unused[@]}; i += 3)); do
+    said=$(ask "${unused[i]}" "ALTER EXTENSION timescaledb UPDATE TO '${unused[i + 2]}'" 2>&1) || { masked <<< "$said" >&2; die_behind "${unused[@]:i:2}"; }
+    say "TimescaleDB in the database ${unused[i]}, where nobody has a table, was brought from ${unused[i + 1]} to ${unused[i + 2]}"
+  done
+}
 judge_move() {
-  local d version shut elsewhere missing pending slots kept all made='' behind=() newest server
+  local d version shut elsewhere missing pending slots kept all made='' behind=() newer
+  unused=()
   find_old_image
   # A server that is not started as root cannot give itself a directory.
   # shellcheck disable=SC2016  # for the container's shell
@@ -536,7 +557,9 @@ judge_move() {
   for d in $all; do
     d=$(ask template1 "SELECT convert_from(decode('$d', 'hex'), 'UTF8')")
     version=$(ask "$d" "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")
-    [ -z "$version" ] || new_image_has "$version" || behind+=("$d" "$version")
+    if [ -n "$version" ] && ! new_image_has "$version"; then
+      if is_unused "$d"; then unused+=("$d" "$version" "$(brought_to "$d" "$version")"); else behind+=("$d" "$version"); fi
+    fi
     # shellcheck disable=SC2016  # for the container's shell
     missing=$(ask "$d" "SELECT extname FROM pg_extension" | docker exec -i "$look" sh -c 'cd "$(pg_config --sharedir)/extension" && while read -r e; do [ -f "$e.control" ] || echo "$e"; done' | tr '\n' ' ')
     [ -z "$missing" ] || die "the database $d uses extensions that the image of PostgreSQL $major, $image, does not have: $missing. Drop them there (DROP EXTENSION), or name an image that has them in compose.override.yml, then run this again. Nothing was changed"
@@ -546,6 +569,7 @@ judge_move() {
     made+=$(ask "$d" "SELECT string_agg(format('; %s in the database %s, made by the role %s', extname, current_database(), rolname), '' ORDER BY extname) FROM pg_extension JOIN pg_roles r ON r.oid = extowner WHERE NOT rolsuper")
   done
   [ "${#behind[@]}" = 0 ] || die_behind "${behind[@]}"
+  for ((newer = 2; newer < ${#unused[@]}; newer += 3)); do [ -n "${unused[newer]}" ] || die_behind "${unused[@]:newer - 2:2}"; done
   # What a copy cannot hold, said while there is still a choice.
   leaves=("what PostgreSQL and TimescaleDB count of themselves, which begins again: the slowest statements on the Database Health page, and the record of past TimescaleDB jobs")
   # PostgreSQL gives an extension to whoever makes it, and to nobody after that.
@@ -559,6 +583,10 @@ judge_move() {
 say_leaves() {
   [ -z "$besides" ] || say "The volume holds another database too, in ${besides//$'\n'/, } ($source), beside LuxSwirl's in $old_at. It stays there as it is."
   [ "$new_major" = - ] || say "The database in $source/$place has none of LuxSwirl's tables: it was made where the move had yet to be. It is set aside in the volume, in $major/set-aside-<time>."
+  local i
+  for ((i = 0; i < ${#unused[@]}; i += 3)); do
+    say "TimescaleDB ${unused[i + 1]} in the database ${unused[i]} is not in the image of PostgreSQL $major. Nobody has a table there, so the move first brings it to ${unused[i + 2]}, on PostgreSQL $old_major."
+  done
   say "Not taken along:"
   printf '  %s\n' "${leaves[@]}"
 }
@@ -927,6 +955,7 @@ remove_old_files() {
 }
 move() {
   local users began=$SECONDS said mount owner as_server=() memory from_limit=() to_limit=() as_limit=()
+  bring_up_unused
   trap failed EXIT
   mount="type=$kind,source=$volume,target="
   say "Stopping LuxSwirl, to move its database"

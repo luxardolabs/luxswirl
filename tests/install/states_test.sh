@@ -374,12 +374,40 @@ behind)
     [ "$turn" = 1 ] || fail "the steps were typed, and it is refused as before"
     grep '^  ' "$work/log" > "$work/steps" || fail "it prints no steps"
     grep -qF "an 'odd=name (" "$work/log" || fail "it does not name every database at once"
+    ! grep -q PGDATABASE=postgres "$work/steps" || fail "it has a database brought up by hand that it can bring up itself"
     sed 's/^/  typed: /' "$work/steps"
     runs bash -euo pipefail "$work/steps" || fail "a step it printed failed"
   done
   runs ./database.sh move || fail "the database did not move after its steps"
   serves "brought up" "before"
   unset OLD_IMAGE
+
+  echo "== the databases that every image makes, of an install of years: the move brings those up itself, where nobody has a table there"
+  aged() {
+    q "DROP EXTENSION IF EXISTS timescaledb" "$1"
+    q "CREATE EXTENSION timescaledb VERSION '2.17.2'" "$1"
+  }
+  version() { q "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'" "$1"; }
+  fresh_volume
+  older; tables before; aged postgres; aged template1
+  # Without that, template1 is as every image makes it, and is not moved.
+  q "CREATE FUNCTION of_mine() RETURNS int LANGUAGE sql AS 'SELECT 1'" template1
+  runs ./database.sh check || fail "a database that nobody uses stops the move"
+  grep -q 'TimescaleDB 2.17.2 in the database postgres' "$work/log" && grep -q 'TimescaleDB 2.17.2 in the database template1' "$work/log" || fail "it does not say what it is to do there"
+  [ "$(version postgres) $(version template1)" = "2.17.2 2.17.2" ] || fail "a check changed a database"
+  runs ./database.sh move || fail "a database that nobody uses stopped the move"
+  [ "$(grep -c '^TimescaleDB in the database .* was brought from 2.17.2 to' "$work/log")" = 2 ] || fail "it does not say what it did there"
+  serves "with old databases of the image's" "before"
+  [ "$(version postgres)" != 2.17.2 ] || fail "the database postgres has the older TimescaleDB still"
+  [ "$(q 'SELECT of_mine()' template1)" = 1 ] || fail "template1 is not what it was"
+
+  echo "== one that somebody has a table in, and one of the operator's own, are brought up by hand"
+  fresh_volume
+  older; tables before; aged postgres; q "CREATE TABLE mine (n int)" postgres
+  refused "a table in postgres" 'does not have the TimescaleDB of the database postgres [(]2.17.2[)]' ./database.sh move
+  q "DROP TABLE mine" postgres; q "CREATE DATABASE other"; aged other
+  refused "another database" 'does not have the TimescaleDB of the database other [(]2.17.2[)]' ./database.sh move
+  [ "$(version postgres)" = 2.17.2 ] || fail "a move that was refused changed a database"
   ;;
 *) fail "no group $group";;
 esac; done
