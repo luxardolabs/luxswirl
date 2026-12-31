@@ -532,6 +532,7 @@ def test_a_check_is_made_from_what_a_scan_found(
             {"ip": "192.0.2.2", "responds_to_ping": True, "open_ports": []},
         ]
     )
+    _rest(page)
     page.reload()
     row.click()
     panel = page.get_by_role("dialog")
@@ -900,6 +901,7 @@ def test_a_dynamic_group_is_filtered_and_sorted_in_the_editor(
         with _saves(page):
             group.get_by_title(shown).click()
     expect(group.get_by_title("Sort by Name (A-Z)")).to_be_visible()
+    _rest(page)
     page.reload()
     expect(group.get_by_label("Filter by type")).to_have_value("http")
     expect(group.get_by_placeholder("Tags", exact=True)).to_have_value(MADE)
@@ -1299,6 +1301,7 @@ def test_an_outage_is_listed_and_somebody_says_they_are_on_it(own_outage: Page) 
     expect(row).to_contain_text("Down now")
     row.get_by_role("button", name=f"I'm on it: {JOB}").click()
     expect(row).to_contain_text(re.compile(r"since .*\d"), timeout=SLOW_LIST_MS)
+    _rest(page)
     page.reload()
     row.get_by_role("button", name=f"Say that nobody is on {JOB}").click()
     expect(row.get_by_role("button", name=f"I'm on it: {JOB}")).to_be_visible(
