@@ -37,6 +37,10 @@ from app.background.alert_decision_worker import (
     start_alert_decision_worker,
     stop_alert_decision_worker,
 )
+from app.background.alerting_word_worker import (
+    start_alerting_word_worker,
+    stop_alerting_word_worker,
+)
 from app.background.alive_call_worker import (
     start_alive_call_worker,
     stop_alive_call_worker,
@@ -326,6 +330,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # and delivers the notifications it decides (notification_logs).
     start_alert_decision_worker()
     start_alive_call_worker()
+    start_alerting_word_worker()
     start_notification_delivery_worker()
     start_metrics_export()
 
@@ -350,6 +355,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         stop_maintenance_worker(),
         stop_alert_decision_worker(),
         stop_alive_call_worker(),
+        stop_alerting_word_worker(),
         stop_notification_delivery_worker(),
         stop_job_purge_task(),
         stop_session_cleanup_task(),

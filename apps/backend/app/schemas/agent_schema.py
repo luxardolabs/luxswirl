@@ -21,6 +21,7 @@ from app.schemas.base_schema import (
     TimestampSchema,
     fits_count_column,
 )
+from app.schemas.server_watch_schema import AgentServerWatch, ReportedServerWatch
 
 
 class AgentRegisterRequest(BaseSchema):
@@ -243,6 +244,11 @@ class AgentInDB(AgentBase, TimestampSchema):
     # The processes it has started that are still there, dead ones included, as its
     # last heartbeat said; null while it is stopped.
     subprocess_count: int | None = None
+    server_watch: AgentServerWatch | None = Field(
+        None,
+        description="How the agent watches this server and tells its owner itself when "
+        "it cannot reach it, or when it cannot send alerts; null for one that does not",
+    )
     # The agent's clock lead when its clock state (FAST or REFUSING,
     # app/core/clock_lead.py) last changed, and when; both null while OK.
     clock_ahead_seconds: int | None = None
@@ -495,6 +501,12 @@ class AgentHeartbeat(BaseSchema):
         None, description="The most memory its container may hold (mem_limit), in MiB"
     )
 
+    server_watch: ReportedServerWatch = Field(
+        None,
+        description="How the agent watches the server, when it does. One that cannot "
+        "be read is taken as none",
+    )
+
 
 class AgentHeartbeatResponse(BaseSchema):
     """Response to agent heartbeat."""
@@ -526,6 +538,12 @@ class AgentHeartbeatResponse(BaseSchema):
         False,
         description="Whether someone asked the agent to run a check: it takes the run "
         "from `/check-runs/claim`",
+    )
+    cannot_alert: list[str] | None = Field(
+        None,
+        description="For an agent that watches the server: why the server could tell "
+        "nobody of an outage now, empty when it could, and null while it has only just "
+        "started and does not know, or for any other agent",
     )
     approval_status: AgentApprovalStatus | None = Field(
         None,

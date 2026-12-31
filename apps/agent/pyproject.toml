@@ -36,6 +36,9 @@ typing-extensions = ">=4.16.0"  # anyio 4.14.2 imports typing_extensions.sentine
 anyio = ">=4.14.2"     # CVE-2026-63374 (IDNA TLS hostname) + CVE-2026-64847
                        # (undrained worker stderr pipe); via starlette/httpx
 
+# The email an agent that watches its server sends by itself (emergency_ways.py)
+aiosmtplib = "^5.1.3"  # CVE-2026-55558 floor
+
 # Credentials encryption (Fernet)
 cryptography = "^50.0.0"  # CVE-2026-69247/69248/69249 + GHSA-537c-gmf6-5ccf floor
 

@@ -10,6 +10,7 @@ from app.models.enum_model import AlertingFinding, StarterAlert
 from app.schemas.admin_alert_schema import MAX_PROVIDERS
 from app.schemas.outside_watch_schema import OutsideWatchState
 from app.schemas.platform_health_schema import PlatformProblemShown
+from app.schemas.server_watch_schema import WatchingAgent
 
 # The most of anything an answer names; its count beside it counts them all.
 MAX_NAMED = 100
@@ -171,6 +172,11 @@ class AlertingHealth(BaseModel):
         description="The checks most of those were sent about"
     )
     outside_watch: OutsideWatchState
+    watching_agents: list[WatchingAgent] = Field(
+        default_factory=list,
+        description="The agents that tell their owner themselves when they cannot reach "
+        "this server, or when it cannot send alerts",
+    )
     agents: int
     agents_live: int
     database_size_bytes: int | None = Field(

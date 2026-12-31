@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 from app.background import (
     alert_decision_worker,
+    alerting_word_worker,
     alive_call_worker,
     database_maintenance,
     job_purge,
@@ -121,6 +122,7 @@ def _often(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings.server, "job_purge_interval_hours", 0.00001)
     monkeypatch.setattr(session_cleanup, "CLEANUP_INTERVAL_HOURS", 0.00001)
     monkeypatch.setattr(alive_call_worker, "LOOK_SECONDS", 0.01)
+    monkeypatch.setattr(alerting_word_worker, "LOOK_SECONDS", 0.01)
 
 
 @pytest.mark.parametrize(
@@ -143,6 +145,12 @@ def _often(monkeypatch: pytest.MonkeyPatch) -> None:
             alive_call_worker.stop_alive_call_worker,
             "outside_watches",
             id="alive-call",
+        ),
+        pytest.param(
+            alerting_word_worker.start_alerting_word_worker,
+            alerting_word_worker.stop_alerting_word_worker,
+            "job_configurations",
+            id="alerting-word",
         ),
         pytest.param(
             maintenance_worker.start_maintenance_worker,

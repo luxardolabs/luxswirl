@@ -2,15 +2,15 @@
 
 The **Alerting** page, in the sidebar, answers one question: would anybody be told? It says at the top whether alerting is in order, and names each thing that needs a look. Any signed-in user reads it. A [report](reports.md) that is on and was not sent is named there too.
 
-| Section                          | Shows                                                                                                                   |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Wrong with LuxSwirl itself**   | The problems that go on now, since when, and a button that snoozes one for a day                                        |
-| **Who is told**                  | Each notification provider: when somebody last received something through it, its last test, and whether its sends fail |
-| **Alerts about LuxSwirl itself** | The alerts below, to make, change and delete                                                                            |
-| **Not covered**                  | The enabled checks whose outage no alert would tell of, and the alerts that are switched off                            |
-| **Left so on purpose**           | The checks an alert leaves out by a tag, and the findings somebody accepted, below                                      |
-| **Held back now**                | The snoozes that hold, and the [maintenance windows](maintenance.md) that are open                                      |
-| **The last 7 days**              | How many notifications were sent, failed or held, and the checks most were about                                        |
+| Section                          | Shows                                                                                                                                                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Wrong with LuxSwirl itself**   | The problems that go on now, since when, and a button that snoozes one for a day                                                                                                                       |
+| **Who is told**                  | Each notification provider: when somebody last received something through it, its last test, and whether its sends fail. Below them, who [knows when LuxSwirl is down](#knowing-that-luxswirl-is-down) |
+| **Alerts about LuxSwirl itself** | The alerts below, to make, change and delete                                                                                                                                                           |
+| **Not covered**                  | The enabled checks whose outage no alert would tell of, and the alerts that are switched off                                                                                                           |
+| **Left so on purpose**           | The checks an alert leaves out by a tag, and the findings somebody accepted, below                                                                                                                     |
+| **Held back now**                | The snoozes that hold, and the [maintenance windows](maintenance.md) that are open                                                                                                                     |
+| **The last 7 days**              | How many notifications were sent, failed or held, and the checks most were about                                                                                                                       |
 
 An assistant reads the same with the [MCP](mcp.md) tool `alerting_health`, and a script with `GET /api/v1/admin/alerting`.
 
@@ -73,7 +73,9 @@ ______________________________________________________________________
 
 ## Knowing that LuxSwirl is down
 
-No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must. (An agent can tell a webhook of its own of a check that fails meanwhile: [Emergency Alerts](emergency-alerts.md).)
+No alert of LuxSwirl's own can say that LuxSwirl is down. Something outside must: an agent at another site, an outside watch, or both.
+
+**An agent that watches LuxSwirl** emails you, or calls a webhook, when it cannot reach LuxSwirl for five minutes, or when LuxSwirl says that it cannot send alerts. It names the checks of its own that fail meanwhile. It is set where that agent runs: [Emergency Alerts](emergency-alerts.md). The page lists each such agent, whether it is online, and when its last message, a test included, was sent; one whose last message was not sent needs a look, and so does having such agents with none online.
 
 **Outside watch** calls an address of yours every 5 minutes (**Alerting → Outside watch → Set one up**, for an admin). Whatever listens there tells you when the calls stop:
 

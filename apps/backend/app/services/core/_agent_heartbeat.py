@@ -154,6 +154,11 @@ def apply_heartbeat(
         agent.version = heartbeat.version
     # Always the latest word: an older version put back names none.
     agent.features = heartbeat.features
+    agent.server_watch = (
+        heartbeat.server_watch.model_dump(mode="json")
+        if heartbeat.server_watch
+        else None
+    )
     if heartbeat.tags and agent.approval_status == AgentApprovalStatus.PENDING:
         tags = storable_tags(heartbeat.tags)
         if tags is None:

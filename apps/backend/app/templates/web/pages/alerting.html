@@ -82,6 +82,23 @@
             <li class="text-sm text-yellow-300">No notification provider: nobody is told of anything.{% if is_admin %} <a class="text-brand-400 hover:text-brand-300 underline" href="{{ nav.settings_notifications }}">Add one</a>{% endif %}</li>
             {% endfor %}
         </ul>
+        <div class="mt-4 pt-4 border-t border-dark-border" id="watching-agents">
+            <h3 class="text-sm font-medium text-dark-text-primary">Agents that watch LuxSwirl</h3>
+            {% for each in health.watching_agents %}
+            <p class="text-sm text-dark-text-secondary">{{ each.agent_name }} {{ badge('Online', 'success') if each.is_online else badge('Offline', 'danger') }}</p>
+            {% for way in each.watch.ways %}
+            {% if way.error %}
+            <p class="text-sm text-red-300">The last {{ way.way }} message was not sent: {{ way.error }}</p>
+            {% elif way.last_sent_at %}
+            <p class="text-xs text-dark-text-muted">Last {{ way.way }} message sent {{ way.last_sent_at | format_datetime(include_date=true) }}</p>
+            {% else %}
+            <p class="text-xs text-dark-text-muted">No {{ way.way }} message sent yet</p>
+            {% endif %}
+            {% endfor %}
+            {% else %}
+            <p class="text-sm text-dark-text-secondary">None: no agent tells you itself when this server is down or cannot send alerts.</p>
+            {% endfor %}
+        </div>
         <div class="mt-4 pt-4 border-t border-dark-border" id="outside-watch">
             <h3 class="text-sm font-medium text-dark-text-primary">Outside watch</h3>
             {% set watch = health.outside_watch %}

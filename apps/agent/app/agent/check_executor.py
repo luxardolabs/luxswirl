@@ -89,6 +89,8 @@ class CheckExecutor:
         self.last_state = last_state
         self.run_id = run_id
         self.logger = logger
+        # Told of each result a check's run ends with (set by the agent).
+        self.on_result: Callable[[dict[str, Any]], None] | None = None
         # Each check's last configuration error, so it is logged once.
         self._config_errors: dict[str, str] = {}
         # The checks with a run that waits for its first slot.
@@ -454,6 +456,8 @@ class CheckExecutor:
         finish_run(result, result["agent_id"])
 
         self.last_state[check.name] = result
+        if self.on_result is not None:
+            self.on_result(result)
         await self.result_queue.put(result)
 
         if self.result_queue.qsize() > self.metrics["result_queue_max_size"]:

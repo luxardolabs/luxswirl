@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
-from app.core.liveness import agent_live
+from app.core.liveness import agent_live, stopped_at
 from app.core.starter_alerts import STARTERS, missing_among
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.crud.monitoring_crud import MonitoringCRUD
 from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.crud.platform_problem_crud import PlatformProblemCRUD
+from app.models.agent_model import Agent
 from app.models.alert_model import Alert
 from app.models.enum_model import (
     AlertTriggerType,
@@ -50,6 +51,7 @@ from app.schemas.alerting_health_schema import (
 )
 from app.schemas.maintenance_cover_schema import maintenance_reason
 from app.schemas.platform_health_schema import Finding, PlatformProblemShown
+from app.schemas.server_watch_schema import WatchingAgent, read_server_watch
 from app.services.core.alert_core_service import AlertCoreService
 from app.services.core.alerting_choice_core_service import (
     AlertingChoiceCoreService,
@@ -207,6 +209,8 @@ class AlertingHealthCoreService:
             needs.append(
                 f"The last call to the outside watch failed: {watch.last_error}"
             )
+        watching = AlertingHealthCoreService._watching(agents, now)
+        needs += AlertingHealthCoreService._watch_troubles(watching)
         return AlertingHealth(
             in_order=not needs,
             needs_a_look=needs,
@@ -252,6 +256,7 @@ class AlertingHealthCoreService:
                 )
             ],
             outside_watch=watch,
+            watching_agents=watching,
             agents=len(agents),
             agents_live=sum(agent_live(agent, now) for agent in agents),
             database_size_bytes=(
@@ -260,6 +265,36 @@ class AlertingHealthCoreService:
                 else None
             ),
         )
+
+    @staticmethod
+    def _watching(agents: Sequence[Agent], now: datetime) -> list[WatchingAgent]:
+        """The agents that watch this server, by name."""
+        return [
+            WatchingAgent(
+                agent_id=agent.id,
+                agent_name=agent.agent_name,
+                is_online=agent_live(agent, now) and stopped_at(agent) is None,
+                last_seen=agent.last_seen,
+                watch=watch,
+            )
+            for agent in agents
+            if (watch := read_server_watch(agent.server_watch)) is not None
+        ][:MAX_NAMED]
+
+    @staticmethod
+    def _watch_troubles(watching: Sequence[WatchingAgent]) -> list[str]:
+        """What keeps an agent that watches this server from telling of it."""
+        troubles = [
+            f"The agent {each.agent_name} watches LuxSwirl, and its last {way.way} "
+            f"message was not sent: {way.error}"
+            for each in watching
+            for way in each.watch.ways
+            if way.error
+        ]
+        if watching and not any(each.is_online for each in watching):
+            names = ", ".join(str(each.agent_name) for each in watching)
+            troubles.append(f"No agent that watches LuxSwirl is online: {names}")
+        return troubles
 
     @staticmethod
     async def _providers(db: AsyncSession) -> list[ProviderHealth]:

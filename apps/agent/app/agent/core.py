@@ -30,7 +30,7 @@ from app.agent.check_manager import CheckManager
 from app.agent.check_runs import CheckRuns
 from app.agent.check_slots import CheckSlots
 from app.agent.credentials import AgentCredentials
-from app.agent.emergency_alert import EmergencyAlerts, EmergencySettings
+from app.agent.emergency_settings import EmergencySettings
 from app.agent.health import HealthMonitor
 from app.agent.heartbeat import HeartbeatSender
 from app.agent.http_client import aclose_all
@@ -41,6 +41,7 @@ from app.agent.reporter import Reporter
 from app.agent.result_processor import ResultProcessor
 from app.agent.schedule import CheckSchedule
 from app.agent.server_api import server_origin
+from app.agent.server_watch import ServerWatch
 from app.checks.base import BaseCheck
 from app.core.tracing import traced
 from app.shared.jobs.base import BaseJob
@@ -153,8 +154,6 @@ class LuxSwirlAgent:
 
         # Create reporter
         self.reporter = Reporter(config)
-        if emergency is not None:
-            self.reporter.emergency = EmergencyAlerts(emergency, config)
 
         # Create job processor
         # The server's word on whether this agent may run anything: one gate
@@ -162,6 +161,18 @@ class LuxSwirlAgent:
         self.admission = Admission()
         self.job_processor = JobProcessor(config)
         self.job_processor.admission = self.admission
+
+        # Tells the owner itself when the server is out of reach or cannot send alerts;
+        # None in an agent given no way to. It goes by the heartbeats.
+        self.watch: ServerWatch | None = None
+        if emergency is not None:
+            if config.get("enable_heartbeat", True):
+                self.watch = ServerWatch(emergency, config, self.admission)
+            else:
+                self.logger.error(
+                    "Emergency alerts are off: this agent sends no heartbeats to "
+                    "judge its server by"
+                )
 
         # Task references
         self.result_processor_task: asyncio.Task[None] | None = None
@@ -268,6 +279,9 @@ class LuxSwirlAgent:
             heartbeat_interval=self.heartbeat_interval,
         )
         self.heartbeat_sender.health_monitor = self.health_monitor
+        if self.watch is not None:
+            self.heartbeat_sender.watch = self.watch
+            self.check_executor.on_result = self.watch.saw
 
         # Lifecycle manager
         self.lifecycle_manager = LifecycleManager(
@@ -419,8 +433,8 @@ class LuxSwirlAgent:
             served=self.check_manager.served, version=self.check_manager.served_version
         )
         self.health_monitor.checks = self.checks
-        if self.reporter.emergency is not None and self.checks:
-            self.reporter.emergency.runs(check.name for check in self.checks)
+        if self.watch is not None:
+            self.watch.runs(self.checks)
 
     def _start_check(self, check: BaseCheck) -> None:
         """Run `check` in a task of its own. A check that cannot be started, or
@@ -502,6 +516,8 @@ class LuxSwirlAgent:
         self.lifecycle_manager.heartbeat_task = self.heartbeat_task
         self.lifecycle_manager.running = self.running
 
+        if self.watch is not None:
+            await self.watch.aclose()
         # First: what a run someone asked for reports is sent with the rest.
         await self.check_runs.stop()
         await self.lifecycle_manager.shutdown(signal)
@@ -547,6 +563,10 @@ class LuxSwirlAgent:
         # the agent drained correctly but `self.running` stayed True, run() spun
         # forever, and the container was SIGKILLed at the stop timeout.
 
+        # Before the first word from the server: it may be away.
+        if self.watch is not None:
+            self.watch.start()
+
         # Load checks
         if not self._stop_requested.is_set():
             await self.load_checks()
@@ -554,6 +574,8 @@ class LuxSwirlAgent:
         if self._stop_requested.is_set():
             # `shutdown` found nothing running to stop, so nothing starts.
             self.logger.info("Stopped while starting")
+            if self.watch is not None:
+                await self.watch.aclose()
             await aclose_all()
             return True
 

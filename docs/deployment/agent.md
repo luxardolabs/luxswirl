@@ -254,9 +254,7 @@ volumes:
 | `LUXSWIRL_DISABLE_CREDENTIAL_ENCRYPTION` | No       | `false`                       | Disable credential encryption (testing only)                                   |
 | `LUXSWIRL_ALLOW_INSECURE_HTTP`           | No       | `false`                       | Allow HTTP for external servers (testing only)                                 |
 | `LUXSWIRL_ALLOW_SECRETS_OVER_HTTP`       | No       | `false`                       | Take [secrets](../user-guide/secrets.md) from a server reached over plain HTTP |
-| `LUXSWIRL_EMERGENCY_WEBHOOK_URL`         | No       | -                             | [Told of failures](../user-guide/emergency-alerts.md) while the server is away |
-| `LUXSWIRL_EMERGENCY_CHECKS`              | No       | -                             | The checks it is told of, by name                                              |
-| `LUXSWIRL_EMERGENCY_WEBHOOK_SECRET`      | No       | -                             | Signs what is sent there                                                       |
+| `LUXSWIRL_EMERGENCY_*`                   | No       | -                             | Have it [watch the server](../user-guide/emergency-alerts.md#setting-it-up)    |
 
 ### Volume Mounts
 

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import alerting_word
 from app.core.agent_key import new_agent_key
 from app.core.agent_tags import tags_digest
 from app.core.bcrypt_secret import bcrypt_hash_threaded
@@ -42,6 +43,7 @@ from app.schemas.agent_schema import (
     AgentUpdate,
     PendingAgent,
 )
+from app.schemas.server_watch_schema import read_server_watch
 from app.services.core._agent_heartbeat import (
     apply_heartbeat,
     end_lost_runs,
@@ -132,6 +134,7 @@ class AgentCoreService:
             stored_reports_oldest_timestamp=agent.stored_reports_oldest_timestamp,
             dead_letter_count=agent.dead_letter_count,
             subprocess_count=agent.subprocess_count,
+            server_watch=read_server_watch(agent.server_watch),
             clock_ahead_seconds=agent.clock_ahead_seconds,
             clock_ahead_at=agent.clock_ahead_at,
             future_refused_count=agent.future_refused_count,
@@ -743,6 +746,12 @@ class AgentCoreService:
             jobs=jobs_list,
             cancelled_job_ids=cancelled_job_ids,
             check_runs_waiting=check_runs_waiting,
+            # From memory alone: a heartbeat never waits for it.
+            cannot_alert=(
+                alerting_word.cannot_alert()
+                if using_agent_key and heartbeat.server_watch
+                else None
+            ),
             approval_status=agent.approval_status,
             report_interval=agent.report_interval,
             report_batch_size=agent.report_batch_size,

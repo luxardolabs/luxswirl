@@ -29,6 +29,10 @@
                     {% elif is_stale and item.agent.approval_status == 'active' and item.agent.has_api_key %}
                     <span title="No heartbeat since then, and no word that the agent was stopping: it was killed, or its host or its network went down">{{ badge('went silent ' ~ (item.agent.last_seen|format_datetime(include_date=True)), 'danger') }}</span>
                     {% endif %}
+                    {% if item.agent.server_watch %}
+                    {% set watch = item.agent.server_watch %}
+                    <span title="It tells its owner itself when it cannot reach LuxSwirl for 5 minutes, or when LuxSwirl cannot send alerts.{% for way in watch.ways %} By {{ way.way }}: {% if way.error %}the last message was not sent, {{ way.error }}{% elif way.last_sent_at %}last sent {{ way.last_sent_at|format_datetime(include_date=True) }}{% else %}nothing sent yet{% endif %}.{% endfor %}">{{ badge('watches LuxSwirl', 'success') if watch.state == 'works' else badge('watches LuxSwirl: ' ~ watch.state, 'danger' if watch.state == 'message not sent' else 'neutral') }}</span>
+                    {% endif %}
                     {% if item.agent.dead_letter_count and item.agent.dead_letter_count > 0 %}
                     <span title="Report batches the server refused for good (400/413/422), kept in the agent's dead-letter table">{{ badge(item.agent.dead_letter_count ~ ' dead-lettered', 'warning') }}</span>
                     {% endif %}

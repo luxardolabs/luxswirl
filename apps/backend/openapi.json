@@ -6342,6 +6342,17 @@
             "title": "Server Unreachable Count",
             "type": "integer"
           },
+          "server_watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentServerWatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the agent watches the server, when it does. One that cannot be read is taken as none"
+          },
           "status": {
             "$ref": "#/components/schemas/AgentStatus",
             "default": "online",
@@ -6472,6 +6483,21 @@
             },
             "title": "Cancelled Job Ids",
             "type": "array"
+          },
+          "cannot_alert": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an agent that watches the server: why the server could tell nobody of an outage now, empty when it could, and null while it has only just started and does not know, or for any other agent",
+            "title": "Cannot Alert"
           },
           "check_runs_waiting": {
             "default": false,
@@ -7496,6 +7522,17 @@
             ],
             "title": "Report Process Interval"
           },
+          "server_watch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentServerWatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the agent watches this server and tells its owner itself when it cannot reach it, or when it cannot send alerts; null for one that does not"
+          },
           "status_reason": {
             "anyOf": [
               {
@@ -7818,6 +7855,33 @@
           "name"
         ],
         "title": "AgentSecret",
+        "type": "object"
+      },
+      "AgentServerWatch": {
+        "description": "The agent tells its owner itself when it cannot reach this server, or when the\nserver says that it cannot send alerts.",
+        "example": {},
+        "properties": {
+          "test_every_days": {
+            "default": 0,
+            "description": "How often it sends a test message; 0 for never",
+            "maximum": 3650.0,
+            "minimum": 0.0,
+            "title": "Test Every Days",
+            "type": "integer"
+          },
+          "ways": {
+            "items": {
+              "$ref": "#/components/schemas/WatchWay"
+            },
+            "maxItems": 10,
+            "title": "Ways",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ways"
+        ],
+        "title": "AgentServerWatch",
         "type": "object"
       },
       "AgentStatus": {
@@ -8297,6 +8361,14 @@
             "description": "Enabled checks whose outage no enabled alert would tell, but for those in `left_out`",
             "title": "Uncovered Count",
             "type": "integer"
+          },
+          "watching_agents": {
+            "description": "The agents that tell their owner themselves when they cannot reach this server, or when it cannot send alerts",
+            "items": {
+              "$ref": "#/components/schemas/WatchingAgent"
+            },
+            "title": "Watching Agents",
+            "type": "array"
           },
           "windows": {
             "items": {
@@ -21399,6 +21471,104 @@
         ],
         "title": "UserRole",
         "type": "string"
+      },
+      "WatchWay": {
+        "description": "One way the agent tells its owner, and how its last message went.",
+        "example": {},
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last one was not taken; null when it was",
+            "title": "Error"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a message, a test included, was last taken",
+            "title": "Last Sent At"
+          },
+          "last_tried_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it last tried a message, a test included",
+            "title": "Last Tried At"
+          },
+          "way": {
+            "description": "`email` or `webhook`",
+            "maxLength": 32,
+            "title": "Way",
+            "type": "string"
+          }
+        },
+        "required": [
+          "way"
+        ],
+        "title": "WatchWay",
+        "type": "object"
+      },
+      "WatchingAgent": {
+        "description": "An agent that watches this server.",
+        "example": {},
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "is_online": {
+            "title": "Is Online",
+            "type": "boolean"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "watch": {
+            "$ref": "#/components/schemas/AgentServerWatch"
+          }
+        },
+        "required": [
+          "agent_id",
+          "agent_name",
+          "is_online",
+          "last_seen",
+          "watch"
+        ],
+        "title": "WatchingAgent",
+        "type": "object"
       },
       "Weekday": {
         "description": "A day a weekly maintenance window opens on, from Monday.",

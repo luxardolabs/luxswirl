@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from app.agent.health import HealthMonitor
     from app.agent.job_processor import JobProcessor
     from app.agent.reporter import Reporter
+    from app.agent.server_watch import ServerWatch
     from app.checks.base import BaseCheck
 
 logger = get_logger("luxswirl.agent.heartbeat")
@@ -61,10 +62,14 @@ HEALTH_FILE = Path("/app/data/agent_health")
 STAMP_EVERY_SECONDS = 60.0
 
 _MIB = 1024 * 1024
+# What the watch says of a server that takes no connection.
+_NO_CONNECTION = "no connection to it could be made"
 
 # How long the last heartbeat may take: a stop has Docker's 10 s in all, and the
 # results still held are sent or stored after it.
 SHUTDOWN_HEARTBEAT_SECONDS = 3.0
+# How long any other may take, from its connection to the end of its answer.
+HEARTBEAT_SECONDS = 20.0
 # How long a stop waits to read what is still on disk before it says it is stopping.
 STORED_FIGURES_SECONDS = 0.5
 # What the server keeps of an agent's store, by its heartbeat's fields.
@@ -180,6 +185,10 @@ class HeartbeatSender:
 
         # Told what the server answers a heartbeat (set by the agent).
         self.on_answer: Callable[[dict[str, Any]], None] | None = None
+
+        # Judges the server by how each heartbeat goes, in an agent that watches it
+        # (set by the agent); None in any other.
+        self.watch: ServerWatch | None = None
 
         # What the stop said is on disk, once the server took it.
         self._said_stored: dict[str, Any] | None = None
@@ -347,11 +356,14 @@ class HeartbeatSender:
                         "subprocess_count": resource_metrics.get("subprocess_count"),
                         **self._container_processes(),
                         **self._container_memory(),
+                        **self._watch_figures(),
                     }
 
                     # Send heartbeat
                     headers = self._auth_headers()
-                    response = await self._send(heartbeat_url, heartbeat, headers, 10.0)
+                    response = await self._send_watched(
+                        heartbeat_url, heartbeat, headers
+                    )
 
                     if response.status_code == 200:
                         self.error_counts.told(logged)
@@ -486,10 +498,68 @@ class HeartbeatSender:
             url, json=heartbeat, headers=headers, timeout=timeout
         )
 
+    async def _send_watched(
+        self, url: str, heartbeat: dict[str, Any], headers: dict[str, str]
+    ) -> httpx.Response:
+        """Send one heartbeat, and tell the watch, where there is one, how it went.
+
+        Raises:
+            httpx.RequestError: It got no answer, or none within `HEARTBEAT_SECONDS`.
+        """
+        began = self.watch.clock() if self.watch else 0.0
+        try:
+            async with asyncio.timeout(HEARTBEAT_SECONDS):
+                response = await self._send(url, heartbeat, headers, 10.0)
+        except TimeoutError as error:
+            self._tell_missed(began, "it did not answer in time")
+            raise httpx.ReadTimeout("The heartbeat took too long") from error
+        except httpx.TimeoutException as error:
+            connecting = isinstance(error, httpx.ConnectTimeout)
+            self._tell_missed(
+                began, _NO_CONNECTION if connecting else "it did not answer in time"
+            )
+            raise
+        except httpx.RequestError as error:
+            lost = not isinstance(error, httpx.ConnectError)
+            self._tell_missed(
+                began, "the connection to it was lost" if lost else _NO_CONNECTION
+            )
+            raise
+        self._tell_watch(response, began)
+        return response
+
+    def _tell_missed(self, began: float, why: str) -> None:
+        if self.watch is not None:
+            self.watch.missed(began, why)
+
+    def _tell_watch(self, response: httpx.Response, began: float) -> None:
+        """What an answer says of the server: only one that took the heartbeat is a
+        good one, and only the server's own refusal says that it is there."""
+        if self.watch is None:
+            return
+        if server_refused(response):
+            self.watch.refused()
+        elif response.status_code != 200:
+            self.watch.missed(began, f"it answered HTTP {response.status_code}")
+        else:
+            try:
+                answer = protocol_response_data(response.json())
+            except ValueError:
+                self.watch.missed(began, "its answer could not be read")
+            else:
+                self.watch.answered(answer)
+
+    def _watch_figures(self) -> dict[str, Any]:
+        """How this agent watches the server; nothing in one that does not."""
+        return {"server_watch": self.watch.figures()} if self.watch else {}
+
     async def _wait_for_next(self, *, alive: bool) -> None:
         """Wait out heartbeat_interval, or less if stop() is called, keeping the
         liveness stamp fresh when the last heartbeat was accepted (`alive`)."""
-        until = time.monotonic() + self.heartbeat_interval
+        wait = float(self.heartbeat_interval)
+        if self.watch is not None:
+            wait = min(wait, self.watch.next_beat_within())
+        until = time.monotonic() + wait
         while (left := until - time.monotonic()) > 0:
             # swallowed-exceptions: the timeout IS the wait elapsing (the normal
             # way round the loop); nothing is skipped.
@@ -937,6 +1007,7 @@ class HeartbeatSender:
                 "is_shutdown": True,
                 "agent_run_id": run_id,
                 "heartbeats_total": self.metrics["heartbeats"],
+                **self._watch_figures(),
             }
 
             # Send shutdown heartbeat

@@ -3,11 +3,12 @@ Agent model - represents monitoring agents.
 """
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import (
     ARRAY,
+    JSON,
     BigInteger,
     Boolean,
     Float,
@@ -310,6 +311,13 @@ class Agent(UUIDBaseModel):
         Integer,
         nullable=True,
         comment="Number of child subprocesses",
+    )
+
+    # As `AgentServerWatch` validated it
+    server_watch: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+        comment="How the agent watches this server and tells of its outages (NULL = it does not)",
     )
 
     # Its container's limits, where it has them

@@ -20,7 +20,7 @@ from typing import Any
 import yaml
 
 from app.agent.core import LuxSwirlAgent
-from app.agent.emergency_alert import EmergencySettings, take_settings
+from app.agent.emergency_settings import EmergencySettings, take_settings
 from app.agent.install_key import EncryptionKeyError
 from app.agent.server_api import server_origin
 from app.checks.dns import DNSCheck

@@ -38,7 +38,7 @@ Monitor LuxSwirl itself with external tool:
 
 Or have LuxSwirl call an address outside every few minutes, which tells you when the calls stop: [Outside watch](../user-guide/alerting.md#knowing-that-luxswirl-is-down).
 
-And have an agent tell a webhook of its own of the checks you name that fail while the server is away: [Emergency Alerts](../user-guide/emergency-alerts.md).
+And have an agent at another site watch the server: it emails you, or calls a webhook, when it cannot reach LuxSwirl for five minutes or LuxSwirl cannot send alerts, and says which of its own checks fail meanwhile: [Emergency Alerts](../user-guide/emergency-alerts.md).
 
 ______________________________________________________________________
 
