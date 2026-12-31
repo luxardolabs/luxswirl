@@ -348,11 +348,11 @@ hold() {
 # What was held at one time, kept for later under a name, and taken up again.
 keep_as() { mkdir -p "$work/kept/$1"; cp "$work/moment" "$work/rows" "$work/held" "$work/own" "$work/kept/$1/"; }
 as_kept() { cp "$work/kept/$1"/* "$work/"; }
-# What an operator made beside LuxSwirl's own.
+# What an operator made beside LuxSwirl's own, which is how long its jobs wait for a lock.
 operators() {
   query -c "SELECT rolname, rolconnlimit, md5(rolpassword) FROM pg_authid WHERE rolname IN ('reader', 'luxswirl') ORDER BY 1" \
     -c "SELECT has_table_privilege('reader', 'checks', 'SELECT'), pg_has_role('reader', 'pg_read_all_data', 'USAGE'), current_setting('work_mem'), (SELECT last_value FROM counted), (SELECT bool_or(has_function_privilege('reader', oid, 'EXECUTE')) FROM pg_proc WHERE proname = 'pg_stat_statements_reset')" \
-    -c "SELECT datname, pg_get_userbyid(datdba), datcollate, pg_encoding_to_char(encoding), (SELECT string_agg(setconfig::text, ' ') FROM pg_db_role_setting WHERE setdatabase = d.oid) FROM pg_database d ORDER BY 1" </dev/null
+    -c "SELECT datname, pg_get_userbyid(datdba), datcollate, pg_encoding_to_char(encoding), (SELECT string_agg(setconfig::text, ' ' ORDER BY setrole) FROM pg_db_role_setting WHERE setdatabase = d.oid AND setconfig <> '{lock_timeout=2s}') FROM pg_database d ORDER BY 1" </dev/null
 }
 is_as_held() {
   # Chunks made since are for new rows. The tables of a release whose server is the superuser are the
@@ -591,13 +591,16 @@ operate)
   drive survives
 
   echo "== TimescaleDB's own job meets a backup, on a restored database: whoever reads goes on, and the job does its work afterwards"
+  waits_for() { timeout 90 bash -c "until [ \"\$(docker compose exec -T timescaledb psql -X -U luxswirl -d luxswirl -tAc \"\$1\" </dev/null)\" = t ]; do sleep 0.2; done" _ "$1"; }
+  job=$(query -c "SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'check_artifacts'" </dev/null)
+  # TimescaleDB looks for a new database once a minute.
+  waits_for "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'TimescaleDB Background Worker Scheduler')" || fail "TimescaleDB runs no job on the restored database"
+  query -c "SELECT alter_job($job, next_start => now() + interval '1 day')" </dev/null >/dev/null
   query -c "INSERT INTO check_artifacts (id, check_id, check_result_id, check_result_timestamp, artifact_type, content_type, filename, size_bytes, data, created_at) SELECT gen_random_uuid(), id, gen_random_uuid(), now() - interval '99 days', 'screenshot', 'image/png', 'old.png', 1, 'x', now() - interval '99 days' FROM checks LIMIT 1" </dev/null
   old_artifacts() { query -c "SELECT count(*) FROM check_artifacts WHERE created_at < now() - interval '90 days'" </dev/null; }
   [ "$(old_artifacts)" = 1 ] || fail "there is nothing for the job to delete, so this shows nothing"
-  job=$(query -c "SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'check_artifacts'" </dev/null)
-  waits_for() { timeout 30 bash -c "until [ \"\$(docker compose exec -T timescaledb psql -X -U luxswirl -d luxswirl -tAc \"\$1\" </dev/null)\" = t ]; do sleep 0.2; done" _ "$1"; }
   # It holds its locks until somebody has read all it writes.
-  docker compose exec -d timescaledb sh -c 'pg_dump -U luxswirl -d luxswirl | { sleep 15; cat; } > /dev/null'
+  docker compose exec -d timescaledb sh -c 'pg_dump -U luxswirl -d luxswirl | { sleep 20; cat; } > /dev/null'
   waits_for "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'pg_dump' AND l.relation = 'checks'::regclass)" || fail "no backup holds the tables, so this shows nothing"
   query -c "SELECT alter_job($job, next_start => now())" </dev/null >/dev/null
   waits_for "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND l.relation = 'checks'::regclass AND a.backend_type <> 'client backend')" || fail "the job did not wait for the backup, so this shows nothing"
@@ -1039,10 +1042,12 @@ PY
   # What an operator set on the database itself, which goes with the one a restore replaces.
   query -c "ALTER ROLE luxswirl_app IN DATABASE luxswirl SET work_mem = '5MB'" -c "ALTER DATABASE luxswirl SET idle_session_timeout = '7h'" \
     -c "REVOKE CONNECT ON DATABASE luxswirl FROM PUBLIC" -c "CREATE ROLE reader" -c "GRANT CONNECT ON DATABASE luxswirl TO reader" -c "ALTER DATABASE luxswirl OWNER TO reader" </dev/null
+  # Beside it, how long TimescaleDB's jobs wait for a lock, which each start of the server sets for
+  # whom it signs in as: the superuser, until the deploy above made the role.
   as_set() {
     local what
     what=$(query -c "SELECT concat_ws(' ', (SELECT string_agg(setconfig::text, ' ' ORDER BY setrole) FROM pg_db_role_setting s WHERE s.setdatabase = d.oid), has_database_privilege('luxswirl_app', oid, 'CONNECT'), EXISTS (SELECT 1 FROM aclexplode(coalesce(datacl, acldefault('d', datdba))) WHERE grantee = 0 AND privilege_type = 'CONNECT'), pg_get_userbyid(datdba)) FROM pg_database d WHERE datname = 'luxswirl'" </dev/null)
-    [ "$what" = "{idle_session_timeout=7h} {work_mem=5MB} t f luxswirl" ] || fail "$1: the database has not what was set on it, or is not the superuser's: $what"
+    [ "$what" = "{idle_session_timeout=7h} {lock_timeout=2s} {lock_timeout=2s,work_mem=5MB} t f luxswirl" ] || fail "$1: the database has not what was set on it, or is not the superuser's: $what"
   }
   ./backup.sh "$work/mine" >/dev/null
   new ./backup.sh restore "$work"/mine/luxswirl-* > "$work/restore.log" 2>&1 || { tail -20 "$work/restore.log"; fail "the backup did not go back"; }

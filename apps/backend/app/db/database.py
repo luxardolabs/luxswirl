@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from ssl import SSLContext
 
-from sqlalchemy import NullPool, TextClause, text
+from sqlalchemy import NullPool, TextClause, func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import (
@@ -317,8 +317,7 @@ async def bound_job_lock_waits(engine: AsyncEngine) -> None:
     try:
         async with engine.begin() as conn:
             await conn.execute(
-                text("SELECT set_config('luxswirl.job_lock_wait', :wait, true)"),
-                {"wait": JOB_LOCK_WAIT},
+                select(func.set_config("luxswirl.job_lock_wait", JOB_LOCK_WAIT, True))
             )
             await conn.execute(
                 text(

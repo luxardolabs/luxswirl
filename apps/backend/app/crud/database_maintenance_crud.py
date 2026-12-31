@@ -159,9 +159,7 @@ _NO_TIMEOUT = text("SET statement_timeout = 0")
 _RESET_TIMEOUT = text("RESET statement_timeout")
 # VACUUM FULL waits for a lock that shuts everyone out, as TimescaleDB's jobs do: it gives
 # up as they do, and its next run tries again.
-_SHORT_LOCK_WAIT = text("SELECT set_config('lock_timeout', :wait, false)").bindparams(
-    wait=JOB_LOCK_WAIT
-)
+_SHORT_LOCK_WAIT = select(func.set_config("lock_timeout", JOB_LOCK_WAIT, False))
 _RESET_LOCK_WAIT = text("RESET lock_timeout")
 
 
