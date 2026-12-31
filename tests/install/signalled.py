@@ -28,6 +28,8 @@ if child == 0:
 until = time.monotonic() + 60
 while not Path(step).exists() and time.monotonic() < until:
     time.sleep(0.05)
+# What made FILE has ended by then: a shell takes no notice of a Ctrl-C while a command of its ends well.
+time.sleep(0.5)
 (os.kill if alone else os.killpg)(child, getattr(signal, f"SIG{name}"))
 ends_by = time.monotonic() + 20
 status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
