@@ -84,10 +84,11 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-# A stop ends in the cleanup too, a lost terminal's included.
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# A stop ends in the cleanup too, a lost terminal's included. `timeout` hands on a TERM that the whole
+# group got already, and the second one, heard as the cleanup begins, would end it there.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+trap 'trap "" HUP INT TERM; exit 130' INT
+trap 'trap "" HUP INT TERM; exit 143' TERM
 
 # The README's clone URL answers with this commit.
 export GIT_CONFIG_COUNT=2

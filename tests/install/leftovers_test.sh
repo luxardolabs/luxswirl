@@ -18,9 +18,10 @@ ended() {
   rm -rf "$work"
 }
 trap ended EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# A second stop must not end that as it begins.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+trap 'trap "" HUP INT TERM; exit 130' INT
+trap 'trap "" HUP INT TERM; exit 143' TERM
 fail() { echo "FAIL  $*"; tail -n 20 "$work"/*.log 2>/dev/null; exit 1; }
 git clone -q "$repo" "$work/clone"
 cp "$repo"/tests/install/* "$work/clone/tests/install/"

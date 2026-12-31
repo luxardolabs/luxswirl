@@ -28,9 +28,10 @@ ended() {
   exit "$status"
 }
 trap ended EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+# A second stop must not end that as it begins.
+trap 'trap "" HUP INT TERM; exit 129' HUP
+trap 'trap "" HUP INT TERM; exit 130' INT
+trap 'trap "" HUP INT TERM; exit 143' TERM
 
 tests/install/leftovers.sh killed
 # An image of that name would lose it to the new one, and stay with none.

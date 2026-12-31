@@ -858,7 +858,8 @@ move() {
   local users began=$SECONDS said mount owner as_server=() memory from_limit=() to_limit=() as_limit=()
   trap failed EXIT
   # `docker exec` cut off by a Ctrl-C can end as one that did its work.
-  trap 'exit 130' HUP INT TERM
+  # A second one must not end what puts it back as that begins.
+  trap 'trap "" HUP INT TERM; exit 130' HUP INT TERM
   mount="type=$kind,source=$volume,target="
   say "Stopping LuxSwirl, to move its database"
   docker compose stop luxswirl_server 2> /dev/null
