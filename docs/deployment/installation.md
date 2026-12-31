@@ -875,7 +875,9 @@ sudo docker compose up -d
 sudo docker compose restart nginx          # nginx_proxy, behind a proxy of your own
 ```
 
-Do not run `./setup.sh` while you are on the older release: it stops at `Can't locate revision`, and what runs goes on running. A backup you make there holds everything, but at the end of its `./backup.sh restore`, 2027.01.0 stops at the same words, with the database restored and LuxSwirl stopped. This starts it (`nginx_proxy` for `nginx`, as above):
+On 2027.01.1, that is all: its database's revision is this release's too, so `./setup.sh`, backups and restores work there as usual, and B is the same as A.
+
+On an older one, do not run `./setup.sh`: it stops at `Can't locate revision`, and what runs goes on running. A backup you make there holds everything, but at the end of its `./backup.sh restore`, 2027.01.0 stops at the same words, with the database restored and LuxSwirl stopped. This starts it (`nginx_proxy` for `nginx`, as above):
 
 ```bash
 sudo docker compose up -d && sudo docker compose restart nginx
@@ -916,8 +918,8 @@ The database is then as it was at that backup: what was recorded since is gone. 
 - **The two are compared** before LuxSwirl starts on the new one, and it does not where anything differs. Of every table, each chunk's too: how many rows it has, and a sum over all that they hold. Of all else: its definition, owner and rights, as `pg_dump` writes them, with roles, settings, sequences, large objects, and TimescaleDB's chunks, compression, aggregates and policies. What differs is named, and never printed, since it can hold a login.
 - **The server's own database role**, where the database has one (from 2027.01.1 on), moves with its password and all it owns. A database without it gets it after the move, by the migrations, as in any upgrade ([The server's database role](server.md#the-servers-database-role)). A function of any role but a superuser runs as that role while the database is copied, never as the superuser.
 - **TimescaleDB** moves in the version it has, which both images hold, and is then brought to the new image's, as at every start of the database ([TimescaleDB's version](server.md#timescaledbs-version)). The old database keeps its version.
-- **Memory**: a move runs the two servers side by side, within the memory limit that the database's container has (`mem_limit`), if any. 3.1 GB, 10 million results, moved in 51 seconds under a limit of 1.5 GB. The new database gets the settings that its image writes for that limit, and settings of your own are taken along.
-- **A database of your own on another server** is not moved, and stays on its PostgreSQL. `./setup.sh` still moves the one of `compose.yml`, which LuxSwirl's containers wait for; `./database.sh move`, by hand, refuses.
+- **Memory**: a move runs the two servers side by side, within the database's [memory limit](server.md#memory-limits), `DB_MEM_LIMIT`. `./setup.sh` writes that to `.env` before the move, where there is none: three quarters of the machine's memory. 3.1 GB, 10 million results, moved in 51 seconds under a limit of 1.5 GB. The new database gets the settings that its image writes for that limit, and room for 100 connections. Settings of your own are taken along, so one that asks for more than the limit (`shared_buffers`) needs a higher `DB_MEM_LIMIT` in `.env` first.
+- **A database of your own on another server** is not moved, and stays on its PostgreSQL. `./setup.sh` still moves the one of `compose.yml`, which LuxSwirl's containers wait for; `./database.sh move`, by hand, refuses, and no backup is made of either: [A database on another machine](server.md#a-database-on-another-machine).
 - **If the migrations fail** after the move, LuxSwirl goes back to PostgreSQL 16 whole: nothing of that run stays, and `setup.sh` says so. Correct what it names and run it again, which moves the database again.
 - **Not compared**: the rows of a materialized view, which PostgreSQL works out again from its tables; what an extension of your own, TimescaleDB aside, keeps in tables of its own; and parentheses and casts to text in a definition, which PostgreSQL writes another way once it has read it back.
 - **Not taken along**: what PostgreSQL and TimescaleDB count of themselves, which begins again (the slowest statements on the Database Health page, the record of past TimescaleDB jobs); replication slots, and whatever reads from them; and a subscription of your own is there, but off. `setup.sh` names each before it stops anything.
@@ -956,6 +958,8 @@ git pull
 docker compose --env-file .env.prod exec -T timescaledb pg_dump -U luxswirl -Fc luxswirl > before-upgrade.dump
 COMPOSE_ENV_FILES=.env.prod ./database.sh move
 ```
+
+Nothing writes a `DB_MEM_LIMIT` to `.env.prod`. If you want [one](server.md#memory-limits), add the line before the move, so that the new database is set up for it.
 
 #### Going back to a release on PostgreSQL 16
 

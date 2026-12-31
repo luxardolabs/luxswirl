@@ -482,6 +482,7 @@ Without `setup.sh`, `luxswirl_migrate` needs the same `volumes:`.
 - **`DATABASE__TLS` comes before the address.** An address that asks for less (`?ssl=disable`) is held to it all the same.
 - **Without it, the address decides**, as before. `?ssl=require` encrypts and verifies nothing, so another server can still take the database's place. An address that says nothing uses TLS where the server offers it, and plain text where it does not. The server never refuses either, and warns once at its start: `The connection to the database leaves this container for another host`. A database in another container of the same machine gets that line too, and needs nothing.
 - **It holds for each of the server's addresses**, `DATABASE__APP_URL` too. The database of `compose.yml` offers no TLS: leave the setting out for that one.
+- **Its PostgreSQL is yours.** It may stay on 16: `./database.sh move` is for the database of `compose.yml`, and refuses. That one still runs beside LuxSwirl, unused, and `setup.sh` [moves it to PostgreSQL 18](installation.md#from-postgresql-16-to-18).
 - **Back it up where it is.** `backup.sh` and `volume.sh` are for the database of `compose.yml`. With another, `backup.sh` refuses, and `setup.sh` upgrades without a backup and says so. To dump it as strictly from a machine with PostgreSQL's tools:
 
 ```bash
@@ -511,7 +512,7 @@ A container past its limit is stopped by the kernel and starts again, and the re
 | Database made for 4 GB: a dump, an index, `VACUUM FULL`, 40 queries at once, a compression | 1.6 GB |
 | nginx, 8,000 open connections                                                              | 300 MB |
 
-**Give the database a share of the machine, never a small fixed number.** At its first start TimescaleDB sets PostgreSQL up for the memory it sees (a quarter of it is `shared_buffers`), and writes that down. A limit that comes later does not change it: a database with the settings of a 56 GB machine takes 14 GB for its buffers alone, and under a limit of `4g` it was killed at an ordinary `INSERT`. Three quarters leaves room for all that PostgreSQL gives itself. To go lower, lower its own settings first, and restart it:
+**Give the database a share of the machine, never a small fixed number.** At its first start TimescaleDB sets PostgreSQL up for the memory it sees (a quarter of it is `shared_buffers`), and writes that down. A limit that comes later does not change it: a database with the settings of a 56 GB machine takes 14 GB for its buffers alone, and under a limit of `4g` it was killed at an ordinary `INSERT`. Three quarters leaves room for all that PostgreSQL gives itself. The [move to PostgreSQL 18](installation.md#from-postgresql-16-to-18) sets the new database up for the limit it finds, and takes along what you set by hand. To go lower, lower its own settings first, and restart it:
 
 ```bash
 docker compose exec timescaledb psql -U luxswirl -c "ALTER SYSTEM SET shared_buffers = '1GB'" -c "ALTER SYSTEM SET maintenance_work_mem = '256MB'"

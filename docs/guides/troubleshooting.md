@@ -764,7 +764,7 @@ ______________________________________________________________________
 - Server logs: "QueuePool limit exceeded"
 - `luxswirl_database_pool_connections_in_use` at `luxswirl_database_pool_max_connections` on `/metrics`: [how full the pool is](../user-guide/settings.md#when-the-database-connections-run-out)
 
-A database first started before 2027.01.2 on a machine of 2 GB or less has room for 25 connections, and the server opens up to 30: raise it to 100.
+The database of `compose.yml` has room for 100 connections on any machine, since 2027.01.2, and the server opens up to 30. A smaller number is one that was set by hand, or is of a database of your own.
 
 **Solutions**:
 
