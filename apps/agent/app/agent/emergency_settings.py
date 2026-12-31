@@ -129,6 +129,8 @@ def take_settings() -> EmergencySettings | None:
                 PASSWORD_VARIABLE,
             )
             if (value := given[name])
+            # An address of a scheme alone: no credential, and in every other one.
+            and not (name == URL_VARIABLE and value.endswith("://"))
         ]
     )
     if not any(given.values()):

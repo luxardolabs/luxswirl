@@ -188,3 +188,22 @@ def test_a_changed_password_is_told_from_the_old_one(
     assert print_of(PASSWORD, b"1" * 16) == print_of(PASSWORD, b"1" * 16)
     assert print_of(PASSWORD, b"1" * 16) != print_of(PASSWORD + "x", b"1" * 16)
     assert print_of(PASSWORD, b"1" * 16) != print_of(PASSWORD, b"2" * 16)
+
+
+def test_an_address_of_a_scheme_alone_is_not_hidden_in_every_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, "wxyz-a-scheme://")
+    with pytest.raises(ValueError, match=URL_VARIABLE):
+        take_settings()
+    line = "GET wxyz-a-scheme://prom.example/ answered 200"
+    assert scrub_text(line) == line
+
+
+def test_a_password_that_ends_as_a_scheme_does_is_hidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(PASSWORD_VARIABLE, "qrst-a-password://")
+    with pytest.raises(ValueError, match="LUXSWIRL_EMERGENCY_SMTP_"):
+        take_settings()
+    assert "qrst-a-password" not in scrub_text("AUTH qrst-a-password:// refused")
