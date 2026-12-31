@@ -70,6 +70,48 @@ tidy() {
   set +m
   return "$failed"
 }
+# What a tool or a server says as it fails can quote a login.
+masked() {
+  local word='(password|passwd|passphrase|secret|token)[a-z_]*'
+  sed -E -e 's#(://[^:/@[:space:]]*:)[^@[:space:]]*@#\1***@#g' -e "s/(${word}['\"]?[[:space:]]*[=:][[:space:]]*)('[^']*'|\"[^\"]*\"|[^[:space:],;)]+)/\1***/Ig" -e "s/(${word}[[:space:]]+)'[^']*'/\1***/Ig"
+}
+# The compose files, as compose finds them.
+compose_files() {
+  local files=${COMPOSE_FILE:-$(value COMPOSE_FILE)} file
+  if [ -z "$files" ]; then
+    files=compose.yml
+    for file in compose.override.yml compose.override.yaml; do [ ! -f "$file" ] || files+=":$file"; done
+  fi
+  printf '%s' "$files"
+}
+# A compose file of this run's own for a moment, laid over the others. Every end of the run removes it, one
+# made in a subshell too.
+trial=.env.trial.$$
+# What every end of a run removes.
+ended() { tidy; rm -f "$trial" ${before:+"$before"}; }
+# The profiles of .env, with another front, NAME, in place of the one they name.
+profiles_with() { value COMPOSE_PROFILES | tr ',' '\n' | { grep -vx -e nginx -e proxy || :; } | tr '\n' ','; printf '%s' "$1"; }
+# Three quarters of this machine's memory, in MB, for the database, and for the server where that is less
+# than it may take by itself.
+share_of_memory() { docker info --format '{{.MemTotal}}' 2>/dev/null | awk '$1 > 0 { printf "%d", $1 * 3 / 4 / 1048576 }'; }
+# Stops, with compose's own words, where it refuses the configuration: with the settings of .env and, for
+# those that a run writes, the ones it is to write. PROFILES are those it is to have.
+require_configuration() {
+  local said limit tag password files how=''
+  files=$(compose_files)
+  tag=${TAG:-$(value TAG)} password=${POSTGRES_PASSWORD:-$(value POSTGRES_PASSWORD)}
+  limit=${DB_MEM_LIMIT:-$(value DB_MEM_LIMIT)}; limit=${limit:-$(share_of_memory)m}; [ "$limit" != m ] || limit=0
+  # A new install has no .env to hand on yet.
+  [ -f .env ] || { files+=":$trial"; printf 'services:\n  luxswirl_server:\n    env_file: !reset null\n  luxswirl_migrate:\n    env_file: !reset null\n' > "$trial"; }
+  said=$(COMPOSE_FILE="$files" COMPOSE_PATH_SEPARATOR=: COMPOSE_PROFILES=$1 TAG=${tag:-none} POSTGRES_PASSWORD=${password:-none} DB_MEM_LIMIT=$limit docker compose config -q 2>&1) || {
+    case "$said" in *deploy.resources.limits*) how="
+Take deploy.resources.limits out of there: compose.yml has a limit for each container, and compose does not take both. What yours said goes into .env, a line for each: DB_MEM_LIMIT (the database), SERVER_MEM_LIMIT, NGINX_MEM_LIMIT, AGENT_MEM_LIMIT, as SERVER_MEM_LIMIT=2g, and AGENT_PIDS_LIMIT. A limit of processors goes in the service itself, as cpus: 2. Then run this again.";; esac
+    die "docker compose does not take the configuration of this install ($(compose_files | tr ':' ' ')):
+$(masked <<< "$said")$how
+Nothing was changed"
+  }
+  rm -f "$trial"
+}
 # Adds NAME=VALUE to .env unless .env already gives NAME a value.
 keep() {
   [ -z "$(value "$1")" ] || return 0
@@ -178,6 +220,8 @@ if [ "${1:-}" = agent ]; then
   [ -n "$key" ] || die "give the registration key: Settings > Registration Keys > Create Key, then ./setup.sh agent <key>"
   case "$key" in *[!A-Za-z0-9_-]*) die "that is not a registration key: it holds letters, digits, - and _ alone";; esac
   spare_agent_by_hand
+  trap 'rm -f "$trial"' EXIT
+  require_configuration "$(value COMPOSE_PROFILES)"
   put LUXSWIRL_AUTH_KEY "$key"
   start_agent
   say "" "The agent is starting. Approve it on the Agents page, then create your first check."
@@ -247,13 +291,21 @@ esac
 FRONT_NGINX_ADDRESS=$(value FRONT_NGINX_ADDRESS)
 export FRONT_NGINX_ADDRESS=${FRONT_NGINX_ADDRESS:-192.0.2.10}
 
-# What a run changes is put back when nginx cannot start on it (below).
-running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
 before=
-if [ -f .env ] && [ -n "$running" ]; then before=$(mktemp .env.before.XXXXXX); cat .env > "$before"; fi
 project=${COMPOSE_PROJECT_NAME:-${name:+luxswirl-$name}}; project=${project:-$(value COMPOSE_PROJECT_NAME)}; project=${project:-luxswirl}
 once=(--rm --label "luxswirl.run=$project/$$")
-trap 'tidy; [ -z "$before" ] || rm -f "$before"' EXIT
+trap ended EXIT
+# What a run that was killed left.
+for file in .env.trial.*; do
+  case "${file##*.}" in *[!0-9]*) ;; *) kill -0 "${file##*.}" 2>/dev/null || ps -p "${file##*.}" >/dev/null 2>&1 || rm -f "$file";; esac
+done
+profiles=$(value COMPOSE_PROFILES); profiles=${profiles:-nginx}
+if [ -n "$proxy_network" ]; then profiles=$(profiles_with proxy); elif [ -n "$port" ]; then profiles=$(profiles_with nginx); fi
+require_configuration "$profiles"
+
+# What a run changes is put back when nginx cannot start on it (below).
+running=$(docker compose --profile nginx --profile proxy ps -q nginx nginx_proxy 2>/dev/null || :)
+if [ -f .env ] && [ -n "$running" ]; then before=$(mktemp .env.before.XXXXXX); cat .env > "$before"; fi
 
 # ── .env ─────────────────────────────────────────────────────────────────────
 was=$(value TAG)
@@ -285,16 +337,15 @@ elif [ -n "$old_domain" ] && [ "$old_domain" != localhost ] && local_only; then
   case "$(value HTTP_PORT)" in *:*) ;; *) put HTTP_PORT "127.0.0.1:$(value HTTP_PORT)";; esac
 fi
 # The front, among whatever other profiles the list names.
-others=$(value COMPOSE_PROFILES | tr ',' '\n' | grep -vx -e nginx -e proxy | tr '\n' ',' || :)
 if [ -n "$proxy_network" ]; then
-  put COMPOSE_PROFILES "${others}proxy"
+  put COMPOSE_PROFILES "$(profiles_with proxy)"
   # An address belongs to its network.
   [ -n "$proxy_address" ] || [ "$proxy_network" = "$(value PROXY_NETWORK)" ] || [ -z "$(value PROXY_ADDRESS)" ] || put PROXY_ADDRESS ""
   put PROXY_NETWORK "$proxy_network"
   put PROXY_FROM "$proxy_from"
   [ -z "$proxy_address" ] || put PROXY_ADDRESS "$proxy_address"
 elif [ -n "$port" ]; then
-  put COMPOSE_PROFILES "${others}nginx"
+  put COMPOSE_PROFILES "$(profiles_with nginx)"
 fi
 if has_profile proxy; then front=nginx_proxy other=nginx; else front=nginx other=nginx_proxy; fi
 [ -z "$ssl_dir" ] || put NGINX_SSL_DIR "$ssl_dir"
@@ -338,7 +389,7 @@ done
 keep SERVER__ENVIRONMENT production
 # So that neither the database nor the server can take all of this machine's memory from the rest
 # (docs/deployment/server.md, "Memory limits").
-share=$(docker info --format '{{.MemTotal}}' 2>/dev/null | awk '$1 > 0 { printf "%d", $1 * 3 / 4 / 1048576 }')
+share=$(share_of_memory)
 if [ -n "$share" ]; then
   keep DB_MEM_LIMIT "${share}m"
   [ "$share" -ge 4096 ] || keep SERVER_MEM_LIMIT "${share}m"
@@ -350,15 +401,6 @@ fi
 
 # ── a database address of an override's ──────────────────────────────────────
 version=${TAG:-$(cat VERSION)}
-# The compose files, as compose finds them.
-compose_files() {
-  local files=${COMPOSE_FILE:-$(value COMPOSE_FILE)} file
-  if [ -z "$files" ]; then
-    files=compose.yml
-    for file in compose.override.yml compose.override.yaml; do [ ! -f "$file" ] || files+=":$file"; done
-  fi
-  printf '%s' "$files"
-}
 # DATABASE__URL as the server's container gets it.
 server_url() { TAG=$version docker compose config luxswirl_server 2>/dev/null | sed -n 's/^ *DATABASE__URL: *//p'; }
 # Whether an override gives the server its own, which then comes before .env's (compose.yml). That
@@ -367,7 +409,6 @@ own_database=
 case "$(DATABASE__APP_URL=postgresql://of-the-env-file server_url)" in ''|*//of-the-env-file*) ;; *) own_database=1;; esac
 # One in an env_file: was the server's until compose.yml gave it one. It would start on .env's now.
 if [ -z "$own_database" ] && [ "$(compose_files)" != compose.yml ]; then
-  trial=$(mktemp .env.trial.XXXXXX)
   printf 'services:\n  luxswirl_server:\n    environment:\n      DATABASE__URL: !reset null\n' > "$trial"
   by_env=$(COMPOSE_FILE="compose.yml:$trial" COMPOSE_PATH_SEPARATOR=: server_url)
   by_override=$(COMPOSE_FILE="$(compose_files):$trial" COMPOSE_PATH_SEPARATOR=: server_url)
@@ -568,8 +609,7 @@ make_network() {
 # and an override of the operator's define it, on the network as it is, at any address. The
 # server's name is given one, since the server may be down. Only nginx's own refusal counts.
 try_front() {
-  local out trial
-  trial=$(mktemp .env.trial.XXXXXX)
+  local out
   cat > "$trial" <<EOF
 services:
   $front:
@@ -735,7 +775,7 @@ go_back() {
   set +m
   wait "$!"
   tidy "$status"
-  [ -z "$before" ] || rm -f "$before"
+  rm -f "$trial" ${before:+"$before"}
   exit "$status"
 }
 # By this, `back` knows a move of this run's from one that LuxSwirl may have run on since.
@@ -757,7 +797,7 @@ $(printf '%s\n' "$message" | tail -n 20)"
 # From here on the new version writes to it, so there is no way back (database.sh, back).
 # shellcheck disable=SC2016  # for the container's shell
 docker compose exec -T timescaledb sh -c 'rm -f "$PGDATA/held" && sync' </dev/null
-trap 'tidy; [ -z "$before" ] || rm -f "$before"' EXIT
+trap ended EXIT
 keep_role
 put TAG "$version"
 say "Starting LuxSwirl $version"

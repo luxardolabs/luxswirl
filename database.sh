@@ -104,7 +104,9 @@ if command -v flock > /dev/null; then
     *) die "the lock that keeps two runs of this script apart cannot be taken here, on $PWD/.database.lock ($why). Run this as root, or as the owner of that file. Nothing was changed";;
   esac
 fi
-remove_helpers() { docker rm -fv "$look" "$look-as-defined" "$from" "$to" > /dev/null 2>&1 || :; }
+# The compose file that this makes for a moment goes with them.
+trial=.env.database.$$
+remove_helpers() { rm -f .env.database.[0-9]*; docker rm -fv "$look" "$look-as-defined" "$from" "$to" > /dev/null 2>&1 || :; }
 # A container that a script starts for a moment has a label: its install, and the process that made it.
 # Cut off as it was made it never starts, and no --rm removes it. The same in setup.sh, backup.sh and
 # database.sh, down to `tidy`.
@@ -343,13 +345,12 @@ find_old_image() {
 }
 # compose, with the database on the PostgreSQL its data is of, and all else as it is.
 compose_old() {
-  local files trial status=0
+  local files file status=0
   files=$(setting COMPOSE_FILE)
   if [ -z "$files" ]; then
     files=compose.yml
-    for trial in compose.override.yml compose.override.yaml; do [ ! -f "$trial" ] || files+=":$trial"; done
+    for file in compose.override.yml compose.override.yaml; do [ ! -f "$file" ] || files+=":$file"; done
   fi
-  trial=$(mktemp .env.database.XXXXXX)
   {
     # As its image starts it. compose.yml's entrypoint would bring TimescaleDB to that image's version,
     # and a move leaves the old database as it was.

@@ -2423,6 +2423,39 @@ settings)
   sed -i '/^OTEL_EXPORTER_OTLP_ENDPOINT=/d' .env
   [ -z "$(find .env -perm /077)" ] || fail "other users can read .env"
 
+  echo "== an override that compose refuses is said at once, with nothing changed and nothing left"
+  refused_override() {
+    local why=$1 says=$2 before after; shift 2
+    before=$(cksum .env 2>/dev/null || :)
+    if ./setup.sh "$@" > "$work/override.log" 2>&1; then fail "setup took $why"; fi
+    grep -q "$says" "$work/override.log" && grep -q 'Nothing was changed' "$work/override.log" || { cat "$work/override.log"; fail "setup did not say why it stopped at $why"; }
+    after=$(cksum .env 2>/dev/null || :)
+    [ "$before" = "$after" ] || fail "setup changed .env before it refused $why"
+    after=$(find . -maxdepth 1 \( -name '.env.trial.*' -o -name '.env.before.*' \))
+    [ -z "$after" ] || fail "setup left $after at $why"
+  }
+  # As a guide of the releases before told people to give a service more memory.
+  limits() { printf 'services:\n  %s:\n    deploy:\n      resources:\n        limits:\n          memory: 2G\n' "$1" > compose.override.yml; }
+  cp .env "$work/settings"
+  # The database's has no value until setup writes one, and a front's counts where it is the one to run.
+  sed -i '/^DB_MEM_LIMIT=/d' .env
+  limits luxswirl_server; refused_override "a limit in deploy" "can't set distinct values.*" --no-start
+  grep -q SERVER_MEM_LIMIT "$work/override.log" || fail "setup did not say what to write in place of the limit"
+  limits timescaledb; refused_override "a limit of the database in deploy" "can't set distinct values" --no-start
+  limits nginx_proxy; refused_override "a limit of the front it is to have" "can't set distinct values" --proxy-network bridge --proxy-from 172.17.0.9 --no-start
+  ./setup.sh --no-start >/dev/null || fail "setup refused a limit of a front that is not there"
+  printf 'services:\n  luxswirl_server:\n    environment: {X: "postgresql://a:hush@b/${c"}\n' > compose.override.yml
+  refused_override "an override that is not compose's" 'invalid interpolation format' --no-start
+  ! grep -q hush "$work/override.log" || fail "setup printed a login out of an override"
+  rm .env; limits luxswirl_server; refused_override "a limit in deploy, on a new install" "can't set distinct values" d.example.com --no-start
+  [ ! -e .env ] || fail "a refused setup left a .env"
+  cp "$work/settings" .env
+  printf 'services:\n  luxswirl_server:\n    cpus: 2\n' > compose.override.yml
+  : > .env.trial.999999999
+  ./setup.sh --no-start >/dev/null || fail "setup refused a limit of processors"
+  [ ! -e .env.trial.999999999 ] || fail "setup left a trial file of a run that was killed"
+  rm compose.override.yml
+
   # An image built in an install's directory is sent none of its secrets or data. (`tar` prints
   # what the build was given.)
   private=".env .env.prod env.prod.old before-upgrade.dump backups/b/env data/agent/key nginx/ssl/privkey.pem .install-test/x"

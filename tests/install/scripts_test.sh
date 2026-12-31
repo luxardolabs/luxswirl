@@ -18,7 +18,7 @@ cp "$clone/setup.sh" "$clone/backup.sh" "$clone/volume.sh" "$clone/database.sh" 
 cat > "$work/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 if [ -n "${HANGS_AT:-}" ]; then
-  case "$*" in
+  case "$* ${COMPOSE_FILE:-}" in
     *"ps -a --filter label=luxswirl.run "*) echo looked >> "$LOOKS";;
     *"$HANGS_AT"*) touch "$LOOKS.hangs"; exec /bin/sleep 30;;
   esac
@@ -150,6 +150,7 @@ done <<'STOPS'
 HUP 129 compose+pull setup.sh
 INT 130 compose+pull setup.sh
 TERM 143 compose+pull setup.sh
+INT 130 .env.trial setup.sh
 HUP 129 pg_dump backup.sh out
 INT 130 pg_dump backup.sh out
 TERM 143 pg_dump backup.sh out
@@ -164,6 +165,8 @@ reads() { sed -n '/^value() {$/,/^}$/p' "$clone/$1"; }
 [ -n "$(reads setup.sh)" ] || fail "setup.sh has no value()"
 for script in backup.sh volume.sh database.sh; do [ "$(reads setup.sh)" = "$(reads "$script")" ] || fail "$script reads .env in another way than setup.sh"; done
 tidies() { sed -n '/^# A container that a script starts for a moment/,/^tidy() {$/p;/^tidy() {$/,/^}$/p' "$clone/$1"; }
+masks() { sed -n '/^masked() {$/,/^}$/p' "$clone/$1"; }
+[ -n "$(masks setup.sh)" ] && [ "$(masks setup.sh)" = "$(masks database.sh)" ] || fail "setup.sh and database.sh hide a login in another way"
 [ "$(tidies setup.sh | grep -c '^}$')" = 2 ] || fail "setup.sh has no remove_once() and tidy()"
 for script in backup.sh database.sh; do [ "$(tidies setup.sh)" = "$(tidies "$script")" ] || fail "$script removes what it started for a moment in another way than setup.sh"; done
 printf 'services:\n  a:\n    image: a\n    environment:\n' > "$work/one.yml"
