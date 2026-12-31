@@ -399,7 +399,8 @@ async def test_a_full_vacuum_gives_up_on_a_table_in_use(worker_db: Maker) -> Non
         await reader.rollback()
 
     assert result.error is not None
-    assert result.duration_seconds < 20
+    # Before a request that waits behind it is cut off.
+    assert result.duration_seconds < 4.5
     again = await DatabaseMaintenanceCoreService.vacuum("jobs", full=True)
     assert again.error is None
     async with worker_db() as db:

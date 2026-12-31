@@ -54,7 +54,7 @@ ______________________________________________________________________
 
 ## Policies that fail
 
-TimescaleDB deletes old rows, compresses and brings the hourly and daily figures up to date by itself, in jobs called policies. While each works, the page says nothing of them. Once one of LuxSwirl's has failed three times in a row, with no success since, it is listed with its table, how often and since when it has failed, and its last error. The lines above the table say what may be left undone meanwhile, and what to run. A policy can fail after it did its work: the number of chunks and the table sizes on this page show whether old data goes.
+TimescaleDB deletes old rows, compresses and brings the hourly and daily figures up to date by itself, in jobs called policies. While each works, the page says nothing of them. One that meets a backup gives up on the table within seconds, so that nobody waits behind it, and tries again until the backup is over; that is no trouble until it has gone on for three hours. Once one of LuxSwirl's has failed three times in a row for any other reason, with no success since, it is listed with its table, how often and since when it has failed, and its last error. The lines above the table say what may be left undone meanwhile, and what to run. A policy can fail after it did its work: the number of chunks and the table sizes on this page show whether old data goes.
 
 The usual cause is a TimescaleDB in the database that is older than its server's. The database of `compose.yml` updates it as it starts, and its log says when it could not; `./setup.sh` tries again, after a backup. A database of your own is yours to update: [TimescaleDB's version](../deployment/server.md#timescaledbs-version). For any other error the database's log says more: `docker compose logs timescaledb`.
 
@@ -223,7 +223,7 @@ Retention: 90 days   Today: 2025-11-11
 
 Notification logs and artifacts are deleted by the scheduler jobs **Cleanup Old Notification Logs** (daily, 2:30) and **Cleanup Old Check Artifacts** (daily, 3:30), which read these settings.
 
-A change of Check Results Retention first runs about six hours later and then daily, and drops anything older than the new duration. (Reducing 90 → 30 means that run drops all results older than 30 days; the hourly and daily aggregates keep their history for their own retention.)
+A change of Check Results Retention first runs about six hours later and then daily, and drops anything older than the new duration. (Reducing 90 → 30 means that run drops all results older than 30 days; the hourly and daily aggregates keep their history for their own retention.) A change of Artifacts Retention runs at once. You may save either during a backup: the answer comes at once, and what is too old is deleted after the backup.
 
 > ⚠️ Data deleted by retention cannot be recovered — ensure backups if you need the history.
 

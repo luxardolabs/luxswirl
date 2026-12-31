@@ -8,6 +8,7 @@ Database Health shows each.
 """
 
 from collections.abc import Sequence
+from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,9 @@ from app.services.core.timescale_update_core_service import is_older
 
 # How often in a row one fails before it is no passing trouble, as a scheduler job.
 POLICY_FAILURES = 3
+# One that did not get a lock tries again after 5 minutes, 10 more, 15 more and so on: it
+# has met a backup, which is no trouble until it lasts longer than one does.
+LOCK_LASTS = timedelta(hours=3)
 # The most failures of one policy that are counted.
 MOST_COUNTED = 1000
 
@@ -89,7 +93,12 @@ class TimescalePolicyCoreService:
         )
         if not failing:
             return None
-        often = [policy for policy in failing if policy.failures >= POLICY_FAILURES]
+        often = [
+            policy
+            for policy in failing
+            if policy.failures >= POLICY_FAILURES
+            and (policy.lasted >= LOCK_LASTS or not policy.met_a_lock)
+        ]
         told = often or failing
         return PolicyTrouble(
             policies=tuple(told),

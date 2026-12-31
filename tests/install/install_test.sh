@@ -590,6 +590,24 @@ operate)
   [ ! -e nginx/conf.d/extra.conf ] || fail "the restore left a file nginx refuses"
   drive survives
 
+  echo "== TimescaleDB's own job meets a backup, on a restored database: whoever reads goes on, and the job does its work afterwards"
+  query -c "INSERT INTO check_artifacts (id, check_id, check_result_id, check_result_timestamp, artifact_type, content_type, filename, size_bytes, data, created_at) SELECT gen_random_uuid(), id, gen_random_uuid(), now() - interval '99 days', 'screenshot', 'image/png', 'old.png', 1, 'x', now() - interval '99 days' FROM checks LIMIT 1" </dev/null
+  old_artifacts() { query -c "SELECT count(*) FROM check_artifacts WHERE created_at < now() - interval '90 days'" </dev/null; }
+  [ "$(old_artifacts)" = 1 ] || fail "there is nothing for the job to delete, so this shows nothing"
+  job=$(query -c "SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'check_artifacts'" </dev/null)
+  waits_for() { timeout 30 bash -c "until [ \"\$(docker compose exec -T timescaledb psql -X -U luxswirl -d luxswirl -tAc \"\$1\" </dev/null)\" = t ]; do sleep 0.2; done" _ "$1"; }
+  # It holds its locks until somebody has read all it writes.
+  docker compose exec -d timescaledb sh -c 'pg_dump -U luxswirl -d luxswirl | { sleep 15; cat; } > /dev/null'
+  waits_for "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = 'pg_dump' AND l.relation = 'checks'::regclass)" || fail "no backup holds the tables, so this shows nothing"
+  query -c "SELECT alter_job($job, next_start => now())" </dev/null >/dev/null
+  waits_for "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND l.relation = 'checks'::regclass AND a.backend_type <> 'client backend')" || fail "the job did not wait for the backup, so this shows nothing"
+  query -c "SET statement_timeout = '4s'" -c "SELECT count(*) FROM checks" </dev/null >/dev/null || fail "a read of the checks waited behind TimescaleDB's job for as long as the backup lasts"
+  waits_for "SELECT EXISTS (SELECT 1 FROM timescaledb_information.job_errors WHERE job_id = $job AND sqlerrcode = '55P03')" || fail "TimescaleDB's job did not give up on the lock"
+  [ "$(old_artifacts)" = 1 ] || fail "the job deleted beside the backup, so this shows nothing"
+  waits_for "SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'pg_dump')" || fail "the backup did not end"
+  query -c "SELECT alter_job($job, next_start => now())" </dev/null >/dev/null
+  waits_for "SELECT NOT EXISTS (SELECT 1 FROM check_artifacts WHERE created_at < now() - interval '90 days')" || fail "the job did not delete once the backup was over"
+
   echo "== setup beside another run of the migrations says that it waits, and goes on"
   docker compose exec -d timescaledb psql -X -U luxswirl -d luxswirl -c "SELECT pg_advisory_lock($(sed -n 's/^_UPGRADE_LOCK = //p' apps/backend/app/db/migration_locks.py | tr -d _))" -c "SELECT pg_sleep(60)"
   sleep 1

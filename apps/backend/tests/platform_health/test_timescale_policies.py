@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import timedelta
 
 import pytest
 from app.core import pass_beats
@@ -76,9 +77,15 @@ async def _succeeds(db: AsyncSession, proc: str, relation: str) -> None:
 
 
 async def _fails(
-    db: AsyncSession, proc: str, relation: str, times: int = 1, why: str = PORTAL
+    db: AsyncSession,
+    proc: str,
+    relation: str,
+    times: int = 1,
+    why: str = PORTAL,
+    code: str = "24000",
+    ago: timedelta = timedelta(),
 ) -> None:
-    """As it records `times` that went wrong."""
+    """As it records `times` that went wrong, `ago`."""
     job = await _job(db, proc, relation)
     for _ in range(times):
         await db.execute(
@@ -86,13 +93,14 @@ async def _fails(
                 """
                 INSERT INTO _timescaledb_internal.bgw_job_stat_history
                     (job_id, pid, execution_start, execution_finish, succeeded, data)
-                VALUES (:job, 1, clock_timestamp(), clock_timestamp(), false,
+                VALUES (:job, 1, clock_timestamp() - CAST(:ago AS interval),
+                        clock_timestamp(), false,
                         jsonb_build_object('job', jsonb_build_object('proc_name',
                             CAST(:proc AS text)), 'error_data', jsonb_build_object(
-                            'message', CAST(:why AS text), 'sqlerrcode', '24000')))
+                            'message', CAST(:why AS text), 'sqlerrcode', CAST(:code AS text))))
                 """
             ),
-            {"job": job, "proc": proc, "why": why},
+            {"job": job, "proc": proc, "why": why, "code": code, "ago": ago},
         )
     await db.execute(
         text(
@@ -192,6 +200,21 @@ async def test_an_aggregate_is_named_and_another_cause_points_to_the_log(
     assert "docker compose logs timescaledb" in detail
     assert "setup.sh" not in detail
     assert not in_between
+
+
+async def test_one_that_waits_for_a_backup_to_end_is_told_of_once_no_backup_lasts_as_long(
+    db: AsyncSession,
+) -> None:
+    platform = await make_platform(db)
+    why, code = "canceling statement due to lock timeout", "55P03"
+    await _fails(db, RETENTION, "check_artifacts", times=5, why=why, code=code)
+    ((_, in_between),) = await _policies(platform)
+    assert in_between
+    long_ago = timedelta(hours=4)
+    await _fails(db, RETENTION, "check_artifacts", why=why, code=code, ago=long_ago)
+    ((detail, in_between),) = await _policies(platform)
+    assert not in_between
+    assert detail.startswith("Old artifacts may not be deleted. The disk can fill up")
 
 
 async def test_a_policy_switched_off_is_no_problem(db: AsyncSession) -> None:

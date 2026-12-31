@@ -240,6 +240,14 @@ A saved or reset `database.retention_days` moves the `check_results` policy with
 SELECT add_retention_policy('check_results', INTERVAL '90 days', if_not_exists => TRUE);
 ```
 
+### Locks of the policies
+
+A retention policy takes an `ACCESS EXCLUSIVE` lock on `checks` and `agents`, which the chunks refer to, and on each chunk it drops; a compression policy takes one on the chunk it compresses. A backup (`pg_dump`) keeps each from its lock until it ends, and whoever reads the table meanwhile queues behind the policy. So each gives up after 2 seconds and tries again later: retention after 5 minutes, then 10 more, 15 more and so on, compression after an hour, then two. A refresh policy shuts no reader out.
+
+TimescaleDB has no setting for that wait. Its workers sign in as the role that owns the policy, so the server gives its own role `lock_timeout = '2s'` in its database at each start (`bound_job_lock_waits`, `app/db/database.py`). Its own connections and the migrations' set `lock_timeout` themselves, so the role's value reaches neither. Somebody who signs in to that database as the server's role gets it: `SET lock_timeout = 0` lifts it for a session. `VACUUM FULL` (the scheduler job `full_vacuum`) waits as long.
+
+A policy that failed for a lock is told of as one that fails once it has gone on for three hours (`LOCK_LASTS`, `TimescalePolicyCoreService`); for any other reason, after three times in a row.
+
 ### Compression
 
 TimescaleDB columnar compression provides **80-90% space savings**. `check_results` is segmented by `check_id` (efficient single-check queries) and ordered by `timestamp DESC`:

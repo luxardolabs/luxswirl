@@ -10,6 +10,7 @@ from datetime import timedelta
 from ssl import SSLContext
 
 from sqlalchemy import NullPool, TextClause, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -39,6 +40,16 @@ class PoolFigures:
     in_use: int
     # Open, and free to take.
     idle: int
+
+
+# How long a job of the database's own waits for a lock that shuts others out: whoever
+# comes to the table meanwhile waits behind it. Shorter than a request's statement may
+# take (5 s), so that none is cut off, and longer than `deadlock_timeout` (1 s), before
+# which an autovacuum gives way to nobody.
+JOB_LOCK_WAIT = "2s"
+# `bound_job_lock_waits` gives the server's role that wait. The server's own connections
+# keep PostgreSQL's default, no limit, and set a shorter wait where one is due.
+OWN_LOCK_WAIT = {"lock_timeout": "0"}
 
 
 def tls_arguments() -> dict[str, SSLContext]:
@@ -74,6 +85,7 @@ engine: AsyncEngine = create_async_engine(
         "server_settings": {
             "statement_timeout": "5000",
             "idle_in_transaction_session_timeout": "30000",
+            **OWN_LOCK_WAIT,
         },
     },
 )
@@ -240,7 +252,10 @@ async def one_off_connection(
     `as_superuser` is for an address that may be the database's superuser's: from its
     first statement on, the session finds what is PostgreSQL's own alone.
     """
-    options = {"search_path": ONLY_POSTGRES_OWN} if as_superuser else {}
+    options = {
+        **OWN_LOCK_WAIT,
+        **({"search_path": ONLY_POSTGRES_OWN} if as_superuser else {}),
+    }
     own = create_async_engine(
         url,
         poolclass=NullPool,
@@ -284,7 +299,58 @@ async def init_db() -> None:
     deploy, before the server starts on the new image). This function only
     handles TimescaleDB-specific runtime state, which is idempotent.
     """
+    await bound_job_lock_waits(get_engine())
     await init_timescale(get_engine())
+
+
+async def bound_job_lock_waits(engine: AsyncEngine) -> None:
+    """Have TimescaleDB's jobs on LuxSwirl's tables give up on a lock after
+    `JOB_LOCK_WAIT`, and try again later.
+
+    To drop or compress a chunk one takes a lock that shuts everybody out, on `checks`
+    and `agents` too, which the chunks refer to. A backup keeps it from that lock for as
+    long as it lasts, and every read of the table queues behind the job. TimescaleDB has
+    no setting for that wait, but its workers sign in as the role that owns the job, and
+    take the settings that the role has in this database. So it is set there, at each
+    start: a database that was moved or restored has it again.
+    """
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('luxswirl.job_lock_wait', :wait, true)"),
+                {"wait": JOB_LOCK_WAIT},
+            )
+            await conn.execute(
+                text(
+                    """
+                    DO $$
+                    DECLARE wait text := current_setting('luxswirl.job_lock_wait');
+                    BEGIN
+                        IF EXISTS (SELECT 1 FROM pg_extension
+                                   WHERE extname = 'timescaledb')
+                           AND NOT EXISTS (
+                               SELECT 1 FROM pg_db_role_setting s
+                               JOIN pg_database d ON d.oid = s.setdatabase
+                               JOIN pg_roles r ON r.oid = s.setrole
+                               WHERE d.datname = current_database()
+                                 AND r.rolname = current_user
+                                 AND 'lock_timeout=' || wait = ANY(s.setconfig))
+                        THEN
+                            EXECUTE format(
+                                'ALTER ROLE %I IN DATABASE %I SET lock_timeout = %L',
+                                current_user, current_database(), wait);
+                        END IF;
+                    END $$
+                    """
+                )
+            )
+    # swallowed-exceptions: the jobs do their work without it, and the server its own.
+    except DBAPIError:
+        logger.warning(
+            "TimescaleDB's jobs have no limit to how long they wait for a lock: one that "
+            "meets a backup holds up whoever reads the table",
+            exc_info=True,
+        )
 
 
 # `if_not_exists` takes only a policy with the same window for the same one, and the

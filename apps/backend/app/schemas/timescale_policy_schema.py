@@ -1,7 +1,7 @@
 """TimescaleDB's policies on LuxSwirl's tables, as they fail."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +15,9 @@ class FailingPolicy:
     failures: int
     since: datetime
     error: str | None
+    # Whether that error is a lock it did not get in time, and how long it has failed.
+    met_a_lock: bool
+    lasted: timedelta
 
 
 @dataclass(frozen=True, slots=True)

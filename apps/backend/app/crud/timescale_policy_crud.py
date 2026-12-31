@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.timescale_policy_schema import FailingPolicy
 
 _VIEWS = ("jobs", "job_stats", "job_errors", "continuous_aggregates")
+_LOCK_NOT_AVAILABLE = "55P03"
 
 
 class TimescalePolicyCRUD:
@@ -47,7 +48,9 @@ class TimescalePolicyCRUD:
         rows = await db.execute(
             text(
                 """
-                SELECT j.proc_name::text, r.relation, e.failures, e.since, e.error
+                SELECT j.proc_name::text, r.relation, e.failures, e.since, e.error,
+                       COALESCE(e.code = :lock_not_available, false),
+                       clock_timestamp() - e.since
                 FROM timescaledb_information.job_stats s
                 JOIN timescaledb_information.jobs j ON j.job_id = s.job_id
                 LEFT JOIN timescaledb_information.continuous_aggregates a
@@ -60,9 +63,11 @@ class TimescalePolicyCRUD:
                 CROSS JOIN LATERAL (
                     SELECT count(*) AS failures, min(f.start_time) AS since,
                            (array_agg(f.err_message ORDER BY f.start_time DESC))[1]
-                               AS error
+                               AS error,
+                           (array_agg(f.sqlerrcode ORDER BY f.start_time DESC))[1]
+                               AS code
                     FROM (
-                        SELECT x.start_time, x.err_message
+                        SELECT x.start_time, x.err_message, x.sqlerrcode
                         FROM timescaledb_information.job_errors x
                         WHERE x.job_id = s.job_id
                           AND x.start_time
@@ -79,6 +84,11 @@ class TimescalePolicyCRUD:
                 bindparam("procs", expanding=True),
                 bindparam("relations", expanding=True),
             ),
-            {"procs": tuple(procs), "relations": tuple(relations), "most": most},
+            {
+                "procs": tuple(procs),
+                "relations": tuple(relations),
+                "most": most,
+                "lock_not_available": _LOCK_NOT_AVAILABLE,
+            },
         )
         return [FailingPolicy(*row) for row in rows]

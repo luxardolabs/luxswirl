@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy import TextClause, func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
-from app.db.database import get_engine
+from app.db.database import JOB_LOCK_WAIT, get_engine
 from app.models.agent_metric_model import AgentMetric
 from app.models.agent_model import Agent
 from app.models.base_model import Base
@@ -157,9 +157,11 @@ _NO_TIMEOUT = text("SET statement_timeout = 0")
 # Back to the connection's startup value (the engine's server_settings), so the
 # pooled connection carries the web-path timeout again for its next user.
 _RESET_TIMEOUT = text("RESET statement_timeout")
-# VACUUM FULL waits for a lock that shuts everyone out, and whoever comes to the table
-# meanwhile waits behind it: it gives up after this long, and its next run tries again.
-_SHORT_LOCK_WAIT = text("SET lock_timeout = '5s'")
+# VACUUM FULL waits for a lock that shuts everyone out, as TimescaleDB's jobs do: it gives
+# up as they do, and its next run tries again.
+_SHORT_LOCK_WAIT = text("SELECT set_config('lock_timeout', :wait, false)").bindparams(
+    wait=JOB_LOCK_WAIT
+)
 _RESET_LOCK_WAIT = text("RESET lock_timeout")
 
 

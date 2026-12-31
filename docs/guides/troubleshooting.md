@@ -802,6 +802,22 @@ docker compose restart luxswirl_server
 
 ______________________________________________________________________
 
+### `canceling statement due to lock timeout` In The Database's Log
+
+**Symptoms:** Database Health or the database's log shows a policy (`policy_retention`, `policy_compression`) that failed with this error, mostly at the time of a backup.
+
+**Cause:** the policy needed a table that a backup, or a long query of your own, was reading. It gives up after 2 seconds, so that nobody waits behind it, and tries again by itself.
+
+**Solution:** none is needed while it passes. If it goes on for hours, look for what holds the table:
+
+```bash
+docker compose exec timescaledb psql -U luxswirl -c "SELECT pid, application_name, state, xact_start, left(query, 80) AS query FROM pg_stat_activity WHERE xact_start < now() - interval '10 minutes' ORDER BY xact_start"
+```
+
+End that program, or the session with `SELECT pg_terminate_backend(<pid>)`.
+
+______________________________________________________________________
+
 ### TimescaleDB Could Not Be Updated
 
 **Symptoms**:
