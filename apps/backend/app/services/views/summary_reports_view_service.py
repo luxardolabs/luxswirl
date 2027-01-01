@@ -49,15 +49,16 @@ _SEND_WORDS = {
     NotificationStatus.FAILED: "not sent",
     NotificationStatus.SUPPRESSED: "not sent",
 }
-_STATE_BADGES = {
-    ReportedState.DOWN: "danger",
-    ReportedState.NEVER: "warning",
-    ReportedState.SILENT: "warning",
-    ReportedState.DEGRADED: "warning",
-    ReportedState.LATE: "warning",
-    ReportedState.WAITING: "neutral",
-    ReportedState.UP: "success",
-    ReportedState.DISABLED: "neutral",
+# What each is drawn as (macros/states.html); the report's own words say which it is.
+_STATE_SHAPES = {
+    ReportedState.DOWN: "down",
+    ReportedState.NEVER: "unknown",
+    ReportedState.SILENT: "unknown",
+    ReportedState.DEGRADED: "degraded",
+    ReportedState.LATE: "late",
+    ReportedState.WAITING: "unknown",
+    ReportedState.UP: "up",
+    ReportedState.DISABLED: "paused",
 }
 
 
@@ -194,7 +195,7 @@ class SummaryReportsViewService:
                 {
                     "name": check.name,
                     "state": words.STATE_WORDS[check.state],
-                    "variant": _STATE_BADGES[check.state],
+                    "shape": _STATE_SHAPES[check.state],
                     "period": words.did(check.period),
                     "before": words.did(check.before) if check.before else None,
                 }

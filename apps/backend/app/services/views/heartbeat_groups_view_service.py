@@ -9,7 +9,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.heartbeat_words import allowed_text
-from app.models.enum_model import CheckHealthStatus, UserRole
+from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.heartbeat_group_schema import (
     DEFAULT_MAX_HEARTBEATS,
@@ -23,15 +23,6 @@ from app.services.core.heartbeat_group_core_service import HeartbeatGroupCoreSer
 from app.services.views._heartbeat_activity import standing_text
 from app.services.views._heartbeat_schedule_form import schedule_text
 from app.services.views._heartbeat_settings_form import settings_fields, settings_sent
-
-_BADGES = {
-    CheckHealthStatus.UP: ("Up", "success"),
-    CheckHealthStatus.DOWN: ("Down", "danger"),
-    CheckHealthStatus.UNKNOWN: ("Unknown", "neutral"),
-}
-
-
-_LATE = ("Late", "warning")
 
 _DEPENDS_ON_HELP = (
     "What every host needs, their router or backup server for one: a call missed while it "
@@ -156,7 +147,7 @@ class HeartbeatGroupsViewService:
             "members": [
                 {
                     "beat": beat,
-                    "badge": _LATE if beat.late else _BADGES[beat.latest_status],
+                    "state": "late" if beat.late else beat.latest_status,
                     "url": request.url_for("checks.show", check_id=beat.check_id).path,
                 }
                 for beat in group.heartbeats

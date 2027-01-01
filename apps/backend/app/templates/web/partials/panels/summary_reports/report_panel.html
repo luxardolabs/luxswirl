@@ -1,4 +1,4 @@
-{% from 'macros/badges.html' import badge %}
+{% from 'macros/states.html' import state_badge %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
 {# The words are the mail's own (app/core/report_words.py). #}
@@ -38,7 +38,7 @@
             <ul class="mt-3">
                 {% for check in report.checks %}
                 <li class="py-2 border-t border-border text-sm break-words">
-                    <span class="font-medium text-fg">{{ check.name }}</span> {{ badge(check.state, check.variant) }}
+                    <span class="font-medium text-fg">{{ check.name }}</span> {{ state_badge(check.shape, check.state) }}
                     <p class="text-fg-muted">{{ check.period }}</p>
                     {% if check.before %}<p class="text-fg-subtle">before: {{ check.before }}</p>{% endif %}
                 </li>

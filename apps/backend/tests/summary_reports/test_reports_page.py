@@ -146,6 +146,11 @@ async def test_a_report_is_previewed_sent_and_read(db: AsyncSession) -> None:
         preview = (await client.get(f"{one}/preview")).text
         for part in ("Nothing was sent", "Down now (1)", "Never reported", "gone"):
             assert part in preview
+        for shape, word in (("down", "Down"), ("unknown", "Never reported")):
+            assert re.search(
+                rf"text-state-{shape}-text[^<]*<[^§]*?</svg></span>{word}</span>",
+                preview,
+            )
         assert "hunter2" not in preview
         assert (await client.post(f"{one}/send")).status_code == 200
         assert len(await sends_of(db, report)) == 1

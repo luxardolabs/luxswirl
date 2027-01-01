@@ -113,6 +113,9 @@ async def test_a_viewer_reads_the_heartbeats_and_no_key(db: AsyncSession) -> Non
 
     assert "New Group" not in page.text
     assert "web07" in panel.text
+    assert re.search(
+        r"text-state-up-text[^<]*<[^§]*?</svg></span>Up</span>", panel.text
+    )
     for text in (page.text, panel.text):
         assert "luxswirl_h" not in text
     for control in ("Revoke", "Delete group", "New key"):

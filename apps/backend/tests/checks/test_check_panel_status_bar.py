@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
-_BAR = re.compile(r'class="flex-1 rounded-md([^"]*)"\s+title="(\d+)m ago - ([^"]*)"')
+_BAR = re.compile(r'data-bar="(\w+)" title="(\d+)m ago - ([^"]*)"')
 
 
 async def test_a_minute_with_no_result_is_grey(
@@ -53,13 +53,12 @@ async def test_a_minute_with_no_result_is_grey(
         page = await client.get(f"/check/{check.id}")
 
     assert page.status_code == 200, page.text
-    drawn = {int(ago): (style, says) for style, ago, says in _BAR.findall(page.text)}
+    drawn = {int(ago): (state, says) for state, ago, says in _BAR.findall(page.text)}
     assert len(drawn) == 30
-    coloured = {ago for ago, (_, says) in drawn.items() if says != "No data"}
-    assert coloured == {3, 10}
-    for ago, (style, _) in drawn.items():
-        assert ("to-slate-700" in style) == (ago not in coloured), (ago, style)
-    assert "from-green-600" in drawn[3][0]
-    assert "from-red-600" in drawn[10][0]
+    assert {ago for ago, (_, says) in drawn.items() if says != "No data"} == {3, 10}
+    assert {ago: state for ago, (state, _) in drawn.items() if state != "unknown"} == {
+        3: "up",
+        10: "down",
+    }
     said = [r.name for r in caplog.records if "check_detail" in r.name]
     assert not said, said

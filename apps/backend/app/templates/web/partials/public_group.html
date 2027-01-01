@@ -1,240 +1,51 @@
 {% from 'macros/cards.html' import card %}
+{% from 'macros/states.html' import state_badge %}
 <!-- Group Container -->
 {% call card() %}
     <!-- Open unless the group is collapsed; status-page-public.js keeps what a visitor chose through a refresh. -->
     <details id="{{ item.dom_id }}" class="group/section" data-status-group{% if not item.collapsed %} open{% endif %}>
     <!-- Group Header -->
     <summary class="flex items-center justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <h2 class="text-xl font-bold text-dark-text-primary flex items-center gap-3">
-            <span class="w-4 h-4 text-dark-text-muted inline-flex transition-transform group-open/section:rotate-90 [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-right.svg" %}</span>
-            <span class="w-5 h-5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/folder.svg" %}</span>
+        <h2 class="text-xl font-bold text-fg flex items-center gap-3">
+            <span class="w-4 h-4 text-fg-subtle inline-flex transition-transform group-open/section:rotate-90 [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-right.svg" %}</span>
+            <span class="w-5 h-5 text-fg-subtle inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/folder.svg" %}</span>
             {{ item.name }}
         </h2>
 
         <!-- Group Status Summary -->
         <div class="flex items-center gap-3">
             {% if not item.resolved %}
-            <span class="px-3 py-1 bg-slate-800/30 text-slate-300 text-xs font-semibold rounded-full border border-slate-600/30">
-                Not Shown
-            </span>
+            {{ state_badge('unknown', 'Not Shown') }}
             {% elif item.status == 'operational' %}
-            <span class="px-3 py-1 bg-green-900/30 text-green-400 text-xs font-semibold rounded-full border border-green-600/30">
-                All Operational
-            </span>
+            {{ state_badge('up', 'All Operational') }}
             {% elif item.status == 'degraded' %}
-            <span class="px-3 py-1 bg-yellow-900/30 text-yellow-400 text-xs font-semibold rounded-full border border-yellow-600/30">
-                {{ item.down }} Issue{{ 's' if item.down != 1 else '' }}
-            </span>
+            {{ state_badge('degraded', item.down ~ ' Issue' ~ ('s' if item.down != 1 else '')) }}
             {% elif item.status == 'slow' %}
-            <span class="px-3 py-1 bg-amber-900/30 text-amber-300 text-xs font-semibold rounded-full border border-amber-600/30">
-                {{ item.slow }} Degraded
-            </span>
+            {{ state_badge('degraded', item.slow ~ ' Degraded') }}
             {% elif item.status == 'outage' %}
-            <span class="px-3 py-1 bg-red-900/30 text-red-400 text-xs font-semibold rounded-full border border-red-600/30">
-                All Down
-            </span>
+            {{ state_badge('down', 'All Down') }}
             {% elif item.status == 'no_known_issues' %}
-            <span class="px-3 py-1 bg-slate-800/30 text-slate-300 text-xs font-semibold rounded-full border border-slate-600/30">
-                No Known Issues
-            </span>
+            {{ state_badge('unknown', 'No Known Issues') }}
             {% else %}
-            <span class="px-3 py-1 bg-slate-800/30 text-slate-300 text-xs font-semibold rounded-full border border-slate-600/30">
-                No Data
-            </span>
+            {{ state_badge('unknown', 'No Data') }}
             {% endif %}
             {% if item.resolved %}
-            <span class="text-sm text-dark-text-muted">{{ item.total }} service{{ 's' if item.total != 1 else '' }}{% if item.unknown %}, {{ item.unknown }} with no recent results{% endif %}{% if item.more %}, {{ item.more }} not shown{% endif %}</span>
+            <span class="text-sm text-fg-subtle">{{ item.total }} service{{ 's' if item.total != 1 else '' }}{% if item.unknown %}, {{ item.unknown }} with no recent results{% endif %}{% if item.more %}, {{ item.more }} not shown{% endif %}</span>
             {% endif %}
         </div>
     </summary>
 
-    <!-- Group Checks - Same polished cards -->
     <div class="flex flex-wrap gap-4 mt-6 card-grid">
         {% for check in item.checks %}
-        <!-- Super Compact Card with sparkle ✨ -->
-        <div class="status-card animate-fade-in w-64 flex-shrink-0 rounded-lg border transition-all duration-300 p-3 group
-            {% if check.degraded %}
-                bg-gradient-to-br from-dark-bg-secondary to-amber-950/20 border-amber-600/30 hover:border-amber-500/60 hover:shadow-lg hover:shadow-amber-500/20 hover:scale-110 hover:z-50
-            {% elif check.latest_success %}
-                bg-gradient-to-br from-dark-bg-secondary to-green-950/20 border-green-600/30 hover:border-green-500/60 hover:shadow-lg hover:shadow-green-500/20 hover:scale-110 hover:z-50
-            {% elif check.latest_success is none %}
-                bg-gradient-to-br from-dark-bg-secondary to-slate-900/20 border-slate-600/30 hover:border-slate-500/60 hover:shadow-lg hover:scale-110 hover:z-50
-            {% else %}
-                bg-gradient-to-br from-dark-bg-secondary to-red-950/20 border-red-600/30 hover:border-red-500/60 hover:shadow-lg hover:shadow-red-500/20 hover:scale-110 hover:z-50
-            {% endif %}
-            opacity-100">
-
-            <!-- Uptime % at top with glow -->
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-1.5">
-                    <div class="text-lg font-bold transition-all duration-200
-                        {% if check.uptime_24h is none %}text-dark-text-muted{% elif check.uptime_24h >= 99.9 %}text-green-400 group-hover:text-green-300 drop-shadow-[0_0_8px_rgba(34,197,94,0.5)]{% elif check.uptime_24h >= 95 %}text-yellow-400 group-hover:text-yellow-300 drop-shadow-[0_0_8px_rgba(234,179,8,0.5)]{% else %}text-red-400 group-hover:text-red-300 drop-shadow-[0_0_8px_rgba(239,68,68,0.5)]{% endif %}"
-                        title="24-hour uptime">
-                        {% if check.uptime_24h is none %}No data{% else %}{{ check.uptime_24h }}%{% endif %}
-                    </div>
-                    {% if check.last_failure_at %}
-                    <span class="text-xs text-dark-text-muted">•</span>
-                    <span class="text-xs text-dark-text-muted" title="Last failure at {{ check.last_failure_at | format_datetime }}">
-                        {{ check.last_failure_at | format_datetime }}
-                    </span>
-                    {% endif %}
-                </div>
-                <div class="flex items-center gap-2">
-                    <!-- Check type icon -->
-                    {% if check.check_type|lower == 'http' %}
-                    <span class="p-1.5 bg-blue-600/20 text-blue-300 rounded border border-blue-600/30 flex items-center gap-1.5" title="HTTP">
-                        <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span>
-                        <span class="text-xs font-medium">{{ check.latency_ms|int }}ms</span>
-                    </span>
-                    {% elif check.check_type|lower == 'tcp' %}
-                    <span class="p-1.5 bg-purple-600/20 text-purple-300 rounded border border-purple-600/30 flex items-center gap-1.5" title="TCP">
-                        <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span>
-                        <span class="text-xs font-medium">{{ check.latency_ms|int }}ms</span>
-                    </span>
-                    {% elif check.check_type|lower == 'ping' %}
-                    <span class="p-1.5 bg-green-600/20 text-green-300 rounded border border-green-600/30 flex items-center gap-1.5" title="Ping">
-                        <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span>
-                        <span class="text-xs font-medium">{{ check.latency_ms|int }}ms</span>
-                    </span>
-                    {% elif check.check_type|lower == 'json' %}
-                    <span class="p-1.5 bg-yellow-600/20 text-yellow-300 rounded border border-yellow-600/30 flex items-center gap-1.5" title="JSON">
-                        <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span>
-                        <span class="text-xs font-medium">{{ check.latency_ms|int }}ms</span>
-                    </span>
-                    {% else %}
-                    <span class="p-1.5 bg-slate-600/20 text-slate-300 rounded border border-slate-600/30 flex items-center gap-1.5" title="{{ check.check_type }}">
-                        <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>
-                        <span class="text-xs font-medium">{{ check.latency_ms|int }}ms</span>
-                    </span>
-                    {% endif %}
-                    <!-- Status dot with pulse -->
-                    <div class="flex-shrink-0 relative">
-                        {% if check.degraded %}
-                        <div class="w-2 h-2 bg-amber-500 rounded-full"></div>
-                        <div class="absolute inset-0 w-2 h-2 bg-amber-500 rounded-full animate-ping opacity-75"></div>
-                        {% elif check.latest_success %}
-                        <div class="w-2 h-2 bg-green-500 rounded-full"></div>
-                        <div class="absolute inset-0 w-2 h-2 bg-green-500 rounded-full animate-ping opacity-75"></div>
-                        {% elif check.latest_success is none %}
-                        <div class="w-2 h-2 bg-slate-500 rounded-full"></div>
-                        {% else %}
-                        <div class="w-2 h-2 bg-red-500 rounded-full"></div>
-                        <div class="absolute inset-0 w-2 h-2 bg-red-500 rounded-full animate-ping opacity-75"></div>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-
-            <!-- Name -->
-            <div class="text-sm font-medium text-dark-text-primary truncate mb-3 group-hover:text-white transition-colors duration-200">
-                {{ check.display_name }}
-            </div>
-            {% if check.degraded %}
-            <p class="text-xs font-medium text-amber-300 -mt-2 mb-2">{% if check.late %}Late{% else %}Degraded: {{ '{:,}'.format(check.slow_ms|round(0, 'ceil')|int) }} ms{% endif %}</p>
-            {% endif %}
-
-            <!-- 30-Minute Bar with 3D effect -->
-            {% if check.minute_bars %}
-            <div class="mb-1">
-                <div class="flex gap-px h-7 rounded-lg overflow-hidden shadow-inner bg-dark-bg-primary/50 p-1 min-w-full">
-                    {% for bar in check.minute_bars %}
-                    <div
-                        class="flex-1 rounded-sm transition-all duration-200 transform hover:scale-y-125 hover:scale-x-110 hover:z-10 cursor-pointer
-                        {% if bar.success == None %}
-                            bg-gradient-to-t from-slate-800 to-slate-700 shadow-sm
-                        {% elif bar.degraded %}
-                            bg-gradient-to-t from-amber-600 to-yellow-400 shadow-md shadow-amber-500/50 hover:shadow-lg hover:shadow-amber-400/60
-                        {% elif bar.success %}
-                            bg-gradient-to-t from-green-600 to-emerald-400 shadow-md shadow-green-500/50 hover:shadow-lg hover:shadow-green-400/60
-                        {% else %}
-                            bg-gradient-to-t from-red-600 to-rose-400 shadow-md shadow-red-500/50 hover:shadow-lg hover:shadow-red-400/60
-                        {% endif %} min-w-[2px]"
-                        title="{% if bar.success != None %}{{ bar.minutes_ago }}m ago - {% if bar.degraded %}⚠ Degraded{% elif bar.success %}✓ Up{% else %}✗ Down{% endif %}{% if bar.http_status_code %} [{{ bar.http_status_code }}]{% endif %} ({{ bar.avg_latency }}ms){% else %}{{ bar.minutes_ago }}m ago - No data{% endif %}"
-                    ></div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <!-- Latency Sparkline -->
-            <div class="mb-2">
-                <svg class="w-full h-7 block" preserveAspectRatio="none" viewBox="0 0 {{ num_bars }} 20">
-                    <!-- Define gradient for the line (vertical: light at bottom, dark at top) -->
-                    <defs>
-                        <linearGradient id="sparkline-gradient-{{ check.id }}" x1="0%" y1="100%" x2="0%" y2="0%">
-                            {% if check.degraded %}
-                            <stop offset="0%" stop-color="rgb(252,211,77)" stop-opacity="0.6" />
-                            <stop offset="100%" stop-color="rgb(245,158,11)" stop-opacity="1" />
-                            {% elif check.latest_success %}
-                            <stop offset="0%" stop-color="rgb(134,239,172)" stop-opacity="0.6" />
-                            <stop offset="100%" stop-color="rgb(34,197,94)" stop-opacity="1" />
-                            {% elif check.latest_success is none %}
-                            <stop offset="0%" stop-color="rgb(203,213,225)" stop-opacity="0.6" />
-                            <stop offset="100%" stop-color="rgb(100,116,139)" stop-opacity="1" />
-                            {% else %}
-                            <stop offset="0%" stop-color="rgb(252,165,165)" stop-opacity="0.6" />
-                            <stop offset="100%" stop-color="rgb(239,68,68)" stop-opacity="1" />
-                            {% endif %}
-                        </linearGradient>
-                        <!-- Animated gradient for the sizzle effect -->
-                        <linearGradient id="sparkline-sizzle-{{ check.id }}" x1="0%" y1="0%" x2="100%" y2="0%">
-                            <stop offset="0%" stop-color="rgb(255,255,255)" stop-opacity="0">
-                                <animate attributeName="offset" values="0;1" dur="2s" repeatCount="indefinite" />
-                            </stop>
-                            <stop offset="5%" stop-color="rgb(255,255,255)" stop-opacity="1">
-                                <animate attributeName="offset" values="0.05;1.05" dur="2s" repeatCount="indefinite" />
-                            </stop>
-                            <stop offset="10%" stop-color="rgb(255,255,255)" stop-opacity="0">
-                                <animate attributeName="offset" values="0.1;1.1" dur="2s" repeatCount="indefinite" />
-                            </stop>
-                        </linearGradient>
-                    </defs>
-
-                    {# The path is computed in the view service (fw.no_template_logic). #}
-                    {% if check.sparkline_path %}
-                    <!-- Base sparkline -->
-                        <path d="{{ check.sparkline_path }}"
-                              fill="none"
-                              stroke="url(#sparkline-gradient-{{ check.id }})"
-                              stroke-width="0.8"
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                              opacity="0.6"
-                              class="sparkline-path">
-                        </path>
-
-                        <!-- Sizzle effect line -->
-                        <path d="{{ check.sparkline_path }}"
-                              fill="none"
-                              stroke="url(#sparkline-sizzle-{{ check.id }})"
-                              stroke-width="1.5"
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                              class="sparkline-sizzle">
-                        </path>
-                    {% else %}
-                        <!-- No data placeholder - simple dashes -->
-                        <line x1="2" y1="10" x2="8" y2="10" stroke="currentColor" stroke-width="0.5" opacity="0.2" stroke-dasharray="1,1"/>
-                        <line x1="11" y1="10" x2="17" y2="10" stroke="currentColor" stroke-width="0.5" opacity="0.2" stroke-dasharray="1,1"/>
-                        <line x1="20" y1="10" x2="26" y2="10" stroke="currentColor" stroke-width="0.5" opacity="0.2" stroke-dasharray="1,1"/>
-                    {% endif %}
-                </svg>
-            </div>
-            {% endif %}
-
-            <!-- Time labels -->
-            <div class="flex justify-between text-xs text-dark-text-muted">
-                <span class="transition-colors group-hover:text-dark-text-secondary">{{ time_range_label }} ago</span>
-                <span class="transition-colors group-hover:text-dark-text-secondary">now</span>
-            </div>
-        </div>
+        {% include 'partials/public_check_card.html' %}
         {% endfor %}
     </div>
     {% if not item.resolved %}
-    <p class="mt-4 text-sm text-dark-text-muted" data-group-unresolved>
+    <p class="mt-4 text-sm text-fg-subtle" data-group-unresolved>
         Not shown: a status page shows the checks of its first {{ item.max_filter_groups }} filter groups.
     </p>
     {% elif item.more %}
-    <p class="mt-4 text-sm text-dark-text-muted" data-more-checks="{{ item.more }}">
+    <p class="mt-4 text-sm text-fg-subtle" data-more-checks="{{ item.more }}">
         and {{ item.more }} more check{{ 's' if item.more != 1 else '' }} not shown
     </p>
     {% endif %}

@@ -1,4 +1,5 @@
 {% from 'macros/cards.html' import card %}
+{% from 'macros/states.html' import state_bars, state_mark, state_note %}
 {% from 'macros/status.html' import status_badge, check_type_icon, maintenance_badge %}
 {% from 'macros/form_fields.html' import select %}
 {% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, collapse_toggle, confirm_action_btn, toggle_switch %}
@@ -88,13 +89,7 @@
                         Depends on:
                         {% endif %}
                         {{ above.name }}
-                        {% if above.success is none %}
-                        <span class="w-2 h-2 rounded-full bg-slate-500" title="{{ above.name }} has no current result: disabled, or not reporting"></span>
-                        {% elif above.success %}
-                        <span class="w-2 h-2 rounded-full bg-green-500" title="{{ above.name }} is up"></span>
-                        {% else %}
-                        <span class="w-2 h-2 rounded-full bg-red-500" title="{{ above.name }} is down — alerts suppressed"></span>
-                        {% endif %}
+                        {{ state_mark('unknown' if above.success is none else ('up' if above.success else 'down'), title=above.name ~ (' has no current result: disabled, or not reporting' if above.success is none else (' is up' if above.success else ' is down — alerts suppressed')), size='h-2 w-2') }}
                     </a>
                     {% endfor %}
                     {% if dependent_count and dependent_count > 0 %}
@@ -177,35 +172,19 @@
         {% endif %}
 
         {% if heartbeat and heartbeat.activity.late %}
-        <p class="card p-3 text-sm text-amber-300 border-amber-600/30" role="status">Late: up, but its call is due, and is still within its grace</p>
+        {% call state_note('late') %}Late: up, but its call is due, and is still within its grace{% endcall %}
         {% endif %}
 
         {% if slow_ms is not none %}
         <!-- Up, and slower than its own limit -->
-        <p class="card p-3 text-sm text-amber-300 border-amber-600/30" role="status">Degraded: up, but {{ '{:,}'.format(slow_ms|round(0, 'ceil')|int) }} ms is over its {{ '{:,}'.format(check.latency_warn_ms) }} ms limit</p>
+        {% call state_note('degraded') %}Degraded: up, but {{ '{:,}'.format(slow_ms|round(0, 'ceil')|int) }} ms is over its {{ '{:,}'.format(check.latency_warn_ms) }} ms limit{% endcall %}
         {% endif %}
 
         <!-- Status Bar - Visual up/down timeline -->
         <div class="card p-5">
             <!-- Status bar visualization - 30 bars for last 30 minutes -->
             <div class="relative">
-                <div class="flex gap-1.5 h-16 rounded-xl p-2 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner">
-                    {% for bar in minute_bars %}
-                    <div
-                        class="flex-1 rounded-md transform transition-all duration-200 hover:scale-105 hover:shadow-lg cursor-pointer
-                        {% if bar['success'] is none %}
-                            bg-gradient-to-t from-dark-bg-tertiary to-slate-700
-                        {% elif bar['degraded'] %}
-                            bg-gradient-to-t from-amber-600 to-yellow-400 shadow-sm shadow-amber-500/50
-                        {% elif bar['success'] %}
-                            bg-gradient-to-t from-green-600 to-emerald-400 shadow-sm shadow-green-500/50
-                        {% else %}
-                            bg-gradient-to-t from-red-600 to-rose-400 shadow-sm shadow-red-500/50
-                        {% endif %}"
-                        title="{% if bar['success'] is not none %}{{ bar['minutes_ago'] }}m ago - {% if bar['degraded'] %}⚠ Degraded{% elif bar['success'] %}✓ Up{% else %}✗ Down{% endif %} ({{ bar['count'] }} checks, {{ bar['avg_latency'] }}ms avg){% else %}{{ bar['minutes_ago'] }}m ago - No data{% endif %}"
-                    ></div>
-                    {% endfor %}
-                </div>
+                {{ state_bars(minute_bars, class='h-16', gap='gap-1.5') }}
                 <!-- Time labels -->
                 <div class="flex justify-between text-xs text-dark-text-muted mt-3 px-1">
                     <span class="font-medium">← 30m ago</span>
@@ -238,7 +217,7 @@
             </div>
             <div class="card p-3">
                 <p class="text-xs text-dark-text-muted mb-1">Min ({{ hours }}h)</p>
-                <p class="text-lg font-bold text-green-400">
+                <p class="text-lg font-bold text-fg">
                     {% if stats.min_latency_ms %}
                         {{ stats.min_latency_ms|int }}<span class="text-xs font-normal ml-0.5">ms</span>
                     {% else %}
@@ -248,7 +227,7 @@
             </div>
             <div class="card p-3">
                 <p class="text-xs text-dark-text-muted mb-1">Max ({{ hours }}h)</p>
-                <p class="text-lg font-bold text-red-400">
+                <p class="text-lg font-bold text-fg">
                     {% if stats.max_latency_ms %}
                         {{ stats.max_latency_ms|int }}<span class="text-xs font-normal ml-0.5">ms</span>
                     {% else %}
@@ -258,7 +237,7 @@
             </div>
             <div class="card p-3">
                 <p class="text-xs text-dark-text-muted mb-1">Uptime</p>
-                <p class="text-lg font-bold {% if stats.uptime_pct is none %}text-dark-text-muted{% elif stats.uptime_pct >= 99 %}text-green-400{% elif stats.uptime_pct >= 95 %}text-amber-400{% else %}text-red-400{% endif %}">
+                <p class="text-lg font-bold {% if stats.uptime_pct is none %}text-dark-text-muted{% elif stats.uptime_pct >= 99 %}text-state-up-text{% elif stats.uptime_pct >= 95 %}text-state-degraded-text{% else %}text-state-down-text{% endif %}">
                     {% if stats.uptime_pct is none %}
                         -
                     {% else %}
