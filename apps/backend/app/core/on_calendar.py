@@ -10,9 +10,9 @@ first time alone, as a timer does that works out its next time as it goes off.
 
 import re
 from calendar import monthrange
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.maintenance_schedule import read_time_zone
@@ -124,6 +124,21 @@ def _weekdays(text: str) -> frozenset[int]:
     return frozenset(named)
 
 
+def _first_second(
+    start: datetime, stop: datetime, holds: Callable[[datetime], bool]
+) -> datetime:
+    """The first whole second after `start` that `holds` is true of, found by halves: it
+    is false of `start`, true of `stop`, and turns once between them."""
+    low, high = 0, int((stop - start).total_seconds())
+    while high - low > 1:
+        middle = (low + high) // 2
+        if holds(start + timedelta(seconds=middle)):
+            high = middle
+        else:
+            low = middle
+    return start + timedelta(seconds=high)
+
+
 @dataclass(frozen=True)
 class OnCalendar:
     """One line. `from_the_end` says that `days` count from the end of the month."""
@@ -191,16 +206,37 @@ class OnCalendar:
         )
 
     def after(self, moment: datetime) -> datetime | None:
-        """Its first time after `moment`, in UTC; None when it never comes again."""
-        local = moment.astimezone(self.zone)
+        """Its first time after `moment`, in UTC; None when it never comes again.
+
+        What a clock change skips, or has had already, is passed in one step, and never
+        second by second: a line can name every second of such an hour, and no other,
+        for each year there is."""
+        local = moment.astimezone(self.zone).replace(tzinfo=None)
         for day in self._days_from(local.date()):
-            since = local.time() if day == local.date() else time()
-            for clock in self._clocks_from(since):
-                at = datetime.combine(day, clock, tzinfo=self.zone).astimezone(UTC)
-                there = at.astimezone(self.zone).replace(tzinfo=None)
-                if at > moment and there == datetime.combine(day, clock):
+            since = max(local, datetime.combine(day, time()))
+            while since.date() == day:
+                clock = next(self._clocks_from(since.time()), None)
+                if clock is None:
+                    break
+                named = datetime.combine(day, clock)
+                if (there := self._there(named)) != named:
+                    since = _first_second(
+                        named, there, lambda at: self._there(at) == at
+                    )
+                elif (at := self._at(named)) <= moment:
+                    stop = named + (moment - at) + timedelta(seconds=1)
+                    since = _first_second(named, stop, lambda at: self._at(at) > moment)
+                else:
                     return at
         return None
+
+    def _at(self, clock: datetime) -> datetime:
+        """The moment the zone's clock shows `clock`, the first time it does, in UTC."""
+        return clock.replace(tzinfo=self.zone).astimezone(UTC)
+
+    def _there(self, clock: datetime) -> datetime:
+        """`clock`, or, of one that a clock change skips, what the clock shows instead."""
+        return self._at(clock).astimezone(self.zone).replace(tzinfo=None)
 
     def _days_from(self, first: date) -> Iterator[date]:
         """Every day of it from `first` on, in order."""

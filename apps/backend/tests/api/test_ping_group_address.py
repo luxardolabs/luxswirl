@@ -103,7 +103,9 @@ async def test_one_line_makes_and_calls_a_heartbeat_for_each_host(
 async def test_what_the_call_says_beats_the_defaults_and_changes_none_made(
     db: AsyncSession, job: AsyncClient
 ) -> None:
-    group_id, path = await make_group(db, defaults={"period_seconds": DAY})
+    group_id, path = await make_group(
+        db, defaults={"period_seconds": DAY, "tags": ["rack", "nas", "lab"]}
+    )
 
     await job.post(f"{path}/a?create=1&period_seconds=3600&tags=nas,%20lab")
     await job.post(f"{path}/a?create=1&period_seconds=60")

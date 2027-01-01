@@ -205,11 +205,9 @@ class ServerWatch:
         said = answer.get("cannot_alert", [])
         self._settling = said is None
         if said is None:
-            # It has only just started. Who was told of an outage hears of its end once
-            # the server knows that it can alert.
-            if not self._is_told():
-                self._answered_at = self._clock.now()
-                self._end()
+            # It has only just started, which neither begins an outage nor ends one: one
+            # that starts again and again, and never comes to say that it can alert, is
+            # away all that time. Nobody is told of anything until it knows.
             return
         if isinstance(said, list) and said:
             why = [plain(reason) for reason in said[:_MOST_REASONS]]
@@ -306,9 +304,6 @@ class ServerWatch:
     def _word(self) -> None:
         self._heard = self._clock.monotonic()
         self._last_missed = False
-
-    def _is_told(self) -> bool:
-        return any(told.outage is not None for told in self._told)
 
     def _trouble(self, began: float, *, can_reach: bool, why: list[str]) -> None:
         if self._outage is None:

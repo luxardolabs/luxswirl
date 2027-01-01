@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
+from typing import cast
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -54,6 +56,50 @@ def test_an_on_calendar_line_comes_when_systemd_says(
     found = _timer(line).times(_utc(base))
     expected = [] if answer == "never" else [_utc(at) for at in answer.split(", ")]
     assert [at.astimezone(UTC) for at in found] == expected
+
+
+class _Counted(tzinfo):
+    """A time zone that counts how often it is asked."""
+
+    def __init__(self, name: str) -> None:
+        self.zone, self.asked = ZoneInfo(name), 0
+
+    def utcoffset(self, at: datetime | None) -> timedelta | None:
+        self.asked += 1
+        return at and at.replace(tzinfo=self.zone).utcoffset()
+
+    def dst(self, at: datetime | None) -> timedelta | None:
+        return at and at.replace(tzinfo=self.zone).dst()
+
+    def tzname(self, at: datetime | None) -> str | None:
+        return at and at.replace(tzinfo=self.zone).tzname()
+
+    def fromutc(self, at: datetime) -> datetime:
+        self.asked += 1
+        return self.zone.fromutc(at.replace(tzinfo=self.zone)).replace(tzinfo=self)
+
+
+@pytest.mark.parametrize(
+    ("line", "since", "answer"),
+    [
+        # Each second of the hour that the clocks skip, and no other, in every year.
+        ("Sun *-03-25..31 02:*:*", "2026-12-30 12:00", None),
+        ("Sun *-03-25..31 02..03:*:*", "2026-12-30 12:00", "2027-03-28 01:00"),
+        ("*-*-* 02:59:59", "2027-03-28 00:30", "2027-03-29 00:59:59"),
+        # Each second of the hour that comes twice, asked for in the second of the two.
+        ("*-10-31 02:*:*", "2027-10-31 01:10", "2028-10-31 01:00"),
+        ("*-10-31 02..03:*:*", "2027-10-31 01:10", "2027-10-31 02:00"),
+    ],
+)
+def test_a_clock_change_is_passed_in_few_steps(
+    line: str, since: str, answer: str | None
+) -> None:
+    """Anybody who may see a preview, or holds a group's key, sends a line, which is
+    worked out while every other request waits."""
+    zone = _Counted("Europe/Berlin")
+    read = replace(OnCalendar.read(line, ZoneInfo("UTC")), zone=cast(ZoneInfo, zone))
+    assert read.after(_utc(since)) == (answer and _utc(answer))
+    assert zone.asked < 20_000
 
 
 def test_a_repeated_hour_is_the_first_one_for_a_timer() -> None:

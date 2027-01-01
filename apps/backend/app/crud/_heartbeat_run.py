@@ -15,7 +15,8 @@ GOING_ON = HeartbeatRun.state == HeartbeatRunState.RUNNING
 
 def within_its_run(now: datetime) -> ColumnElement[bool]:
     """Whether a heartbeat's call is waited for past its deadline: a run that began
-    before that is still within the limit for one run."""
+    before that, and since its last call, is still within the limit for one run. Once
+    another run has ended, one that began before it speaks for no later call."""
     return (
         select(HeartbeatRun.id)
         .where(
@@ -24,6 +25,7 @@ def within_its_run(now: datetime) -> ColumnElement[bool]:
             HeartbeatRun.overran_at.is_(None),
             HeartbeatRun.ends_by >= now,
             HeartbeatRun.started_at <= Heartbeat.due_at,
+            HeartbeatRun.started_at >= Heartbeat.waiting_since,
         )
         .correlate(Heartbeat)
         .exists()

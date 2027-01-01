@@ -19,6 +19,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import NEW_HEARTBEATS
+from app.core.job_output import without_links
 from app.crud.alert_crud import AlertCRUD
 from app.crud.heartbeat_group_crud import HeartbeatGroupCRUD
 from app.models.enum_model import AlertNews, AlertTriggerType
@@ -31,8 +32,10 @@ _NAME_CHARS = 64
 
 
 def _names(names: Sequence[str]) -> str:
+    """The first of them, which whoever has the key chose: no mail reader is to make a
+    link of one."""
     shown = [
-        name if len(name) <= _NAME_CHARS else f"{name[:_NAME_CHARS]}…"
+        without_links(name if len(name) <= _NAME_CHARS else f"{name[:_NAME_CHARS]}…")
         for name in names[:_NAMED]
     ]
     more = len(names) - len(shown)

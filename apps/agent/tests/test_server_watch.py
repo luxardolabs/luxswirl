@@ -352,6 +352,16 @@ async def test_the_end_waits_until_the_server_knows_that_it_can_alert(
     assert agent.box.events() == ["server_unreachable", "server_back"]
 
 
+async def test_a_server_that_starts_again_and_again_is_told_of(tmp_path: Path) -> None:
+    """Up for 100 s each time, never able to say that it can alert, away for 200 s."""
+    agent = Agent(tmp_path)
+    await agent.live(300, GOOD)
+    for _ in range(12):
+        await agent.live(200, DOWN)
+        await agent.live(100, STARTING)
+    assert agent.box.events() == ["server_unreachable"]
+
+
 async def test_no_way_is_told_late_while_the_server_starts(tmp_path: Path) -> None:
     """One way was told of the outage and the other was not: the end waits, and so
     does the beginning."""

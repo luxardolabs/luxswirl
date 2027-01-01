@@ -129,7 +129,7 @@ Invoke-RestMethod -Method Post -Uri https://luxswirl.example.com/api/v1/ping/<to
 
 A job that calls `/start` as it begins has its runs timed. The check's panel shows how long each took, as a list and as a chart, and "Running since" while one goes on: such a job is not [late](#what-it-shows), however long it takes within its grace.
 
-- **A run that hangs:** set **One run may take**, and a run past it brings the check down, once: "The job started at 02:00 GMT and has not finished, over its limit of 2 h". Its end, when it comes, brings the check up again. The limit can be longer than the grace: a run that began in time is waited for until its limit. Without one, a run that hangs is told of when its call is missed.
+- **A run that hangs:** set **One run may take**, and a run past it brings the check down, once: "The job started at 02:00 GMT and has not finished, over its limit of 2 h". Its end, when it comes, brings the check up again. The limit can be longer than the grace: a run that began in time is waited for until its limit, unless another run has ended since. Without one, a run that hangs is told of when its call is missed.
 - **Alerts say which:** "The job never started: no call for 26 h, expected at 2027-01-05 02:00 Europe/London", "The job started at 02:00 GMT and has not finished" or "The job failed after 14 min, with exit status 1".
 - **A run unlike the others:** one that took at least twice as long as the job's runs usually do, or at most half as long, and differs by at least 10 seconds, is marked in the panel. With **Unusual runs are failures** on, it is a failure too: a backup that ends in 3 seconds is a broken one. What is usual is the mean of its last 7 good runs, once there are 5, so a job that changed for good is usual again within about a week of runs.
 - **Runs that overlap:** give each an id, the same on its start and its end: `rid=$(uuidgen)`, then `"$address/start?rid=$rid"` and `"$address/$??rid=$rid"` (the shell reads the first `?` as part of `$?`). Without one the last start counts, and a run whose end never came is kept as "No end heard".
@@ -198,7 +198,7 @@ curl -fsS -m 10 --retry 5 -X POST "https://luxswirl.example.com/api/v1/ping/<key
 | `cron=0+2+*+*+*`, `on_calendar=Mon..Fri+02:00` | It runs by this line, one of the two; `+` stands for a space                                    |
 | `time_zone=Europe/Paris`                       | The clock of that line, or, alone, of the group's own schedule: for a host in another time zone |
 | `grace_seconds=7200`, `max_run_seconds=3600`   | How late it may be, and how long one run may take                                               |
-| `tags=nas,weekly`                              | Its tags                                                                                        |
+| `tags=nas,weekly`                              | Which of the group's own tags it gets, in place of all of them                                  |
 
 `curl -G` would send a `GET`: with a line to escape, use `--url-query` (curl 7.87 on), `curl -fsS -X POST --url-query create=1 --url-query "cron=0 2 * * *" "https://luxswirl.example.com/api/v1/ping/<key>/$(hostname)"`.
 

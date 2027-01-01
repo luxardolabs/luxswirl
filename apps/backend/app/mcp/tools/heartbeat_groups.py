@@ -40,8 +40,8 @@ _HOW_TO_CALL = (
     "call that makes a heartbeat may say in its query when that job runs "
     "(`period_seconds`, or one of `cron` and `on_calendar`, with `time_zone`; a "
     "`time_zone` alone moves the group's own schedule), `grace_seconds`, "
-    "`max_run_seconds` and `tags`; the rest is the group's. The path holds "
-    "the key, a credential."
+    "`max_run_seconds` and `tags` (some of the group's); the rest is the group's. The "
+    "path holds the key, a credential."
 )
 _GROUP_ID = {
     "group_id": {"type": "string", "description": "The group's `id` (a UUID)"},

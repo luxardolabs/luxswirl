@@ -25,7 +25,8 @@ _ZONE = "time_zone"
 _WHEN = ("period_seconds", *_SCHEDULES, _ZONE)
 # What the call that makes a heartbeat may say of it, by query parameters. Nothing that
 # reaches past the heartbeat itself (a check it depends on), and not whether it is on: a
-# key that leaked would make what nobody hears of.
+# key that leaked would make what nobody hears of. Its tags are some of the group's: a tag
+# puts a check on the status pages that show it, a public one too.
 SAID_BY_A_CALL = (*_WHEN, "grace_seconds", "max_run_seconds", "tags")
 
 _REQUIRED = ("name", "defaults", "max_heartbeats")
@@ -61,12 +62,17 @@ class HeartbeatGroupDefaults(HeartbeatCreate):
         settings.update(self._when(said))
         for field, value in said.items():
             if field == "tags":
-                settings[field] = [
-                    tag.strip() for tag in value.split(",") if tag.strip()
-                ]
+                settings[field] = self._some_tags(value)
             elif field not in _WHEN:
                 settings[field] = value
         return HeartbeatCreate(**{**settings, "display_name": name})
+
+    def _some_tags(self, said: str) -> list[str]:
+        """Those of the group's own tags that the call names."""
+        tags = [tag.strip() for tag in said.split(",") if tag.strip()]
+        if not set(tags) <= set(self.tags or ()):
+            raise ValueError("A call can name only tags that the group's defaults have")
+        return tags
 
     def _when(self, said: Mapping[str, str]) -> dict[str, Any]:
         """When its job runs. How often and at which times are one setting: what the call

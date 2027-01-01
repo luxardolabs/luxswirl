@@ -69,6 +69,10 @@ def _stands(row: MemberRow) -> CheckHealthStatus:
     return CheckHealthStatus.UP if row.last_success else CheckHealthStatus.DOWN
 
 
+def _masked(keywords: list[str] | None) -> list[str] | None:
+    return keywords and [mask_credentials(word) or "" for word in keywords]
+
+
 class HeartbeatGroupCoreService:
     """Makes and changes groups, and takes the calls of their jobs."""
 
@@ -99,6 +103,14 @@ class HeartbeatGroupCoreService:
         lost = parent is not None and parent not in parents_there
         if lost:
             defaults = defaults.model_copy(update={"depends_on_check_id": None})
+        if viewer:
+            defaults = defaults.model_copy(
+                update={
+                    "description": mask_credentials(defaults.description),
+                    "must_contain": _masked(defaults.must_contain),
+                    "must_not_contain": _masked(defaults.must_not_contain),
+                }
+            )
         return {
             "id": group.id,
             "name": group.name,
