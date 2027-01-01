@@ -1929,8 +1929,8 @@
             "compose.yml",
             "compose.yml",
             "compose.yml",
-            "compose.yml:235",
-            "compose.yml:238"
+            "compose.yml:286",
+            "compose.yml:289"
           ],
           "fix": "",
           "example": ""
@@ -2543,9 +2543,9 @@
           "inert": false,
           "inert_reason": "",
           "unjudged": [
-            "apps/backend/app/main.py:440",
-            "apps/backend/app/main.py:482",
-            "apps/backend/app/main.py:492"
+            "apps/backend/app/main.py:450",
+            "apps/backend/app/main.py:492",
+            "apps/backend/app/main.py:502"
           ],
           "fix": "",
           "example": ""
@@ -3813,15 +3813,15 @@
       },
       {
         "rule": "repo.images_on_fleet_line",
-        "status": "FAIL",
+        "status": "PASS",
         "since": "0.392.0",
-        "violations": 1,
+        "violations": 0,
         "crashed": false,
         "deferred": false,
         "inert": false,
         "inert_reason": "",
         "unjudged": [],
-        "fix": "bound every image to a version line: `nginx:1.31-alpine`, not `nginx:alpine` or `:latest`. Where the fleet keeps a line (`luxarch --fleet-versions`), use that line; patches float under it, which is the point, and a move to the next line is a deliberate fleet bump the owner makes in ONE home. No digests, no exact freezes. A database image (postgres and its extension images) is on Postgres 18 and names its operating-system release: `postgres:18-alpine`, `pgvector/pgvector:pg18-trixie`, `timescale/timescaledb:latest-pg18`. Its data moves first: follow `--playbook postgres-major-upgrade` in full; a changed tag on the old volume does not start, or sorts text wrongly. A base image a company requires and manages, published at a floating tag only, is declared once in `.luxarch.toml`, with the line it is on. The row is the owner's to approve, never an agent's to add on its own, and it is no way to stay on an old line: the declared line is held to the fleet's.\n          [[images.managed_bases]]\n          image = \"<registry>/<path>:latest\"  # as the file writes it out\n          runtime = \"python\"  # one of: nginx, python, node, redis, postgres, postgis, pgvector, timescaledb\n          line = \"3.14\"\n          evidence = \"<who requires this image, and who keeps that tag on that line>\"\n          added = \"YYYY-MM-DD\"\nSee --doc FLEET-BUILD-DEPLOY-STANDARD, 'Image lines'.",
+        "fix": "",
         "example": ""
       },
       {
@@ -4419,20 +4419,20 @@
       }
     ],
     "summary": {
-      "PASS": 89,
-      "FAIL": 1,
+      "PASS": 90,
+      "FAIL": 0,
       "XFAIL": 0,
       "XPASS": 0,
       "INERT": 6
     }
   },
   "summary": {
-    "PASS": 283,
-    "FAIL": 6,
+    "PASS": 284,
+    "FAIL": 5,
     "XFAIL": 0,
     "XPASS": 0,
     "INERT": 46
   },
-  "commit": "d68c003a67034fab03aa01cf855a15b747c35a19",
-  "generated_at": "2026-12-30T23:22:07Z"
+  "commit": "11d07aea5773e5ab8a53a474389b51606c5bd8c2",
+  "generated_at": "2027-01-01T02:22:38Z"
 }
