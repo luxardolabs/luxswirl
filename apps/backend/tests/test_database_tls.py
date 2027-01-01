@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import gc
 import os
 import ssl
 import struct
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -30,6 +31,14 @@ from pydantic import ValidationError
 _SSL_REQUEST = 80877103
 # No such database: of a password refused, the driver tries again without TLS.
 _NOBODY = b"SFATAL\0C3D000\0Mthe login came this far\0\0"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _no_engine_outlives_these() -> Iterator[None]:
+    """A sign-in that fails keeps its engine, closed as it is, in the error's own frames.
+    The suite ends by asking which engines there are, so those go here."""
+    yield
+    gc.collect()
 
 
 class Authority(NamedTuple):
