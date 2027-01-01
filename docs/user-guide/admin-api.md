@@ -693,3 +693,5 @@ Each token may make `security.admin_api_rate_limit` requests (default `300/minut
 The budget is asked before the token is looked up, so a revoked token whose budget is spent gets `429` until it has room again, then `401`. The requests of one token are looked up one after another, however many are sent at once, so one script's burst does not hold up other users, pages or agents. One that cannot be let in within 45 seconds gets `429` with `Retry-After: 2`; it has spent one request of the budget all the same.
 
 A password reset also has a stricter limit of its own.
+
+The reports that read days of results (`outages`, `recurring-outages`, `failed-results`, `uptime-report` and `fleet-health` under [Insights](#insights), and a summary report's `preview` and `send`) are read four at once, whoever asks. One more waits up to ten seconds for its turn, and is then a `503` (`REPORTS_BUSY`) to send again later.

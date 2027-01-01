@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.display_settings import current_display_settings
+from app.core.long_reading import takes_a_turn
 from app.core.maintenance_schedule import read_time_zone
 from app.core.outage_span import OutageSpan
 from app.core.recurrence import MIN_REPEATS, Schedule, find_schedule
@@ -119,6 +120,7 @@ class RecurringOutageCoreService:
     """Names the checks that fail on a schedule."""
 
     @staticmethod
+    @takes_a_turn
     async def find(db: AsyncSession, asked: RecurringOutagesQuery) -> RecurringOutages:
         """The enabled checks whose outages of the last days repeat on a schedule. It
         tells when a check fails, never what it said, so every role reads the same."""

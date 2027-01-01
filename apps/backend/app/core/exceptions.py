@@ -417,6 +417,23 @@ class HeartbeatBusyException(LuxSwirlException):
         )
 
 
+class ReportsBusyException(LuxSwirlException):
+    """Raised when as many reports are being read as the server reads at once, and none
+    ended while this one waited (`core/long_reading.py`)."""
+
+    status_code = 503
+    error_code = "REPORTS_BUSY"
+    headers = {"Retry-After": "30"}
+
+    def __init__(self) -> None:
+        super().__init__(
+            message=(
+                "Other reports are being read now, and the server reads a few at once. "
+                "Try again in a minute."
+            ),
+        )
+
+
 class HeartbeatGroupFullException(LuxSwirlException):
     """Raised when a call would make a heartbeat in a group that holds its most."""
 

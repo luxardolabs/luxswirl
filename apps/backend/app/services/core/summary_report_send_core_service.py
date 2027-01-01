@@ -28,6 +28,7 @@ from app.core.exceptions import (
     SummaryReportUnderWayException,
     ValidationException,
 )
+from app.core.long_reading import takes_a_turn
 from app.core.report_schedule import hours_since, usual_hours
 from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.crud.summary_report_crud import SummaryReportCRUD
@@ -82,6 +83,7 @@ class SummaryReportSendCoreService:
     # ── Asked for by a person ────────────────────────────────────────────────
 
     @staticmethod
+    @takes_a_turn
     async def preview(db: AsyncSession, report_id: UUID) -> SummaryReportText:
         """What the report would say now. Nothing is stored or sent."""
         report = await SummaryReportCoreService.find(db, report_id)
@@ -92,6 +94,7 @@ class SummaryReportSendCoreService:
         )
 
     @staticmethod
+    @takes_a_turn
     async def send_now(
         db: AsyncSession, report_id: UUID, username: str
     ) -> SummaryReportSendResponse:

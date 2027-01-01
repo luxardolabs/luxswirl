@@ -19,6 +19,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.long_reading import takes_a_turn
 from app.core.outage_span import OutageSpan
 from app.core.percent import shown_percent
 from app.crud.check_crud import CheckCRUD
@@ -97,6 +98,7 @@ class UptimeReportCoreService:
     """Reports how long checks were up."""
 
     @staticmethod
+    @takes_a_turn
     async def report(db: AsyncSession, asked: UptimeReportQuery) -> UptimeReport:
         """Uptime, outages and downtime of each group over the last days, the lowest
         uptime first."""

@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.display_settings import current_display_settings
-from app.core.exceptions import StoredListUnreadException
+from app.core.exceptions import ReportsBusyException, StoredListUnreadException
 from app.core.render_cache import RenderCache
 from app.db import end_request_transaction
 from app.models.enum_model import OutageState
@@ -121,6 +121,7 @@ class OutagesViewService:
         Raises:
             TimeoutError: A statement was cut off, whoever's reading it was, or
                 another's went on past `stop`
+            ReportsBusyException: It got no turn among the reports being read
         """
 
         async def render() -> str:
@@ -208,7 +209,7 @@ class OutagesViewService:
             return await OutagesViewService.draw_list(
                 db, request, current_user, hours, draw, stop=stop
             )
-        except (TimeoutError, SQLAlchemyError) as exc:
+        except (TimeoutError, ReportsBusyException, SQLAlchemyError) as exc:
             logger.warning("The outages could not be read again", exc_info=True)
             raise StoredListUnreadException(said) from exc
 

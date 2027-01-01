@@ -30,6 +30,7 @@ from app.core.clock_lead import clock_refusing, future_refusal_recent, shown_min
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, stopped_at
+from app.core.long_reading import takes_a_turn
 from app.core.outage_span import OutageSpan
 from app.core.usual_time import much_longer
 from app.crud.agent_crud import AgentCRUD
@@ -200,7 +201,23 @@ class InsightCoreService:
     # ── What happened ───────────────────────────────────────────────────────
 
     @staticmethod
+    @takes_a_turn
     async def what_happened(
+        db: AsyncSession,
+        role: UserRole,
+        hours: int,
+        *,
+        limit: int,
+        reads_agents: bool = True,
+        stop: float | None = None,
+    ) -> WhatHappened:
+        """`_what_happened`, in its turn."""
+        return await InsightCoreService._what_happened(
+            db, role, hours, limit=limit, reads_agents=reads_agents, stop=stop
+        )
+
+    @staticmethod
+    async def _what_happened(
         db: AsyncSession,
         role: UserRole,
         hours: int,
@@ -315,6 +332,7 @@ class InsightCoreService:
         )
 
     @staticmethod
+    @takes_a_turn
     async def what_happened_unless_cut_off(
         db: AsyncSession, role: UserRole, hours: int, *, limit: int, stop: float | None
     ) -> WhatHappened:
@@ -322,10 +340,11 @@ class InsightCoreService:
 
         Raises:
             TimeoutError: A statement was cut off; the transaction is as it was before
+            ReportsBusyException: No turn came
         """
         happened = await LongReadCRUD.unless_cut_off(
             db,
-            lambda: InsightCoreService.what_happened(
+            lambda: InsightCoreService._what_happened(
                 db, role, hours, limit=limit, stop=stop
             ),
         )
@@ -545,6 +564,7 @@ class InsightCoreService:
     # ── How the fleet is ────────────────────────────────────────────────────
 
     @staticmethod
+    @takes_a_turn
     async def fleet_health(
         db: AsyncSession, *, reads_notifications: bool = True
     ) -> FleetHealth:

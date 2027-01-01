@@ -12,7 +12,9 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
+from app.core import long_reading
 from app.core.datetime_utils import utc_now
+from app.core.long_reading import Turns
 from app.db.database import AsyncSessionLocal
 from app.models.check_model import Check
 from app.models.enum_model import UserRole
@@ -48,7 +50,7 @@ def _none_kept() -> Iterator[None]:
 @pytest.fixture
 def reads(monkeypatch: pytest.MonkeyPatch) -> list[UserRole]:
     """The role of each reading of the outages, as they come."""
-    read, roles = InsightCoreService.what_happened, []
+    read, roles = InsightCoreService._what_happened, []
 
     async def counted(
         db: AsyncSession, role: UserRole, hours: int, **named: Any
@@ -56,7 +58,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[UserRole]:
         roles.append(role)
         return await read(db, role, hours, **named)
 
-    monkeypatch.setattr(InsightCoreService, "what_happened", counted)
+    monkeypatch.setattr(InsightCoreService, "_what_happened", counted)
     return roles
 
 
@@ -241,7 +243,7 @@ async def test_one_that_waits_for_another_holds_no_connection(
         await go.wait()
         raise RuntimeError("enough")
 
-    monkeypatch.setattr(InsightCoreService, "what_happened", slow)
+    monkeypatch.setattr(InsightCoreService, "_what_happened", slow)
     viewer = CurrentUserDTO(
         id=uuid4(),
         username="ada",
@@ -348,6 +350,22 @@ async def test_a_list_that_is_cut_off_makes_no_stored_one_fail(
         assert "a minute" in pressed.headers["HX-Trigger"]
         assert await _acknowledged(db) == 1
         assert "Nobody is" in (await http.get(LIST)).text
+
+
+async def test_a_list_that_gets_no_turn_makes_no_stored_one_fail(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As many reports as the server reads at once are being read."""
+    await _fleet(db)
+    async with web_client_as(db, "viewer") as http:
+        path, values = _button((await http.get(LIST)).text)
+        with monkeypatch.context() as patch:
+            patch.setattr(long_reading, "turns", Turns(at_once=0, wait=0.01))
+            pressed = await http.post(path, data=values)
+        assert pressed.status_code == 200, pressed.text
+        assert pressed.headers["HX-Reswap"] == "none"
+        assert "You are on it" in pressed.headers["HX-Trigger"]
+        assert await _acknowledged(db) == 1
 
 
 class _Gone(Exception):

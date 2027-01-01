@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.check_failure import ERROR_TYPE_SHOWN, shown_error_type, stored_kind
 from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
+from app.core.long_reading import takes_a_turn
 from app.core.target_origin import masked_error, reads_full_target
 from app.crud.check_crud import CheckCRUD
 from app.crud.failed_result_crud import FailedResultCRUD, FailedRow
@@ -115,6 +116,7 @@ class FailedResultCoreService:
     """Finds failed results."""
 
     @staticmethod
+    @takes_a_turn
     async def search(
         db: AsyncSession, role: UserRole, asked: FailedResultsQuery
     ) -> FailedResults:
