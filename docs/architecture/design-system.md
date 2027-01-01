@@ -6,61 +6,71 @@ This document defines the visual design standards for ALL UI components in LuxSw
 
 A page takes its fields, buttons, links and page parts from the macro library (`apps/backend/app/templates/web/macros/library/`), and the library draws with the tokens below and nothing else. Each token is a variable of `apps/backend/app/static/css/input.css` (`--color-surface`, as "R G B"), named in `tailwind.config.js` (`bg-surface`, `text-fg-muted`) and declared in `.luxarch.toml`. A color is changed there, once. Settings > Components shows every macro.
 
-| Token           | Value     | What it is for, and why                                                                                          |
-| --------------- | --------- | ---------------------------------------------------------------------------------------------------------------- |
-| `canvas`        | `#0f172a` | The page behind everything, the darkest surface: depth is told by lighter surfaces, since a shadow does not show |
-| `surface`       | `#1e293b` | A card, a panel, the sidebar                                                                                     |
-| `surface-2`     | `#334155` | A field, a table's head, the current link                                                                        |
-| `surface-muted` | `#475569` | The tint of what is off or unknown                                                                               |
-| `border`        | `#334155` | Every line                                                                                                       |
-| `fg`            | `#f1f5f9` | Text: 13.4:1 on a card                                                                                           |
-| `fg-muted`      | `#cbd5e1` | Quieter text and links at rest: 9.9:1                                                                            |
-| `fg-subtle`     | `#a1afc2` | Help text: 6.6:1 on a card, 4.6:1 on `surface-2`. No text is darker than this                                    |
-| `accent`        | `#0369a1` | The main button's fill                                                                                           |
-| `accent-fg`     | `#ffffff` | The text on it: 5.9:1                                                                                            |
-| `accent-text`   | `#38bdf8` | A link, the current page: `accent` itself is too dark to read as text                                            |
-| `focus`         | `#0ea5e9` | The outline of what the keyboard is on, and a ticked box: 5.3:1 on a card                                        |
-| `success`       | `#4ade80` | The text and border of a button that turns something on                                                          |
-| `warning`       | `#fde047` | The same of one to be careful with, and text that asks for attention                                             |
-| `danger`        | `#dc2626` | The fill of a delete button                                                                                      |
-| `danger-fg`     | `#ffffff` | The text on it: 4.8:1                                                                                            |
-| `danger-text`   | `#f87171` | Error text and the mark of a required field: 5.3:1, where `danger` as text would be under the 4.5:1 of WCAG AA   |
+| Token           | Value     | What it is for, and why                                                                                                                                 |
+| --------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `canvas`        | `#0a101d` | The page behind everything, and the strip a row of bars stands on. The darkest surface: depth is told by lighter surfaces, since a shadow does not show |
+| `surface`       | `#141d2f` | A card, a panel, the sidebar                                                                                                                            |
+| `surface-2`     | `#232f47` | A field, a table's head, the current link                                                                                                               |
+| `surface-muted` | `#4e5d7a` | The tint of what is off, and the second button under the pointer                                                                                        |
+| `border`        | `#2f3d58` | Every line                                                                                                                                              |
+| `fg`            | `#f0f5fc` | Text: 15.3:1 on a card, 12.2:1 on `surface-2`                                                                                                           |
+| `fg-muted`      | `#c8d3e4` | Quieter text and links at rest: 11.1:1 on a card, 8.8:1 on `surface-2`                                                                                  |
+| `fg-subtle`     | `#9faec6` | Help text: 7.4:1 on a card, 5.9:1 on `surface-2`. No text is darker than this                                                                           |
+| `accent`        | `#38bdf8` | The main button's fill, a chart's line                                                                                                                  |
+| `accent-fg`     | `#061624` | The text on it: 8.5:1                                                                                                                                   |
+| `accent-text`   | `#7dd3fc` | A link, the current page: 10.1:1 on a card, 8.0:1 on `surface-2`                                                                                        |
+| `focus`         | `#38bdf8` | The outline of what the keyboard is on, and a ticked box: 7.8:1 on a card                                                                               |
+| `success`       | `#2dd4bf` | The text and border of what turns something on, or of what worked: 9.0:1 on a card, 7.1:1 on `surface-2`                                                |
+| `warning`       | `#fde047` | The same of what to be careful with, and text that asks for attention: 12.7:1 on a card, 10.1:1 on `surface-2`                                          |
+| `danger`        | `#c22f1f` | The fill of a delete button                                                                                                                             |
+| `danger-fg`     | `#ffffff` | The text on it: 5.6:1                                                                                                                                   |
+| `danger-text`   | `#ff8b7b` | Error text and the mark of a required field: 7.4:1 on a card, 5.8:1 on `surface-2`. `danger` itself is too dark to read as text                         |
 
-The neutrals are one family, slate. A raw hue (`text-red-400`) belongs in a macro, which names what it means; a page never writes one. Pages that are not on the library yet use the same variables by older names (`dark-bg-secondary` is `surface`, `dark-text-muted` is `fg-subtle`), and the older macros (`macros/buttons.html`, `macros/form_fields.html`).
+The palette is teal and coral on deep slate. The neutrals are one family. A raw hue (`text-red-400`) belongs in a macro, which names what it means; a page never writes one. A page that is not on the library yet draws with the same colors by older names: `dark-bg-secondary` is `surface`, `dark-text-muted` is `fg-subtle`, and `tailwind.config.js` gives `green`, `red`, `yellow` and `slate` the palette's own shades.
 
-Macros of our own that add something call the library: `macros/actions.html` (a row's small buttons, and the two-click ones), `macros/choices.html` (radio buttons and a checkbox as cards), `macros/icons.html`.
+| Older name                                                  | Token                                                                                                        |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `bg-dark-bg-primary`, `-secondary`, `-tertiary`             | `bg-canvas`, `bg-surface`, `bg-surface-2`                                                                    |
+| `border-dark-border`                                        | `border-border`                                                                                              |
+| `text-dark-text-primary`, `-secondary`, `-muted`            | `text-fg`, `text-fg-muted`, `text-fg-subtle`                                                                 |
+| `text-brand-300`, `text-brand-400`, `text-blue-400`         | `text-accent-text`                                                                                           |
+| `bg-brand-600`, `bg-brand-700` with `text-white`            | `bg-accent` with `text-accent-fg`                                                                            |
+| `text-green-*`, `text-yellow-*`, `text-red-*` of an outcome | `text-success`, `text-warning`, `text-danger-text`                                                           |
+| the same of how a check or an agent is                      | `text-state-up-text`, `text-state-degraded-text`, `text-state-down-text`, or a macro of `macros/states.html` |
+
+Macros of our own that add something call the library: `macros/actions.html` (a row's small buttons, and the two-click ones), `macros/choices.html` (radio buttons and a checkbox as cards), `macros/icons.html`, `macros/cards.html` (`card`, and `notice` for a line that asks for attention).
 
 ______________________________________________________________________
 
-## 1. STATUS INDICATORS (Up/Down/Success/Error/etc)
+## 1. STATES (how a check, an agent or a job is)
 
-**Standard Pattern:** Transparent background with colored border, medium rounded corners, NO ICONS
+A state is said by a color, a shape and a word together, so nobody needs the color: to a reader who does not tell red from green, a tall bar is trouble and a short one is well. `macros/states.html` draws every one of them, and a name that is not a state fails the render.
 
-**Base Classes:**
+| State         | Token, and its `-text` | Word                                                | Shape           | Bar            | Text on a card | Badge on a card, on `surface-2` | Bar on its strip |
+| ------------- | ---------------------- | --------------------------------------------------- | --------------- | -------------- | -------------- | ------------------------------- | ---------------- |
+| `up`          | `#14b8a6`, `#2dd4bf`   | Up                                                  | a triangle up   | half           | 9.0:1          | 7.0:1, 5.6:1                    | 7.6:1            |
+| `degraded`    | `#eab308`, `#fde047`   | Degraded, or Late for a heartbeat whose call is due | a diamond       | three quarters | 12.7:1         | 9.5:1, 7.6:1                    | 9.9:1            |
+| `down`        | `#ff5d4a`, `#ff8b7b`   | Down                                                | a triangle down | full           | 7.4:1          | 6.1:1, 4.9:1                    | 6.2:1            |
+| `unknown`     | `#5b6d8c`, `#9faec6`   | Unknown, or No data                                 | a ring          | a stub         | 7.4:1          | 6.4:1, 5.2:1                    | 3.6:1            |
+| `paused`      | `#3b82f6`, `#93c5fd`   | Paused, or Disabled: switched off by a person       | two bars        | none           | 9.3:1          | 7.6:1, 6.1:1                    | 5.1:1            |
+| `maintenance` | `#a855f7`, `#d8b4fe`   | In maintenance                                      | a wrench        | none           | 9.5:1          | 8.0:1, 6.4:1                    | 4.8:1            |
 
-```html
-<span class="px-2 py-1 text-xs font-medium rounded-md bg-{color}-600/20 text-{color}-400 border border-{color}-600/30">
-    Status Text
-</span>
+```jinja
+{% from 'macros/states.html' import state_badge, state_bars, state_frame, state_mark, state_note %}
+{{ state_badge('down') }}
+{{ state_badge('paused', 'Disabled', title='Switched off by hand') }}
+{{ state_mark('up', title='mail-01 is up') }}
+{{ state_bars(check.minute_bars, class='h-8') }}
+{% call state_note('late') %}Late: its call is due{% endcall %}
+<div class="rounded-lg border {{ state_frame('down') }}">…</div>
 ```
 
-**Current Implementation:**
-
-- **Up/Success**: `bg-green-600/20 text-green-400 border border-green-600/30`
-- **Down/Error**: `bg-red-600/20 text-red-400 border border-red-600/30`
-- **Unknown**: `bg-gray-600/20 text-gray-400 border border-gray-600/30`
-
-**Key Features:**
-
-- Transparent background (20% opacity)
-- Colored text (400 shade)
-- Border with 30% opacity
-- Medium rounded corners (`rounded-md`)
-- Text only - NO icons (removed checkmarks and X's)
-- Small padding (`px-2 py-1`)
-- Extra small text (`text-xs font-medium`)
-
-**Reference Implementation:** `apps/backend/app/web/templates/macros/status.html` (`status_badge` macro). The base `badge` macro it builds on lives in `apps/backend/app/web/templates/macros/badges.html`.
+- `state_badge` is the word with its shape. `state_mark` is the shape alone, named for a screen reader: use it where a badge has no room, never a colored dot.
+- `state_bars` draws one bar a minute and says the count of each state to a screen reader.
+- A percentage of uptime takes the `-text` token of the state it stands for.
+- The colors mean a state and nothing else. The type of a check, a tag or a role never has one. What an action did, or what needs a look, is `badge(variant=…)` or `notice(tone)`.
+- `status_badge(status)` in `macros/status.html` takes a row's own words (`success`, `error`, `degraded`, `late`) and draws the same badge.
+- Neighbors are told apart by more than hue: the text of a badge is at least 4.5:1 on its own tint, and a bar at least 3:1 on its strip (WCAG 2.2 AA). `tests/test_state_colors.py` holds both.
 
 ______________________________________________________________________
 
@@ -76,10 +86,9 @@ ______________________________________________________________________
 </span>
 ```
 
-**Current Implementation (Color-coded by type):**
+**Current Implementation:**
 
-- **Agent Tags**: `bg-blue-600/10 text-blue-300 border border-blue-600/30`
-- **Check Tags**: `bg-green-600/10 text-green-300 border border-green-600/30`
+- `tag(text)` in `macros/badges.html`, in its `info` or `neutral` variant
 
 **Key Features:**
 
@@ -90,7 +99,7 @@ ______________________________________________________________________
 - Small rounded corners (`rounded`)
 - Tighter vertical padding (`py-0.5` vs `py-1` for status badges)
 - Extra small text (`text-xs`)
-- Different colors by type (Agent=blue, Check=green)
+- Never a state's color
 
 **Hover States (for clickable tags):**
 
@@ -110,13 +119,7 @@ ______________________________________________________________________
 
 ## 3. NOTIFICATION STATUS (Sent/Failed/Rate Limited/etc)
 
-**Standard Pattern:** Matches status indicators exactly (Section 1)
-
-**Current Implementation:**
-
-- Same as status indicators - transparent background with colored border
-- See Section 1 for complete pattern
-- Examples: "Sent" (green), "Failed" (red), "Rate Limited" (yellow)
+**Standard Pattern:** `badge(text, variant)` in `macros/badges.html`: "Sent" is `success`, "Failed" `danger`, "Rate Limited" `warning`
 
 **Reference Implementation:** `pages/notification_logs.html` (notification status column)
 
@@ -173,7 +176,6 @@ ______________________________________________________________________
 
 **Key Features:**
 
-- Identical structure to status indicators (Section 1)
 - Transparent background (20% opacity)
 - Colored text (400 shade)
 - Border with 30% opacity
@@ -293,27 +295,14 @@ ______________________________________________________________________
 **Current Implementation:**
 
 ```css
-/* Base button */
-.btn {
-  @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-medium
-         transition-colors duration-200 focus:outline-none focus:ring-2
-         focus:ring-offset-2 focus:ring-offset-dark-bg-primary;
-}
-
-/* Variants */
-.btn-primary   /* Blue - primary actions */
-  @apply bg-brand-600 text-white hover:bg-brand-700 focus:ring-brand-500;
-
-.btn-secondary /* Gray - secondary actions */
-  @apply bg-dark-bg-tertiary text-dark-text-primary hover:bg-slate-600 focus:ring-slate-500;
-
-.btn-danger    /* Red - destructive actions */
-  @apply bg-status-error text-white hover:bg-red-700 focus:ring-red-500;
-
-/* Sizes */
-.btn-sm  /* Small: px-3 py-1.5 text-sm */
-.btn-xs  /* Extra Small: px-2 py-1 text-xs */
+.btn-primary   /* the main action */        bg-accent text-accent-fg
+.btn-secondary /* any other */              bg-surface-2 text-fg hover:bg-surface-muted
+.btn-danger    /* deletes, or ends access */ bg-danger text-danger-fg
+.btn-sm        /* px-3 py-1.5 text-sm */
+.btn-xs        /* px-2 py-1 text-xs */
 ```
+
+These are `static/css/input.css`'s, for pages that are not on the library. New work calls `button(variant=…, size=…)` of `macros/library/buttons.html`, which has the same colors.
 
 **Key Features:**
 
@@ -533,9 +522,9 @@ All design patterns documented above represent the current LuxSwirl design syste
 
 **Completed Sections:**
 
-1. ✅ Status Indicators - Transparent with border, no icons
-1. ✅ Tags - Monospace, color-coded (Agent=blue, Check=green)
-1. ✅ Notification Status - Same as status indicators
+1. ✅ States - A color, a shape and a word each
+1. ✅ Tags - Monospace, never a state's color
+1. ✅ Notification Status - `badge` by variant
 1. ✅ Check Type Badges - Gray solid, no border
 1. ✅ Role Badges - Color-coded (Admin=purple, Editor=blue, Viewer=gray)
 1. ✅ Icon Buttons - Square with opacity states, color-coded by action

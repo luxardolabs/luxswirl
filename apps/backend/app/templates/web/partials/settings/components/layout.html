@@ -1,4 +1,4 @@
-{% from 'macros/cards.html' import card, error_card, info_note, stat_card %}
+{% from 'macros/cards.html' import card, error_card, info_note, notice, stat_card %}
 {% from 'macros/icons.html' import icon, icon_tile %}
 {% from 'macros/badges.html' import check_type_badge, role_badge %}
 {% from 'macros/buttons.html' import icon_view, icon_edit, icon_delete, dashed_add_btn, text_btn, btn_save %}
@@ -46,6 +46,10 @@
             {% call info_note('What this page is about') %}
             <p class="text-dark-text-muted">Said once, at its top.</p>
             {% endcall %}
+            <h3 class="text-sm font-medium text-dark-text-secondary mt-4 mb-3">notice(tone)</h3>
+            <div class="space-y-2">
+                {% for tone in ('warning', 'danger', 'success', 'info') %}{% call notice(tone) %}A line in the tone {{ tone }}{% endcall %}{% endfor %}
+            </div>
             <div class="mt-3 flex items-center gap-2">
                 {{ icon_tile('bell', 'orange') }}
                 {{ icon_tile('bell', 'orange', outlined=true) }}

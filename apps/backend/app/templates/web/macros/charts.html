@@ -5,8 +5,8 @@
         {# Gradient definition #}
         <defs>
             <linearGradient id="latency-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stop-color="rgb(14, 165, 233)" stop-opacity="0.3" />
-                <stop offset="100%" stop-color="rgb(14, 165, 233)" stop-opacity="0.05" />
+                <stop offset="0%" class="[stop-color:rgb(var(--color-accent))]" stop-opacity="0.3" />
+                <stop offset="100%" class="[stop-color:rgb(var(--color-accent))]" stop-opacity="0.05" />
             </linearGradient>
         </defs>
 
@@ -20,10 +20,9 @@
 
             {# Smooth curved line - draws in from left to right #}
             <path
-                class="latency-line-path"
+                class="latency-line-path stroke-accent"
                 d="{{ chart_data.curve_path }}"
                 fill="none"
-                stroke="rgba(14, 165, 233, 1)"
                 stroke-width="2.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -59,10 +58,9 @@
                     cx="{{ point.x }}"
                     cy="{{ point.y }}"
                     r="0"
-                    fill="{% if point.success %}rgba(16, 185, 129, 0.8){% else %}rgba(239, 68, 68, 0.8){% endif %}"
                     stroke="white"
                     stroke-width="2"
-                    class="latency-chart-dot"
+                    class="latency-chart-dot {{ 'fill-state-up' if point.success else 'fill-state-down' }}"
                     data-chart-dot="true"
                 />
             {% endfor %}
@@ -82,21 +80,21 @@
         </g>
 
         {# Beautiful Y-axis labels - right side, only show max and middle #}
-        <text x="790" y="{{ chart_data.labels.y_axis.max.y }}" text-anchor="end" fill="rgba(148, 163, 184, 0.6)" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.max.text }}</text>
-        <text x="790" y="{{ chart_data.labels.y_axis.middle.y }}" text-anchor="end" fill="rgba(148, 163, 184, 0.6)" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.middle.text }}</text>
+        <text x="790" y="{{ chart_data.labels.y_axis.max.y }}" text-anchor="end" class="fill-fg-subtle" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.max.text }}</text>
+        <text x="790" y="{{ chart_data.labels.y_axis.middle.y }}" text-anchor="end" class="fill-fg-subtle" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.middle.text }}</text>
 
         {# Beautiful X-axis time labels - bottom, show first, middle, last #}
-        <text x="{{ chart_data.labels.x_axis.start.x }}" y="195" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.start.time | format_datetime(chart_data.time_format) }}</text>
-        <text x="{{ chart_data.labels.x_axis.middle.x }}" y="195" text-anchor="middle" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.middle.time | format_datetime(chart_data.time_format) }}</text>
-        <text x="{{ chart_data.labels.x_axis.end.x }}" y="195" text-anchor="end" fill="rgba(148, 163, 184, 0.6)" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.end.time | format_datetime(chart_data.time_format) }}</text>
+        <text x="{{ chart_data.labels.x_axis.start.x }}" y="195" class="fill-fg-subtle" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.start.time | format_datetime(chart_data.time_format) }}</text>
+        <text x="{{ chart_data.labels.x_axis.middle.x }}" y="195" text-anchor="middle" class="fill-fg-subtle" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.middle.time | format_datetime(chart_data.time_format) }}</text>
+        <text x="{{ chart_data.labels.x_axis.end.x }}" y="195" text-anchor="end" class="fill-fg-subtle" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.end.time | format_datetime(chart_data.time_format) }}</text>
 
         {# Beautiful floating tooltip (hidden by default, positioned by JS) #}
         <g id="latency-tooltip" class="latency-tooltip">
             {# Background with gradient and glow #}
             <defs>
                 <linearGradient id="tooltip-bg" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#1e293b" stop-opacity="0.98" />
-                    <stop offset="100%" stop-color="#0f172a" stop-opacity="0.98" />
+                    <stop offset="0%" class="[stop-color:rgb(var(--color-surface))]" stop-opacity="0.98" />
+                    <stop offset="100%" class="[stop-color:rgb(var(--color-canvas))]" stop-opacity="0.98" />
                 </linearGradient>
             </defs>
             <rect
@@ -105,7 +103,7 @@
                 width="160"
                 height="80"
                 fill="url(#tooltip-bg)"
-                stroke="rgba(14, 165, 233, 0.3)"
+                class="stroke-accent/30"
                 stroke-width="1.5"
                 rx="8"
             />
@@ -115,7 +113,7 @@
                 y="0"
                 width="3"
                 height="80"
-                fill="rgb(14, 165, 233)"
+                class="fill-accent"
                 rx="8"
             />
             {# Time label #}
@@ -123,7 +121,7 @@
                 id="latency-tooltip-time"
                 x="15"
                 y="24"
-                fill="rgba(148, 163, 184, 0.9)"
+                class="fill-fg-subtle"
                 font-size="11"
                 font-family="system-ui, -apple-system, sans-serif"
             ></text>
@@ -132,7 +130,7 @@
                 id="latency-tooltip-latency"
                 x="15"
                 y="50"
-                fill="rgb(14, 165, 233)"
+                class="fill-accent-text"
                 font-size="20"
                 font-family="system-ui, -apple-system, sans-serif"
                 font-weight="700"
@@ -142,7 +140,7 @@
                 id="latency-tooltip-status"
                 x="15"
                 y="68"
-                fill="#10b981"
+                class="fill-state-up-text"
                 font-size="12"
                 font-family="system-ui, -apple-system, sans-serif"
                 font-weight="600"

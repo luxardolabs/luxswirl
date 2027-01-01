@@ -49,7 +49,7 @@ export function init() {
             timeEl.textContent = shown ? date.toLocaleString() : date.toLocaleTimeString();
             latencyEl.textContent = shown || `${parseFloat(latency).toFixed(1)} ms`;
             statusEl.textContent = success ? 'Success' : 'Failed';
-            statusEl.setAttribute('fill', success ? '#10b981' : '#ef4444');
+            statusEl.setAttribute('class', success ? 'fill-state-up-text' : 'fill-state-down-text');
         }
 
         // Position tooltip near cursor with smart positioning

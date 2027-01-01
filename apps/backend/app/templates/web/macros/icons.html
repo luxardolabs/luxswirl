@@ -26,10 +26,10 @@
 {% macro icon_tile(name, tone, outlined=false) -%}
 {%- set tones = {
     'blue': {'plain': 'bg-blue-500/10 text-blue-400', 'outlined': 'bg-gradient-to-br from-blue-500/20 to-blue-600/20 border border-blue-500/30 text-blue-400'},
-    'green': {'plain': 'bg-green-500/10 text-green-400', 'outlined': 'bg-gradient-to-br from-emerald-500/20 to-emerald-600/20 border border-emerald-500/30 text-emerald-400'},
+    'green': {'plain': 'bg-success/10 text-success', 'outlined': 'bg-gradient-to-br from-success/20 to-success/10 border border-success/30 text-success'},
     'orange': {'plain': 'bg-orange-500/10 text-orange-500', 'outlined': 'bg-gradient-to-br from-orange-500/20 to-orange-600/20 border border-orange-500/30 text-orange-400'},
     'purple': {'plain': 'bg-purple-500/10 text-purple-400', 'outlined': 'bg-gradient-to-br from-purple-500/20 to-purple-600/20 border border-purple-500/30 text-purple-400'},
-    'red': {'plain': 'bg-red-500/10 text-red-400', 'outlined': 'bg-gradient-to-br from-red-500/20 to-red-600/20 border border-red-500/30 text-red-400'},
+    'red': {'plain': 'bg-danger-text/10 text-danger-text', 'outlined': 'bg-gradient-to-br from-danger-text/20 to-danger-text/10 border border-danger-text/30 text-danger-text'},
     'cyan': {'plain': 'bg-cyan-500/10 text-cyan-400', 'outlined': 'bg-gradient-to-br from-cyan-500/20 to-cyan-600/20 border border-cyan-500/30 text-cyan-400'},
 } -%}
 <span class="flex shrink-0 items-center justify-center rounded-lg {{ 'h-8 w-8' if outlined else 'h-10 w-10' }} {{ tones[tone].outlined if outlined else tones[tone].plain }}">{{ icon(name, 'h-4 w-4' if outlined else 'h-6 w-6') }}</span>

@@ -1,4 +1,5 @@
 {% from 'macros/badges.html' import badge %}
+{% from 'macros/states.html' import state_mark %}
 {% from 'macros/buttons.html' import btn_refresh, btn_edit_text, text_btn, link_btn, confirm_action_btn %}
 {# `user`: who reads the row. Reload, Edit and the key actions are EditorUserWeb endpoints,
    Import / Export an AdminUserWeb one: a role is offered only what it may use. #}
@@ -14,7 +15,7 @@
     <!-- Header -->
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-6">
         <div class="flex items-center gap-3">
-            <span class="w-3 h-3 rounded-full {% if is_online %}bg-status-success animate-pulse shadow-lg shadow-green-500/50{% elif stopped_at %}bg-slate-500{% else %}bg-status-error shadow-lg shadow-red-500/50{% endif %}"></span>
+            {{ state_mark('up' if is_online else ('paused' if stopped_at else 'down'), title='Online' if is_online else ('Stopped' if stopped_at else 'Silent'), size='h-3.5 w-3.5') }}
             <div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <h2 class="text-xl font-bold text-dark-text-primary">
@@ -164,7 +165,7 @@
                         <span class="text-xs text-dark-text-muted uppercase tracking-wide">API Key</span>
                     </div>
                     <div class="flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-status-success"></span>
+                        {{ state_mark('up', title='Key active', size='h-2 w-2') }}
                         <span class="text-xs font-bold text-green-400">Active</span>
                     </div>
                     {% if item.agent.api_key_created_at %}

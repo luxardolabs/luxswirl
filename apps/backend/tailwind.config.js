@@ -1,3 +1,9 @@
+// The shades of the chosen palette under Tailwind's own names, which the pages that write a hue
+// draw with: green is its teal, red its coral, yellow its gold, slate its deeper neutral.
+const teal = { 200: '#a5f3e4', 300: '#5eead4', 400: '#2dd4bf', 500: '#14b8a6', 600: '#0d9488', 700: '#0f766e', 800: '#115e59' };
+const coral = { 200: '#ffd2ca', 300: '#ffb0a3', 400: '#ff8b7b', 500: '#ff5d4a', 600: '#e2402e', 700: '#c22f1f', 800: '#8f2217', 900: '#5c1710' };
+const gold = { 200: '#fdeea8', 300: '#fde047', 400: '#facc15', 500: '#eab308', 600: '#ca8a04', 700: '#a16207' };
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -36,6 +42,13 @@ module.exports = {
           fg: 'rgb(var(--color-danger-fg) / <alpha-value>)',
           text: 'rgb(var(--color-danger-text) / <alpha-value>)',
         },
+        green: teal,
+        emerald: teal,
+        red: coral,
+        rose: coral,
+        yellow: gold,
+        amber: gold,
+        slate: { 500: '#5b6d8c', 600: '#33425e', 700: '#26334c' },
         // Brand colors
         brand: {
           50: '#f0f9ff',
@@ -50,33 +63,15 @@ module.exports = {
           900: '#0c4a6e',
           950: '#082f49',
         },
-        // Status colors (monitoring specific)
-        status: {
-          success: {
-            light: '#10b981', // green-500
-            DEFAULT: '#059669', // green-600
-            dark: '#047857', // green-700
-          },
-          warning: {
-            light: '#f59e0b', // amber-500
-            DEFAULT: '#d97706', // amber-600
-            dark: '#b45309', // amber-700
-          },
-          error: {
-            light: '#ef4444', // red-500
-            DEFAULT: '#dc2626', // red-600
-            dark: '#b91c1c', // red-700
-          },
-          unknown: {
-            light: '#6b7280', // gray-500
-            DEFAULT: '#4b5563', // gray-600
-            dark: '#374151', // gray-700
-          },
-          info: {
-            light: '#3b82f6', // blue-500
-            DEFAULT: '#2563eb', // blue-600
-            dark: '#1d4ed8', // blue-700
-          },
+        // How a check, an agent or a job is. DEFAULT fills a bar, `text` reads as text; drawn by
+        // macros/states.html, and never spent on anything that is no state.
+        state: {
+          up: { DEFAULT: 'rgb(var(--color-state-up) / <alpha-value>)', text: 'rgb(var(--color-state-up-text) / <alpha-value>)' },
+          degraded: { DEFAULT: 'rgb(var(--color-state-degraded) / <alpha-value>)', text: 'rgb(var(--color-state-degraded-text) / <alpha-value>)' },
+          down: { DEFAULT: 'rgb(var(--color-state-down) / <alpha-value>)', text: 'rgb(var(--color-state-down-text) / <alpha-value>)' },
+          unknown: { DEFAULT: 'rgb(var(--color-state-unknown) / <alpha-value>)', text: 'rgb(var(--color-state-unknown-text) / <alpha-value>)' },
+          paused: { DEFAULT: 'rgb(var(--color-state-paused) / <alpha-value>)', text: 'rgb(var(--color-state-paused-text) / <alpha-value>)' },
+          maintenance: { DEFAULT: 'rgb(var(--color-state-maintenance) / <alpha-value>)', text: 'rgb(var(--color-state-maintenance-text) / <alpha-value>)' },
         },
         // The same tokens under the names that pages not on the macro library yet use.
         dark: {
@@ -99,8 +94,8 @@ module.exports = {
           },
         },
       },
-      // The library's focus outline is `outline-accent`. The accent is a button's fill, too
-      // dark for a line on a dark surface: the outline has a color of its own.
+      // The library's focus outline is `outline-accent`: it takes the color of `focus`, as the
+      // border of the field a keyboard is in does.
       outlineColor: { accent: 'rgb(var(--color-focus) / <alpha-value>)' },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],

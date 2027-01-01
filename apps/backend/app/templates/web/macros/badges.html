@@ -1,26 +1,29 @@
 {#
     Badge Macros - Status indicators and labels for LuxSwirl templates.
 
-    5-Color Semantic System:
-      - brand   (primary actions, UI highlights) — sky blue
-      - success (active, enabled, complete) — green
-      - warning (pending, attention needed) — amber/yellow
-      - danger  (errors, disabled, destructive) — red
-      - neutral (default, inactive, secondary) — gray
+    How a check, an agent or a job is, in a color and a shape: macros/states.html. A badge here
+    says anything else about a thing, by variant:
+      - brand, info    a fact, a tag
+      - success        it worked, it is on
+      - warning        it needs a look
+      - danger         it failed, it is refused
+      - neutral        off, or plain
+      - purple, cyan, orange    told apart, with no meaning of their own
 
     Usage:
         {% from "macros/badges.html" import badge, status_badge, category_badge, status_dot %}
 #}
+{% from 'macros/states.html' import state_mark as _state_mark %}
 
 
-{# Generic badge - 5 semantic colors only #}
+{# Generic badge #}
 {% macro badge(text, variant="neutral", extra_classes='') %}
 {% set variants = {
-    'neutral': 'bg-dark-surface-muted/20 text-dark-text-secondary border-dark-surface-muted/50',
-    'brand': 'bg-brand-600/20 text-brand-300 border-brand-600/50',
-    'success': 'bg-green-600/20 text-green-300 border-green-600/50',
-    'warning': 'bg-yellow-600/20 text-yellow-300 border-yellow-600/50',
-    'danger': 'bg-red-600/20 text-red-300 border-red-600/50',
+    'neutral': 'bg-surface-muted/20 text-fg-muted border-surface-muted/50',
+    'brand': 'bg-accent/15 text-accent-text border-accent/40',
+    'success': 'bg-success/15 text-success border-success/40',
+    'warning': 'bg-warning/15 text-warning border-warning/40',
+    'danger': 'bg-danger-text/15 text-danger-text border-danger-text/40',
     'info': 'bg-blue-600/20 text-blue-300 border-blue-600/50',
     'purple': 'bg-purple-600/20 text-purple-300 border-purple-600/50',
     'cyan': 'bg-cyan-600/20 text-cyan-300 border-cyan-600/50',
@@ -45,29 +48,29 @@
 {% endmacro %}
 
 
-{# Status dot - semantic colors for system status #}
+{# Status dot - how a system is: the shape and color of its state (macros/states.html), and its word #}
 {% macro status_dot(status, show_label=false) %}
 {% set status_config = {
-    'online': {'color': 'bg-green-500', 'label': 'Online'},
-    'active': {'color': 'bg-green-500', 'label': 'Active'},
-    'healthy': {'color': 'bg-green-500', 'label': 'Healthy'},
-    'enabled': {'color': 'bg-green-500', 'label': 'Enabled'},
-    'success': {'color': 'bg-green-500', 'label': 'Success'},
-    'pending': {'color': 'bg-yellow-500', 'label': 'Pending'},
-    'warning': {'color': 'bg-yellow-500', 'label': 'Warning'},
-    'running': {'color': 'bg-blue-500 animate-pulse', 'label': 'Running'},
-    'offline': {'color': 'bg-red-500', 'label': 'Offline'},
-    'error': {'color': 'bg-red-500', 'label': 'Error'},
-    'failed': {'color': 'bg-red-500', 'label': 'Failed'},
-    'stale': {'color': 'bg-red-500', 'label': 'Stale'},
-    'disabled': {'color': 'bg-dark-surface-muted', 'label': 'Disabled'},
-    'inactive': {'color': 'bg-dark-surface-muted', 'label': 'Inactive'},
-    'unknown': {'color': 'bg-dark-surface-muted', 'label': 'Unknown'}
+    'online': {'state': 'up', 'label': 'Online'},
+    'active': {'state': 'up', 'label': 'Active'},
+    'healthy': {'state': 'up', 'label': 'Healthy'},
+    'enabled': {'state': 'up', 'label': 'Enabled'},
+    'success': {'state': 'up', 'label': 'Success'},
+    'pending': {'state': 'degraded', 'label': 'Pending'},
+    'warning': {'state': 'degraded', 'label': 'Warning'},
+    'running': {'state': 'unknown', 'label': 'Running', 'class': 'animate-pulse'},
+    'offline': {'state': 'down', 'label': 'Offline'},
+    'error': {'state': 'down', 'label': 'Error'},
+    'failed': {'state': 'down', 'label': 'Failed'},
+    'stale': {'state': 'down', 'label': 'Stale'},
+    'disabled': {'state': 'paused', 'label': 'Disabled'},
+    'inactive': {'state': 'paused', 'label': 'Inactive'},
+    'unknown': {'state': 'unknown', 'label': 'Unknown'}
 } %}
-{% set config = status_config.get(status, {'color': 'bg-dark-surface-muted', 'label': status|title if status else 'Unknown'}) %}
-<span class="inline-flex items-center" title="{{ config.label }}"{% if not show_label %} role="img" aria-label="Status: {{ config.label }}"{% endif %}>
-    <span class="h-2.5 w-2.5 rounded-full {{ config.color }}"{% if show_label %} aria-hidden="true"{% endif %}></span>
-    {% if show_label %}<span class="ml-1.5 text-xs text-dark-text-muted">{{ config.label }}</span>{% endif %}
+{% set config = status_config.get(status, {'state': 'unknown', 'label': status|title if status else 'Unknown'}) %}
+<span class="inline-flex items-center">
+    {{ _state_mark(config.state, title=config.label, class=config.get('class', '')) }}
+    {% if show_label %}<span class="ml-1.5 text-xs text-fg-subtle" aria-hidden="true">{{ config.label }}</span>{% endif %}
 </span>
 {% endmacro %}
 
@@ -98,9 +101,9 @@
    Variants: info (blue, default), success (green), brand, neutral, purple #}
 {% macro tag(text, variant="info") %}
 {% set variants = {
-    'neutral': 'bg-dark-surface-muted/10 text-dark-text-secondary border-dark-surface-muted/30',
-    'brand': 'bg-brand-600/10 text-brand-300 border-brand-600/30',
-    'success': 'bg-green-600/10 text-green-300 border-green-600/30',
+    'neutral': 'bg-surface-muted/10 text-fg-muted border-surface-muted/30',
+    'brand': 'bg-accent/10 text-accent-text border-accent/30',
+    'success': 'bg-success/10 text-success border-success/30',
     'info': 'bg-blue-600/10 text-blue-300 border-blue-600/30',
     'purple': 'bg-purple-600/10 text-purple-300 border-purple-600/30'
 } %}
@@ -110,30 +113,14 @@
 {% endmacro %}
 
 
-{# Status pip - tiny w-2 h-2 inline status dot for check status indicators in compact layouts.
-   Maps 'up'/'down'/no data to green/red/gray. Smaller than status_dot (w-2.5 h-2.5). #}
+{# Status pip - a check's state as its shape alone, for compact lists: 'up', 'degraded', 'down',
+   anything else no data. #}
 {% macro status_pip(status) %}
-{% set pip_config = {
-    'up': {'color': 'bg-green-500', 'label': 'Up'},
-    'degraded': {'color': 'bg-amber-500', 'label': 'Degraded'},
-    'down': {'color': 'bg-red-500', 'label': 'Down'}
-} %}
-{% set config = pip_config.get(status, {'color': 'bg-dark-surface-muted', 'label': 'No data'}) %}
-<span class="w-2 h-2 rounded-full {{ config.color }} inline-block" role="img" aria-label="Status: {{ config.label }}" title="{{ config.label }}"></span>
+{{ _state_mark(status if status in ('up', 'degraded', 'down') else 'unknown', title=none if status in ('up', 'degraded', 'down') else 'No data', size='h-2 w-2') }}
 {% endmacro %}
 
 
-{# Check type badge #}
+{# Check type badge: one look for every type, since a color says how a check is #}
 {% macro check_type_badge(check_type) %}
-{% set type_map = {
-    'http': 'info',
-    'ping': 'success',
-    'tcp': 'purple',
-    'json': 'warning',
-    'dns': 'cyan',
-    'mysql': 'orange',
-    'postgres': 'brand',
-    'synthetic': 'danger'
-} %}
-{{ badge(check_type, type_map.get(check_type, 'neutral')) }}
+{{ badge(check_type, 'neutral') }}
 {% endmacro %}

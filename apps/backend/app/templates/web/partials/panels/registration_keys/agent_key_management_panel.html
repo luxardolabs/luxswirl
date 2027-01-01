@@ -1,3 +1,4 @@
+{% from 'macros/states.html' import state_badge %}
 {% from 'macros/buttons.html' import btn_cancel_text, confirm_action_btn %}
 {%- set ICO_KEY %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>{% endset %}
 {%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
@@ -37,8 +38,7 @@
                     <span class="text-sm text-dark-text-muted">Status:</span>
                     <span class="flex items-center gap-2">
                         {% if agent.has_api_key %}
-                        <span class="w-2 h-2 rounded-full bg-status-success"></span>
-                        <span class="text-sm font-medium text-green-400">Active</span>
+                        {{ state_badge('up', 'Active') }}
                         {% else %}
                         <span class="w-2 h-2 rounded-full bg-dark-text-muted"></span>
                         <span class="text-sm font-medium text-dark-text-muted">None</span>
@@ -59,7 +59,7 @@
                 {% else %}
                 <div class="flex items-center justify-between">
                     <span class="text-sm text-dark-text-muted">Last Used:</span>
-                    <span class="text-sm text-orange-400">Never</span>
+                    <span class="text-sm text-warning">Never</span>
                 </div>
                 {% endif %}
             </div>
@@ -70,11 +70,11 @@
             <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3">Key Management Actions</h3>
 
             <!-- Regenerate Key -->
-            <div class="p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg mb-4">
+            <div class="p-4 bg-accent/10 border border-accent/30 rounded-lg mb-4">
                 <div class="flex items-start gap-3 mb-3">
-                    <span class="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
+                    <span class="w-5 h-5 text-accent-text flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
                     <div class="flex-1">
-                        <h4 class="font-semibold text-blue-400 mb-1">Regenerate Agent-Specific Key</h4>
+                        <h4 class="font-semibold text-accent-text mb-1">Regenerate Agent-Specific Key</h4>
                         <p class="text-sm text-dark-text-muted mb-3">
                             Generate a new agent-specific key. The old key stops working now; the agent keeps
                             its recovery secret, so at its next heartbeat it finds its key refused and recovers
@@ -90,11 +90,11 @@
             </div>
 
             <!-- Revoke Key -->
-            <div class="p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
+            <div class="p-4 bg-danger/15 border border-danger-text/30 rounded-lg">
                 <div class="flex items-start gap-3 mb-3">
-                    <span class="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
+                    <span class="w-5 h-5 text-danger-text flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
                     <div class="flex-1">
-                        <h4 class="font-semibold text-red-400 mb-1">Revoke Agent-Specific Key</h4>
+                        <h4 class="font-semibold text-danger-text mb-1">Revoke Agent-Specific Key</h4>
                         <p class="text-sm text-dark-text-muted mb-3">
                             Revoke the agent-specific key and void its recovery secret. That install can never
                             recover a key: it registers again as a new pending agent, which an admin must approve

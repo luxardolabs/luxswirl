@@ -296,7 +296,7 @@ signals = ["metrics"]
 [target.design]
 # The written decisions, and what each token below is for.
 doc = "docs/architecture/design-system.md"
-# The tokens' neutrals are Tailwind's slate (fg-subtle is one shade between two).
+# The tokens' neutrals are one blue-gray family: slate, as tailwind.config.js shades it.
 neutral = "slate"
 hues_in = ["apps/backend/app/templates/web/macros"]
 text_floor = "slate-400"
@@ -306,23 +306,35 @@ text_floor = "slate-400"
 # carries a `dark:` sibling. Each token is a variable of static/css/input.css, and
 # tailwind.config.js names it; pages not on the macro library yet reach the same variables
 # as dark-bg-*, dark-text-* and dark-border.
-canvas = "#0f172a"
-surface = "#1e293b"
-"surface-2" = "#334155"
-"surface-muted" = "#475569"
-border = "#334155"
-fg = "#f1f5f9"
-"fg-muted" = "#cbd5e1"
-"fg-subtle" = "#a1afc2"
-accent = "#0369a1"
-"accent-fg" = "#ffffff"
-"accent-text" = "#38bdf8"
-focus = "#0ea5e9"
-success = "#4ade80"
+canvas = "#0a101d"
+surface = "#141d2f"
+"surface-2" = "#232f47"
+"surface-muted" = "#4e5d7a"
+border = "#2f3d58"
+fg = "#f0f5fc"
+"fg-muted" = "#c8d3e4"
+"fg-subtle" = "#9faec6"
+accent = "#38bdf8"
+"accent-fg" = "#061624"
+"accent-text" = "#7dd3fc"
+focus = "#38bdf8"
+success = "#2dd4bf"
 warning = "#fde047"
-danger = "#dc2626"
+danger = "#c22f1f"
 "danger-fg" = "#ffffff"
-"danger-text" = "#f87171"
+"danger-text" = "#ff8b7b"
+"state-up" = "#14b8a6"
+"state-up-text" = "#2dd4bf"
+"state-degraded" = "#eab308"
+"state-degraded-text" = "#fde047"
+"state-down" = "#ff5d4a"
+"state-down-text" = "#ff8b7b"
+"state-unknown" = "#5b6d8c"
+"state-unknown-text" = "#9faec6"
+"state-paused" = "#3b82f6"
+"state-paused-text" = "#93c5fd"
+"state-maintenance" = "#a855f7"
+"state-maintenance-text" = "#d8b4fe"
 
 [target.route_smoke]
 # The asserter lives in tests/_route_smoke.py and is loaded as a pytest plugin

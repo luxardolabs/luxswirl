@@ -21,4 +21,4 @@ def test_error_partial_renders_the_card(template: str) -> None:
 
     assert "&lt;target&gt; unreachable" in html
     assert "data-dismiss-error" in html
-    assert "bg-red-900/20" in html
+    assert "text-danger-text" in html

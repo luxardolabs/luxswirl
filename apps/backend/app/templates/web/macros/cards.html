@@ -1,4 +1,5 @@
 {% from 'macros/buttons.html' import icon_btn %}
+{% from 'macros/icons.html' import icon as _icon %}
 {# The content card: the branded box every page section sits in. A call block,
    so the page writes only what goes inside:
      {% call card(extra_classes='space-y-6') %}...{% endcall %} #}
@@ -23,13 +24,13 @@
            can see as literals, so a composed name silently produces no CSS the
            moment its last literal use elsewhere is renamed. #}
         {%- set icon_backgrounds = {
-            'brand':  'bg-brand-500/10',
-            'green':  'bg-green-500/10',
-            'red':    'bg-red-500/10',
-            'yellow': 'bg-yellow-500/10',
+            'brand':  'bg-accent/10',
+            'green':  'bg-success/10',
+            'red':    'bg-danger-text/10',
+            'yellow': 'bg-warning/10',
             'blue':   'bg-blue-500/10',
             'purple': 'bg-purple-500/10',
-            'gray':   'bg-dark-surface-muted/10'
+            'gray':   'bg-surface-muted/10'
         } -%}
         <div class="p-3 {{ icon_backgrounds.get(color, icon_backgrounds.brand) }} rounded-lg">
             {{ icon|safe }}
@@ -41,7 +42,7 @@
 
 {# A dismissible error card: the HTMX error swap target on both surfaces. #}
 {% macro error_card(error) %}
-<div class="card p-6 bg-red-900/20 border-red-700 relative">
+<div class="card p-6 bg-danger/20 border-danger relative">
     <!-- Dismiss button (cancel/close = orange per /settings/components) -->
     {% set dismiss_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
     {{ icon_btn(dismiss_svg, color='orange', title='Dismiss error',
@@ -49,10 +50,10 @@
                 extra_attrs='data-dismiss-error aria-label="Dismiss error"') }}
 
     <div class="flex items-start gap-3 pr-6">
-        <span class="w-6 h-6 text-red-500 flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
+        <span class="w-6 h-6 text-danger-text flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
         <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium text-red-400">Error</p>
-            <p class="text-xs text-red-500 mt-1 whitespace-pre-wrap font-mono break-words overflow-wrap-anywhere">{{ error }}</p>
+            <p class="text-sm font-medium text-danger-text">Error</p>
+            <p class="text-xs text-danger-text mt-1 whitespace-pre-wrap font-mono break-words overflow-wrap-anywhere">{{ error }}</p>
         </div>
     </div>
 </div>
@@ -60,13 +61,29 @@
 
 {# info_note: what a page is about, said once at its top; the call's body is its text. #}
 {% macro info_note(title) %}
-<div class="card p-4 bg-blue-500/10 border-blue-500/30">
+<div class="card p-4 bg-accent/10 border-accent/30">
     <div class="flex items-start gap-3">
-        <span class="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
+        <span class="w-5 h-5 text-accent-text flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
         <div class="flex-1 text-sm">
-            <p class="font-semibold text-blue-400 mb-1">{{ title }}</p>
+            <p class="font-semibold text-accent-text mb-1">{{ title }}</p>
             {{ caller() }}
         </div>
     </div>
+</div>
+{% endmacro %}
+
+{# A line that asks for attention: what is wrong, or what an action will do. `tone` is warning,
+   danger, success or info; `role` is alert for one that answers what the reader just did. The
+   call's body is its text. How a check is, is state_note's to say (macros/states.html). #}
+{% macro notice(tone='warning', role='status', class='') %}
+{%- set tones = {
+    'warning': {'icon': 'exclamation-triangle', 'box': 'bg-warning/10 border-warning/30 text-warning'},
+    'danger': {'icon': 'exclamation-circle', 'box': 'bg-danger/20 border-danger-text/40 text-danger-text'},
+    'success': {'icon': 'check-circle', 'box': 'bg-success/10 border-success/30 text-success'},
+    'info': {'icon': 'information-circle', 'box': 'bg-accent/10 border-accent/30 text-accent-text'},
+} -%}
+<div role="{{ role }}" class="flex items-start gap-3 rounded-lg border p-4 text-sm {{ tones[tone].box }} {{ class }}">
+    {{ _icon(tones[tone].icon, 'h-5 w-5 shrink-0') }}
+    <div class="min-w-0 flex-1">{{ caller() }}</div>
 </div>
 {% endmacro %}

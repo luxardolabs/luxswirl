@@ -1,7 +1,50 @@
 {% from 'macros/cards.html' import card %}
 {% from 'macros/badges.html' import badge, status_badge, category_badge, status_dot, status_pip, role_badge, check_type_badge, tag %}
+{% from 'macros/states.html' import state_badge, state_bars, state_frame, state_mark, state_note %}
 {% from 'macros/status.html' import status_badge as check_status_badge, check_type_icon %}
 {% from 'macros/jobs.html' import job_status_badge, priority_indicator, job_type_icon %}
+
+{# ═══════════════════════════════════════════════════════════════════════
+   STATES: macros/states.html
+   ═══════════════════════════════════════════════════════════════════════ #}
+<section>
+    <h2 class="text-lg font-semibold text-fg mb-1">States</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/states.html</code>: how a check, an agent or a job is. Each state has one color, one shape and one word, so nobody needs the color to tell them apart.</p>
+
+    {% call card(extra_classes='space-y-6') %}
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">state_badge(state, label=none, title=none)</h3>
+            <div class="flex flex-wrap items-center gap-2">
+                {% for state in ('up', 'degraded', 'late', 'down', 'unknown', 'paused', 'maintenance') %}{{ state_badge(state) }}{% endfor %}
+                {{ state_badge('paused', 'Disabled') }}
+            </div>
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">state_mark(state, title=none, size='h-2.5 w-2.5')</h3>
+            <div class="flex flex-wrap items-center gap-4">
+                {% for state in ('up', 'degraded', 'down', 'unknown', 'paused', 'maintenance') %}{{ state_mark(state, size='h-4 w-4') }}{% endfor %}
+            </div>
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">state_bars(bars, class='h-8', gap='gap-1', blank=15)</h3>
+            <div class="max-w-xs">{{ state_bars([
+                {'success': none, 'degraded': false, 'minutes_ago': 5, 'count': 0, 'avg_latency': 0},
+                {'success': true, 'degraded': false, 'minutes_ago': 4, 'count': 1, 'avg_latency': 21},
+                {'success': true, 'degraded': true, 'minutes_ago': 3, 'count': 1, 'avg_latency': 900},
+                {'success': false, 'degraded': false, 'minutes_ago': 2, 'count': 1, 'avg_latency': 0},
+                {'success': false, 'degraded': false, 'minutes_ago': 1, 'count': 1, 'avg_latency': 0},
+                {'success': true, 'degraded': false, 'minutes_ago': 0, 'count': 1, 'avg_latency': 22},
+            ]) }}</div>
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">state_note(state), state_frame(state)</h3>
+            <div class="grid gap-3 md:grid-cols-2">
+                {% call state_note('late') %}Late: up, but its call is due{% endcall %}
+                <div class="rounded-lg border p-3 text-sm text-fg {{ state_frame('down') }}">A card about one thing that is down</div>
+            </div>
+        </div>
+    {% endcall %}
+</section>
 
 {# ═══════════════════════════════════════════════════════════════════════
    BADGES — macros/badges.html
@@ -171,7 +214,7 @@
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
     <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Status Pips</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/badges.html</code> — <code class="text-brand-400">status_pip(status)</code> — Tiny w-2 h-2 inline dots for compact check status in dashboard items and check lists</p>
+    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/badges.html</code> — <code class="text-brand-400">status_pip(status)</code> — The shape of a check's state, for compact check status in dashboard items and check lists</p>
 
     {% call card() %}
         <div class="flex items-center gap-6">

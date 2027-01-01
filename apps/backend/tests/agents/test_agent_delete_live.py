@@ -142,8 +142,8 @@ async def test_an_agent_with_a_long_interval_reads_live_on_the_page_and_the_warn
 
     assert page.status_code == 200, page.text
     assert "slow-01" in page.text
-    assert "bg-status-success animate-pulse" in page.text
-    assert "bg-status-error" not in page.text
+    assert "Status: Online" in page.text
+    assert "Status: Silent" not in page.text
     assert LIVE_WARNING in dialog.text
 
 
@@ -162,8 +162,8 @@ async def test_an_agent_past_its_threshold_reads_silent_on_both(
     dialog = await client.get(f"/agents/{agent.id}/delete-impact")
 
     assert "slow-02" in page.text
-    assert "bg-status-error" in page.text
-    assert "bg-status-success animate-pulse" not in page.text
+    assert "Status: Silent" in page.text
+    assert "Status: Online" not in page.text
     assert LIVE_WARNING not in dialog.text
 
 

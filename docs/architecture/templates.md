@@ -236,7 +236,7 @@ ______________________________________________________________________
 ```
 macros/
 ├── agents.html              # Agent-specific components
-├── badges.html              # Base badge + status/role/category badges, tags, pips
+├── badges.html              # Base badge + role/category badges, tags
 ├── buttons.html             # Button variants
 ├── cards.html               # Card components
 ├── charts.html              # Chart/sparkline components
@@ -247,7 +247,8 @@ macros/
 ├── page.html                # Page-level layout helpers
 ├── panels.html              # Side panel components
 ├── settings.html            # Settings-specific macros
-├── status.html              # Status badges/indicators (builds on badges.html)
+├── states.html              # How a check, an agent or a job is: color, shape and word
+├── status.html              # A check's row and its badges (builds on states.html)
 └── tables.html              # Table components
 ```
 

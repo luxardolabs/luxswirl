@@ -1,0 +1,93 @@
+{# How something is, said one way on every page: a color, a shape and a word.
+
+       {% from 'macros/states.html' import state_badge, state_bars, state_mark, state_note %}
+       {{ state_badge('down') }}
+       {{ state_badge('paused', 'Disabled', title='Switched off by hand') }}
+       {{ state_mark('up', title='mail-01 is up') }}
+       {{ state_bars(check.minute_bars, class='h-8') }}
+       {% call state_note('late') %}Late: its call is due{% endcall %}
+       <div class="rounded-lg border {{ state_frame('down') }}">
+
+   `state` is up, degraded, late, down, unknown, paused (switched off by a person) or
+   maintenance. A name that is not here fails the render.
+
+   Each state has one token, `state-<name>` in tailwind.config.js: the color of a bar or a fill,
+   and its `-text` shade, which reads as text. The colors say how something is, and nothing else:
+   a tag, a role or a type of check has none of them. #}
+
+{%- set degraded = {'shape': 'degraded', 'text': 'text-state-degraded-text',
+                    'badge': 'bg-state-degraded/15 text-state-degraded-text border-state-degraded/30',
+                    'frame': 'bg-gradient-to-br from-surface to-state-degraded/10 border-state-degraded/40',
+                    'bar': 'h-3/4 from-state-degraded to-state-degraded-text'} -%}
+{%- set states = {
+    'up': {'word': 'Up', 'shape': 'up', 'text': 'text-state-up-text',
+           'badge': 'bg-state-up/15 text-state-up-text border-state-up/30',
+           'frame': 'bg-gradient-to-br from-surface to-state-up/10 border-state-up/40',
+           'bar': 'h-1/2 from-state-up to-state-up-text'},
+    'degraded': dict(degraded, word='Degraded'),
+    'late': dict(degraded, word='Late'),
+    'down': {'word': 'Down', 'shape': 'down', 'text': 'text-state-down-text',
+             'badge': 'bg-state-down/15 text-state-down-text border-state-down/30',
+             'frame': 'bg-gradient-to-br from-surface to-state-down/10 border-state-down/40',
+             'bar': 'h-full from-state-down to-state-down-text'},
+    'unknown': {'word': 'Unknown', 'shape': 'unknown', 'text': 'text-state-unknown-text',
+                'badge': 'bg-state-unknown/15 text-state-unknown-text border-state-unknown/30',
+                'frame': 'bg-gradient-to-br from-surface to-state-unknown/10 border-state-unknown/40',
+                'bar': 'h-1/5 from-state-unknown to-state-unknown'},
+    'paused': {'word': 'Paused', 'shape': 'paused', 'text': 'text-state-paused-text',
+               'badge': 'bg-state-paused/15 text-state-paused-text border-state-paused/30',
+               'frame': 'bg-gradient-to-br from-surface to-state-paused/10 border-state-paused/40'},
+    'maintenance': {'word': 'In maintenance', 'shape': 'maintenance', 'text': 'text-state-maintenance-text',
+                    'badge': 'bg-state-maintenance/15 text-state-maintenance-text border-state-maintenance/30',
+                    'frame': 'bg-gradient-to-br from-surface to-state-maintenance/10 border-state-maintenance/40'},
+} -%}
+
+{%- macro _shape(state, size) -%}
+<span class="inline-flex shrink-0 {{ size }} [&>svg]:h-full [&>svg]:w-full" aria-hidden="true">{% include "icons/state/" ~ states[state].shape ~ ".svg" %}</span>
+{%- endmacro %}
+
+{# The word of a state, or your own in `label`, with its shape. `title` says more on hover. #}
+{% macro state_badge(state, label=none, title=none, class='') -%}
+<span class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-xs font-medium {{ states[state].badge }} {{ class }}"{% if title %} title="{{ title }}"{% endif %}>{{ _shape(state, 'h-3 w-3' if state == 'maintenance' else 'h-2 w-2') }}{{ label or states[state].word }}</span>
+{%- endmacro %}
+
+{# The shape alone, where a badge has no room. `title` is its name for a screen reader, and the
+   state's own word when there is none. #}
+{% macro state_mark(state, title=none, size='h-2.5 w-2.5', class='') -%}
+<span class="inline-flex shrink-0 {{ states[state].text }} {{ class }}" role="img" aria-label="Status: {{ title or states[state].word }}" title="{{ title or states[state].word }}">{{ _shape(state, size) }}</span>
+{%- endmacro %}
+
+{# The border and the tint of a card about one thing, as classes. #}
+{% macro state_frame(state) -%}{{ states[state].frame }}{%- endmacro %}
+
+{# A line that says more about a state; the call's body is its text. #}
+{% macro state_note(state, class='') -%}
+<p class="flex items-start gap-2 rounded-lg border p-3 text-sm {{ states[state].badge }} {{ class }}" role="status"><span class="mt-1">{{ _shape(state, 'h-3 w-3') }}</span><span>{{ caller() }}</span></p>
+{%- endmacro %}
+
+{# What a check did, one bar a minute, the oldest first. A bar's height says its state as its
+   color does: full is down, three quarters degraded, half up, a stub no result. `bars` are the
+   view's ({success, degraded, minutes_ago, count, avg_latency, and http_status_code where the
+   page shows it}); with none, `blank` stubs are drawn. `class` is the strip's size. #}
+{% macro state_bars(bars, class='h-8', gap='gap-1', blank=15) -%}
+{%- set seen = namespace(up=0, degraded=0, down=0) -%}
+<div class="flex items-end rounded-lg bg-canvas p-1.5 shadow-inner {{ gap }} {{ class }}" aria-hidden="true">
+    {%- for bar in bars %}
+    {%- if bar.success is none %}{% set state = 'unknown' %}{% set says = 'No data' %}
+    {%- elif bar.degraded %}{% set state = 'degraded' %}{% set says = '⚠ Degraded' %}{% set seen.degraded = seen.degraded + 1 %}
+    {%- elif bar.success %}{% set state = 'up' %}{% set says = '✓ Up' %}{% set seen.up = seen.up + 1 %}
+    {%- else %}{% set state = 'down' %}{% set says = '✗ Down' %}{% set seen.down = seen.down + 1 %}
+    {%- endif %}
+    <div class="group/bar flex h-full min-w-[2px] flex-1 items-end" data-bar="{{ state }}" title="{{ bar.minutes_ago }}m ago - {{ says }}{% if state != 'unknown' %}{% if bar.http_status_code is defined and bar.http_status_code %} [{{ bar.http_status_code }}]{% endif %} ({{ bar.count }} check{{ 's' if bar.count != 1 }}, {{ bar.avg_latency }}ms avg){% endif %}"><span class="block w-full rounded-sm bg-gradient-to-t transition group-hover/bar:brightness-125 {{ states[state].bar }}"></span></div>
+    {%- else %}
+    {%- for _ in range(blank) %}
+    <div class="flex h-full min-w-[2px] flex-1 items-end" data-bar="unknown"><span class="block w-full rounded-sm bg-gradient-to-t {{ states.unknown.bar }}"></span></div>
+    {%- endfor %}
+    {%- endfor %}
+</div>
+{%- set told = [] -%}
+{%- if seen.down %}{% set told = told + [seen.down ~ ' down'] %}{% endif -%}
+{%- if seen.degraded %}{% set told = told + [seen.degraded ~ ' degraded'] %}{% endif -%}
+{%- if seen.up %}{% set told = told + [seen.up ~ ' up'] %}{% endif %}
+<p class="sr-only">{% if told %}Of the last {{ bars | length }} minutes, {{ told | join(', ') }}{% else %}No results in this time{% endif %}</p>
+{%- endmacro %}

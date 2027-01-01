@@ -160,7 +160,7 @@ async def test_dead_lettered_batches_show_as_a_warning_on_the_card(
     assert resp.text.count("dead-lettered") == 1
     assert "3 dead-lettered" in resp.text
     badge = resp.text[: resp.text.index("3 dead-lettered")]
-    assert "bg-yellow-600/20" in badge[badge.rindex("<span") :]
+    assert "text-warning" in badge[badge.rindex("<span") :]
 
 
 async def test_a_fast_clock_shows_as_an_amber_badge_on_the_card(
@@ -187,7 +187,7 @@ async def test_a_fast_clock_shows_as_an_amber_badge_on_the_card(
     assert "clock 3 min fast" in resp.text
     assert "may be lost" not in resp.text
     badge = resp.text[: resp.text.index("clock 3 min fast")]
-    assert "bg-yellow-600/20" in badge[badge.rindex("<span") :]
+    assert "text-warning" in badge[badge.rindex("<span") :]
 
 
 async def test_a_refusing_clock_shows_as_a_red_badge_on_the_card(
@@ -221,7 +221,7 @@ async def test_a_refusing_clock_shows_as_a_red_badge_on_the_card(
     assert resp.text.count("min fast") == 2
     assert "results refused" not in resp.text
     badge = resp.text[: resp.text.index("clock 5 min fast: results may be lost")]
-    assert "bg-red-600/20" in badge[badge.rindex("<span") :]
+    assert "text-danger-text" in badge[badge.rindex("<span") :]
     tooltip = badge[badge.rindex("<span title=") :]
     assert "passed that line" in tooltip
 
@@ -258,7 +258,7 @@ async def test_results_lost_to_a_fast_stamp_show_as_a_red_badge_for_a_day(
     assert "3 results lost (stamped ahead)" in resp.text
     assert "min fast" not in resp.text
     badge = resp.text[: resp.text.index("3 results lost (stamped ahead)")]
-    assert "bg-red-600/20" in badge[badge.rindex("<span") :]
+    assert "text-danger-text" in badge[badge.rindex("<span") :]
     tooltip = badge[badge.rindex("<span title=") :]
     assert "more than 5 minutes ahead" in tooltip
     shown = resp.text[resp.text.index("3 results lost (stamped ahead)") :]

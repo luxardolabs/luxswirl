@@ -6,23 +6,35 @@
 @layer base {
   /* The design tokens, each as "R G B" (docs/architecture/design-system.md says what each is for, and why). */
   :root {
-    --color-canvas: 15 23 42;
-    --color-surface: 30 41 59;
-    --color-surface-2: 51 65 85;
-    --color-surface-muted: 71 85 105;
-    --color-border: 51 65 85;
-    --color-fg: 241 245 249;
-    --color-fg-muted: 203 213 225;
-    --color-fg-subtle: 161 175 194;
-    --color-accent: 3 105 161;
-    --color-accent-fg: 255 255 255;
-    --color-accent-text: 56 189 248;
-    --color-focus: 14 165 233;
-    --color-success: 74 222 128;
+    --color-canvas: 10 16 29;
+    --color-surface: 20 29 47;
+    --color-surface-2: 35 47 71;
+    --color-surface-muted: 78 93 122;
+    --color-border: 47 61 88;
+    --color-fg: 240 245 252;
+    --color-fg-muted: 200 211 228;
+    --color-fg-subtle: 159 174 198;
+    --color-accent: 56 189 248;
+    --color-accent-fg: 6 22 36;
+    --color-accent-text: 125 211 252;
+    --color-focus: 56 189 248;
+    --color-success: 45 212 191;
     --color-warning: 253 224 71;
-    --color-danger: 220 38 38;
+    --color-danger: 194 47 31;
     --color-danger-fg: 255 255 255;
-    --color-danger-text: 248 113 113;
+    --color-danger-text: 255 139 123;
+    --color-state-up: 20 184 166;
+    --color-state-up-text: 45 212 191;
+    --color-state-degraded: 234 179 8;
+    --color-state-degraded-text: 253 224 71;
+    --color-state-down: 255 93 74;
+    --color-state-down-text: 255 139 123;
+    --color-state-unknown: 91 109 140;
+    --color-state-unknown-text: 159 174 198;
+    --color-state-paused: 59 130 246;
+    --color-state-paused-text: 147 197 253;
+    --color-state-maintenance: 168 85 247;
+    --color-state-maintenance-text: 216 180 254;
   }
 
   html {
@@ -42,34 +54,13 @@
 
 /* Custom components */
 @layer components {
-  /* Status badge */
-  .status-badge {
-    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
-  }
-
-  .status-badge-success {
-    @apply bg-status-success text-white;
-  }
-
-  .status-badge-warning {
-    @apply bg-status-warning text-white;
-  }
-
-  .status-badge-error {
-    @apply bg-status-error text-white;
-  }
-
-  .status-badge-unknown {
-    @apply bg-status-unknown text-white;
-  }
-
   /* Cards */
   .card {
     @apply bg-dark-bg-secondary border border-dark-border rounded-lg shadow-sm;
   }
 
   .card-hover {
-    @apply card transition-all duration-200 hover:shadow-md hover:border-brand-500/50;
+    @apply card transition-all duration-200 hover:shadow-md hover:border-accent/50;
   }
 
   /* Frosted-glass panel used by the setup + login auth pages (over the logo bg). */
@@ -89,20 +80,19 @@
 
   /* Buttons */
   .btn {
-    @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-medium transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-dark-bg-primary;
+    @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-medium transition duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-dark-bg-primary;
   }
 
   .btn-primary {
-    /* brand-700 (not -600): white text needs ≥4.5:1 — brand-600 is 4.09:1, brand-700 is 5.94:1 (WCAG AA). */
-    @apply btn bg-brand-700 text-white hover:bg-brand-800 focus:ring-brand-500;
+    @apply btn bg-accent text-accent-fg hover:brightness-110 focus:ring-focus;
   }
 
   .btn-secondary {
-    @apply btn bg-dark-bg-tertiary text-dark-text-primary hover:bg-slate-600 focus:ring-slate-500;
+    @apply btn bg-surface-2 text-fg hover:bg-surface-muted focus:ring-focus;
   }
 
   .btn-danger {
-    @apply btn bg-status-error text-white hover:bg-red-700 focus:ring-red-500;
+    @apply btn bg-danger text-danger-fg hover:brightness-110 focus:ring-danger-text;
   }
 
   .btn-sm {
@@ -119,7 +109,7 @@
   }
 
   .input {
-    @apply w-full px-3 py-2 bg-dark-bg-tertiary border border-dark-border text-dark-text-primary placeholder-dark-text-muted rounded-md text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-colors;
+    @apply w-full px-3 py-2 bg-dark-bg-tertiary border border-dark-border text-dark-text-primary placeholder-dark-text-muted rounded-md text-sm focus:ring-2 focus:ring-focus focus:border-focus transition-colors;
   }
 
   /* Extra padding for select dropdowns - adds breathing room */
@@ -272,7 +262,7 @@
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-600;
+    @apply bg-surface-muted;
   }
 }
 
@@ -368,11 +358,11 @@
 /* The emitted first-admin form (partials/admin_setup_form.html), in the glass card's style */
 .admin-setup-form { display: flex; flex-direction: column; gap: 0.5rem; }
 .admin-setup-form h1 { display: none; }
-.admin-setup-form p { font-size: 0.875rem; color: var(--tw-prose-body, #94a3b8); margin-bottom: 0.5rem; }
-.admin-setup-form label { font-size: 0.875rem; font-weight: 500; color: #e2e8f0; margin-top: 0.5rem; }
-.admin-setup-form input { width: 100%; padding: 0.5rem 1rem; border-radius: 0.5rem; border: 1px solid rgba(148, 163, 184, 0.3); background: rgba(15, 23, 42, 0.6); color: #e2e8f0; }
-.admin-setup-form button { margin-top: 1rem; width: 100%; padding: 0.625rem 1rem; border-radius: 0.5rem; background: #0284c7; color: #fff; font-weight: 600; }
-.admin-setup-form [role="alert"] { padding: 0.75rem 1rem; border-radius: 0.5rem; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3); color: #f87171; }
+.admin-setup-form p { font-size: 0.875rem; color: rgb(var(--color-fg-subtle)); margin-bottom: 0.5rem; }
+.admin-setup-form label { font-size: 0.875rem; font-weight: 500; color: rgb(var(--color-fg)); margin-top: 0.5rem; }
+.admin-setup-form input { width: 100%; padding: 0.5rem 1rem; border-radius: 0.5rem; border: 1px solid rgb(var(--color-fg-subtle) / 0.3); background: rgb(var(--color-canvas) / 0.6); color: rgb(var(--color-fg)); }
+.admin-setup-form button { margin-top: 1rem; width: 100%; padding: 0.625rem 1rem; border-radius: 0.5rem; background: rgb(var(--color-accent)); color: rgb(var(--color-accent-fg)); font-weight: 600; }
+.admin-setup-form [role="alert"] { padding: 0.75rem 1rem; border-radius: 0.5rem; background: rgb(var(--color-danger) / 0.15); border: 1px solid rgb(var(--color-danger-text) / 0.3); color: rgb(var(--color-danger-text)); }
 
 /* Inter, self-hosted: app.css is served from static/css, so its font files are ../fonts/ */
 
