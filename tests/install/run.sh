@@ -60,6 +60,12 @@ while [ "${#part_of[@]}" -gt 0 ]; do one_ends; done
 red=0
 for part in "$@"; do
   if [ "$(cat "$logs/$part.exit" 2>/dev/null)" = 0 ]; then tail -n 1 "$logs/$part.log"
-  else red=1; echo "--- install test: $part"; cat "$logs/$part.log"; fi
+  else
+    red=1; echo "--- install test: $part"; cat "$logs/$part.log"
+    # `timeout` answers 124, or 137 for a part that had to be killed.
+    case "$(cat "$logs/$part.exit" 2>/dev/null)" in
+      124|137) echo "FAIL  $part was stopped: it took longer than its limit of ${PART_LIMIT:-1200} s" ;;
+    esac
+  fi
 done
 exit "$red"

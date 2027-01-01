@@ -22,7 +22,8 @@
 #   install_test.sh remote       a database on another machine: its certificate, and the servers that are refused
 #   install_test.sh timescale    a database whose TimescaleDB is older than its image: setup, a deploy, restores
 #   install_test.sh postgres     a release on PostgreSQL 16, filled, upgraded to 18: refused, then moved
-#   install_test.sh pgcut        that move cut off, by a lost terminal, Ctrl-C or a power cut, at each of its steps
+#   install_test.sh pgcut        that move cut off, by a lost terminal or Ctrl-C, at each of its steps
+#   install_test.sh pgkill       that move killed, as by a power cut, and the old database used again after it
 #   install_test.sh pgback       after that upgrade: a restore, the release before, the old database's end
 #   install_test.sh pgrole       that upgrade of a server with a database role of its own, and code that somebody planted as it
 #   install_test.sh pgproxy      that upgrade behind a proxy, where the database asks for a password on its socket
@@ -1751,6 +1752,13 @@ CUTS
   [ "$(query -c "SELECT count(*) FROM pg_class WHERE relname = 'made_by_hand'" </dev/null)" = 1 ] || fail "what was recorded by hand is gone"
   still_sixteen "a move that old containers were started in"
 
+  cd /
+  echo "PASS  a move that is cut off by a lost terminal or Ctrl-C leaves LuxSwirl on PostgreSQL 16, and so does one that old containers were started in"
+  ;;
+
+pgkill)
+  on_sixteen
+  git checkout -q install-test
   echo "== killed, as by a power cut: the next run makes a new start, or goes on where the move was done"
   killed_at() {
     setsid env "${as_new[@]}" ./setup.sh > "$work/killed.log" 2>&1 &
@@ -1803,7 +1811,7 @@ CUTS
   drive survives
 
   cd /
-  echo "PASS  a move that is cut off leaves LuxSwirl on PostgreSQL 16, or is finished by the next run"
+  echo "PASS  a move that is killed is made again or finished by the next run, and the old database goes only by the word for it"
   ;;
 
 pgback)
