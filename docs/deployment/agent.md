@@ -23,7 +23,7 @@ The published agent image is `ghcr.io/luxardolabs/luxswirl-agent` (tagged `:<ver
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
     command: ["python", "-m", "app.main"]
     network_mode: host  # Recommended for stability
@@ -115,7 +115,7 @@ In the server's web UI:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -145,7 +145,7 @@ services:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent_prod
     restart: unless-stopped
 
@@ -176,7 +176,7 @@ services:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -206,7 +206,7 @@ services:
 ```yaml
 services:
   luxswirl_agent_web:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent_web
     network_mode: bridge
     restart: unless-stopped
@@ -220,7 +220,7 @@ services:
       - agent_web_data:/app/data
 
   luxswirl_agent_db:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent_db
     network_mode: bridge
     restart: unless-stopped
@@ -286,7 +286,7 @@ volumes:
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -357,7 +357,7 @@ A level that cannot be read never stops the agent: `LOG_LEVEL` is used in its pl
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
     network_mode: host
     restart: unless-stopped
@@ -652,7 +652,7 @@ Run the agent with no capabilities, a read-only root filesystem and a memory and
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
 
     dns:
@@ -673,7 +673,7 @@ networks:
 
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
     container_name: luxswirl_agent
 
     networks:
@@ -709,7 +709,7 @@ The image starts the agent under `tini` (its entrypoint), which clears the proce
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.1
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
 
     deploy:
       mode: global  # One agent per node
