@@ -101,6 +101,7 @@ Triggers when a check that should be running has reported nothing for a while. T
 Triggers when an active agent stops sending heartbeats. Evaluated every minute alongside No Data.
 
 - **Missed Intervals** (1–100, default 3): an agent is offline once its newest heartbeat is older than this many of its heartbeat intervals plus one minute's grace. With the default 5-second heartbeat that is 75 seconds.
+- **After a restart of LuxSwirl:** nothing can report while the server is down, so an agent counts as offline, and a check as silent, only once the server has been up for that whole time again. One that is really down is told of then.
 - **Which agents:** the active agents that run any of the alert's checks, or that a distribute check may run on. A global alert therefore covers every active agent that has checks, and an agent whose distribute checks moved to another while it is offline is still watched.
 - **Behavior:** one notification per outage (status **OFFLINE**), the resend settings while it lasts, and a recovery notification on the next heartbeat (if enabled). The notification log lists it under the agent's name.
 - **A site's link:** an agent can [depend on a check](agents.md#depends-on) that another agent runs; its silence is held while that check is down, and told if the agent is still silent once it is back.

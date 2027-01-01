@@ -57,6 +57,7 @@ pytest_plugins = [
     "fixtures.encryption",
     "fixtures.logs",
     "fixtures.notification_providers",
+    "fixtures.server_start",
 ]
 
 

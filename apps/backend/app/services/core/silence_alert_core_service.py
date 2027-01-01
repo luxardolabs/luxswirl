@@ -31,6 +31,10 @@ An agent may depend on a check another agent runs. Its silence is not told while
 check, or one above it, is down, nor until it has had time for a heartbeat once the check
 is back (`ParentOutageCoreService.of_silence`): one suppressed row says what held it.
 
+No silence is told before its whole threshold has passed since this server process
+began: nothing could reach the server while it was down, so that time is not the agent's
+silence or the check's.
+
 A silence, or its end, of what a maintenance window covers is not recorded as a
 notification: the pass notes that it was held (`MaintenanceHold`), and the first pass
 after the window tells what still is.
@@ -43,6 +47,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import server_start
 from app.core.alert_state import (
     AGENT_OFFLINE,
     AGENT_ONLINE,
@@ -132,6 +137,11 @@ def _missed_intervals(alert: Alert) -> int:
     ):
         return value
     return DEFAULT_MISSED_INTERVALS
+
+
+def _waited(threshold: timedelta, now: datetime) -> bool:
+    """Whether the server has been there to hear for a whole `threshold` by `now`."""
+    return now - server_start.STARTED_AT > threshold
 
 
 def _agent_label(agent: Agent) -> str:
@@ -419,7 +429,7 @@ class SilenceAlertCoreService:
             if moved_at is not None:
                 learned_by = moved_at + timedelta(seconds=heartbeat_interval(agents[0]))
                 expected_from = max(expected_from, learned_by)
-            if expected_from >= now - threshold:
+            if expected_from >= now - threshold or not _waited(threshold, now):
                 if (
                     last_row is not None
                     and last_row.notification_hash in told_as(CHECK_SILENT)
@@ -678,7 +688,8 @@ class SilenceAlertCoreService:
                     alert, agent, message=None, recovered=True
                 ),
             )
-            if not agent_offline(agent, now, missed):
+            threshold = silent_after(heartbeat_interval(agent), missed)
+            if not agent_offline(agent, now, missed) or not _waited(threshold, now):
                 if told_offline is not None:
                     notices.append(
                         await SilenceAlertCoreService._end_of(
