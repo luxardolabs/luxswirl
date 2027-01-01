@@ -74,7 +74,8 @@ for how in pass fail; do
   clean "$how"; no_image "$how"
 done
 echo "== longer than its limit: the run says so"
-if MAKES=wait PART_LIMIT=1 tests/install/run.sh makes > "$work/limit.log" 2>&1 < /dev/null; then fail "a part that outlasted its limit was taken for one that passed"; fi
+# Without the images this part was given by name: they are the other parts', which are still at work.
+if MAKES=wait MADE='' BUILD='' PART_LIMIT=1 tests/install/run.sh makes > "$work/limit.log" 2>&1 < /dev/null; then fail "a part that outlasted its limit was taken for one that passed"; fi
 grep -q 'makes was stopped: it took longer than its limit of 1 s' "$work/limit.log" || { tail -n 5 "$work/limit.log"; fail "a part that outlasted its limit ended without a word of it"; }
 for signal in TERM INT HUP; do
   echo "== stopped by $signal"
