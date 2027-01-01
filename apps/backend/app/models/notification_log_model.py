@@ -77,6 +77,14 @@ class NotificationLog(Base, TimestampMixin, TableNameMixin, SerializerMixin):
             postgresql_where="status IN ('pending', 'sending', 'retrying')",
         ),
         Index("idx_notification_logs_alert_agent", "alert_id", "agent_id"),
+        # An alert's last word on a check, read for each result it decides.
+        Index(
+            "idx_notification_logs_alert_check",
+            "alert_id",
+            "check_id",
+            "sent_at",
+            "decision_seq",
+        ),
         Index(
             "idx_notification_logs_platform_problem",
             "platform_problem_id",

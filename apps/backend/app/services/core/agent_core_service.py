@@ -89,18 +89,17 @@ class AgentCoreService:
     """Service for agent operations."""
 
     @staticmethod
-    def to_response(agent: Agent) -> AgentResponse:
+    def to_response(agent: Agent, check_count: int) -> AgentResponse:
         """
         The agent in its API shape, with what is computed (check_count, is_online).
 
         Args:
             agent: Agent model instance
+            check_count: How many checks it owns
 
         Returns:
             AgentResponse schema
         """
-        check_count = len(agent.checks) if agent.checks else 0
-
         return AgentResponse(
             id=agent.id,
             agent_name=agent.agent_name,
@@ -171,21 +170,25 @@ class AgentCoreService:
         return await AgentCRUD.get_hostnames_by_ids(db, agent_ids)
 
     @staticmethod
+    async def _counted(db: AsyncSession, agent: Agent) -> AgentResponse:
+        """One agent in its API shape, its checks counted."""
+        counts = await CheckCRUD.count_by_agent(db, [agent.id])
+        return AgentCoreService.to_response(agent, counts.get(agent.id, (0, 0))[0])
+
+    @staticmethod
     async def get_agent(db: AsyncSession, agent_id: UUID) -> AgentResponse:
         """The agent as the web seam holds it — a DTO, not the ORM row.
 
         Returns AgentResponse rather than AgentInDB because the seam needs the
-        computed fields too: check_count, is_online and uptime_seconds. They are
-        derived HERE, from the eagerly-loaded row, because `agent.checks` is a
-        relationship — a schema that merely declared it would lazy-load outside
-        the session and raise MissingGreenlet.
+        computed fields too: check_count (counted by the database, never by
+        loading the checks), is_online and uptime_seconds.
 
         get_agent_by_id stays ORM; the approve/reject/pause lifecycle methods
         read it and mutate the row they get back. Raises the same
         AgentNotFoundException, so callers keep their error path.
         """
-        return AgentCoreService.to_response(
-            await AgentCoreService.get_agent_by_id(db, agent_id)
+        return await AgentCoreService._counted(
+            db, await AgentCoreService.get_agent_by_id(db, agent_id)
         )
 
     @staticmethod
@@ -203,7 +206,7 @@ class AgentCoreService:
         Raises:
             AgentNotFoundException: If agent not found
         """
-        agent = await AgentCRUD.get_by_id_with_checks(db, agent_id)
+        agent = await AgentCRUD.get_by_id(db, agent_id)
 
         if not agent:
             raise AgentNotFoundException(str(agent_id))
@@ -306,17 +309,18 @@ class AgentCoreService:
         Returns:
             Agent instance or None if not found
         """
-        return await AgentCRUD.get_by_name_with_checks(db, agent_name)
+        return await AgentCRUD.get_by_name(db, agent_name)
 
     @staticmethod
     async def update_agent_response(
         db: AsyncSession, agent_id: UUID, data: AgentUpdate, *, actor_is_admin: bool
     ) -> AgentResponse:
         """Update an agent and return it in its API shape."""
-        return AgentCoreService.to_response(
+        return await AgentCoreService._counted(
+            db,
             await AgentCoreService.update_agent(
                 db, agent_id, data, actor_is_admin=actor_is_admin
-            )
+            ),
         )
 
     @staticmethod
@@ -361,7 +365,11 @@ class AgentCoreService:
             archived=archived,
             rejected=rejected,
         )
-        return [AgentCoreService.to_response(agent) for agent in agents], total
+        counts = await CheckCRUD.count_by_agent(db, [agent.id for agent in agents])
+        return [
+            AgentCoreService.to_response(agent, counts.get(agent.id, (0, 0))[0])
+            for agent in agents
+        ], total
 
     @staticmethod
     async def create_agent(db: AsyncSession, data: AgentCreate) -> Agent:

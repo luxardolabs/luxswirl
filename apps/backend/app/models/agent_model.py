@@ -517,7 +517,7 @@ class Agent(UUIDBaseModel):
         foreign_keys="Check.agent_id",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        lazy="selectin",
+        lazy="raise_on_sql",  # refuse a lazy load — each has settings to decrypt
     )
 
     # Left to the database (ON DELETE CASCADE): a delete reads none of them first.

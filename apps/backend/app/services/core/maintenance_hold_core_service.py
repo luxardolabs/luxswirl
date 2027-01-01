@@ -384,7 +384,7 @@ class MaintenanceHoldCoreService:
             )
             return newest is not None
         agent = (
-            await AgentCRUD.get_by_id_with_checks(db, row.agent_id)
+            await AgentCRUD.get_by_id(db, row.agent_id)
             if row.agent_id is not None
             else None
         )

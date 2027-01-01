@@ -278,7 +278,7 @@ class TestDeleteAgent:
 
         from app.crud.agent_crud import AgentCRUD
 
-        assert await AgentCRUD.get_by_id_with_checks(db, agent_id) is None
+        assert await AgentCRUD.get_by_id(db, agent_id) is None
 
     async def test_missing_agent_raises(self, db: AsyncSession):
         with pytest.raises(AgentNotFoundException):

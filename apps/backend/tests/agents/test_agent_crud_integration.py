@@ -10,13 +10,14 @@ from app.core.datetime_utils import utc_now
 from app.crud.agent_crud import AgentCRUD
 from app.services.core.cleanup_core_service import delete_stale_agents
 from fixtures.factories import make_agent, make_check
+from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.integration
 
 
 # ---------------------------------------------------------------------------
-# list_active / get_by_id_with_checks / get_by_name_with_checks
+# list_active / get_by_id / get_by_name
 # ---------------------------------------------------------------------------
 
 
@@ -33,8 +34,8 @@ class TestListActive:
         assert [a.id for a in rows] == [active.id]
 
 
-class TestGetByIdWithChecks:
-    async def test_loads_agent_with_checks_eager(self, db: AsyncSession):
+class TestGetById:
+    async def test_loads_the_agent_and_none_of_its_checks(self, db: AsyncSession):
         agent = make_agent()
         db.add(agent)
         await db.flush()
@@ -42,28 +43,27 @@ class TestGetByIdWithChecks:
         db.add(make_check(agent_id=agent.id))
         await db.flush()
 
-        loaded = await AgentCRUD.get_by_id_with_checks(db, agent.id)
+        loaded = await AgentCRUD.get_by_id(db, agent.id)
         assert loaded is not None
         assert loaded.id == agent.id
-        # Eager-loaded — accessing checks must not trigger lazy load
-        assert len(loaded.checks) == 2
+        assert "checks" in inspect(loaded).unloaded
 
     async def test_missing_returns_none(self, db: AsyncSession):
-        assert await AgentCRUD.get_by_id_with_checks(db, uuid4()) is None
+        assert await AgentCRUD.get_by_id(db, uuid4()) is None
 
 
-class TestGetByNameWithChecks:
+class TestGetByName:
     async def test_returns_by_name(self, db: AsyncSession):
         agent = make_agent(agent_name="my-named-agent")
         db.add(agent)
         await db.flush()
 
-        loaded = await AgentCRUD.get_by_name_with_checks(db, "my-named-agent")
+        loaded = await AgentCRUD.get_by_name(db, "my-named-agent")
         assert loaded is not None
         assert loaded.id == agent.id
 
     async def test_missing_name_returns_none(self, db: AsyncSession):
-        assert await AgentCRUD.get_by_name_with_checks(db, "nonexistent") is None
+        assert await AgentCRUD.get_by_name(db, "nonexistent") is None
 
 
 # ---------------------------------------------------------------------------

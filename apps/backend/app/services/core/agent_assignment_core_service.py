@@ -211,7 +211,7 @@ class AgentAssignmentCoreService:
         Raises:
             AgentNotFoundException: If the agent does not exist
         """
-        agent = await AgentCRUD.get_by_id_with_checks(db, agent_id)
+        agent = await AgentCRUD.get_by_id(db, agent_id)
         if agent is None:
             raise AgentNotFoundException(str(agent_id))
         checks = await AgentAssignmentCoreService.get_reportable_checks(db, agent)
@@ -276,7 +276,7 @@ class AgentAssignmentCoreService:
         if judged:
             if not await CheckCRUD.hold_agent_for_placement(db, agent.id):
                 raise CheckBusyException()
-            stored = await AgentCRUD.get_by_id_with_checks(db, agent.id)
+            stored = await AgentCRUD.get_by_id(db, agent.id)
             if stored is None:
                 raise AgentNotFoundException(str(agent.id))
             agent = stored

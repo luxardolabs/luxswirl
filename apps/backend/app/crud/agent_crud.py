@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import lazyload, selectinload
+from sqlalchemy.orm import lazyload
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentBusyException, DuplicateResourceException
@@ -526,38 +526,17 @@ class AgentCRUD:
         return None if row is None else (row.approval_status, row.api_key_hash)
 
     @staticmethod
-    async def get_by_id_with_checks(db: AsyncSession, agent_id: UUID) -> Agent | None:
-        """Fetch agent by id with checks loaded; never the built-in row, so to
-        everything that reads, changes or deletes an agent it does not exist."""
-        result = await db.execute(
-            select(Agent)
-            .where(Agent.id == agent_id)
-            .options(selectinload(Agent.checks))
-        )
+    async def get_by_id(db: AsyncSession, agent_id: UUID) -> Agent | None:
+        """Fetch agent by id; never the built-in row, so to everything that reads,
+        changes or deletes an agent it does not exist."""
+        result = await db.execute(select(Agent).where(Agent.id == agent_id))
         agent = result.scalar_one_or_none()
         return None if agent is None or agent.is_server else agent
 
     @staticmethod
-    async def get_by_id_unloaded(db: AsyncSession, agent_id: UUID) -> Agent | None:
-        """The agent's own columns, none of its relations: for a write that reads it
-        once a check, which would read all its checks each time. Never the built-in
-        row."""
-        result = await db.execute(
-            select(Agent).where(Agent.id == agent_id).options(lazyload("*"))
-        )
-        agent = result.scalar_one_or_none()
-        return None if agent is None or agent.is_server else agent
-
-    @staticmethod
-    async def get_by_name_with_checks(
-        db: AsyncSession, agent_name: str
-    ) -> Agent | None:
-        """Fetch agent by agent_name with checks loaded; never the built-in row."""
-        result = await db.execute(
-            select(Agent)
-            .where(Agent.agent_name == agent_name)
-            .options(selectinload(Agent.checks))
-        )
+    async def get_by_name(db: AsyncSession, agent_name: str) -> Agent | None:
+        """Fetch agent by agent_name; never the built-in row."""
+        result = await db.execute(select(Agent).where(Agent.agent_name == agent_name))
         agent = result.scalar_one_or_none()
         return None if agent is None or agent.is_server else agent
 
@@ -579,7 +558,7 @@ class AgentCRUD:
         Archived agents are left out, unless `archived`, which lists only them.
         `rejected` lists only the rejected ones; with `archived`, both.
         """
-        query = select(Agent).options(selectinload(Agent.checks))
+        query = select(Agent)
         only = [
             status
             for status, asked in (

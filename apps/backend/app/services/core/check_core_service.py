@@ -118,7 +118,7 @@ class CheckCoreService:
             AgentNotFoundException: no such agent.
             ValidationException: it is awaiting approval, refused or archived.
         """
-        agent = await AgentCRUD.get_by_id_unloaded(db, agent_id)
+        agent = await AgentCRUD.get_by_id(db, agent_id)
         if agent is None:
             raise AgentNotFoundException(str(agent_id))
         if agent.approval_status in UNADMITTED_AGENT_STATUSES:
@@ -161,7 +161,7 @@ class CheckCoreService:
         heartbeat. A writer of many checks stamps once, after the last: the
         stamp is an update of the agent's row, which its heartbeat waits for
         until the transaction ends."""
-        agent = await AgentCRUD.get_by_id_unloaded(db, agent_id)
+        agent = await AgentCRUD.get_by_id(db, agent_id)
         if agent is None:
             raise AgentNotFoundException(str(agent_id))
         agent.checks_updated_at = utc_now()

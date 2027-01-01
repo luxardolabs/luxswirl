@@ -73,7 +73,7 @@ class AgentKeyCoreService:
             # between this check of the secret and the key it issues: the
             # revoke waits, then clears that key too.
             await AgentCRUD.lock(db, agent_id)
-            agent = await AgentCRUD.get_by_id_with_checks(db, agent_id)
+            agent = await AgentCRUD.get_by_id(db, agent_id)
             stored = agent.recovery_secret_hash if agent is not None else None
             if agent is None or not recovery_secret_matches(stored, recovery_secret):
                 # A known agent with no secret on record (a revoke voided it,
