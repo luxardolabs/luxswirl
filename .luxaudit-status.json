@@ -2,10 +2,10 @@
   "guard": "luxaudit",
   "guard_version": "0.25.0",
   "repo": "/repo",
-  "packages": 236,
+  "packages": 238,
   "source": "apps/backend/poetry.lock, apps/agent/poetry.lock, apps/backend/package-lock.json",
   "summary": {
-    "PASS": 236,
+    "PASS": 238,
     "FAIL": 0,
     "XFAIL": 0
   },
@@ -18,14 +18,14 @@
   "by_public_version": [],
   "warnings": [],
   "image": {
-    "ref": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.1, ghcr.io/luxardolabs/luxswirl-agent:2027.01.1",
+    "ref": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.2, ghcr.io/luxardolabs/luxswirl-agent:2027.01.2",
     "inert": false,
     "inert_reason": "",
     "error": "",
     "not_released": [],
     "os": [
       {
-        "image": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.1",
+        "image": "ghcr.io/luxardolabs/luxswirl-backend:2027.01.2",
         "declared": "ghcr.io/luxardolabs/luxswirl-backend:{version}",
         "title": "LuxSwirl Backend",
         "family": "debian",
@@ -33,7 +33,7 @@
         "eosl": false
       },
       {
-        "image": "ghcr.io/luxardolabs/luxswirl-agent:2027.01.1",
+        "image": "ghcr.io/luxardolabs/luxswirl-agent:2027.01.2",
         "declared": "ghcr.io/luxardolabs/luxswirl-agent:{version}",
         "title": "LuxSwirl Agent",
         "family": "debian",
@@ -50,6 +50,6 @@
     "expired": [],
     "unjudged": []
   },
-  "commit": "11d07aea5773e5ab8a53a474389b51606c5bd8c2",
-  "generated_at": "2027-01-01T02:22:38Z"
+  "commit": "c20753b71863ccd9b47de54e2073a5a84deb5cb4",
+  "generated_at": "2027-01-01T20:49:39Z"
 }
