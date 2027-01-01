@@ -226,7 +226,7 @@ install-test: ## Install LuxSwirl from the README on a clean clone, with images 
 
 install-test-release: ## The same, with the PUBLISHED :$(VERSION) images: run it on the tag after `make release`
 	@[ "$$(git rev-parse HEAD)" = "$$(git rev-parse -q --verify 'refs/tags/v$(VERSION)^{commit}')" ] || { echo "REFUSING: check out v$(VERSION) first, so the README tested is the one released"; exit 1; }
-	@exec tests/install/run.sh $(INSTALL_TEST_PARTS)
+	@PULL='$(foreach i,$(IMAGES),$(RELEASE_REGISTRY)/$($(i)_IMAGE_NAME):$(VERSION))' exec tests/install/run.sh $(INSTALL_TEST_PARTS)
 
 # luxarch:buildx-setup asset v4 - DO NOT edit this marker line; it is how repo.emitted_assets_current knows your copy is current. Re-emit with `luxarch --emit buildx-setup`.
 BUILDX_BUILDER ?= luxardo-builder

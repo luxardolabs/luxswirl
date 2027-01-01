@@ -6,6 +6,7 @@
 #   run.sh PART...
 #
 #   BUILD   the command that builds the images the parts install (default: the published ones)
+#   PULL    without BUILD, the published images, by name: each is pulled before any part begins
 #   MADE    those images, by name: they are removed when this ends, fails or is stopped
 #
 # What each part makes, the part itself removes (leftovers.sh). What a killed run of this checkout
@@ -42,6 +43,12 @@ set -m
 if [ -n "${BUILD:-}" ]; then
   bash -c "$BUILD" < /dev/null &
   wait "$!" || exit 1
+elif [ -n "${PULL:-}" ]; then
+  # Before any part: its time is for the install, and one of them names an image without pulling it.
+  for image in $PULL; do
+    docker pull -q "$image" < /dev/null &
+    wait "$!" || exit 1
+  done
 fi
 declare -A part_of=()
 one_ends() {
