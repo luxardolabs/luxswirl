@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import lazyload
+from sqlalchemy.orm import lazyload, selectinload
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentBusyException, DuplicateResourceException
@@ -142,6 +142,17 @@ class AgentCRUD:
 
     @staticmethod
     async def delete_agent(db: AsyncSession, agent: Agent) -> None:
+        """Delete the agent and, by statements of their own, its checks, which are
+        loaded for it: a dependent before its parent and otherwise in id order, as a
+        report locks them. The database's own cascade deletes them in no order, and
+        would deadlock with one."""
+        await db.flush()
+        await db.execute(
+            select(Agent)
+            .where(Agent.id == agent.id)
+            .options(selectinload(Agent.checks))
+            .execution_options(populate_existing=True)
+        )
         await db.delete(agent)
         await db.flush()
 
