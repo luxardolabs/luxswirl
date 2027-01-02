@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, NamedTuple
+from uuid import UUID
 
 import httpx
 import pytest
@@ -229,12 +230,21 @@ async def test_the_story_arrives_and_nothing_private_does(
     }
     # The statements of a decision are steps of it; the workers' polls are no trace.
     assert any(name.startswith(("SELECT", "INSERT")) for name in names)
+    # Nor is what they call each second: a trace begins with a request, or a job.
     alone = {
-        span.name
-        for span in collector.spans
-        if not span.parent_id and span.attributes.get("db.system")
+        span.name for span in collector.spans if not span.parent_id and span.kind != 2
     }
-    assert alone == set()
+    assert alone <= {"SchedulerCoreService.run_job"}
+    # Each service method on the way is a step, and says by id what it was asked about.
+    assert "AlertEvaluationCoreService.evaluate_check_result" in names
+    asked = [
+        value
+        for span in collector.spans
+        for key, value in span.attributes.items()
+        if key in ("agent_id", "check_id", "alert_id", "provider_id")
+    ]
+    assert asked
+    assert all(str(UUID(value)) == value for value in asked)
     [posted] = [
         span for span in collector.spans if span.kind == 3 and span.name == "POST"
     ]

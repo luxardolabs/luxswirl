@@ -278,6 +278,9 @@ async def test_a_browsers_work_and_the_metrics_leave_nothing_private(
         for metric in scope.metrics
     }
     assert "luxswirl_check_success" in names, names
+    # The pages' own steps are among what is looked through.
+    steps = {span.name.partition(".")[0] for span in collector.spans}
+    assert {"StatusViewService", "AgentsViewService", "AuthCoreService"} <= steps
     sent_bytes = collector.everything
     for private in (PLANT, PLANT.upper(), *session):
         found = sent_bytes.find(private.encode())

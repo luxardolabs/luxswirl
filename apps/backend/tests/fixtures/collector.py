@@ -13,7 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, NamedTuple
 
 import pytest
+from app.core import telemetry
 from app.core.telemetry import configure_tracing
+from app.core.tracing import steps_begin_no_trace
 from app.shared.tracing import exported_attributes
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
@@ -134,6 +136,7 @@ def _collector() -> Iterator[Collector]:
         exporter=OTLPSpanExporter(endpoint=f"{collector.url}/v1/traces"),
     )
     assert provider is not None
+    steps_begin_no_trace(telemetry, provider)
     yield collector
     server.shutdown()
     server.server_close()
