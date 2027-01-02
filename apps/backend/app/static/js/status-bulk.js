@@ -50,20 +50,22 @@ function askDelete(form) {
     });
 }
 
+// A row's box stands in its .check-select, which is hidden outside selection mode.
+function rowBoxes() {
+    return Array.from(document.querySelectorAll('.check-select input'));
+}
+
+function showRowBoxes(on) {
+    document.querySelectorAll('.check-select').forEach(box => box.classList.toggle('hidden', !on));
+    if (!on) rowBoxes().forEach(cb => { cb.checked = false; });
+}
+
 // Toggle selection mode
 function toggleSelectionMode() {
-    const checkboxes = document.querySelectorAll('.check-select');
     const bulkActions = document.getElementById('bulk-actions');
-    const isHidden = checkboxes[0]?.classList.contains('hidden');
+    const isHidden = document.querySelector('.check-select')?.classList.contains('hidden');
 
-    checkboxes.forEach(cb => {
-        if (isHidden) {
-            cb.classList.remove('hidden');
-        } else {
-            cb.classList.add('hidden');
-            cb.checked = false;
-        }
-    });
+    showRowBoxes(isHidden);
 
     if (isHidden) {
         bulkActions?.classList.remove('hidden');
@@ -79,8 +81,8 @@ function toggleSelectionMode() {
 function updateSelectionCount() {
     disarmDelete(); // What it said is of the selection there was.
     const { total, perPage } = shownList();
-    const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page)');
-    const checked = document.querySelectorAll('.check-select:not(#select-all-page):checked');
+    const checkboxes = rowBoxes();
+    const checked = checkboxes.filter(cb => cb.checked);
     const selectionCount = document.getElementById('selection-count');
     const selectAllNotice = document.getElementById('select-all-notice');
     const selectAllLink = document.getElementById('select-all-link');
@@ -116,8 +118,7 @@ function updateSelectionCount() {
 // Toggle select all on page
 function toggleSelectAll(checked) {
     setSelectAll(false);
-    const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page)');
-    checkboxes.forEach(cb => {
+    rowBoxes().forEach(cb => {
         cb.checked = checked;
     });
     requestAnimationFrame(() => {
@@ -137,7 +138,7 @@ function selectAllMatching() {
     selectAllNotice.classList.add('hidden');
 
     // Check all visible boxes
-    document.querySelectorAll('.check-select:not(#select-all-page)').forEach(cb => {
+    rowBoxes().forEach(cb => {
         cb.checked = true;
     });
 
@@ -151,8 +152,7 @@ function selectAllMatching() {
 
 // Clear selection
 function clearSelection() {
-    const checkboxes = document.querySelectorAll('.check-select');
-    checkboxes.forEach(cb => { cb.checked = false; });
+    rowBoxes().forEach(cb => { cb.checked = false; });
     const selectAllCheckbox = document.getElementById('select-all-page');
     if (selectAllCheckbox) {
         selectAllCheckbox.checked = false;
@@ -167,8 +167,7 @@ function getSelectedIds() {
     if (shownList().selectAll) {
         return 'ALL';
     }
-    const checkboxes = document.querySelectorAll('.check-select:not(#select-all-page):checked');
-    return Array.from(checkboxes).map(cb => cb.dataset.checkId);
+    return rowBoxes().filter(cb => cb.checked).map(cb => cb.dataset.checkId);
 }
 
 // Perform bulk action (enable, disable, delete)
@@ -274,10 +273,7 @@ function bulkModify() {
 function leaveSelectionMode() {
     if (!document.getElementById('status-bulk-config')) return;
     disarmDelete();
-    document.querySelectorAll('.check-select').forEach(cb => {
-        cb.classList.add('hidden');
-        cb.checked = false;
-    });
+    showRowBoxes(false);
     document.getElementById('bulk-actions')?.classList.add('hidden');
     document.getElementById('modify-panel')?.classList.add('hidden');
     document.getElementById('bulk-modify-form')?.reset();
@@ -299,7 +295,7 @@ export function init() {
     document.addEventListener('change', (e) => {
         if (e.target.id === 'select-all-page') {
             toggleSelectAll(e.target.checked);
-        } else if (e.target.classList.contains('check-select')) {
+        } else if (e.target.closest('.check-select')) {
             setSelectAll(false);
             updateSelectionCount();
         }

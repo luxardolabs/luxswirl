@@ -51,7 +51,7 @@ function toggleStepTimings() {
 function openImageModal(src, filename) {
     // Create modal overlay
     const modal = document.createElement('div');
-    modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4';
+    modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-canvas/95 p-4';
     modal.onclick = () => modal.remove();
 
     // Create image container
@@ -61,7 +61,9 @@ function openImageModal(src, filename) {
 
     // Create close button
     const closeBtn = document.createElement('button');
-    closeBtn.className = 'absolute -top-10 right-0 text-white hover:text-brand-400 transition-colors';
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.className = 'absolute -top-10 right-0 text-fg hover:text-accent-text transition-colors';
     closeBtn.innerHTML = `
         <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -80,7 +82,7 @@ function openImageModal(src, filename) {
     const downloadBtn = document.createElement('a');
     downloadBtn.href = src;
     downloadBtn.download = filename;
-    downloadBtn.className = 'absolute -top-10 left-0 text-white hover:text-brand-400 transition-colors flex items-center gap-2';
+    downloadBtn.className = 'absolute -top-10 left-0 text-fg hover:text-accent-text transition-colors flex items-center gap-2';
     downloadBtn.innerHTML = `
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
@@ -100,7 +102,7 @@ function openImageModal(src, filename) {
 // can ask for it after that: say so in place of a broken image.
 function sayImageIsGone(img) {
     const note = document.createElement('p');
-    note.className = 'text-xs text-dark-text-muted p-2';
+    note.className = 'text-xs text-fg-subtle p-2';
     note.textContent = 'This screenshot could not be loaded: a newer run may have replaced it. Choose the run again to see what is kept.';
     img.replaceWith(note);
 }
@@ -154,15 +156,28 @@ export function init() {
         const checkRow = e.target.closest('.check-row');
         if (!checkRow) return;
 
-        // Remove selection from all rows
-        document.querySelectorAll('.check-row').forEach(row => {
-            row.classList.remove('bg-dark-bg-secondary');
-            row.style.borderLeftColor = 'transparent';
-        });
+        // The row's own classes mark the open one (macros/status.html)
+        document.querySelectorAll('.check-row[aria-current]').forEach(row => row.removeAttribute('aria-current'));
+        checkRow.setAttribute('aria-current', 'true');
+    });
 
-        // Add selection to clicked row
-        checkRow.classList.add('bg-dark-bg-secondary');
-        checkRow.style.borderLeftColor = '#3b82f6'; // blue-500
+    // On a narrow screen the check opens under the list, out of sight: go to it, and
+    // offer the way back.
+    document.addEventListener('htmx:afterSettle', (e) => {
+        if (!e.detail.requestConfig?.elt.matches('.check-row')) return;
+        const list = document.getElementById('check-rows');
+        const column = document.getElementById('check-detail-column');
+        if (!list || !column) return;
+        document.getElementById('back-to-checks').classList.remove('hidden');
+        if (column.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) {
+            column.scrollIntoView();
+        }
+    });
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-back-to-checks]')) return;
+        const opened = document.querySelector('.check-row[aria-current]');
+        (opened || document.getElementById('check-rows')).scrollIntoView({ block: 'center' });
+        opened?.querySelector('h3 button')?.focus({ preventScroll: true });
     });
 }
 

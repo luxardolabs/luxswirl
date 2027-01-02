@@ -1,58 +1,39 @@
-<!-- Summary stats cards -->
-<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-    <!-- Total Checks -->
-    <div class="card p-4">
-        <div class="flex items-center justify-between">
-            <div>
-                <p class="text-xs text-dark-text-muted uppercase tracking-wider mb-1">Total Checks</p>
-                <p class="text-2xl font-bold text-dark-text-primary">{{ summary.enabled_checks }}</p>
-                <p class="text-xs text-dark-text-muted mt-1">{{ summary.total_checks }} total</p>
-            </div>
-            <div class="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard-document-check.svg" %}</span>
-            </div>
+{# The figures at the top of the dashboard, which ask for themselves again. Vars: summary. #}
+{% from 'macros/icons.html' import icon_tile %}
+<div class="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+    <div class="card flex items-center justify-between gap-3 p-4">
+        <div class="min-w-0">
+            <p class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">Total Checks</p>
+            <p class="text-2xl font-bold text-fg">{{ summary.enabled_checks }}</p>
+            <p class="mt-1 text-xs text-fg-subtle">{{ summary.total_checks }} total</p>
         </div>
+        {{ icon_tile('clipboard-document-check', 'blue') }}
     </div>
 
-    <!-- Up -->
-    <div class="card p-4">
-        <div class="flex items-center justify-between">
-            <div>
-                <p class="text-xs text-dark-text-muted uppercase tracking-wider mb-1">Up</p>
-                <p class="text-2xl font-bold text-green-400">{{ summary.up_count }}</p>
-                <p class="text-xs text-green-400 mt-1">{{ "%.1f"|format(summary.up_pct) }}%{% if summary.degraded_count %} <span class="text-amber-300">{{ summary.degraded_count }} degraded</span>{% endif %}</p>
-            </div>
-            <div class="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-green-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-            </div>
+    <div class="card flex items-center justify-between gap-3 p-4">
+        <div class="min-w-0">
+            <p class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">Up</p>
+            <p class="text-2xl font-bold text-state-up-text">{{ summary.up_count }}</p>
+            <p class="mt-1 text-xs text-state-up-text">{{ "%.1f"|format(summary.up_pct) }}%{% if summary.degraded_count %} <span class="text-state-degraded-text">{{ summary.degraded_count }} degraded</span>{% endif %}</p>
         </div>
+        {{ icon_tile('check-circle', 'green') }}
     </div>
 
-    <!-- Down -->
-    <div class="card p-4">
-        <div class="flex items-center justify-between">
-            <div>
-                <p class="text-xs text-dark-text-muted uppercase tracking-wider mb-1">Down</p>
-                <p class="text-2xl font-bold text-red-400">{{ summary.down_count }}</p>
-                <p class="text-xs text-red-400 mt-1">{{ "%.1f"|format(summary.down_pct) }}%</p>
-            </div>
-            <div class="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-red-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-            </div>
+    <div class="card flex items-center justify-between gap-3 p-4">
+        <div class="min-w-0">
+            <p class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">Down</p>
+            <p class="text-2xl font-bold text-state-down-text">{{ summary.down_count }}</p>
+            <p class="mt-1 text-xs text-state-down-text">{{ "%.1f"|format(summary.down_pct) }}%</p>
         </div>
+        {{ icon_tile('exclamation-circle', 'red') }}
     </div>
 
-    <!-- Success Rate -->
-    <div class="card p-4">
-        <div class="flex items-center justify-between">
-            <div>
-                <p class="text-xs text-dark-text-muted uppercase tracking-wider mb-1">24h Success Rate</p>
-                <p class="text-2xl font-bold {% if summary.overall_success_rate is none %}text-dark-text-muted{% else %}text-brand-500{% endif %}">{% if summary.overall_success_rate is none %}-{% else %}{{ "%.1f"|format(summary.overall_success_rate) }}%{% endif %}</p>
-                <p class="text-xs text-dark-text-muted mt-1">{{ summary.active_agents }} agent{{ 's' if summary.active_agents != 1 else '' }}</p>
-            </div>
-            <div class="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-trending-up.svg" %}</span>
-            </div>
+    <div class="card flex items-center justify-between gap-3 p-4">
+        <div class="min-w-0">
+            <p class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">24h Success Rate</p>
+            <p class="text-2xl font-bold {% if summary.overall_success_rate is none %}text-fg-subtle{% else %}text-accent-text{% endif %}">{% if summary.overall_success_rate is none %}-{% else %}{{ "%.1f"|format(summary.overall_success_rate) }}%{% endif %}</p>
+            <p class="mt-1 text-xs text-fg-subtle">{{ summary.active_agents }} agent{{ 's' if summary.active_agents != 1 else '' }}</p>
         </div>
+        {{ icon_tile('arrow-trending-up', 'blue') }}
     </div>
 </div>

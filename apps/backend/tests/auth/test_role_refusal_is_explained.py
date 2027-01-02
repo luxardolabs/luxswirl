@@ -31,7 +31,8 @@ async def test_an_admin_page_says_who_it_is_for(
 ) -> None:
     text = await _landed(db, role, path)
     assert ADMINS_ONLY in text
-    assert re.search(rf'<div id="refused-notice" role="alert"[^>]*>{ADMINS_ONLY}', text)
+    notice = text.split('<div id="refused-notice"')[1].split(ADMINS_ONLY)[0]
+    assert re.fullmatch(r'[^<]*<div role="alert".*', notice, re.DOTALL)
 
 
 async def test_an_editor_page_says_who_it_is_for(db: AsyncSession) -> None:

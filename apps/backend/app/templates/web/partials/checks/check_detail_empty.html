@@ -1,5 +1,3 @@
-<div class="px-6 py-24 text-center">
-    <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-text.svg" %}</span>
-    <p class="text-lg font-medium text-dark-text-primary mb-2">Select a check to view details</p>
-    <p class="text-sm text-dark-text-muted">Click any check in the list to see history and metrics</p>
-</div>
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/layout.html' import empty_state %}
+{{ empty_state('Select a check to view details', description='Click any check in the list to see history and metrics', icon=icon('document-text', 'mb-4 h-16 w-16 text-fg-subtle opacity-50')) }}

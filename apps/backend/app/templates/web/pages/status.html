@@ -1,31 +1,27 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/page.html' import page_header %}
+{% from 'macros/actions.html' import tones %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
+{% from 'macros/library/layout.html' import empty_state, page_header %}
 {% from 'macros/status.html' import status_row_compressed %}
-{% from 'macros/buttons.html' import btn_create, icon_btn, icon_edit, icon_delete, btn_save, btn_cancel_text, btn_view_text %}
 {% from 'macros/tables.html' import pagination_controls %}
-{% from 'macros/filters.html' import filter_card, filter_select, filter_search, filter_per_page %}
-{% from 'macros/form_fields.html' import input, checkbox, select %}
 
 {% block content %}
 {# Making a check and every bulk action are EditorUserWeb endpoints on a
    CurrentUserWeb page: their controls are hidden from a viewer. #}
 {% set can_edit = current_user.role in ('admin', 'editor') %}
 {% if refused_notice %}
-<div id="refused-notice" role="alert" class="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-sm text-yellow-300">{{ refused_notice }}</div>
+<div id="refused-notice" class="mb-6">{% call notice(role='alert') %}{{ refused_notice }}{% endcall %}</div>
 {% endif %}
-{% set actions_html %}
-{{ btn_view_text(label='Heartbeat Groups', href=dashboard_urls.heartbeat_groups) }}
-{% if can_edit %}
-{{ btn_create(label='New Heartbeat', hx_get=dashboard_urls.heartbeat_form, hx_target='#panel-container', hx_swap='innerHTML') }}
-{{ btn_create(label='New Check', hx_get=dashboard_urls.create_form, hx_target='#panel-container', hx_swap='innerHTML') }}
-{% endif %}
-{% endset %}
-
-{{ page_header(
-    title='Status',
-    description='Split-screen monitoring dashboard with inline status bars',
-    actions=actions_html
-) }}
+{% call page_header('Status', description='Split-screen monitoring dashboard with inline status bars') %}
+    {{ button('Heartbeat Groups', variant='secondary', icon=icon('eye'), href=dashboard_urls.heartbeat_groups) }}
+    {% if can_edit %}
+    {{ button('New Heartbeat', icon=icon('plus'), hx_get=dashboard_urls.heartbeat_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {{ button('New Check', icon=icon('plus'), hx_get=dashboard_urls.create_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {% endif %}
+{% endcall %}
 
 <!-- Summary Stats (auto-updates based on settings) -->
 <div id="status-summary" hx-get="{{ dashboard_urls.summary }}" hx-trigger='every {{ refresh_interval|tojson }}s' hx-swap="innerHTML">
@@ -34,58 +30,56 @@
 
 <div id="status-content">
 <!-- Filters -->
-{% call filter_card(dashboard_urls.page) %}
-    {{ filter_search('search', 'Search', 'Search checks by name or target...', filters.search or '') }}
-
-    {% call filter_select('status', 'Status') %}
-        <option value="" {% if not filters.status %}selected{% endif %}>All</option>
-        <option value="up" {% if filters.status == 'up' %}selected{% endif %}>Up</option>
-        <option value="down" {% if filters.status == 'down' %}selected{% endif %}>Down</option>
-        <option value="unknown" {% if filters.status == 'unknown' %}selected{% endif %}>No data</option>
-    {% endcall %}
-
-    {% call filter_select('agent_id', 'Agent') %}
+<div class="card mb-6 grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 xl:grid-cols-7 max-sm:[&_select]:!pl-3 max-sm:[&_select]:!pr-7"
+     hx-get="{{ dashboard_urls.page }}"
+     hx-trigger="change, keyup[key=='Enter']"
+     hx-include="this"
+     hx-vals='{"page": "1"}'
+     hx-push-url="true"
+     hx-target="body">
+    {{ input('search', id='filter-search', label='Search', placeholder='Search checks by name or target...', value=filters.search or '', class='col-span-2 sm:col-span-1 xl:col-span-2') }}
+    {{ select('status', [
+        {'value': '', 'label': 'All'},
+        {'value': 'up', 'label': 'Up'},
+        {'value': 'down', 'label': 'Down'},
+        {'value': 'unknown', 'label': 'No data'},
+    ], id='filter-status', label='Status', value=filters.status or '') }}
+    {% call select('agent_id', id='filter-agent_id', label='Agent') %}
         <option value="">All Agents</option>
         {% for agent in all_agents %}
-        <option value="{{ agent.id }}" {% if filters.agent_id == agent.id|string %}selected{% endif %}>
-            {{ agent.agent_name or agent.id }}
-        </option>
+        <option value="{{ agent.id }}" {% if filters.agent_id == agent.id|string %}selected{% endif %}>{{ agent.agent_name or agent.id }}</option>
         {% endfor %}
     {% endcall %}
-
-    {% call filter_select('check_type', 'Type') %}
+    {% call select('check_type', id='filter-check_type', label='Type') %}
         <option value="">All Types</option>
         {% for check_type in all_types %}
         <option value="{{ check_type }}" {% if filters.check_type == check_type %}selected{% endif %}>{{ check_type }}</option>
         {% endfor %}
     {% endcall %}
-
-    {% call filter_select('tags', 'Tag') %}
+    {% call select('tags', id='filter-tags', label='Tag') %}
         <option value="">All Tags</option>
         {% for tag in all_tags %}
         <option value="{{ tag }}" {% if filters.tags == tag %}selected{% endif %}>{{ tag }}</option>
         {% endfor %}
     {% endcall %}
+    {% call select('per_page', id='filter-per_page', label='Per Page') %}
+        {% for count in [10, 25, 50, 100, 200] %}
+        <option value="{{ count }}" {% if pagination.per_page == count %}selected{% endif %}>{{ count }}</option>
+        {% endfor %}
+    {% endcall %}
+</div>
 
-    {{ filter_per_page(pagination.per_page) }}
-{% endcall %}
-
-<!-- Split-screen layout: 40% list, 60% detail (sticky) -->
-<div class="grid grid-cols-12 gap-6 items-start">
-    <!-- Left: Check List (40% - 5 columns) -->
-    <div class="col-span-5">
+<!-- The list, and beside it the check that is open; under it where the screen is narrow -->
+<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+    <div class="min-w-0 lg:col-span-5">
         {{ pagination_controls(pagination, dashboard_urls.page) }}
-        <div class="card">
-            <div class="border-b border-dark-bg-tertiary">
-                <div class="p-4 flex items-center justify-between">
-                    <div class="flex items-center gap-3">
-                        <h2 class="text-lg font-semibold text-dark-text-primary">Checks ({{ pagination.total }})</h2>
-                        {% if can_edit %}
-                        <!-- Toggle Selection Mode -->
-                        {% set toggle_mode_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard-document-check.svg" %}</span>{% endset %}
-                        {{ icon_btn(toggle_mode_svg, color='brand', title='Toggle selection mode', extra_attrs='id="toggle-selection-mode"') }}
-                        {% endif %}
-                    </div>
+        <div class="card overflow-hidden">
+            <div class="border-b border-border">
+                <div class="flex items-center gap-3 p-4">
+                    <h2 class="text-lg font-semibold text-fg">Checks ({{ pagination.total }})</h2>
+                    {% if can_edit %}
+                    {{ button(icon=icon('clipboard-document-check', 'h-3.5 w-3.5'), title='Toggle selection mode', id='toggle-selection-mode', variant='bare', size='icon', class=tones.brand.rest) }}
+                    {% endif %}
                 </div>
 
                 <!-- Maintenance job status slot — bulk-delete polls here, OOB-swapped from /checks/bulk-action -->
@@ -94,40 +88,31 @@
                 {% if can_edit %}
                 <!-- Bulk Actions (hidden by default) -->
                 <div id="bulk-actions" class="hidden px-4 pb-4">
-                    <div class="flex items-center justify-between mb-3">
+                    <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                         <div class="flex items-center gap-4">
-                            <!-- Select All -->
-                            <label class="flex items-center gap-2 text-sm text-dark-text-muted cursor-pointer">
-                                {{ checkbox(id='select-all-page', class='rounded border-dark-border focus:ring-brand-500 focus:ring-offset-0 text-brand-600 cursor-pointer') }}
-                                <span>All</span>
-                            </label>
-                            <span id="selection-count" class="text-sm font-medium text-dark-text-primary"></span>
+                            {{ checkbox('select_all_page', 'All', id='select-all-page', class='[&>label]:cursor-pointer') }}
+                            <span id="selection-count" class="text-sm font-medium text-fg" role="status"></span>
                         </div>
                         <div class="flex items-center gap-2">
-                        <!-- Enable -->
-                        {%- set enable_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>{%- endset -%}
-                        {{ icon_btn(enable_svg, color='green', title='Enable selected checks', extra_attrs='data-bulk-action="enable"') }}
-                        <!-- Disable -->
-                        {%- set disable_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{%- endset -%}
-                        {{ icon_btn(disable_svg, color='yellow', title='Disable selected checks', extra_attrs='data-bulk-action="disable"') }}
-                        <!-- Modify -->
-                        {{ icon_edit(title='Modify selected checks', extra_attrs='data-toggle-modify') }}
-                        <!-- Delete -->
-                        {{ icon_delete(title='Delete selected checks', extra_attrs='id="bulk-delete-btn" data-bulk-action="delete"') }}
-                        <!-- Clear Selection (cancel/close = orange per /settings/components) -->
-                        {% set clear_x_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
-                        {{ icon_btn(clear_x_svg, color='orange', title='Clear selection', extra_attrs='data-clear-selection') }}
+                            {% for name, title, tone, id, attrs in [
+                                ('check-circle', 'Enable selected checks', 'success', none, {'data-bulk-action': 'enable'}),
+                                ('no-symbol', 'Disable selected checks', 'warning', none, {'data-bulk-action': 'disable'}),
+                                ('pencil-square', 'Modify selected checks', 'brand', none, {'data-toggle-modify': ''}),
+                                ('trash', 'Delete selected checks', 'danger', 'bulk-delete-btn', {'data-bulk-action': 'delete'}),
+                                ('x-mark', 'Clear selection', 'caution', none, {'data-clear-selection': ''}),
+                            ] %}
+                            {{ button(icon=icon(name, 'h-3.5 w-3.5'), title=title, id=id, variant='bare', size='icon', class=tones[tone].rest, attrs=attrs) }}
+                            {% endfor %}
                         </div>
                     </div>
                     <!-- What a delete does, filled by its first click -->
                     <div id="bulk-delete-impact" class="mb-2 empty:hidden" role="status"></div>
-                    <!-- Select all notice (second row) -->
-                    <div id="select-all-notice" class="hidden text-sm text-dark-text-muted">
-                        <span id="select-all-link" class="text-brand-400 hover:text-brand-300 cursor-pointer underline"></span>
+                    <!-- Every check the filters match, offered once this page's are all ticked -->
+                    <div id="select-all-notice" class="hidden">
+                        {{ button('Select all ' ~ pagination.total ~ ' checks', id='select-all-link', variant='link', size='inline', class='!text-sm') }}
                     </div>
                 </div>
 
-                <!-- Modify Panel (hidden by default) -->
                 <!-- Hidden form for bulk actions. JS populates `action`,
                      `select_all`, and `check_ids` then triggers htmx submit. -->
                 {# bulk-action: visible Delete icon button is data-bulk-action="delete";
@@ -144,7 +129,8 @@
                     <div id="bulk-check-ids-container"></div>
                 </form>
 
-                <div id="modify-panel" class="hidden px-4 pb-4 pt-4 border-t border-brand-600/20">
+                <!-- Modify Panel (hidden by default) -->
+                <div id="modify-panel" class="hidden border-t border-border p-4">
                     <form id="bulk-modify-form"
                         hx-post="{{ dashboard_urls.bulk_modify }}"
                         hx-swap="none"
@@ -153,50 +139,33 @@
                         {% include 'partials/checks/bulk_selection_fields.html' %}
                         <div id="modify-check-ids-container"></div>
 
-                        <div class="flex gap-4 mb-4">
-                        <div>
-                            <label for="bulk-interval" class="text-xs text-dark-text-muted block mb-1">Interval (s)</label>
-                            {{ input('interval', id='bulk-interval', type='number', class='input text-xs py-1 px-2 w-24', min=1, max=86400) }}
-                        </div>
-                        <div>
-                            <label for="bulk-timeout" class="text-xs text-dark-text-muted block mb-1">Timeout (s)</label>
-                            {{ input('timeout', id='bulk-timeout', type='number', class='input text-xs py-1 px-2 w-24', min=1, max=300) }}
-                        </div>
-                        <div>
-                            <label for="bulk-retry_attempts" class="text-xs text-dark-text-muted block mb-1">Retries</label>
-                            {{ input('retry_attempts', id='bulk-retry_attempts', type='number', class='input text-xs py-1 px-2 w-20', min=0, max=10) }}
-                        </div>
-                        <div class="flex-1">
-                            <label for="bulk-agent-id" class="text-xs text-dark-text-muted block mb-1">Agent</label>
-                            {% call select('agent_id', id='bulk-agent-id', class='input text-xs py-1 px-2 w-full') %}
+                        <div class="mb-4 grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
+                            {{ input('interval', id='bulk-interval', label='Interval (s)', type='number', min=1, max=86400, step=1) }}
+                            {{ input('timeout', id='bulk-timeout', label='Timeout (s)', type='number', min=1, max=300, step=1) }}
+                            {{ input('retry_attempts', id='bulk-retry_attempts', label='Retries', type='number', min=0, max=10, step=1) }}
+                            {% call select('agent_id', id='bulk-agent-id', label='Agent', class='col-span-2 sm:col-span-3') %}
                                 <option value="">No change</option>
                                 {% for agent in all_agents %}
                                 <option value="{{ agent.id }}">{{ agent.agent_name or agent.id }}</option>
                                 {% endfor %}
                             {% endcall %}
                         </div>
-                        </div>
                     </form>
-                    <div class="flex items-center gap-2">
-                        {{ btn_save(type='button', label='Apply Changes', size='sm', extra_attrs='data-apply-modifications') }}
-                        {{ btn_cancel_text(label='Cancel', size='sm', extra_attrs='data-cancel-modifications') }}
+                    <div class="flex flex-wrap items-center gap-2">
+                        {{ button('Apply Changes', size='sm', icon=icon('check'), attrs={'data-apply-modifications': ''}) }}
+                        {{ button('Cancel', variant='secondary', size='sm', icon=icon('x-mark'), attrs={'data-cancel-modifications': ''}) }}
                     </div>
                 </div>
                 {% endif %}
             </div>
 
             <!-- Check rows -->
-            <div id="check-rows" class="divide-y divide-dark-bg-tertiary">
-                {% if status_rows %}
-                    {% for row in status_rows %}
-                        {{ status_row_compressed(row, current_user) }}
-                    {% endfor %}
+            <div id="check-rows">
+                {% for row in status_rows %}
+                {{ status_row_compressed(row, current_user) }}
                 {% else %}
-                    <div class="p-8 text-center text-dark-text-muted">
-                        <span class="w-12 h-12 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard.svg" %}</span>
-                        <p class="text-sm">No checks found</p>
-                    </div>
-                {% endif %}
+                {{ empty_state('No checks found', icon=icon('clipboard', 'mb-4 h-12 w-12 text-fg-subtle opacity-50')) }}
+                {% endfor %}
             </div>
         </div>
 
@@ -204,9 +173,12 @@
         {{ pagination_controls(pagination, dashboard_urls.page) }}
     </div>
 
-    <!-- Right: Detail Panel (60% - 7 columns, sticky) -->
-    <div class="col-span-7 sticky top-6 max-h-[calc(100vh-8rem)]">
-        <div id="check-detail-panel" class="card overflow-y-auto scrollbar-thin max-h-[calc(100vh-8rem)]">
+    <!-- The open check: beside the list it stays in sight and scrolls by itself -->
+    <div id="check-detail-column" class="min-w-0 lg:sticky lg:top-6 lg:col-span-7">
+        <div id="back-to-checks" class="mb-2 hidden lg:!hidden">
+            {{ button('Back to the list', variant='secondary', size='sm', icon=icon('chevron-left'), attrs={'data-back-to-checks': ''}) }}
+        </div>
+        <div id="check-detail-panel" class="card scrollbar-thin lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
             {% include 'partials/checks/check_detail_empty.html' %}
         </div>
     </div>

@@ -1,7 +1,7 @@
 {# What a delete of the selection does, shown until its second click. Vars: check_count,
    spared_count (synthetic checks, which only an admin deletes),
    on_delete (what becomes of the checks that depend on them). #}
-<p class="text-sm text-red-300">
+<p class="text-sm text-danger-text">
     Deletes {{ "{:,}".format(check_count) }} check{{ 's' if check_count != 1 }} and {{ 'their' if check_count != 1 else 'its' }} history.
     {% if spared_count %}{{ "{:,}".format(spared_count) }} synthetic, which only an admin deletes, {{ 'stay' if spared_count != 1 else 'stays' }}.{% endif %}
     {{ on_delete or '' }}

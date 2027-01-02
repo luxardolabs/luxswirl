@@ -328,10 +328,13 @@ async def test_each_field_of_the_modify_panel_reaches_the_job(
 ) -> None:
     page = (await editor.get("/dashboard")).text
     named = re.search(
-        re.escape(label) + r'</label>\s*<input[^>]*?\bname="([^"]+)"', page, re.DOTALL
+        rf'<label for="([^"]+)"[^>]*>{re.escape(label)}</label>.*?'
+        r'<input id="\1" name="([^"]+)"',
+        page,
+        re.DOTALL,
     )
     assert named is not None
-    asked = {"interval": "", named[1]: str(value)}
+    asked = {"interval": "", named[2]: str(value)}
     answer = await _select_all(editor, "modify", **asked)
     assert answer.status_code == 200, answer.text[:300]
     (job,) = await _jobs(db)

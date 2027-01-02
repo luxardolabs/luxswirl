@@ -1,5 +1,7 @@
 {% from 'macros/badges.html' import badge as _badge %}
-{% from 'macros/form_fields.html' import checkbox as _checkbox %}
+{% from 'macros/icons.html' import icon as _icon %}
+{% from 'macros/library/buttons.html' import button as _button %}
+{% from 'macros/library/forms.html' import checkbox as _checkbox %}
 {% from 'macros/states.html' import state_badge as _state_badge, state_bars as _state_bars %}
 {# A check's status as its rows carry it: success, degraded, late, error, or none known. #}
 {% macro status_badge(status, title=none) -%}
@@ -8,15 +10,15 @@
 
 {% macro check_type_icon(type) %}
 {% if type == 'ping' %}
-    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bolt.svg" %}</span>
+    {{ _icon('bolt') }}
 {% elif type == 'http' or type == 'https' %}
-    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span>
+    {{ _icon('globe-alt') }}
 {% elif type == 'tcp' %}
-    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span>
+    {{ _icon('command-line') }}
 {% elif type == 'json' %}
-    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/code-bracket.svg" %}</span>
+    {{ _icon('code-bracket') }}
 {% else %}
-    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
+    {{ _icon('check-circle') }}
 {% endif %}
 {% endmacro %}
 
@@ -27,43 +29,41 @@
 {% endif %}
 {% endmacro %}
 
-{# `user`: who reads the row; its target is shown as their role may read it. #}
+{# One check in the dashboard's list. A click anywhere on it opens the check; its name is a button,
+   so that a keyboard opens it too. The open one is `aria-current` (check-detail.js), and the box
+   shows while checks are selected (status-bulk.js). The lines wrap where the list is narrow.
+   `user`: who reads the row; its target is shown as their role may read it. #}
 {% macro status_row_compressed(row, user) %}
 <div
     id="check-{{ row.check_id }}"
-    class="p-4 hover:bg-surface cursor-pointer transition-colors duration-200 check-row border-l-4 border-l-transparent"
+    class="check-row cursor-pointer border-l-4 border-t border-l-transparent border-t-border p-4 pl-3 transition-colors duration-200 first:border-t-0 hover:bg-surface-2/30 aria-[current=true]:border-l-accent aria-[current=true]:bg-surface-2/40"
     hx-get="{{ row.detail_url }}"
     hx-target="#check-detail-panel"
     hx-swap="innerHTML"
     data-check-id="{{ row.check_id }}"
 >
-    <!-- Row 1: Checkbox (hidden by default) + Check name + 15-minute bars -->
-    <div class="flex items-center justify-between mb-2 gap-3">
-        <!-- Checkbox (hidden by default, shown in selection mode) -->
-        {{ _checkbox(class='check-select hidden rounded border-border focus:ring-brand-500 focus:ring-offset-0 bg-surface text-brand-600 flex-shrink-0', attrs={'data-check-id': row.check_id}) }}
-        <!-- Check name, and what holds the check or its notifications -->
-        <div class="flex min-w-0 flex-1 items-center gap-2">
-            <h3 class="truncate font-medium text-fg" title="{{ row.check_name }}">
-                {{ row.check_name }}
-            </h3>
-            {% if not row.enabled %}{{ _state_badge('paused', 'Disabled') }}{% endif %}
-            {{ maintenance_badge(row.maintenance) }}
-        </div>
-
-        <!-- 15-minute status bar -->
-        <div class="min-w-0 w-[200px]">
-            {{ _state_bars(row.minute_bars) }}
+    <!-- Its name, and its last 15 minutes -->
+    <div class="mb-2 flex items-center gap-3">
+        {{ _checkbox('selected_check', 'Select ' ~ row.check_name, id='select-' ~ row.check_id, hide_label=true, class='check-select hidden shrink-0 [&>label]:-m-2 [&>label]:cursor-pointer [&>label]:p-2', attrs={'data-check-id': row.check_id}) }}
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+            <div class="flex min-w-0 grow-[999] basis-40 flex-wrap items-center gap-x-2 gap-y-1">
+                <h3 class="flex min-w-0 max-w-full" title="{{ row.check_name }}">{{ _button(row.check_name, variant='link', size='inline', class='min-w-0 max-w-full rounded-sm !text-base font-medium !text-fg [&>span]:truncate') }}</h3>
+                {% if not row.enabled %}{{ _state_badge('paused', 'Disabled') }}{% endif %}
+                {{ maintenance_badge(row.maintenance) }}
+            </div>
+            <div class="min-w-0 grow basis-[200px]">
+                {{ _state_bars(row.minute_bars) }}
+            </div>
         </div>
     </div>
 
-    <!-- Row 2: Target + Type badge + Tags (left) | Latency | Availability | Status (right) -->
-    <div class="flex items-center justify-between gap-3">
-        <!-- Left side: Target, Type, Tags -->
-        <div class="flex items-center gap-2 min-w-0 flex-1">
-            <span class="text-xs font-mono text-fg-muted truncate" title="{{ row.target|shown_target(user) }}">
+    <!-- What it asks, and how it is -->
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div class="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
+            <span class="truncate font-mono text-xs text-fg-muted" title="{{ row.target|shown_target(user) }}">
                 {{ row.target|shown_target(user) }}
             </span>
-            <span class="px-2 py-0.5 text-xs font-medium rounded bg-surface-2 text-fg-subtle flex items-center gap-1 flex-shrink-0">
+            <span class="flex shrink-0 items-center gap-1 rounded bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg-subtle">
                 {{ check_type_icon(row.check_type) }}
                 {{ row.check_type }}
             </span>
@@ -72,24 +72,18 @@
                 {{ _badge(tag, 'info') }}
                 {% endfor %}
                 {% if row.check_tags|length > 2 %}
-                <span class="text-xs text-fg-subtle flex-shrink-0">+{{ row.check_tags|length - 2 }}</span>
+                <span class="shrink-0 text-xs text-fg-subtle">+{{ row.check_tags|length - 2 }}</span>
                 {% endif %}
             {% endif %}
         </div>
 
-        <!-- Right side: Latency, Availability, Status chips -->
-        <div class="flex items-center gap-2 flex-shrink-0">
-            <!-- Latency chip -->
-            <span class="px-2 py-0.5 text-xs font-medium rounded bg-surface-2 text-fg-subtle">
+        <div class="flex shrink-0 items-center gap-2">
+            <span class="rounded bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg-subtle">
                 {{ row.latency_display }}
             </span>
-
-            <!-- Availability chip -->
-            <span class="px-2 py-0.5 text-xs font-medium rounded bg-surface-2 text-fg-subtle">
+            <span class="rounded bg-surface-2 px-2 py-0.5 text-xs font-medium text-fg-subtle">
                 {{ row.uptime_display }}
             </span>
-
-            <!-- Status badge -->
             {{ status_badge(row.status_class, title=(row.slow_display ~ ', over its ' ~ row.latency_warn_ms ~ ' ms limit') if row.status_class == 'degraded' else ('Its call is due, and still within its grace' if row.status_class == 'late' else none)) }}
         </div>
     </div>
