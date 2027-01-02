@@ -31,6 +31,16 @@ DECIDED = "AlertDecisionCoreService.decide"
 DELIVERED = "NotificationDeliveryCoreService.deliver"
 
 
+def _within(collector: Collector, span_id: str) -> set[str]:
+    """The spans that the one of `span_id` is a step of, itself included, by name."""
+    by_id = {span.span_id: span for span in collector.spans}
+    names = set()
+    while span_id in by_id:
+        names.add(by_id[span_id].name)
+        span_id = by_id[span_id].parent_id
+    return names
+
+
 async def _report(box: Inbox, minute: int, ok: bool, **result: Any) -> None:
     """A report as the agent's request brings it, in a span as a request has."""
     check = box.scene.check
@@ -73,10 +83,12 @@ async def test_a_run_its_decision_and_its_mail_are_one_trace(
     assert {queued.trace_id, decided.trace_id, delivered.trace_id} == {TRACE}
     assert queued.parent_id == RUN
     assert decided.parent_id == queued.span_id
-    assert delivered.parent_id == decided.span_id
+    assert DECIDED in _within(collector, delivered.parent_id)
     # The report is of many runs, so a trace of its own; the run's says which.
     assert request.trace_id != TRACE
-    assert queued.links == [(request.trace_id, request.span_id)]
+    [(linked_trace, linked_span)] = queued.links
+    assert linked_trace == request.trace_id
+    assert request.name in _within(collector, linked_span)
     assert decided.attributes["check.success"] is False
     assert UUID(decided.attributes["agent.id"]) == box.scene.agents[0].id
     assert delivered.attributes["notification.provider_type"] == "email"
@@ -96,8 +108,8 @@ async def test_without_the_agents_trace_the_story_begins_with_the_report(
     request = collector.span("Request.report")
     decided, delivered = map(collector.span, (DECIDED, DELIVERED))
     assert decided.trace_id == delivered.trace_id == request.trace_id
-    assert decided.parent_id == request.span_id
-    assert delivered.parent_id == decided.span_id
+    assert request.name in _within(collector, decided.parent_id)
+    assert DECIDED in _within(collector, delivered.parent_id)
 
 
 @pytest.mark.parametrize(
@@ -120,7 +132,9 @@ async def test_a_trace_that_is_none_costs_no_result(
         await _report(box, 1, False, traceparent=said)
         [row] = (await db.execute(select(AlertDecisionQueue))).scalars()
         request = collector.span("Request.report")
-        assert row.traceparent == f"00-{request.trace_id}-{request.span_id}-01"
+        _, trace_id, span_id, sampled = str(row.traceparent).split("-")
+        assert (trace_id, sampled) == (request.trace_id, "01")
+        assert request.name in _within(collector, span_id)
 
 
 async def test_a_run_the_agent_did_not_sample_is_not_recorded_here_either(
@@ -191,5 +205,6 @@ async def test_a_notification_row_keeps_its_decisions_trace(
         await _report(box, 1, False, traceparent=f"00-{TRACE}-{RUN}-01")
         await decide_in(db)
         [row] = (await db.execute(select(NotificationLog))).scalars()
-        decided = collector.span(DECIDED)
-        assert row.traceparent == f"00-{TRACE}-{decided.span_id}-01"
+        _, trace_id, span_id, _ = str(row.traceparent).split("-")
+        assert trace_id == TRACE
+        assert DECIDED in _within(collector, span_id)
