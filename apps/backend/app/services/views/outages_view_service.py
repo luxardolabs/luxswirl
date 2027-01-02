@@ -43,9 +43,9 @@ type DrawList = Callable[[dict[str, Any]], str]
 """Draws the list from its context (the web layer's)."""
 
 _BADGES = {
-    OutageState.ONGOING: ("Down now", "danger"),
+    OutageState.ONGOING: ("Down now", "down"),
     OutageState.OVER: ("Over", "neutral"),
-    OutageState.UNKNOWN: ("Not known", "warning"),
+    OutageState.UNKNOWN: ("Not known", "unknown"),
 }
 
 

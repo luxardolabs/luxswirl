@@ -138,6 +138,12 @@ async def test_a_form_that_lists_no_provider_changes_none(db: AsyncSession) -> N
     assert await _providers(db, alert) == {ours.id}
 
 
+def _value(page: str, name: str) -> str:
+    """The value the page's one field of that name is drawn with."""
+    (field,) = re.findall(rf'<input[^>]*\sname="{name}"[^>]*>', page)
+    return re.findall(r'\svalue="([^"]*)"', field)[0]
+
+
 async def test_a_new_alert_starts_from_the_defaults_in_settings(
     db: AsyncSession,
 ) -> None:
@@ -152,9 +158,9 @@ async def test_a_new_alert_starts_from_the_defaults_in_settings(
         )
         after = (await web.get("/alerts/create-form")).text
 
-    assert 'data-consecutive-failures="3"' in before
-    assert 'data-consecutive-failures="5"' in after
-    assert 'data-latency-threshold-ms="250"' in after
+    assert _value(before, "trigger_consecutive_failures") == "3"
+    assert _value(after, "trigger_consecutive_failures") == "5"
+    assert _value(after, "trigger_threshold_value") == "250"
 
 
 async def test_a_providers_rate_limit_is_set_and_cleared_on_its_form(

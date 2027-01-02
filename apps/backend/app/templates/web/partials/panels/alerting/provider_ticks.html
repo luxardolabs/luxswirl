@@ -1,15 +1,12 @@
 {# The providers an alert is sent through, to tick. Takes `providers` and `ticked`. #}
-{% from 'macros/form_fields.html' import checkbox %}
+{% from 'partials/panels/alerting/tick.html' import tick %}
 <fieldset>
     <legend class="label">Send it through</legend>
     <div class="space-y-1">
         {% for provider in providers %}
-        <label class="flex items-center gap-3 p-2 rounded hover:bg-dark-bg-tertiary cursor-pointer">
-            {{ checkbox(name='provider_ids', value=provider.id, checked=(provider.id in ticked), class='w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded') }}
-            <span class="text-sm">{{ provider.name }}{% if not provider.is_enabled %} <span class="text-dark-text-muted">(off)</span>{% endif %}</span>
-        </label>
+        {{ tick('provider_ids', provider.name ~ ('' if provider.is_enabled else ' (off)'), value=provider.id, id='send-through-' ~ loop.index, checked=(provider.id in ticked)) }}
         {% else %}
-        <p class="text-sm text-yellow-300">There is no notification provider yet: add one in Settings, Notifications.</p>
+        <p class="text-sm text-warning">There is no notification provider yet: add one in Settings, Notifications.</p>
         {% endfor %}
     </div>
 </fieldset>

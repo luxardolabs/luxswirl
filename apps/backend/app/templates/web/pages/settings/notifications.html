@@ -1,51 +1,38 @@
 {% extends "layouts/base.html" %}
+{% from 'macros/actions.html' import confirm_delete %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/icons.html' import busy_icon, icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import empty_state, page_header %}
 {% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/settings.html' import section_header %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import delete_icon_button, btn_create, btn_disable, btn_enable, btn_edit_text, text_btn %}
-{% from 'macros/badges.html' import badge %}
 
 {% block content %}
-{{ page_header(
-    title='Settings',
-    description='Configure notification providers and how LuxSwirl sends alerts'
-) }}
+{{ page_header('Settings', description='Configure notification providers and how LuxSwirl sends alerts') }}
 
 {{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <!-- Notifications Content -->
 <div class="space-y-6">
     <!-- Header with action button -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
             {{ section_header('Notification Providers', 'Configure how LuxSwirl sends alerts • ' ~ total_providers ~ ' total providers') }}
         </div>
-        {{ btn_create(label='Add Notification', hx_get=provider_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+        {{ button('Add Notification', icon=icon('plus'), class='shrink-0', hx_get=provider_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
     </div>
 
     <!-- Provider List -->
     {% if providers %}
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
         {% for provider in providers %}
-        <div id="provider-{{ provider.id }}" class="card p-4 hover:border-brand-500/30 transition-all">
-            <div class="flex items-start justify-between mb-3">
-                <div class="flex items-start gap-3 flex-1">
-                    <!-- Provider Icon -->
-                    <div class="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center flex-shrink-0">
-                        {% if provider.provider_type == 'email' %}
-                        <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/envelope.svg" %}</span>
-                        {% elif provider.provider_type == 'webhook' %}
-                        <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bolt.svg" %}</span>
-                        {% elif provider.provider_type == 'homeassistant' %}
-                        <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/home.svg" %}</span>
-                        {% else %}
-                        <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
-                        {% endif %}
-                    </div>
-
-                    <div class="flex-1 min-w-0">
-                        <h3 class="font-semibold text-dark-text-primary truncate">{{ provider.friendly_name }}</h3>
-                        <p class="text-xs text-dark-text-muted capitalize">{{ provider.provider_type.replace('_', ' ') }}</p>
+        <div id="provider-{{ provider.id }}" class="card flex flex-col p-4">
+            <div class="mb-3 flex items-start justify-between gap-3">
+                <div class="flex min-w-0 flex-1 items-start gap-3">
+                    {{ icon_tile({'email': 'envelope', 'webhook': 'bolt', 'homeassistant': 'home'}.get(provider.provider_type, 'bell'), 'blue') }}
+                    <div class="min-w-0 flex-1">
+                        <h3 class="truncate font-semibold text-fg" title="{{ provider.friendly_name }}">{{ provider.friendly_name }}</h3>
+                        <p class="text-xs capitalize text-fg-subtle">{{ provider.provider_type.replace('_', ' ') }}</p>
                     </div>
                 </div>
 
@@ -54,36 +41,30 @@
             </div>
 
             <!-- Provider Details -->
-            <div class="space-y-2 mb-4 text-sm">
+            <div class="mb-4 flex-1 space-y-2 text-sm text-fg-subtle">
                 {% if provider.provider_type == 'email' %}
-                    <p class="text-dark-text-muted truncate">To: {{ provider.config.to_email }}</p>
-                {% elif provider.provider_type == 'webhook' %}
-                    <p class="text-dark-text-muted truncate">{{ provider.config.post_url }}</p>
-                {% elif provider.provider_type == 'homeassistant' %}
-                    <p class="text-dark-text-muted truncate">{{ provider.config.post_url }}</p>
+                    <p class="truncate">To: {{ provider.config.to_email }}</p>
+                {% elif provider.provider_type in ('webhook', 'homeassistant') %}
+                    <p class="truncate">{{ provider.config.post_url }}</p>
                 {% endif %}
 
                 {% if provider.rate_limit_count %}
-                <p class="text-xs text-dark-text-muted">
+                <p class="text-xs">
                     Rate limit: {{ provider.rate_limit_count }} per {{ provider.rate_limit_window_minutes }}min
                 </p>
                 {% endif %}
             </div>
 
             <!-- Actions -->
-            <div class="flex items-center gap-2 pt-3 border-t border-dark-border">
-                {% if provider.is_enabled %}
-                    {{ btn_disable(extra_classes='flex-1', extra_attrs='hx-swap="none" title="Disable"', attrs={'hx-post': provider.urls.toggle}) }}
-                {% else %}
-                    {{ btn_enable(extra_classes='flex-1', extra_attrs='hx-swap="none" title="Enable"', attrs={'hx-post': provider.urls.toggle}) }}
-                {% endif %}
-                {% set test_spinner %}<span class="htmx-indicator absolute inset-0 flex items-center justify-center bg-dark-bg-tertiary/80 rounded" id="test-spinner-{{ provider.id }}"><span class="animate-spin h-4 w-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span></span>{% endset %}
-                {{ text_btn(test_spinner, 'Test', style='secondary', size='sm', type='button',
-                            extra_classes='flex-1 relative',
-                            extra_attrs='hx-swap="none" title="Send test notification"', attrs={'hx-post': provider.urls.test, 'hx-indicator': '#test-spinner-' ~ provider.id}) }}
-                {{ btn_edit_text(extra_classes='flex-1', hx_get=provider.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+            <div class="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                {% set says = 'Disable' if provider.is_enabled else 'Enable' %}
+                {{ button(says, title=says, variant='secondary' if provider.is_enabled else 'success', size='sm', icon=busy_icon('no-symbol' if provider.is_enabled else 'check'), class='flex-1',
+                          hx_post=provider.urls.toggle, hx_swap='none', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
+                {{ button('Test', title='Send test notification', variant='secondary', size='sm', icon=busy_icon('paper-airplane'), class='flex-1',
+                          hx_post=provider.urls.test, hx_swap='none', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
+                {{ button('Edit', variant='secondary', size='sm', icon=icon('pencil-square'), class='flex-1', hx_get=provider.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
                 {% if current_user.role == 'admin' %}
-                {{ delete_icon_button(delete_url=provider.urls.delete, target_id='provider-' ~ provider.id) }}
+                {{ confirm_delete(provider.urls.delete, target_id='provider-' ~ provider.id) }}
                 {% endif %}
             </div>
         </div>
@@ -91,13 +72,9 @@
     </div>
     {% else %}
     <!-- Empty State -->
-    <div class="card p-12 text-center">
-        <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
-        <h3 class="text-lg font-semibold mb-2">No notification providers yet</h3>
-        <p class="text-dark-text-muted mb-4">Get started by adding your first notification provider</p>
-        {% set bell_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>{% endset %}
-        {{ text_btn(bell_svg, 'Add Your First Provider', style='primary', hx_get=provider_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
-    </div>
+    {% call empty_state('No notification providers yet', description='Get started by adding your first notification provider', icon=icon('bell', 'mb-4 h-16 w-16 text-fg-subtle opacity-50'), class='card') %}
+        {{ button('Add Your First Provider', icon=icon('bell'), hx_get=provider_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {% endcall %}
     {% endif %}
 </div>
 {% endblock %}

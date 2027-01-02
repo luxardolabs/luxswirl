@@ -1,0 +1,15 @@
+{# One of a list of things to tick, with a line under its name that says what it is:
+
+       {% from 'partials/panels/alerting/tick.html' import tick %}
+       {{ tick('conditions', 'A job fails', value='job_failing', id='condition-1', checked=true, note='…') }}
+
+   Each of a list needs its own `id`, and sends its own `value`. #}
+{% from 'macros/library/forms.html' import checkbox %}
+
+{% macro tick(name, label, value, id, checked=false, note=none) -%}
+{%- set says -%}
+<span class="block break-words font-medium text-fg">{{ label }}</span>{% if note %}<span class="block text-xs text-fg-subtle">{{ note }}</span>{% endif %}
+{%- endset -%}
+{{ checkbox(name, says, value=value, id=id, checked=checked,
+            class='rounded hover:bg-surface-2 [&>label>span]:min-w-0 [&>label]:cursor-pointer [&>label]:items-start [&>label]:gap-3 [&>label]:p-2 [&_input]:mt-0.5') }}
+{%- endmacro %}

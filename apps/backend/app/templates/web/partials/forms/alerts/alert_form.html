@@ -1,6 +1,12 @@
-{% from 'macros/buttons.html' import btn_save, btn_create, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
+{% from 'macros/choices.html' import choice_cards %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
+{% from 'partials/forms/alerts/trigger_fields.html' import trigger_fields %}
+{% from 'partials/panels/alerting/tick.html' import tick %}
+
+{% set heading = 'text-base font-semibold text-fg' %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Edit Alert Rule' if alert else 'Create New Alert Rule', subtitle='Configure when and how notifications should be sent') }}
@@ -10,264 +16,135 @@
         hx-swap="innerHTML"
         class="contents"
         id="alert-form"
-        data-consecutive-failures="{{ alert_defaults.consecutive_failures }}"
-        data-latency-threshold-ms="{{ alert_defaults.latency_threshold_ms }}"
     >
-    {% call panel_content(padding='tight') %}
-    <div class="space-y-4">
+    {% call panel_content() %}
+    <div class="space-y-8">
         <!-- Basic Information -->
-        <div class="space-y-3">
-            <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Basic Information</h3>
-
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label class="label">Alert Name <span class="text-red-400">*</span></label>
-                    {{ input(id=false, name="name", value=alert.name if alert else '', placeholder="e.g., Critical Services Down", required=true, class="input") }}
-                </div>
-
-                <div>
-                    <label class="label">Description</label>
-                    {{ textarea(id=false, name="description", rows="1", value=alert.description if alert and alert.description else '', placeholder="Optional description", class="input") }}
-                </div>
-            </div>
+        <div class="space-y-4">
+            <h3 class="{{ heading }}">Basic Information</h3>
+            {{ input('name', id='alert-name', label='Alert Name', required=true, value=alert.name if alert else '', placeholder='e.g., Critical Services Down') }}
+            {{ textarea('description', id='alert-description', label='Description', rows=2, value=alert.description if alert else '', placeholder='Optional description') }}
         </div>
 
         <!-- Trigger Configuration -->
-        <div class="space-y-2">
-            <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Trigger Configuration</h3>
+        <div class="space-y-4">
+            <h3 class="{{ heading }}">Trigger Configuration</h3>
 
             {% if not alert %}
-            <div>
-                <label class="label" for="trigger-type-select">Trigger Type <span class="text-red-400">*</span></label>
-                {% call select(name="trigger_type", id="trigger-type-select", required=true, class="input") %}
-                    <option value="">Select trigger type...</option>
-                    <option value="status_change">Status Change (Check Down)</option>
-                    <option value="threshold">Latency Threshold</option>
-                    <option value="ssl_cert_expiry">SSL Certificate Expiry</option>
-                    <option value="no_data">No Data (Check Stopped Reporting)</option>
-                    <option value="agent_offline">Agent Offline</option>
-                {% endcall %}
-            </div>
+            {% set triggers = [
+                {'value': 'status_change', 'label': 'Status Change (Check Down)'},
+                {'value': 'threshold', 'label': 'Latency Threshold'},
+                {'value': 'ssl_cert_expiry', 'label': 'SSL Certificate Expiry'},
+                {'value': 'no_data', 'label': 'No Data (Check Stopped Reporting)'},
+                {'value': 'agent_offline', 'label': 'Agent Offline'},
+            ] %}
+            {{ select('trigger_type', triggers, id='trigger-type-select', label='Trigger Type', required=true, placeholder='Select trigger type...') }}
+            {# What each type asks for: alerts-form.js copies the chosen one's into the form. #}
+            {% for trigger in triggers %}
+            <template data-trigger="{{ trigger.value }}">
+                {{ trigger_fields(trigger.value, {}, is_new=true, failures=alert_defaults.consecutive_failures, latency_ms=alert_defaults.latency_threshold_ms,
+                                  days=ssl_days_offered, days_ticked=ssl_days_thresholds) }}
+            </template>
+            {% endfor %}
             {% else %}
             <input type="hidden" name="trigger_type" value="{{ alert.trigger_type }}">
-            <div class="card p-3 bg-dark-bg-primary">
-                <p class="text-sm">Trigger: <span class="font-semibold">{{ alert.trigger_type.replace('_', ' ').title() }}</span></p>
-            </div>
+            <p class="text-sm text-fg-muted">Trigger: <span class="font-semibold text-fg">{{ alert.trigger_type.replace('_', ' ').title() }}</span></p>
             {% endif %}
 
             <!-- Trigger-specific fields (dynamic) -->
-            <div id="trigger-config-fields">
-                {% if alert %}
-                    {% if alert.trigger_type == 'status_change' %}
-                    <div class="space-y-4">
-                        <div>
-                            <label class="label">Consecutive Failures <span class="text-red-400">*</span></label>
-                            {{ input(id=false, name="trigger_consecutive_failures", type="number", value=alert.trigger_config.consecutive_failures if alert and alert.trigger_config.consecutive_failures else alert_defaults.consecutive_failures, min="1", max="100", required=true, class="input") }}
-                            <p class="text-xs text-dark-text-muted mt-1">Number of consecutive failures before triggering alert; a heartbeat triggers it at its first missed call</p>
-                        </div>
-                    </div>
-                    {% elif alert.trigger_type == 'threshold' %}
-                    <div>
-                        <input type="hidden" name="trigger_threshold_metric" value="latency_ms">
-                        <label class="label" for="trigger_threshold_limit">Alert when a check is <span class="text-red-400">*</span></label>
-                        {% call select(name="trigger_threshold_limit", id="trigger_threshold_limit", required=true, class="input mb-3") %}
-                            <option value="value">Past the latency below</option>
-                            <option value="check"{% if alert.trigger_config.get("check_limit") %} selected{% endif %}>Degraded: up, and over its own limit</option>
-                        {% endcall %}
-                        <fieldset id="threshold-value-fields" class="min-w-0{% if alert.trigger_config.get("check_limit") %} hidden{% endif %}"{% if alert.trigger_config.get("check_limit") %} disabled{% endif %}>
-                        <div class="grid grid-cols-2 gap-4">
-                            <div>
-                                <label class="text-xs text-dark-text-muted block mb-1" for="trigger_threshold_operator">Operator</label>
-                                {% call select(name="trigger_threshold_operator", id="trigger_threshold_operator", required=true, class="input") %}
-                                    {% set current_operator = alert.trigger_config.operator if alert.trigger_config.operator else '>' %}
-                                    <option value=">" {% if current_operator == '>' %}selected{% endif %}>Greater than (&gt;)</option>
-                                    <option value=">=" {% if current_operator == '>=' %}selected{% endif %}>Greater than or equal (&gt;=)</option>
-                                    <option value="<" {% if current_operator == '<' %}selected{% endif %}>Less than (&lt;)</option>
-                                    <option value="<=" {% if current_operator == '<=' %}selected{% endif %}>Less than or equal (&lt;=)</option>
-                                    <option value="==" {% if current_operator == '==' %}selected{% endif %}>Equal to (==)</option>
-                                {% endcall %}
-                            </div>
-                            <div>
-                                <label class="text-xs text-dark-text-muted block mb-1">Threshold (milliseconds)</label>
-                                {{ input(id=false, name="trigger_threshold_value", type="number", value=alert.trigger_config.value if alert.trigger_config.value is defined and alert.trigger_config.value is not none else 1000, placeholder="e.g., 1000", required=true, class="input", extra_attrs='step="any"') }}
-                            </div>
-                        </div>
-                        <p class="text-xs text-dark-text-muted mt-2">Example: "&gt; 1000" alerts when response time exceeds 1 second</p>
-                        </fieldset>
-                        <p class="text-xs text-dark-text-muted mt-2">A check's own limit is its <strong>Degraded Over</strong> setting; one with none is never told of. A failing check is not degraded: a status alert tells of that</p>
-                    </div>
-                    {% elif alert.trigger_type in ('no_data', 'agent_offline') %}
-                    <div>
-                        <label class="label">Missed Intervals <span class="text-red-400">*</span></label>
-                        {{ input(id=false, name="trigger_missed_intervals", type="number", value=alert.trigger_config.missed_intervals if alert.trigger_config.missed_intervals else 3, min="1", max="100", required=true, class="input") }}
-                        <p class="text-xs text-dark-text-muted mt-1">{% if alert.trigger_type == 'no_data' %}Alert when a check has reported nothing for this many of its intervals (plus a minute's grace){% else %}Alert when an agent has sent no heartbeat for this many of its heartbeat intervals (plus a minute's grace){% endif %}</p>
-                    </div>
-                    {% elif alert.trigger_type == 'ssl_cert_expiry' %}
-                    <div>
-                        <label class="label">Alert When Certificate Expires In <span class="text-red-400">*</span></label>
-                        <p class="text-xs text-dark-text-muted mb-2">Select thresholds (use "Resend Interval" below to control frequency)</p>
-                        {% set selected_thresholds = ssl_days_thresholds %}
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                            <input type="hidden" name="trigger_days_shown" value="true">
-                            {% for days in ssl_days_offered %}
-                            <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                                {{ checkbox(name=("trigger_days_threshold_" ~ days), value=days, checked=(days in selected_thresholds), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                                <span class="text-sm">{{ days }} {{ 'day' if days == 1 else 'days' }}</span>
-                            </label>
-                            {% endfor %}
-                        </div>
-                    </div>
-                    {% endif %}
-                {% endif %}
+            <div id="trigger-config-fields" class="empty:hidden">
+                {%- if alert %}
+                {{ trigger_fields(alert.trigger_type, alert.trigger_config, is_new=false, failures=alert_defaults.consecutive_failures, latency_ms=1000,
+                                  days=ssl_days_offered, days_ticked=ssl_days_thresholds) }}
+                {% endif -%}
             </div>
         </div>
 
         <!-- Scope -->
-        <div class="space-y-2">
-            <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Alert Scope</h3>
-
+        <div class="space-y-4">
             {% if not alert %}
-            <div class="grid grid-cols-2 gap-2">
-                <label class="flex items-start gap-2 cursor-pointer p-2 border border-dark-border rounded-lg hover:border-brand-500/30 transition-colors">
-                    {{ checkbox(name="is_global", value="true", type='radio', checked=true, class="mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border") }}
-                    <div class="flex-1">
-                        <div class="flex items-center gap-2 mb-1">
-                            <span class="w-4 h-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-americas.svg" %}</span>
-                            <span class="text-sm font-medium text-dark-text-primary">Global</span>
-                        </div>
-                        <p class="text-xs text-dark-text-muted">All checks</p>
-                    </div>
-                </label>
-
-                <label class="flex items-start gap-2 cursor-pointer p-2 border border-dark-border rounded-lg hover:border-brand-500/30 transition-colors">
-                    {{ checkbox(name="is_global", value="false", type='radio', class="mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border") }}
-                    <div class="flex-1">
-                        <div class="flex items-center gap-2 mb-1">
-                            <span class="w-4 h-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard.svg" %}</span>
-                            <span class="text-sm font-medium text-dark-text-primary">Specific</span>
-                        </div>
-                        <p class="text-xs text-dark-text-muted">Select checks</p>
-                    </div>
-                </label>
-            </div>
+            {{ choice_cards('is_global', [
+                {'value': 'true', 'label': 'Global', 'note': 'All checks'},
+                {'value': 'false', 'label': 'Specific', 'note': 'Select checks'},
+            ], label='Alert Scope', value='true', id='alert-scope', class='grid-cols-1 sm:grid-cols-2 [&>legend]:text-base [&>legend]:font-semibold') }}
 
             <!-- Check selector (shown when specific checks selected) -->
-            <fieldset id="check-selector" class="hidden" disabled>
-                <label class="label">Select Checks <span class="text-red-400">*</span></label>
-                <div class="card p-3 max-h-64 overflow-y-auto space-y-2">
+            <fieldset id="check-selector" class="hidden min-w-0" aria-describedby="check-selector-help" disabled>
+                <legend class="label">Select Checks <span class="text-danger-text" aria-hidden="true">*</span></legend>
+                <div class="card max-h-64 overflow-y-auto p-3 scrollbar-thin">
                     {% for check in checks %}
-                    <label class="flex items-center gap-2 p-2 hover:bg-dark-bg-tertiary rounded cursor-pointer">
-                        {{ checkbox(name=('check_' ~ (check.id)), value=check.id, class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                        <span class="text-sm">{{ 'heartbeat' if check.check_type == 'heartbeat' else check.agent.id if check.agent else 'unknown' }}:{{ check.display_name }}</span>
-                    </label>
+                    {{ checkbox('check_' ~ check.id, ('heartbeat' if check.check_type == 'heartbeat' else check.agent.id if check.agent else 'unknown') ~ ':' ~ check.display_name,
+                                value=check.id, class='rounded hover:bg-surface-2 [&>label>span]:min-w-0 [&>label>span]:break-words [&>label]:cursor-pointer [&>label]:p-2') }}
                     {% endfor %}
                 </div>
-                <p class="text-xs text-dark-text-muted mt-1">A heartbeat's missed call is a failure: Status Change tells of it, No Data does not.</p>
+                <p id="check-selector-help" class="mt-1 text-xs text-fg-subtle">A heartbeat's missed call is a failure: Status Change tells of it, No Data does not.</p>
             </fieldset>
             {% else %}
-            <div class="card p-4 bg-dark-bg-primary">
+            <h3 class="{{ heading }}">Alert Scope</h3>
+            <div>
                 {% if alert.is_global %}
-                <p class="text-sm">
-                    <span class="font-semibold text-dark-text-primary">Global Alert</span> - Applies to {{ 'the checks its filters match' if alert.trigger_config.get('check_filters') else 'all checks' }}
+                <p class="text-sm text-fg-muted">
+                    <span class="font-semibold text-fg">Global Alert</span> - Applies to {{ 'the checks its filters match' if alert.trigger_config.get('check_filters') else 'all checks' }}
                 </p>
                 {% else %}
-                <p class="text-sm">
-                    <span class="font-semibold text-dark-text-primary">Specific Checks</span> - Applies to {{ alert.check_count }} check(s)
+                <p class="text-sm text-fg-muted">
+                    <span class="font-semibold text-fg">Specific Checks</span> - Applies to {{ alert.check_count }} check(s)
                 </p>
                 {% endif %}
-                <p class="text-xs text-dark-text-muted mt-1">Scope cannot be changed after creation</p>
+                <p class="mt-1 text-xs text-fg-subtle">Scope cannot be changed after creation</p>
             </div>
             {% endif %}
         </div>
 
         <!-- Notification Providers -->
-        <div class="space-y-2">
-            <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Notification Providers</h3>
-
-            {% if providers %}
+        <fieldset class="min-w-0">
+            <legend class="mb-2 {{ heading }}">Notification Providers</legend>
             <div class="space-y-1">
                 {% for provider in providers %}
                 {# The providers this form lists: a save changes these alone. #}
                 {% if alert %}<input type="hidden" name="shown_providers" value="{{ provider.id }}">{% endif %}
-                <label class="flex items-center gap-2 p-2 border border-dark-border rounded hover:border-brand-500/30 transition-colors cursor-pointer">
-                    {{ checkbox(name=('provider_' ~ (provider.id)), value=provider.id, checked=(provider.id in provider_ids), class="w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                    <div class="flex-1">
-                        <div class="text-sm font-medium">{{ provider.friendly_name }}</div>
-                        <div class="text-xs text-dark-text-muted">{{ provider.provider_type.replace('_', ' ') }}{% if not provider.is_enabled %} (off){% endif %}</div>
-                    </div>
-                </label>
+                {{ tick('provider_' ~ provider.id, provider.friendly_name, value=provider.id, id='provider-' ~ loop.index ~ '-tick', checked=(provider.id in provider_ids),
+                        note=provider.provider_type.replace('_', ' ') ~ ('' if provider.is_enabled else ' (off)')) }}
+                {% else %}
+                <p class="text-sm text-fg-subtle">No providers configured. <a href="{{ nav.settings_notifications }}" class="text-accent-text underline hover:text-fg">Create one</a></p>
                 {% endfor %}
             </div>
-            {% else %}
-            <div class="card p-3 text-center">
-                <p class="text-xs text-dark-text-muted">No providers configured. <a href="{{ nav.settings_notifications }}" class="text-brand-500 hover:text-brand-400">Create one</a></p>
-            </div>
-            {% endif %}
-        </div>
+        </fieldset>
 
         <!-- Notification Settings -->
-        <div class="space-y-2">
-            <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Notification Settings</h3>
-
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                    <label class="label">Resend Interval (min)</label>
-                    {{ input(id=false, name="resend_interval_minutes", type="number", value=alert.resend_interval_minutes if alert else '', placeholder="Optional", min="1", class="input") }}
-                    <p class="text-xs text-dark-text-muted mt-1">A check with its own Resend Notification After is sent again by that too</p>
-                </div>
-
-                <div>
-                    <label class="label">Max Resends</label>
-                    {{ input(id=false, name="max_resends", type="number", value=alert.max_resends if alert and alert.max_resends else '', placeholder="0 = unlimited", min="0", class="input") }}
-                </div>
-
-                <div class="flex items-end">
-                    <label class="flex items-center gap-2 cursor-pointer p-2 border border-dark-border rounded">
-                        {{ checkbox(name="notify_on_recovery", value="true", checked=((alert and alert.notify_on_recovery) or (not alert and alert_defaults.notify_on_recovery)), class="w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border rounded") }}
-                        <span class="text-sm">Notify on Recovery</span>
-                    </label>
-                </div>
+        <div class="space-y-4">
+            <h3 class="{{ heading }}">Notification Settings</h3>
+            <div class="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+                {{ input('resend_interval_minutes', id='alert-resend-interval', label='Resend Interval (min)', type='number', min=1, step=1, placeholder='Optional',
+                         value=alert.resend_interval_minutes if alert else '', help='A check with its own Resend Notification After is sent again by that too') }}
+                {{ input('max_resends', id='alert-max-resends', label='Max Resends', type='number', min=0, step=1, placeholder='0 = unlimited',
+                         value=alert.max_resends if alert and alert.max_resends else '') }}
             </div>
+            {{ checkbox('notify_on_recovery', 'Notify on Recovery', id='alert-notify-on-recovery', checked=(alert.notify_on_recovery if alert else alert_defaults.notify_on_recovery),
+                        class='[&>label]:cursor-pointer') }}
         </div>
 
         <!-- Custom Message Templates -->
-        <div class="space-y-2">
-            <h3 class="text-xs font-semibold text-dark-text-secondary uppercase tracking-wider">Custom Templates (Optional)</h3>
-
-            <div>
-                <label class="label">Custom Subject</label>
-                {# The placeholder advertises the alert template's OWN {{...}} variables,
-                   so the braces are data, not Jinja — quote them or Jinja renders
-                   "Variables: , , , " (which it did). #}
-                {{ input(id=false, name='custom_subject', class='input font-mono text-sm',
-                         value=(alert.custom_subject if alert and alert.custom_subject else ''),
-                         placeholder='Variables: {{NAME}}, {{STATUS}}, {{EMOJI}}, {{HOSTNAME_OR_URL}}, {{LATENCY}}') }}
-            </div>
-
-            <div>
-                <label class="label">Custom Message</label>
-                {{ textarea(id=false, name="custom_message", rows="3", placeholder="Leave blank for default", class="input font-mono text-sm", value=alert.custom_message if alert and alert.custom_message else '') }}
-            </div>
+        <div class="space-y-4">
+            <h3 class="{{ heading }}">Custom Templates (Optional)</h3>
+            {# The placeholder advertises the alert template's OWN {{...}} variables, so the
+               braces are data, not Jinja. #}
+            {{ input('custom_subject', id='alert-custom-subject', label='Custom Subject', value=alert.custom_subject if alert else '', class='[&_input]:font-mono',
+                     placeholder='Variables: {{NAME}}, {{STATUS}}, {{EMOJI}}, {{HOSTNAME_OR_URL}}, {{LATENCY}}') }}
+            {{ textarea('custom_message', id='alert-custom-message', label='Custom Message', rows=3, value=alert.custom_message if alert else '', class='[&_textarea]:font-mono',
+                        placeholder='Leave blank for default') }}
         </div>
 
         <!-- Status Checkbox -->
-        <div class="pt-3 border-t border-dark-border">
-            <label class="flex items-center gap-2 cursor-pointer">
-                {{ checkbox(name="is_enabled", value="true", checked=(not alert or alert.is_enabled), class="w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border rounded") }}
-                <span class="text-sm font-medium">Enable this alert</span>
-            </label>
+        <div class="border-t border-border pt-4">
+            {{ checkbox('is_enabled', 'Enable this alert', id='alert-is-enabled', checked=(not alert or alert.is_enabled), class='[&>label]:cursor-pointer') }}
         </div>
-
     </div>
     {% endcall %}
 
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-        {% if alert %}
-            {{ btn_save(label='Update Alert', extra_classes='flex-1') }}
-        {% else %}
-            {{ btn_create(label='Create Alert', extra_classes='flex-1') }}
-        {% endif %}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-auto whitespace-nowrap sm:flex-1', attrs={'data-close-panel': ''}) }}
+        {{ button('Update Alert' if alert else 'Create Alert', type='submit', icon=busy_icon('check' if alert else 'plus'), class='flex-auto whitespace-nowrap sm:flex-1') }}
     {% endcall %}
     </form>
 {% endcall %}

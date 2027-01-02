@@ -1,5 +1,7 @@
-{% from 'macros/buttons.html' import btn_save, btn_create, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
+{% from 'macros/choices.html' import choice_card %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper() %}
@@ -15,101 +17,59 @@
     <div class="space-y-6">
         <!-- Provider Type Selector (only for new providers) -->
         {% if not provider %}
-        <div>
-            <label class="label" for="provider-type-select">Notification Type</label>
-            {% call select(name="provider_type", id="provider-type-select", required=true, hx_get=create_form_url, hx_target="#panel-container", hx_include="[name='friendly_name']", hx_swap="innerHTML", class="input") %}
-                <option value="">Select a provider type...</option>
-                {% for ptype in available_types %}
-                <option value="{{ ptype.type }}" {% if selected_type == ptype.type %}selected{% endif %}>
-                    {{ ptype.name }}
-                </option>
-                {% endfor %}
-            {% endcall %}
-            <p class="text-xs text-dark-text-muted mt-1">Choose how notifications should be sent</p>
-        </div>
+        {% call select('provider_type', id='provider-type-select', label='Notification Type', required=true, placeholder='Select a provider type...',
+                       help='Choose how notifications should be sent', hx_get=create_form_url, hx_target='#panel-container', hx_swap='innerHTML',
+                       attrs={'hx-include': "[name='friendly_name']"}) %}
+            {% for ptype in available_types %}
+            <option value="{{ ptype.type }}"{% if selected_type == ptype.type %} selected{% endif %}>{{ ptype.name }}</option>
+            {% endfor %}
+        {% endcall %}
         {% else %}
         <input type="hidden" name="provider_type" value="{{ provider.provider_type }}">
         {% endif %}
 
         <!-- Friendly Name (always visible) -->
-        <div>
-            <label class="label">Friendly Name</label>
-            {{ input(id=false, name="friendly_name", value=provider.friendly_name if provider else '', placeholder="e.g., Google SMTP, Primary Webhook", required=true, class="input") }}
-            <p class="text-xs text-dark-text-muted mt-1">A descriptive name for this notification provider</p>
-        </div>
+        {{ input('friendly_name', id='provider-name', label='Friendly Name', required=true, value=provider.friendly_name if provider else '',
+                 placeholder='e.g., Google SMTP, Primary Webhook', help='A descriptive name for this notification provider') }}
 
         <!-- Provider-Specific Fields (dynamic based on type) -->
         {% if selected_type %}
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6" id="provider-config">
+        <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-2" id="provider-config">
             {# Each field arrives resolved from the view service: its label,
                current value, checked state and options are already decided. #}
             {% for field in config_fields %}
-                <div {% if field.type == 'json' %}class="md:col-span-2"{% endif %}>
-                    <label class="label" for="{{ field.input_name }}">
-                        {{ field.label }}
-                        {% if field.required %}
-                        <span class="text-red-400">*</span>
-                        {% endif %}
-                    </label>
-
-                    {% if field.type == 'integer' %}
-                        {{ input(name=field.input_name, type='number', class='input',
-                                 value=field.value, required=field.required,
-                                 min=field.min, max=field.max) }}
-
-                    {% elif field.type == 'boolean' %}
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            {{ checkbox(name=field.input_name, value="true", checked=field.checked, class="w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border rounded focus:ring-brand-500 focus:ring-2") }}
-                            <span class="text-sm text-dark-text-muted">Enable</span>
-                        </label>
-
-                    {% elif field.type == 'select' %}
-                        {% call select(name=field.input_name, class='input', required=field.required) %}
-                            {% for option in field.options %}
-                            <option value="{{ option.value }}" {% if option.selected %}selected{% endif %}>
-                                {{ option.label }}
-                            </option>
-                            {% endfor %}
-                        {% endcall %}
-
-                    {% elif field.type == 'json' %}
-                        {{ textarea(name=field.input_name, class='input font-mono text-sm', rows=4,
-                                    required=field.required, placeholder=field.placeholder,
-                                    value=field.value) }}
-
-                    {% elif field.type == 'password' %}
-                        {{ input(name=field.input_name, type='password', class='input',
-                                 value=field.value, required=field.required,
-                                 placeholder=field.placeholder) }}
-
-                    {% else %}
-                        {# string, and a safe fallback for a type the form does not know #}
-                        {{ input(name=field.input_name, class='input', value=field.value,
-                                 required=field.required, placeholder=field.placeholder) }}
-                    {% endif %}
-
-                    {% if field.help_text %}
-                    <p class="text-xs text-dark-text-muted mt-1">{{ field.help_text }}</p>
-                    {% endif %}
-                </div>
-                {% endfor %}
+            {% if field.type == 'integer' %}
+            {{ input(field.input_name, label=field.label, type='number', value=field.value, required=field.required, help=field.help_text,
+                     min=field.min, max=field.max, step=1) }}
+            {% elif field.type == 'boolean' %}
+            {# Level with the field beside it, which has its label above it. #}
+            {{ checkbox(field.input_name, field.label, checked=field.checked, help=field.help_text, class='md:pt-8 [&>label]:cursor-pointer') }}
+            {% elif field.type == 'select' %}
+            {{ select(field.input_name, field.options, label=field.label, value=field.value, required=field.required, help=field.help_text) }}
+            {% elif field.type == 'json' %}
+            {{ textarea(field.input_name, label=field.label, value=field.value, rows=4, required=field.required, placeholder=field.placeholder,
+                        help=field.help_text, class='md:col-span-2 [&_textarea]:font-mono') }}
+            {% elif field.type == 'password' %}
+            {# The library never writes a password back by itself. This form is an editor's, who
+               reads the stored one in it, and a save sends every field. #}
+            {{ input(field.input_name, label=field.label, type='password', required=field.required, placeholder=field.placeholder, help=field.help_text,
+                     attrs={'value': field.value or none}) }}
+            {% else %}
+            {# string, and a safe fallback for a type the form does not know #}
+            {{ input(field.input_name, label=field.label, value=field.value, required=field.required, placeholder=field.placeholder, help=field.help_text) }}
+            {% endif %}
+            {% endfor %}
         </div>
         {% endif %}
 
         <!-- Provider Status Options -->
         {% if selected_type %}
-        <div class="pt-4 border-t border-dark-border space-y-4">
-            <!-- Enable Provider -->
-            <label class="flex items-center gap-2 cursor-pointer">
-                {{ checkbox(name="is_enabled", value="true", checked=(not provider or provider.is_enabled), class="w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border rounded") }}
-                <span class="text-sm font-medium">Enable this notification provider</span>
-            </label>
-
+        <div class="space-y-6 border-t border-border pt-6">
             {% if not provider and starters %}
             <!-- The alerts there is none of: a provider alone tells nobody anything -->
-            <fieldset class="card p-3">
-                <legend class="text-sm font-medium px-1">Tell me through this when something is wrong</legend>
-                <p class="text-xs text-dark-text-muted mb-2">A provider sends nothing until an alert uses it. These there is none of yet; edit them afterwards in Alerts.</p>
+            <fieldset>
+                <legend class="label">Tell me through this when something is wrong</legend>
+                <p class="mb-2 text-xs text-fg-subtle">A provider sends nothing until an alert uses it. These there is none of yet; edit them afterwards in Alerts.</p>
                 {% with field = 'starter_alerts' %}
                 {% include 'partials/panels/alerting/starter_ticks.html' %}
                 {% endwith %}
@@ -118,29 +78,21 @@
 
             <!-- Rate limit -->
             <div>
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="label" for="rate_limit_count">Rate limit</label>
-                        {{ input(name="rate_limit_count", type="number", min=1, class="input", placeholder="No limit", value=provider.rate_limit_count if provider and provider.rate_limit_count else '') }}
-                    </div>
-                    <div>
-                        <label class="label" for="rate_limit_window_minutes">In how many minutes</label>
-                        {{ input(name="rate_limit_window_minutes", type="number", min=1, max=525600, class="input", placeholder="60", value=provider.rate_limit_window_minutes if provider and provider.rate_limit_window_minutes else 60) }}
-                    </div>
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {{ input('rate_limit_count', label='Rate limit', type='number', min=1, step=1, placeholder='No limit', attrs={'aria-describedby': 'rate-limit-help'},
+                             value=provider.rate_limit_count if provider and provider.rate_limit_count else '') }}
+                    {{ input('rate_limit_window_minutes', label='In how many minutes', type='number', min=1, max=525600, step=1, placeholder='60', attrs={'aria-describedby': 'rate-limit-help'},
+                             value=provider.rate_limit_window_minutes if provider and provider.rate_limit_window_minutes else 60) }}
                 </div>
-                <p class="text-xs text-dark-text-muted mt-1">The most notifications it sends in that time. One past it is not sent; an outage nobody was told of is told once there is room. Blank: no limit.</p>
+                <p id="rate-limit-help" class="mt-1 text-xs text-fg-subtle">The most notifications it sends in that time. One past it is not sent; an outage nobody was told of is told once there is room. Blank: no limit.</p>
             </div>
 
             <!-- Default Enabled Option -->
-            <label class="flex items-start gap-3 cursor-pointer">
-                {{ checkbox(name="is_default_enabled", value="true", checked=(provider and provider.is_default_enabled), class="mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border rounded focus:ring-brand-500 focus:ring-2") }}
-                <div class="flex-1">
-                    <span class="text-sm font-medium text-dark-text-primary">Ticked on new alerts</span>
-                    <p class="text-xs text-dark-text-muted mt-1">
-                        Its box is ticked on the form of each new alert. The alerts you have are not changed: edit one to send it here.
-                    </p>
-                </div>
-            </label>
+            {{ choice_card('is_default_enabled', 'Ticked on new alerts', checked=(provider and provider.is_default_enabled),
+                           note='Its box is ticked on the form of each new alert. The alerts you have are not changed: edit one to send it here.') }}
+
+            <!-- Enable Provider -->
+            {{ checkbox('is_enabled', 'Enable this notification provider', checked=(not provider or provider.is_enabled), class='[&>label]:cursor-pointer') }}
         </div>
         {% endif %}
 
@@ -149,12 +101,8 @@
 
     {% if selected_type %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-        {% if provider %}
-            {{ btn_save(label='Update Provider', extra_classes='flex-1') }}
-        {% else %}
-            {{ btn_create(label='Add Provider', extra_classes='flex-1') }}
-        {% endif %}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-auto whitespace-nowrap sm:flex-1', attrs={'data-close-panel': ''}) }}
+        {{ button('Update Provider' if provider else 'Add Provider', type='submit', icon=busy_icon('check' if provider else 'plus'), class='flex-auto whitespace-nowrap sm:flex-1') }}
     {% endcall %}
     {% endif %}
     </form>

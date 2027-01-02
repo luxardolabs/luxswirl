@@ -1,0 +1,57 @@
+{# What one trigger type asks for.
+
+   `config` is the stored trigger config, and empty for a new alert; `is_new` says which.
+   `failures` and `latency_ms` stand where the config has none. `days` are the days before
+   expiry offered, and `days_ticked` those ticked. #}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
+
+{% macro trigger_fields(trigger_type, config, is_new, failures, latency_ms, days, days_ticked) %}
+{% if trigger_type == 'status_change' %}
+{{ input('trigger_consecutive_failures', label='Consecutive Failures', type='number', min=1, max=100, step=1, required=true,
+         value=config.get('consecutive_failures') or failures,
+         help='Number of consecutive failures before triggering alert; a heartbeat triggers it at its first missed call') }}
+{% elif trigger_type == 'threshold' %}
+{% set own_limit = config.get('check_limit') %}
+<div class="space-y-4">
+    <input type="hidden" name="trigger_threshold_metric" value="latency_ms">
+    {{ select('trigger_threshold_limit', [
+        {'value': 'value', 'label': 'Past the latency below'},
+        {'value': 'check', 'label': 'Degraded: up, and over its own limit'},
+    ], label='Alert when a check is', required=true, value='check' if own_limit else 'value',
+       help="A check's own limit is its Degraded Over setting; one with none is never told of. A failing check is not degraded: a status alert tells of that") }}
+    <fieldset id="threshold-value-fields" class="min-w-0{% if own_limit %} hidden{% endif %}"{% if own_limit %} disabled{% endif %}>
+        <legend class="sr-only">Latency</legend>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {{ select('trigger_threshold_operator', [
+                {'value': '>', 'label': 'Greater than (>)'},
+                {'value': '>=', 'label': 'Greater than or equal (>=)'},
+                {'value': '<', 'label': 'Less than (<)'},
+                {'value': '<=', 'label': 'Less than or equal (<=)'},
+                {'value': '==', 'label': 'Equal to (==)'},
+            ], label='Operator', required=true, value=config.get('operator') or '>') }}
+            {{ input('trigger_threshold_value', label='Threshold (milliseconds)', type='number', required=true, placeholder='e.g., 1000',
+                     value=config.get('value') if config.get('value') is not none else latency_ms, attrs={'aria-describedby': 'threshold-example'}) }}
+        </div>
+        <p id="threshold-example" class="mt-1 text-xs text-fg-subtle">Example: "&gt; 1000" alerts when response time exceeds 1 second</p>
+    </fieldset>
+</div>
+{% elif trigger_type in ('no_data', 'agent_offline') %}
+{{ input('trigger_missed_intervals', label='Missed Intervals', type='number', min=1, max=100, step=1, required=true,
+         value=config.get('missed_intervals') or 3,
+         help="Alert when a check has reported nothing for this many of its intervals (plus a minute's grace)" if trigger_type == 'no_data'
+              else "Alert when an agent has sent no heartbeat for this many of its heartbeat intervals (plus a minute's grace)") }}
+{% elif trigger_type == 'ssl_cert_expiry' %}
+<fieldset aria-describedby="trigger-days-help">
+    <legend class="label">Alert When Certificate Expires In <span class="text-danger-text" aria-hidden="true">*</span></legend>
+    <p id="trigger-days-help" class="mb-2 text-xs text-fg-subtle">Select thresholds (use "Resend Interval" below to control frequency)</p>
+    {# Says that the days were on the form, so a change that ticks none is told from one that leaves them. #}
+    {% if not is_new %}<input type="hidden" name="trigger_days_shown" value="true">{% endif %}
+    <div class="grid grid-cols-2 gap-1 sm:grid-cols-3">
+        {% for count in days %}
+        {{ checkbox('trigger_days_threshold_' ~ count, count ~ (' day' if count == 1 else ' days'), value=count, checked=(count in days_ticked),
+                    class='rounded hover:bg-surface-2 [&>label]:cursor-pointer [&>label]:p-2') }}
+        {% endfor %}
+    </div>
+</fieldset>
+{% endif %}
+{% endmacro %}

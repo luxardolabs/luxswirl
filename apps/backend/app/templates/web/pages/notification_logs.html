@@ -1,104 +1,61 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/status.html' import check_type_icon %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import icon_view, icon_btn %}
+{% from 'macros/icons.html' import icon_tile %}
+{% from 'macros/library/forms.html' import input, select %}
+{% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/tables.html' import pagination_controls, data_table %}
-{% from 'macros/filters.html' import filter_card, filter_select, filter_search, filter_per_page %}
 
 {% block content %}
-{{ page_header(
-    title='Notification Logs',
-    description='Every notification an alert decided, and how its delivery went'
-) }}
+{{ page_header('Notification Logs', description='Every notification an alert decided, and how its delivery went') }}
 
-<!-- Summary Stats -->
-<div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-    <!-- Total Notifications -->
-    <div class="card p-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Total Notifications</p>
-                    <p class="text-2xl font-bold text-dark-text-primary mt-1">{{ status_counts.total }}</p>
-                </div>
-                <div class="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center">
-                    <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
-                </div>
-            </div>
+<!-- Summary Stats. Awaiting delivery: decided, not yet delivered (pending, sending, retrying) -->
+<div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+    {% for label, count, color, symbol, tone in [
+        ('Total Notifications', status_counts.total, 'text-fg', 'bell', 'blue'),
+        ('Sent Successfully', status_counts.sent, 'text-success', 'check-circle', 'green'),
+        ('Awaiting Delivery', status_counts.pending + status_counts.sending + status_counts.retrying, 'text-warning', 'clock', 'orange'),
+        ('Failed', status_counts.failed, 'text-danger-text', 'exclamation-circle', 'red'),
+    ] %}
+    <div class="card flex items-center justify-between gap-3 p-4">
+        <div>
+            <p class="text-sm text-fg-muted">{{ label }}</p>
+            <p class="mt-1 text-2xl font-bold {{ color }}">{{ count }}</p>
         </div>
-
-        <!-- Sent Successfully -->
-        <div class="card p-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Sent Successfully</p>
-                    <p class="text-2xl font-bold text-green-400 mt-1">{{ status_counts.sent }}</p>
-                </div>
-                <div class="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-                    <span class="w-6 h-6 text-green-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Awaiting delivery: decided, not yet delivered (pending, sending, retrying) -->
-        <div class="card p-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Awaiting Delivery</p>
-                    <p class="text-2xl font-bold text-yellow-400 mt-1">{{ status_counts.pending + status_counts.sending + status_counts.retrying }}</p>
-                </div>
-                <div class="w-10 h-10 rounded-lg bg-yellow-500/10 flex items-center justify-center">
-                    <span class="w-6 h-6 text-yellow-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- Failed -->
-        <div class="card p-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <p class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Failed</p>
-                    <p class="text-2xl font-bold text-red-400 mt-1">{{ status_counts.failed }}</p>
-                </div>
-                <div class="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
-                    <span class="w-6 h-6 text-red-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-                </div>
-            </div>
-        </div>
+        <div class="hidden sm:block">{{ icon_tile(symbol, tone) }}</div>
     </div>
+    {% endfor %}
+</div>
 
 <!-- Filters -->
-{% call filter_card(list_url) %}
-    {{ filter_search('search', 'Search', 'Search logs...', filters.search or '') }}
-
-    {% call filter_select('status', 'Status') %}
-        <option value="" {% if not filters.status %}selected{% endif %}>All</option>
-        {% for opt in status_options %}
-        <option value="{{ opt.value }}" {% if filters.status == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-    {% endcall %}
-
-    {% call filter_select('alert_id', 'Alert') %}
-        <option value="">All Alerts</option>
+<div class="card mb-6 grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 xl:grid-cols-5"
+     hx-get="{{ list_url }}"
+     hx-trigger="change, keyup[key=='Enter']"
+     hx-include="this"
+     hx-vals='{"page": "1"}'
+     hx-push-url="true"
+     hx-target="body">
+    {{ input('search', id='filter-search', label='Search', placeholder='Search logs...', value=filters.search or '') }}
+    {{ select('status', status_options, id='filter-status', label='Status', placeholder='All', value=filters.status or '') }}
+    {% call select('alert_id', id='filter-alert_id', label='Alert', placeholder='All Alerts') %}
         {% for alert_id, alert_name in all_alerts %}
-        <option value="{{ alert_id }}" {% if filters.alert_id == alert_id %}selected{% endif %}>{{ alert_name }}</option>
+        <option value="{{ alert_id }}"{% if filters.alert_id == alert_id %} selected{% endif %}>{{ alert_name }}</option>
         {% endfor %}
     {% endcall %}
-
-    {% call filter_select('notification_provider_id', 'Provider') %}
-        <option value="">All Providers</option>
+    {% call select('notification_provider_id', id='filter-notification_provider_id', label='Provider', placeholder='All Providers') %}
         {% for provider_id, provider_name in all_providers %}
-        <option value="{{ provider_id }}" {% if filters.notification_provider_id == provider_id %}selected{% endif %}>{{ provider_name }}</option>
+        <option value="{{ provider_id }}"{% if filters.notification_provider_id == provider_id %} selected{% endif %}>{{ provider_name }}</option>
         {% endfor %}
     {% endcall %}
-
-    {{ filter_per_page(pagination.per_page) }}
-{% endcall %}
+    {% call select('per_page', id='filter-per_page', label='Per Page') %}
+        {% for size in (10, 25, 50, 100, 200) %}
+        <option value="{{ size }}"{% if pagination.per_page == size %} selected{% endif %}>{{ size }}</option>
+        {% endfor %}
+    {% endcall %}
+</div>
 
 {{ pagination_controls(pagination, list_url) }}
 
-<!-- Logs Table -->
-<div class="card overflow-hidden">
+<!-- Logs Table: `relative`, so that the unseen names of its icon buttons are cut off with it -->
+<div class="card relative overflow-hidden">
     {% call data_table([
         {'label': 'Timestamp'},
         {'label': 'Alert'},
@@ -118,7 +75,7 @@
             {% endfor %}
         {% else %}
             <tr>
-                <td colspan="11" class="text-center py-8 text-dark-text-muted">
+                <td colspan="11" class="text-center py-8 text-fg-subtle">
                     No notification logs found
                 </td>
             </tr>

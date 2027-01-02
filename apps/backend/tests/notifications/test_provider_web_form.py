@@ -194,4 +194,32 @@ async def test_a_json_setting_stored_as_none_is_drawn_empty(
     drawn = re.search(
         r'<textarea[^>]*name="config_additional_headers"[^>]*>(.*?)</', form.text, re.S
     )
-    assert drawn is not None and drawn[1] == ""
+    # A browser drops the line break right after the tag.
+    assert drawn is not None and drawn[1].removeprefix("\n") == ""
+
+
+async def test_an_edit_that_changes_nothing_keeps_the_password(
+    db: AsyncSession, web: AsyncClient
+) -> None:
+    config = {
+        "hostname": "smtp.example.test",
+        "port": 465,
+        "security": "ssl",
+        "ignore_tls_error": True,
+        "username": "ops",
+        "password": "invented-00123",
+        "from_email": "a@example.test",
+        "to_email": "b@example.test",
+        "timeout_seconds": 30,
+    }
+    provider = make_notification_provider(provider_type="email", config=config)
+    db.add(provider)
+    await db.flush()
+    page = await web.get(f"/notification-providers/{provider.id}/edit-form")
+
+    saved = await web.post(
+        f"/notification-providers/{provider.id}/update", data=_posted(page.text)
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert (await _stored(db)).config == config

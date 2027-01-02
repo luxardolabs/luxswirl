@@ -1,8 +1,11 @@
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import link_btn, text_btn %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import empty_state %}
+{% from 'macros/states.html' import state_badge %}
 {% from 'macros/tables.html' import data_table %}
 {% if outages %}
-<p class="text-sm text-dark-text-secondary mb-3">
+<p class="text-sm text-fg-muted mb-3">
     {{ going_on }} going on now, {{ outage_count }} in all.
     {% if outages | length < outage_count or not counted_all %}
     The newest {{ outages | length }} are listed.
@@ -12,17 +15,17 @@
     {% endif %}
 </p>
 
-<div class="card overflow-hidden">
+<div class="card relative overflow-hidden">
     {% call data_table(columns) %}
         {% for outage in outages %}
         <tr>
             <td>
                 <div class="flex items-center gap-2 flex-wrap">
-                    {{ link_btn(label=outage.check_name, hx_get=outage.detail_url, hx_target='#panel-container', hx_swap='innerHTML') }}
-                    {{ badge(outage.badge, outage.badge_variant) }}
+                    {{ button(outage.check_name, variant='link', size='inline', hx_get=outage.detail_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+                    {{ badge(outage.badge, 'neutral') if outage.badge_variant == 'neutral' else state_badge(outage.badge_variant, outage.badge) }}
                 </div>
                 {% if outage.error %}
-                <p class="text-xs text-dark-text-muted mt-1 break-words max-w-xl">{{ outage.error }}</p>
+                <p class="text-xs text-fg-subtle mt-1 break-words max-w-xl">{{ outage.error }}</p>
                 {% endif %}
             </td>
             <td class="text-sm whitespace-nowrap">{% if not outage.start_known %}Before {% endif %}{{ outage.started_at | format_datetime(include_date=true) }}</td>
@@ -31,19 +34,18 @@
             <td class="text-sm whitespace-nowrap">
                 {% if outage.acknowledgement %}
                 <p>{{ outage.acknowledgement.acknowledged_by }}</p>
-                <p class="text-xs text-dark-text-muted">since {{ outage.acknowledgement.acknowledged_at | format_datetime(include_date=true) }}</p>
+                <p class="text-xs text-fg-subtle">since {{ outage.acknowledgement.acknowledged_at | format_datetime(include_date=true) }}</p>
                 {% if outage.is_ongoing %}
-                {{ link_btn(label='Nobody is', color='orange', hx_target='#outage-list', hx_swap='innerHTML',
-                            attrs={'hx-delete': outage.withdraw_url, 'aria-label': 'Say that nobody is on ' ~ outage.check_name}) }}
+                {{ button('Nobody is', variant='link', size='inline', hx_delete=outage.withdraw_url, hx_target='#outage-list', hx_swap='innerHTML',
+                          attrs={'aria-label': 'Say that nobody is on ' ~ outage.check_name}) }}
                 {% endif %}
                 {% elif outage.is_ongoing %}
-                {% set hand_svg %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/hand-raised.svg" %}</span>{% endset %}
                 <form hx-post="{{ outage.acknowledge_url }}" hx-target="#outage-list" hx-swap="innerHTML" class="inline">
                     <input type="hidden" name="started_at" value="{{ outage.started_at.isoformat() }}">
-                    {{ text_btn(hand_svg, "I'm on it", style='secondary', size='sm', attrs={'aria-label': "I'm on it: " ~ outage.check_name}) }}
+                    {{ button("I'm on it", type='submit', variant='secondary', size='sm', icon=busy_icon('hand-raised'), attrs={'aria-label': "I'm on it: " ~ outage.check_name}) }}
                 </form>
                 {% else %}
-                <span class="text-dark-text-muted">Nobody was</span>
+                <span class="text-fg-subtle">Nobody was</span>
                 {% endif %}
             </td>
         </tr>
@@ -51,14 +53,7 @@
     {% endcall %}
 </div>
 {% elif not counted_all %}
-<div class="card p-12 text-center">
-    <h3 class="text-lg font-semibold mb-2">Not known</h3>
-    <p class="text-dark-text-muted">The results of this time could not be read in time. Try again in a minute.</p>
-</div>
+{{ empty_state('Not known', description='The results of this time could not be read in time. Try again in a minute.', class='card') }}
 {% else %}
-<div class="card p-12 text-center">
-    <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-    <h3 class="text-lg font-semibold mb-2">No outage</h3>
-    <p class="text-dark-text-muted">No check was down in this time.</p>
-</div>
+{{ empty_state('No outage', description='No check was down in this time.', icon=icon('check-circle', 'mb-4 h-16 w-16 text-fg-subtle opacity-50'), class='card') }}
 {% endif %}

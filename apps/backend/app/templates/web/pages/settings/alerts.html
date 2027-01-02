@@ -1,66 +1,68 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/icons.html' import icon_tile %}
+{% from 'macros/actions.html' import confirm_delete %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/icons.html' import busy_icon, icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import select %}
+{% from 'macros/library/layout.html' import empty_state, page_header %}
 {% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/settings.html' import section_header %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import delete_icon_button, btn_create, btn_disable, btn_enable, btn_edit_text, text_btn %}
 {% from 'macros/tables.html' import pagination_controls %}
-{% from 'macros/badges.html' import badge %}
-{% from 'macros/filters.html' import filter_card, filter_select, filter_per_page %}
 
 {% block content %}
-{{ page_header(
-    title='Settings',
-    description='Configure when and how notifications are triggered'
-) }}
+{{ page_header('Settings', description='Configure when and how notifications are triggered') }}
 
 {{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <!-- Alerts Content -->
 <div class="space-y-6">
     <!-- Header with action button -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
             {{ section_header('Alert Rules', 'Configure when and how notifications are triggered • ' ~ total ~ ' total alerts') }}
         </div>
-        {{ btn_create(label='New Alert', hx_get=alert_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+        {{ button('New Alert', icon=icon('plus'), class='shrink-0', hx_get=alert_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
     </div>
 
-    <p class="text-sm text-dark-text-muted">Whether anybody would be told, and the alerts about LuxSwirl itself, are on the <a class="text-brand-400 hover:text-brand-300 underline" href="{{ nav.alerting }}">Alerting</a> page.</p>
+    <p class="text-sm text-fg-subtle">Whether anybody would be told, and the alerts about LuxSwirl itself, are on the <a class="text-accent-text underline hover:text-fg" href="{{ nav.alerting }}">Alerting</a> page.</p>
 
     <!-- Filters -->
-    {% call filter_card(alerts_url, layout='grid', grid_classes='grid-cols-1 md:grid-cols-3') %}
-        {% call filter_select('is_enabled', 'Status') %}
-            <option value="" {% if filters.is_enabled is none %}selected{% endif %}>All</option>
-            <option value="true" {% if filters.is_enabled == true %}selected{% endif %}>Enabled</option>
-            <option value="false" {% if filters.is_enabled == false %}selected{% endif %}>Disabled</option>
+    <div class="card mb-6 grid grid-cols-1 gap-4 p-4 sm:grid-cols-3"
+         hx-get="{{ alerts_url }}"
+         hx-trigger="change, keyup[key=='Enter']"
+         hx-include="this"
+         hx-vals='{"page": "1"}'
+         hx-push-url="true"
+         hx-target="body">
+        {{ select('is_enabled', [
+            {'value': 'true', 'label': 'Enabled'},
+            {'value': 'false', 'label': 'Disabled'},
+        ], id='filter-is_enabled', label='Status', placeholder='All', value=filters.is_enabled | string | lower) }}
+        {{ select('is_global', [
+            {'value': 'true', 'label': 'Global'},
+            {'value': 'false', 'label': 'Specific Checks'},
+        ], id='filter-is_global', label='Scope', placeholder='All', value=filters.is_global | string | lower) }}
+        {% call select('per_page', id='filter-per_page', label='Per Page') %}
+            {% for size in (10, 25, 50, 100) %}
+            <option value="{{ size }}"{% if per_page == size %} selected{% endif %}>{{ size }}</option>
+            {% endfor %}
         {% endcall %}
-
-        {% call filter_select('is_global', 'Scope') %}
-            <option value="" {% if filters.is_global is none %}selected{% endif %}>All</option>
-            <option value="true" {% if filters.is_global == true %}selected{% endif %}>Global</option>
-            <option value="false" {% if filters.is_global == false %}selected{% endif %}>Specific Checks</option>
-        {% endcall %}
-
-        {{ filter_per_page(per_page, options=[10, 25, 50, 100]) }}
-    {% endcall %}
+    </div>
 
     {{ pagination_controls(pagination, alerts_url) }}
 
     <!-- Alert List -->
     {% if alerts %}
-    <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-3">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {% for alert in alerts %}
-        <div id="alert-{{ alert.id }}" class="card p-4 hover:border-brand-500/30 transition-all">
-            <div class="flex items-start justify-between mb-3">
-                <div class="flex items-start gap-3 flex-1">
-                    <!-- Alert Icon -->
-                    {{ icon_tile('bell', 'orange') }}
-
-                    <div class="flex-1 min-w-0">
-                        <h3 class="font-semibold text-dark-text-primary truncate">{{ alert.name }}</h3>
+        <div id="alert-{{ alert.id }}" class="card flex flex-col p-4">
+            <div class="mb-3 flex items-start justify-between gap-3">
+                <div class="flex min-w-0 flex-1 items-start gap-3">
+                    {{ icon_tile('bell', 'blue') }}
+                    <div class="min-w-0 flex-1">
+                        <h3 class="truncate font-semibold text-fg" title="{{ alert.name }}">{{ alert.name }}</h3>
                         {% if alert.description %}
-                        <p class="text-xs text-dark-text-muted mt-1 line-clamp-2">{{ alert.description }}</p>
+                        <p class="mt-1 line-clamp-2 text-xs text-fg-subtle">{{ alert.description }}</p>
                         {% endif %}
                     </div>
                 </div>
@@ -70,46 +72,31 @@
             </div>
 
             <!-- Alert Details -->
-            <div class="space-y-2 mb-4 text-sm">
-                <!-- Trigger Type -->
-                <div class="flex items-center justify-between">
-                    <span class="text-dark-text-muted">Trigger:</span>
-                    {{ badge(alert.trigger_type.replace('_', ' ').title(), 'info') }}
+            <dl class="mb-4 flex-1 space-y-2 text-sm">
+                <div class="flex items-center justify-between gap-3">
+                    <dt class="text-fg-subtle">Trigger:</dt>
+                    <dd class="text-fg">{{ alert.trigger_type.replace('_', ' ').title() }}</dd>
                 </div>
-
-                <!-- Scope -->
-                <div class="flex items-center justify-between">
-                    <span class="text-dark-text-muted">Scope:</span>
-                    {% if alert.is_global %}
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-4 h-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-americas.svg" %}</span>
-                        <span class="text-sm text-brand-500 font-medium">Global</span>
-                    </div>
-                    {% else %}
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-4 h-4 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard.svg" %}</span>
-                        <span class="text-sm text-dark-text-muted">Specific</span>
-                    </div>
-                    {% endif %}
+                <div class="flex items-center justify-between gap-3">
+                    <dt class="text-fg-subtle">Scope:</dt>
+                    <dd class="flex items-center gap-1.5 text-fg">
+                        {% if alert.is_global %}{{ icon('globe-americas') }} Global{% else %}{{ icon('clipboard') }} Specific{% endif %}
+                    </dd>
                 </div>
-
-                <!-- Notifications -->
-                <div class="flex items-center justify-between">
-                    <span class="text-dark-text-muted">Providers:</span>
-                    <span class="text-sm text-dark-text-primary">{{ alert.notification_provider_count }}</span>
+                <div class="flex items-center justify-between gap-3">
+                    <dt class="text-fg-subtle">Providers:</dt>
+                    <dd class="text-fg">{{ alert.notification_provider_count }}</dd>
                 </div>
-            </div>
+            </dl>
 
             <!-- Actions -->
-            <div class="flex items-center gap-2 pt-3 border-t border-dark-border">
-                {% if alert.is_enabled %}
-                    {{ btn_disable(extra_classes='flex-1', extra_attrs='hx-swap="none" title="Disable"', attrs={'hx-post': alert.urls.toggle}) }}
-                {% else %}
-                    {{ btn_enable(extra_classes='flex-1', extra_attrs='hx-swap="none" title="Enable"', attrs={'hx-post': alert.urls.toggle}) }}
-                {% endif %}
-                {{ btn_edit_text(extra_classes='flex-1', hx_get=alert.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+            <div class="flex items-center gap-2 border-t border-border pt-3">
+                {% set says = 'Disable' if alert.is_enabled else 'Enable' %}
+                {{ button(says, title=says, variant='secondary' if alert.is_enabled else 'success', size='sm', icon=busy_icon('no-symbol' if alert.is_enabled else 'check'), class='flex-1',
+                          hx_post=alert.urls.toggle, hx_swap='none', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
+                {{ button('Edit', variant='secondary', size='sm', icon=icon('pencil-square'), class='flex-1', hx_get=alert.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
                 {% if current_user.role == 'admin' %}
-                {{ delete_icon_button(delete_url=alert.urls.delete, target_id='alert-' ~ alert.id) }}
+                {{ confirm_delete(alert.urls.delete, target_id='alert-' ~ alert.id) }}
                 {% endif %}
             </div>
         </div>
@@ -121,15 +108,9 @@
 
     {% else %}
     <!-- Empty State -->
-    <div class="card p-12 text-center">
-        <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
-        <h3 class="text-lg font-semibold mb-2">No alerts configured yet</h3>
-        <p class="text-dark-text-muted mb-4">
-            Create your first alert rule to receive notifications when checks fail
-        </p>
-        {% set bell_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>{% endset %}
-        {{ text_btn(bell_svg, 'Create Your First Alert', style='primary', hx_get=alert_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
-    </div>
+    {% call empty_state('No alerts configured yet', description='Create your first alert rule to receive notifications when checks fail', icon=icon('bell', 'mb-4 h-16 w-16 text-fg-subtle opacity-50'), class='card') %}
+        {{ button('Create Your First Alert', icon=icon('bell'), hx_get=alert_create_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {% endcall %}
     {% endif %}
 </div>
 {% endblock %}

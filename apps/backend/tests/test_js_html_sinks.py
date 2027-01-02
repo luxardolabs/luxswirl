@@ -46,9 +46,6 @@ def _html_written(source: str) -> list[str]:
 # constant the code itself holds. A new one is a question to answer, not a name to
 # add: build it with DOM calls unless it is a constant too.
 _KNOWN_VALUES = {
-    ("alerts-form.js", "defaults.consecutive_failures"),
-    ("alerts-form.js", "defaults.latency_threshold_ms"),
-    ("alerts-form.js", "help"),
     ("app.js", "icon"),
     ("app.js", "textColor"),
     # The fleet's emitted error swap: the body of a response the server marked

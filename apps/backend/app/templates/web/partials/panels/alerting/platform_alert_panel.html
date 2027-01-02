@@ -1,57 +1,39 @@
-{% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
-
-{% set box = 'mt-1 w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded' %}
+{% from 'partials/panels/alerting/tick.html' import tick %}
 
 {% call panel_wrapper() %}
     {{ panel_header('Edit Alert' if alert else 'New Alert About LuxSwirl', subtitle='One notification when a problem of LuxSwirl itself begins, and one when it is over') }}
     <form id="platform-alert-form" hx-post="{{ action }}" hx-target="#panel-container" hx-swap="none" class="contents">
     {% call panel_content() %}
     <div class="space-y-6">
-        <div>
-            <label class="label" for="platform-alert-name">Name</label>
-            {{ input(name='name', id='platform-alert-name', required=true, value=alert.name if alert else 'LuxSwirl itself', attrs={'maxlength': 255}) }}
-        </div>
+        {{ input('name', id='platform-alert-name', label='Name', required=true, value=alert.name if alert else 'LuxSwirl itself', attrs={'maxlength': 255}) }}
 
         <fieldset>
             <legend class="label">Tell me of</legend>
             <div class="space-y-1">
                 {% for condition in conditions %}
-                <label class="flex items-start gap-3 p-2 rounded hover:bg-dark-bg-tertiary cursor-pointer">
-                    {{ checkbox(name='conditions', value=condition.value, checked=condition.ticked, class=box) }}
-                    <span>
-                        <span class="block text-sm font-medium text-dark-text-primary">{{ condition.label }}</span>
-                        <span class="block text-xs text-dark-text-muted">{{ condition.help }}</span>
-                    </span>
-                </label>
+                {{ tick('conditions', condition.label, value=condition.value, id='platform-condition-' ~ loop.index, checked=condition.ticked, note=condition.help) }}
                 {% endfor %}
             </div>
         </fieldset>
 
         {% include 'partials/panels/alerting/provider_ticks.html' %}
 
-        <div>
-            <label class="label" for="platform-alert-resend">Remind me every (minutes)</label>
-            {{ input(name='resend_interval_minutes', id='platform-alert-resend', type='number', min=1, placeholder='Never', value=resend_minutes if resend_minutes else '') }}
-            <p class="text-xs text-dark-text-muted mt-1">While a problem goes on. 1440 is a day; blank: no reminder</p>
-        </div>
+        {{ input('resend_interval_minutes', id='platform-alert-resend', label='Remind me every (minutes)', type='number', min=1, step=1, placeholder='Never',
+                 value=resend_minutes if resend_minutes else '', help='While a problem goes on. 1440 is a day; blank: no reminder') }}
 
-        <div class="space-y-2">
-            <label class="flex items-center gap-2 cursor-pointer">
-                {{ checkbox(name='notify_on_recovery', value='true', checked=(not alert or alert.notify_on_recovery), class='w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded') }}
-                <span class="text-sm">Tell me when a problem is over</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-                {{ checkbox(name='is_enabled', value='true', checked=(not alert or alert.is_enabled), class='w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded') }}
-                <span class="text-sm">Enable this alert</span>
-            </label>
+        <div class="space-y-3">
+            {{ checkbox('notify_on_recovery', 'Tell me when a problem is over', id='platform-alert-recovery', checked=(not alert or alert.notify_on_recovery), class='[&>label]:cursor-pointer') }}
+            {{ checkbox('is_enabled', 'Enable this alert', id='platform-alert-enabled', checked=(not alert or alert.is_enabled), class='[&>label]:cursor-pointer') }}
         </div>
     </div>
     {% endcall %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-        {{ btn_save(label='Save Alert', extra_classes='flex-1') if alert else btn_create(label='Create Alert', extra_classes='flex-1') }}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-auto whitespace-nowrap sm:flex-1', attrs={'data-close-panel': ''}) }}
+        {{ button('Save Alert' if alert else 'Create Alert', type='submit', icon=busy_icon('check' if alert else 'plus'), class='flex-auto whitespace-nowrap sm:flex-1') }}
     {% endcall %}
     </form>
 {% endcall %}
