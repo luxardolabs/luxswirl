@@ -17,6 +17,7 @@ from app.core.query_params import (
     ProviderIdFilter,
     SearchFilter,
 )
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.notification_logs_view_service import (
@@ -50,6 +51,7 @@ async def notification_logs_page(
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Notification logs page - all notification attempts with pagination."""
+    enrich_span_from_user(current_user)
     context = await NotificationLogsViewService.build_logs_page_context(
         db,
         request=request,

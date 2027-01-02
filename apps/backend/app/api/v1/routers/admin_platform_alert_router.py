@@ -15,6 +15,7 @@ from app.api.deps import ApiEditor, ApiUser, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.platform_alert_schema import (
@@ -47,6 +48,7 @@ async def admin_list_platform_alerts(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformAlertList]:
     """Every alert about LuxSwirl itself, by name."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await PlatformAlertCoreService.list_alerts(db))
 
 
@@ -62,6 +64,7 @@ async def admin_get_platform_alert(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformAlertResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await PlatformAlertCoreService.get_alert(db, alert_id))
 
 
@@ -79,6 +82,7 @@ async def admin_create_platform_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformAlertResponse]:
     """Make one. It tells of a problem that goes on already within a minute."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await PlatformAlertCoreService.create_alert(db, data))
 
 
@@ -96,6 +100,7 @@ async def admin_update_platform_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformAlertResponse]:
     """Change the fields sent; a field left out is unchanged."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await PlatformAlertCoreService.update_alert(db, alert_id, data)
     )
@@ -114,5 +119,6 @@ async def admin_delete_platform_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete it: it tells nobody again."""
+    enrich_span_from_user(principal.user)
     await PlatformAlertCoreService.delete_alert(db, alert_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

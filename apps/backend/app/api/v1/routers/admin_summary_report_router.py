@@ -15,6 +15,7 @@ from app.api.deps import ApiEditor, ApiUser, require_scope, require_scopes
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.summary_report_schema import (
@@ -55,6 +56,7 @@ async def admin_list_summary_reports(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SummaryReportList]:
     """Every report, by name: when each is next due, and how the last one went."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await SummaryReportCoreService.list_reports(db))
 
 
@@ -70,6 +72,7 @@ async def admin_get_summary_report(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SummaryReportResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await SummaryReportCoreService.get_report(db, report_id))
 
 
@@ -87,6 +90,7 @@ async def admin_preview_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SummaryReportText]:
     """What the report would say now, whether it is on or not. Nothing is sent."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await SummaryReportSendCoreService.preview(db, report_id))
 
 
@@ -105,6 +109,7 @@ async def admin_get_last_summary_report(
 ) -> DataResponse[SummaryReportRead]:
     """The last one made, by itself or by hand: what it said, and whether it arrived
     (404 when none was made yet)."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await SummaryReportSendCoreService.last(db, report_id))
 
 
@@ -123,6 +128,7 @@ async def admin_create_summary_report(
 ) -> DataResponse[SummaryReportResponse]:
     """Make a report. It is off, and sends nothing by itself, unless `is_enabled` is
     true."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await SummaryReportCoreService.create_report(
             db, data, principal.user.username
@@ -145,6 +151,7 @@ async def admin_update_summary_report(
 ) -> DataResponse[SummaryReportResponse]:
     """Change the fields sent; a field left out is unchanged. `is_enabled` switches it
     on or off."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await SummaryReportCoreService.update_report(
             db, report_id, data, principal.user.username
@@ -167,6 +174,7 @@ async def admin_send_summary_report(
 ) -> DataResponse[SummaryReportSendResponse]:
     """Make the report now and send it within a minute, to its provider's recipients
     (409 while one asked for is on its way). Read `last` to see how it went."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await SummaryReportSendCoreService.send_now(
             db, report_id, principal.user.username
@@ -187,5 +195,6 @@ async def admin_delete_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete a report, with the ones made of it."""
+    enrich_span_from_user(principal.user)
     await SummaryReportCoreService.delete_report(db, report_id, principal.user.username)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

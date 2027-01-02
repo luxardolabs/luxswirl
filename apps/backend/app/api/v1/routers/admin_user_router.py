@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import ActiveFilter, SearchFilter, UserRoleFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.admin_user_schema import (
@@ -50,6 +51,7 @@ async def admin_list_users(
     search: SearchFilter = None,
 ) -> DataResponse[UserPage]:
     """One page of users; by `role`, `is_active`, or `search` over names."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminUserCoreService.list_users(
             db,
@@ -72,6 +74,7 @@ async def admin_get_user(
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[UserResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminUserCoreService.get_user(db, user_id))
 
 
@@ -90,6 +93,7 @@ async def admin_create_user(
 ) -> DataResponse[UserResponse]:
     """A new user; the password must meet the policy, and a taken username is
     a 409."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminUserCoreService.create_user(
             db, principal.user.id, principal.user.username, data
@@ -112,6 +116,7 @@ async def admin_update_user(
 ) -> DataResponse[UserResponse]:
     """Change the fields sent; a role change ends the user's sessions, and a
     change that leaves no active admin is a 409."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminUserCoreService.update_user(
             db, principal.user.id, user_id, data
@@ -133,6 +138,7 @@ async def admin_delete_user(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete the user; not your own account, nor the last active admin."""
+    enrich_span_from_user(principal.user)
     await AdminUserCoreService.delete_user(db, principal.user.id, user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -154,6 +160,7 @@ async def admin_reset_user_password(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[UserResponse]:
     """Set the user's password; their sessions and API tokens end."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminUserCoreService.reset_password(
             db, principal.user.id, user_id, data
@@ -174,6 +181,7 @@ async def admin_unlock_user(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[UserResponse]:
     """Clear the user's failed sign-ins and lock."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminUserCoreService.unlock_user(db, principal.user.id, user_id)
     )

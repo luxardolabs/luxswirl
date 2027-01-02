@@ -14,6 +14,7 @@ from app.api.deps import ApiAdmin, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.admin_registration_key_schema import (
@@ -53,6 +54,7 @@ async def admin_list_registration_keys(
     include_revoked: bool = False,
 ) -> DataResponse[RegistrationKeyPage]:
     """One page of keys, newest first; revoked ones only with `include_revoked`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminRegistrationKeyCoreService.list_keys(
             db, page=page, per_page=per_page, include_revoked=include_revoked
@@ -72,6 +74,7 @@ async def admin_get_registration_key(
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[RegistrationKeyResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminRegistrationKeyCoreService.get_key(db, key_id))
 
 
@@ -89,6 +92,7 @@ async def admin_create_registration_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[RegistrationKeyCreated]:
     """A new key; its plaintext `key` is in this answer and nowhere again."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminRegistrationKeyCoreService.create_key(
             db, principal.user.username, data
@@ -110,6 +114,7 @@ async def admin_revoke_registration_key(
     data: AdminRegistrationKeyRevoke | None = None,
 ) -> DataResponse[RegistrationKeyResponse]:
     """Revoke the key: no agent registers or recovers its key with it again."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminRegistrationKeyCoreService.revoke_key(
             db, principal.user.username, key_id, data or AdminRegistrationKeyRevoke()

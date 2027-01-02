@@ -16,6 +16,7 @@ from app.api.deps import ApiAdmin, ApiEditor, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
@@ -49,6 +50,7 @@ async def admin_list_scripts(
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> DataResponse[SharedScriptPage]:
     """One page of shared scripts, by name, each with how many checks and agents run it."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await SharedScriptCoreService.list_scripts(
             db, page=page, per_page=per_page
@@ -69,6 +71,7 @@ async def admin_get_script(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SharedScriptView]:
     """One shared script, with how many checks and agents run it."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await SharedScriptCoreService.get_script(db, script_id))
 
 
@@ -86,6 +89,7 @@ async def admin_create_script(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SharedScriptView]:
     """Keep a new shared script, for checks to name as `script_ref`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await SharedScriptCoreService.create_script(
             db,
@@ -111,6 +115,7 @@ async def admin_update_script(
 ) -> DataResponse[SharedScriptView]:
     """Change a shared script. New code runs in every check that names it, on every
     agent that runs one, from its next heartbeat; the answer counts both."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await SharedScriptCoreService.update_script(
             db,
@@ -135,6 +140,7 @@ async def admin_delete_script(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> None:
     """Delete a shared script no check runs; one in use is refused (409)."""
+    enrich_span_from_user(principal.user)
     await SharedScriptCoreService.delete_script(
         db, script_id, actor_is_admin=principal.actor_is_admin
     )

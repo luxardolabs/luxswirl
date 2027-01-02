@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import value_error_message
 from app.core.query_params import EnabledFilter, GlobalFilter, PerPageFilter, RowKey
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.settings_view_service import SettingsViewService
@@ -34,6 +35,7 @@ async def settings_landing(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Settings landing page."""
+    enrich_span_from_user(current_user)
     context = await SettingsViewService.build_landing_context(db, request, current_user)
     return templates.TemplateResponse(request, "pages/settings/index.html", context)
 
@@ -50,6 +52,7 @@ async def settings_notifications(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Notification providers settings page."""
+    enrich_span_from_user(current_user)
     context = await SettingsViewService.build_notifications_context(
         db, request, current_user
     )
@@ -70,6 +73,7 @@ async def settings_alerts(
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Alert rules settings page."""
+    enrich_span_from_user(current_user)
     context = await SettingsViewService.build_alerts_context(
         db, request, current_user, is_enabled, is_global, page, per_page
     )
@@ -89,6 +93,7 @@ async def settings_registration_keys(
     is_enabled: EnabledFilter = None,
 ) -> HTMLResponse:
     """Registration keys + Prometheus metrics settings page."""
+    enrich_span_from_user(current_user)
     context = await SettingsViewService.build_registration_keys_context(
         db, request, current_user, is_enabled
     )
@@ -105,6 +110,7 @@ async def settings_components(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Component library / brand showcase page (no DB)."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "pages/settings/components.html",
@@ -121,6 +127,7 @@ async def settings_logo_demo(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Logo animation design playground (admin-only, no DB)."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "pages/settings/logo-demo.html",
@@ -136,6 +143,7 @@ async def settings_defaults(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """System defaults settings page — all configurable defaults."""
+    enrich_span_from_user(current_user)
     context = await SettingsViewService.build_defaults_context(
         db, request, current_user
     )
@@ -156,6 +164,7 @@ async def update_setting(
     current_user: AdminUserWeb,
 ) -> Response:
     """Update a setting value; returns the refreshed setting card."""
+    enrich_span_from_user(current_user)
     try:
         updated_setting, error = await SettingsViewService.update_setting_with_parsing(
             db, key, value
@@ -200,6 +209,7 @@ async def reset_setting(
     current_user: AdminUserWeb,
 ) -> Response:
     """Reset a setting to its default; returns the refreshed setting card."""
+    enrich_span_from_user(current_user)
     context, toast = await SettingsViewService.reset_setting_card(
         db, request, current_user, key
     )
@@ -225,6 +235,7 @@ async def generate_metrics_token(
     current_user: AdminUserWeb,
 ) -> Response:
     """Generate new Prometheus metrics bearer token (shown once)."""
+    enrich_span_from_user(current_user)
     return await SettingsViewService.render_new_metrics_token(db, request, current_user)
 
 
@@ -240,6 +251,7 @@ async def toggle_metrics_enabled(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Toggle Prometheus metrics endpoint on/off."""
+    enrich_span_from_user(current_user)
     metrics_settings = await SettingsViewService.toggle_metrics_enabled(db)
     return templates.TemplateResponse(
         request,
@@ -262,6 +274,7 @@ async def toggle_metrics_auth(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Toggle Prometheus metrics authentication on/off."""
+    enrich_span_from_user(current_user)
     metrics_settings = await SettingsViewService.toggle_metrics_auth(db)
     return templates.TemplateResponse(
         request,

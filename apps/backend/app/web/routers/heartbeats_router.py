@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.core.exceptions import ValidationException, value_error_message
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.heartbeats_view_service import HeartbeatsViewService
 from app.web.deps import EditorUserWeb
@@ -32,6 +33,7 @@ async def new_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The empty form."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatsViewService.build_new_context(db, request, current_user)
     return templates.TemplateResponse(request, _FORM, context)
 
@@ -47,6 +49,7 @@ async def preview_schedule(
     fields: Annotated[ScheduleFields, Depends()],
 ) -> HTMLResponse:
     """When the schedule being typed comes next."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/panels/heartbeats/heartbeat_next_times.html",
@@ -62,6 +65,7 @@ async def create_heartbeat(
     fields: Annotated[HeartbeatFields, Depends()],
 ) -> Response:
     """Make a heartbeat and show the address its job is to call."""
+    enrich_span_from_user(current_user)
     try:
         context = await HeartbeatsViewService.create(db, current_user, fields.as_dict())
     except (ValueError, ValidationException) as e:
@@ -86,6 +90,7 @@ async def edit_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The form of one heartbeat."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatsViewService.build_edit_context(
         db, request, current_user, heartbeat_id
     )
@@ -105,6 +110,7 @@ async def update_heartbeat(
     fields: Annotated[HeartbeatFields, Depends()],
 ) -> Response:
     """Save the form."""
+    enrich_span_from_user(current_user)
     try:
         await HeartbeatsViewService.update(db, heartbeat_id, fields.as_dict())
     except (ValueError, ValidationException) as e:
@@ -131,6 +137,7 @@ async def replace_heartbeat_address(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Give it a new address and show it."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatsViewService.replace_address(
         db, current_user, heartbeat_id
     )

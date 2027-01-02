@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
 from app.shared.logger import get_logger
@@ -40,6 +41,7 @@ async def maintenance_job_status(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Render the polling partial. Returns 404 if the row was reaped."""
+    enrich_span_from_user(current_user)
     try:
         context = await MaintenanceJobViewService.build_status_partial_context(
             db, request, current_user, job_id
@@ -68,6 +70,7 @@ async def maintenance_job_cancel(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Cancel a queued job (its owner's, or any for an admin): the partial, failed as cancelled."""
+    enrich_span_from_user(current_user)
     context = await MaintenanceJobViewService.cancel_and_build_status_context(
         db, request, current_user, job_id
     )

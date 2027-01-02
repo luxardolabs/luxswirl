@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.core.exceptions import ValidationException, value_error_message
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.heartbeat_groups_view_service import HeartbeatGroupsViewService
@@ -38,6 +39,7 @@ async def heartbeat_groups_page(
     per_page: Annotated[int, Query(ge=10, le=200)] = 50,
 ) -> HTMLResponse:
     """Every group, with how many heartbeats it holds."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatGroupsViewService.build_page_context(
         db, request, current_user, page=page, per_page=per_page
     )
@@ -53,6 +55,7 @@ async def new_heartbeat_group(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The empty form."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatGroupsViewService.build_new_context(
         db, request, current_user
     )
@@ -69,6 +72,7 @@ async def create_heartbeat_group(
     fields: Annotated[HeartbeatGroupFields, Depends()],
 ) -> Response:
     """Make a group and show what its jobs are to call."""
+    enrich_span_from_user(current_user)
     try:
         context = await HeartbeatGroupsViewService.create(
             db, request, current_user, fields.as_dict()
@@ -95,6 +99,7 @@ async def heartbeat_group_panel(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """One group: its key for an editor, and every heartbeat the key made."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatGroupsViewService.build_panel_context(
         db, request, current_user, group_id
     )
@@ -113,6 +118,7 @@ async def edit_heartbeat_group(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The form of one group."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatGroupsViewService.build_edit_context(
         db, request, current_user, group_id
     )
@@ -132,6 +138,7 @@ async def update_heartbeat_group(
     fields: Annotated[HeartbeatGroupFields, Depends()],
 ) -> Response:
     """Save the form."""
+    enrich_span_from_user(current_user)
     try:
         await HeartbeatGroupsViewService.update(db, group_id, fields.as_dict())
     except (ValueError, ValidationException) as e:
@@ -156,6 +163,7 @@ async def replace_heartbeat_group_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Give it a new key and show it."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatGroupsViewService.replace_key(
         db, request, current_user, group_id
     )
@@ -174,6 +182,7 @@ async def revoke_heartbeat_group_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Refuse its key from now on."""
+    enrich_span_from_user(current_user)
     context = await HeartbeatGroupsViewService.revoke_key(
         db, request, current_user, group_id
     )
@@ -191,5 +200,6 @@ async def delete_heartbeat_group(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete the group; its heartbeats stay."""
+    enrich_span_from_user(current_user)
     said = await HeartbeatGroupsViewService.delete(db, group_id)
     return hx_empty_with_toast(said, extra_events=_DONE)

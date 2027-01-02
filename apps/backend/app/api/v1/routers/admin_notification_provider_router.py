@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import ProviderTypeFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_notification_schema import (
     AdminProvider,
@@ -56,6 +57,7 @@ async def admin_list_providers(
     provider_type: ProviderTypeFilter = None,
 ) -> DataResponse[ProviderPage]:
     """One page of providers; a viewer's token reads them without `config`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.list_providers(
             db,
@@ -77,6 +79,7 @@ async def admin_list_provider_types(
     request: Request, principal: ApiUser
 ) -> DataResponse[list[ProviderTypeInfo]]:
     """Every provider type, and the config fields it takes."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=AdminNotificationCoreService.provider_types())
 
 
@@ -92,6 +95,7 @@ async def admin_get_provider(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminProvider]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.get_provider(
             db, principal.user.role, provider_id
@@ -112,6 +116,7 @@ async def admin_create_provider(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminProvider]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.create_provider(
             db, principal.user.role, data
@@ -133,6 +138,7 @@ async def admin_update_provider(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminProvider]:
     """Change the fields sent; a `config` sent replaces the stored one whole."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.update_provider(
             db, principal.user.role, provider_id, data
@@ -152,6 +158,7 @@ async def admin_delete_provider(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
+    enrich_span_from_user(principal.user)
     await AdminNotificationCoreService.delete_provider(db, provider_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -168,6 +175,7 @@ async def admin_enable_provider(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminProvider]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.set_enabled(
             db, principal.user.role, provider_id, enabled=True
@@ -187,6 +195,7 @@ async def admin_disable_provider(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminProvider]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.set_enabled(
             db, principal.user.role, provider_id, enabled=False
@@ -208,6 +217,7 @@ async def admin_test_provider(
 ) -> DataResponse[ProviderTestResult]:
     """Send the provider a test notification now, marked as one. With `check_id` it
     carries that check's latest result, which needs `checks:read` too."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.test_provider(provider_id, check_id)
     )

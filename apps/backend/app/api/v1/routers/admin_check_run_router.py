@@ -16,6 +16,7 @@ from app.api.deps import ApiEditor, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import UserRole
 from app.schemas.admin_check_schema import AdminCheckCreate
@@ -53,6 +54,7 @@ async def admin_test_check(
     """Run a check once on its `agent_id` without saving it: the body a create takes.
     Nothing is stored as a result and nobody is notified. Its name, tags, parent,
     alerts and assignment are not read, and it is not retried."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await CheckRunCoreService.ask_to_test(
             db,
@@ -81,6 +83,7 @@ async def admin_run_check_now(
 ) -> DataResponse[CheckRunResponse]:
     """Run a saved check now. An enabled check's result is stored, and judged by its
     alerts, as a scheduled run's is; a disabled check's is neither."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await CheckRunCoreService.ask_to_run(
             db,
@@ -114,6 +117,7 @@ async def admin_get_check_run(
     ] = 0,
 ) -> DataResponse[CheckRunResponse]:
     """A run you asked for (any, for an admin), kept for an hour after it ended."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await CheckRunCoreService.wait_for(
             run_id,

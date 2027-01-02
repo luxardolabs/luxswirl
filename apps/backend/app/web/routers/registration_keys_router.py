@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.registration_keys_view_service import (
     RegistrationKeysViewService,
@@ -34,6 +35,7 @@ async def create_key_form(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """HTMX partial — empty 'create new key' form."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/settings/registration_keys/registration_key_form.html",
@@ -55,6 +57,7 @@ async def create_key(
     description: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Create a new registration key and show it once in a modal."""
+    enrich_span_from_user(current_user)
     context = await RegistrationKeysViewService.create_key(
         db, request, current_user, name, description
     )
@@ -79,6 +82,7 @@ async def revoke_key(
     reason: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Revoke a registration key."""
+    enrich_span_from_user(current_user)
     await RegistrationKeysViewService.revoke_key(db, current_user, key_id, reason)
     return HTMLResponse(
         content="", status_code=200, headers={"HX-Trigger": "refreshPage"}
@@ -97,5 +101,6 @@ async def delete_key(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Take a registration key out of use: revoked, its record kept."""
+    enrich_span_from_user(current_user)
     await RegistrationKeysViewService.delete_key(db, current_user, key_id)
     return hx_empty_with_toast("Registration key revoked; its record is kept")

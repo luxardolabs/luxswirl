@@ -32,6 +32,7 @@ from app.core.query_params import (
     TagFilter,
 )
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_check_schema import (
     AdminBulkChecks,
@@ -79,6 +80,7 @@ async def admin_list_checks(
 ) -> DataResponse[CheckPage]:
     """One page of checks, each with its health: filter by agent, type, tag,
     enabled, health (up, down, unknown), or a name/target search."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.list_checks(
             db,
@@ -114,6 +116,7 @@ async def admin_count_checks(
 ) -> DataResponse[CheckCounts]:
     """How many checks the list's filters match, and how many of those carry each
     tag, most used first."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.count_checks(
             db,
@@ -143,6 +146,7 @@ async def admin_bulk_enable_checks(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[BulkCheckResult]:
     """Enable every check named, now; with `dry_run`, say what it would do."""
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         return DataResponse(
             data=await CheckDryRunCoreService.set_enabled(
@@ -171,6 +175,7 @@ async def admin_bulk_disable_checks(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[BulkCheckResult]:
     """Disable every check named, now; with `dry_run`, say what it would do."""
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         return DataResponse(
             data=await CheckDryRunCoreService.set_enabled(
@@ -204,6 +209,7 @@ async def admin_bulk_delete_checks(
 
     Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         response.status_code = status.HTTP_200_OK
         return DataResponse(
@@ -237,6 +243,7 @@ async def admin_bulk_modify_checks(
     in the background; with `dry_run`, say what it would do. Assigning an alert needs
     `alerts:write` too. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         response.status_code = status.HTTP_200_OK
         return DataResponse(
@@ -269,6 +276,7 @@ async def admin_bulk_create_checks(
     """Create one check per URL on an agent, in the background; with `dry_run`, say
     what it would do. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         response.status_code = status.HTTP_200_OK
         return DataResponse(data=await CheckDryRunCoreService.create(db, data))
@@ -291,6 +299,7 @@ async def admin_get_check(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[CheckResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.get_check(db, principal.user.role, check_id)
     )
@@ -309,6 +318,7 @@ async def admin_create_check(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[CheckResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.create_check(
             db, principal.user.role, data, actor_is_admin=principal.actor_is_admin
@@ -329,6 +339,7 @@ async def admin_update_check(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[CheckResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.update_check(
             db,
@@ -352,6 +363,7 @@ async def admin_delete_check(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
+    enrich_span_from_user(principal.user)
     await AdminCheckCoreService.delete_check(
         db, check_id, actor_is_admin=principal.actor_is_admin
     )
@@ -372,6 +384,7 @@ async def admin_clone_check(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     data: AdminCheckClone | None = None,
 ) -> DataResponse[CheckResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.clone_check(
             db,
@@ -396,6 +409,7 @@ async def admin_enable_check(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[CheckResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.set_enabled(
             db,
@@ -419,6 +433,7 @@ async def admin_disable_check(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[CheckResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.set_enabled(
             db,
@@ -443,6 +458,7 @@ async def admin_list_check_dependents(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[list[CheckResponse]]:
     """The checks that depend on this one; a heartbeat names its own parent."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.list_dependents(
             db, principal.user.role, check_id
@@ -465,6 +481,7 @@ async def admin_set_check_dependents(
 ) -> DataResponse[DependentsChange]:
     """Make exactly these checks depend on this one; any other is detached, but for its
     heartbeats, which name their own parent."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckCoreService.set_dependents(
             db, check_id, data, actor_is_admin=principal.actor_is_admin

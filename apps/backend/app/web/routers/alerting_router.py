@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.core.query_params import ExpectedCount
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import AlertingFinding
 from app.services.views.alerting_view_service import AlertingViewService
@@ -46,6 +47,7 @@ async def alerting_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Whether anybody would be told."""
+    enrich_span_from_user(current_user)
     context = await AlertingViewService.build_page_context(db, request, current_user)
     return templates.TemplateResponse(request, "pages/alerting.html", context)
 
@@ -64,6 +66,7 @@ async def starter_alerts_form(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The missing alerts, to tick."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/panels/alerting/starter_alerts_panel.html",
@@ -82,6 +85,7 @@ async def add_starter_alerts(
     fields: Annotated[StarterAlertFields, Depends()],
 ) -> Response:
     """Make those ticked."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.add_starters(
         db, fields.alerts, fields.provider_ids
     )
@@ -102,6 +106,7 @@ async def new_platform_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The empty form."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         _ALERT_FORM,
@@ -120,6 +125,7 @@ async def create_platform_alert(
     fields: Annotated[PlatformAlertFields, Depends()],
 ) -> Response:
     """Make one."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.save_platform_alert(
         db, alert_id=None, **vars(fields)
     )
@@ -138,6 +144,7 @@ async def edit_platform_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The form of one."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         _ALERT_FORM,
@@ -159,6 +166,7 @@ async def update_platform_alert(
     fields: Annotated[PlatformAlertFields, Depends()],
 ) -> Response:
     """Save the form."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.save_platform_alert(
         db, alert_id=alert_id, **vars(fields)
     )
@@ -175,6 +183,7 @@ async def delete_platform_alert(
     current_user: EditorUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
+    enrich_span_from_user(current_user)
     await AlertingViewService.delete_platform_alert(db, alert_id)
     return hx_empty_with_toast("Alert deleted", extra_events=_REFRESH)
 
@@ -194,6 +203,7 @@ async def accept_finding(
     expected_count: ExpectedCount = None,
 ) -> Response:
     """Leave a finding as it is, of the number of checks the page showed."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.accept_finding(
         db, finding, expected_count, current_user
     )
@@ -211,6 +221,7 @@ async def take_back_finding(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Show it as something to see to again."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.take_back_finding(db, finding, current_user)
     return hx_empty_with_toast(said, extra_events=_REFRESH)
 
@@ -229,6 +240,7 @@ async def snooze_problem(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Tell nobody of it for a day."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.snooze_problem(
         db, problem_id, current_user, on=True
     )
@@ -246,6 +258,7 @@ async def unsnooze_problem(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Tell of it again."""
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.snooze_problem(
         db, problem_id, current_user, on=False
     )
@@ -266,6 +279,7 @@ async def outside_watch_form(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Its form, which never shows the address."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/settings/outside_watch/outside_watch_panel.html",
@@ -283,6 +297,7 @@ async def save_outside_watch(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     fields: Annotated[OutsideWatchFields, Depends()],
 ) -> Response:
+    enrich_span_from_user(current_user)
     said = await AlertingViewService.save_outside_watch(db, **vars(fields))
     return hx_empty_with_toast(said, extra_events=_SAVED)
 
@@ -294,6 +309,7 @@ async def save_outside_watch(
 )
 async def call_outside_watch(current_user: AdminUserWebNoSession) -> Response:
     """Call it now."""
+    enrich_span_from_user(current_user)
     said, went = await AlertingViewService.call_outside()
     return hx_empty_with_toast(
         said, "success" if went else "error", extra_events=_REFRESH
@@ -309,5 +325,6 @@ async def forget_outside_watch(
     current_user: AdminUserWeb,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
+    enrich_span_from_user(current_user)
     await AlertingViewService.forget_outside(db)
     return hx_empty_with_toast("The address is forgotten", extra_events=_REFRESH)

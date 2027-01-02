@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.core.exceptions import value_error_message
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.shared_scripts_view_service import SharedScriptsViewService
 from app.web.deps import AdminUserWeb
@@ -32,6 +33,7 @@ async def scripts_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Every shared script, with what a change of it reaches."""
+    enrich_span_from_user(current_user)
     context = await SharedScriptsViewService.build_page_context(
         db, request, current_user
     )
@@ -44,6 +46,7 @@ async def new_script(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """The empty form."""
+    enrich_span_from_user(current_user)
     context = SharedScriptsViewService.build_new_context(request, current_user)
     return templates.TemplateResponse(request, _FORM, context)
 
@@ -56,6 +59,7 @@ async def create_script(
     fields: Annotated[SharedScriptFields, Depends()],
 ) -> Response:
     """Keep a new shared script."""
+    enrich_span_from_user(current_user)
     try:
         await SharedScriptsViewService.create(
             db, current_user, fields.name, fields.as_dict()
@@ -82,6 +86,7 @@ async def edit_script(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The form of one shared script."""
+    enrich_span_from_user(current_user)
     context = await SharedScriptsViewService.build_edit_context(
         db, request, current_user, script_id
     )
@@ -99,6 +104,7 @@ async def update_script(
     fields: Annotated[SharedScriptFields, Depends()],
 ) -> Response:
     """Save the form: new code runs in every check that names it."""
+    enrich_span_from_user(current_user)
     try:
         await SharedScriptsViewService.update(
             db, current_user, script_id, fields.as_dict(), fields.drawn
@@ -122,5 +128,6 @@ async def delete_script(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Delete a shared script no check runs."""
+    enrich_span_from_user(current_user)
     await SharedScriptsViewService.delete(db, current_user, script_id)
     return hx_empty_with_toast("Script deleted")

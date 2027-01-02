@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import HealthStatusFilter, SearchFilter, TagFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
@@ -58,6 +59,7 @@ async def admin_list_heartbeats(
     enabled_only: bool = False,
 ) -> DataResponse[HeartbeatPage]:
     """One page of heartbeats, by name."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.list_heartbeats(
             db,
@@ -84,6 +86,7 @@ async def admin_preview_heartbeat_schedule(
     schedule: Annotated[HeartbeatSchedule, Query()],
 ) -> DataResponse[HeartbeatSchedulePreview]:
     """The next five times of a schedule that is not saved."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=AdminHeartbeatCoreService.preview_schedule(schedule))
 
 
@@ -100,6 +103,7 @@ async def admin_export_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatCreate]:
     """Its settings, as a new heartbeat takes them; never its address."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.export_heartbeat(
             db, principal.user.role, check_id
@@ -120,6 +124,7 @@ async def admin_get_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatResponse]:
     """One heartbeat; its address for an editor."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.get_heartbeat(
             db, principal.user.role, check_id
@@ -141,6 +146,7 @@ async def admin_create_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatResponse]:
     """A new heartbeat, with the address its job is to call."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.create_heartbeat(
             db, principal.user.role, data
@@ -162,6 +168,7 @@ async def admin_update_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatResponse]:
     """Change the fields sent."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.update_heartbeat(
             db, principal.user.role, check_id, data
@@ -182,6 +189,7 @@ async def admin_replace_heartbeat_address(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatResponse]:
     """Give it a new address: a job still calling the old one is refused."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.replace_address(
             db, principal.user.role, check_id
@@ -202,4 +210,5 @@ async def admin_delete_heartbeat(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> None:
     """Delete the heartbeat and every result of it."""
+    enrich_span_from_user(principal.user)
     await AdminHeartbeatCoreService.delete_heartbeat(db, check_id)

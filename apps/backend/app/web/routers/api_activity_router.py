@@ -19,6 +19,7 @@ from app.core.query_params import (
     AuditSurfaceFilter,
     UserIdFilter,
 )
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.api_activity_view_service import (
     DEFAULT_DAYS,
@@ -49,6 +50,7 @@ async def api_activity_page(
     outcome: AuditOutcomeFilter = None,
 ) -> HTMLResponse:
     """Every user's MCP tool calls or admin API requests (admin only)."""
+    enrich_span_from_user(current_user)
     context = await ApiActivityViewService.build_page_context(
         db,
         request,
@@ -79,6 +81,7 @@ async def api_activity_mcp_call(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """One MCP tool call in full: its masked arguments and its error (admin only)."""
+    enrich_span_from_user(current_user)
     context = await ApiActivityViewService.build_mcp_call_context(
         db, request, current_user, call_id
     )
@@ -101,6 +104,7 @@ async def profile_activity(
     days: int = DEFAULT_DAYS,
 ) -> HTMLResponse:
     """My Account: the signed-in user's own MCP tool calls or admin API requests."""
+    enrich_span_from_user(current_user)
     context = await ApiActivityViewService.build_own_activity_context(
         db, request, current_user, surface=surface, days=days
     )

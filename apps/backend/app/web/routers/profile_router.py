@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.rate_limit import limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import ApiTokenAccess
 from app.services.views.profile_view_service import ProfileViewService
@@ -37,6 +38,7 @@ async def profile_panel(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """User profile panel (HTMX)."""
+    enrich_span_from_user(user)
     return templates.TemplateResponse(
         request,
         "partials/profile_panel.html",
@@ -60,6 +62,7 @@ async def create_api_token(
     access: Annotated[ApiTokenAccess, Form()] = ApiTokenAccess.READ,
 ) -> HTMLResponse:
     """Create an API token for the user; it is shown this once."""
+    enrich_span_from_user(user)
     return templates.TemplateResponse(
         request,
         "partials/profile/api_tokens.html",
@@ -83,6 +86,7 @@ async def revoke_api_token(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Revoke one of the user's API tokens."""
+    enrich_span_from_user(user)
     return templates.TemplateResponse(
         request,
         "partials/profile/api_tokens.html",
@@ -104,6 +108,7 @@ async def update_profile(
     full_name: Annotated[str | None, Form()] = None,
 ) -> Response:
     """Update user profile information."""
+    enrich_span_from_user(user)
     kind, message = await ProfileViewService.update_profile(db, user, full_name)
     return profile_status_message(
         request,
@@ -129,6 +134,7 @@ async def change_password(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Change user password."""
+    enrich_span_from_user(user)
     kind, message = await ProfileViewService.change_password(
         db, user, current_password, new_password, confirm_password
     )

@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import MaintenanceStateFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
@@ -54,6 +55,7 @@ async def admin_list_maintenance_windows(
     state: MaintenanceStateFilter = None,
 ) -> DataResponse[MaintenanceWindowPage]:
     """One page of windows: those open, those to come, then those over."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await MaintenanceWindowCoreService.list_windows(
             db, page=page, per_page=per_page, state=state
@@ -73,6 +75,7 @@ async def admin_get_maintenance_window(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[MaintenanceWindowResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await MaintenanceWindowCoreService.get_window(db, window_id)
     )
@@ -92,6 +95,7 @@ async def admin_create_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[MaintenanceWindowResponse]:
     """Make a window. The answer says how many checks it covers now."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await MaintenanceWindowCoreService.create_window(
             db, data, principal.user.username
@@ -113,6 +117,7 @@ async def admin_update_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[MaintenanceWindowResponse]:
     """Change the fields sent; a field left out is unchanged."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await MaintenanceWindowCoreService.update_window(
             db, window_id, data, principal.user.username
@@ -134,6 +139,7 @@ async def admin_end_maintenance_window(
 ) -> DataResponse[MaintenanceWindowResponse]:
     """Close an open window now (409 when it is not open). A weekly one opens again
     on its next day."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await MaintenanceWindowCoreService.end_window(
             db, window_id, principal.user.username
@@ -154,6 +160,7 @@ async def admin_delete_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete a window. What an open one held is told of if it still goes on."""
+    enrich_span_from_user(principal.user)
     await MaintenanceWindowCoreService.delete_window(
         db, window_id, principal.user.username
     )

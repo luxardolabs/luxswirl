@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import AgentIdFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.failed_result_schema import FailedResults, FailedResultsQuery
@@ -66,6 +67,7 @@ async def admin_what_happened(
 ) -> DataResponse[WhatHappened]:
     """The outages of the last `hours`, newest first: when each began, how long it
     lasted, whether it is over, and what alerts sent about it."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await InsightCoreService.what_happened(
             db,
@@ -91,6 +93,7 @@ async def admin_recurring_outages(
 ) -> DataResponse[RecurringOutages]:
     """The checks whose outages repeat on a schedule: the period, the times they begin,
     and how long they usually last."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await RecurringOutageCoreService.find(db, asked))
 
 
@@ -108,6 +111,7 @@ async def admin_search_failed_results(
 ) -> DataResponse[FailedResults]:
     """The failed results of every check that match an error's text, its kind or
     category, or an HTTP status, by check: how many, the first and the last."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await FailedResultCoreService.search(db, principal.user.role, asked)
     )
@@ -127,6 +131,7 @@ async def admin_uptime_report(
 ) -> DataResponse[UptimeReport]:
     """Uptime, outages, downtime and the worst checks of each tag, status page or check
     over 7, 30 or 90 days, the lowest uptime first."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await UptimeReportCoreService.report(db, asked))
 
 
@@ -144,6 +149,7 @@ async def admin_fleet_health(
 ) -> DataResponse[FleetHealth]:
     """What needs a look now: the checks down, flapping, slower than usual or silent,
     the agents in trouble, and what is wrong with LuxSwirl itself."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await InsightCoreService.fleet_health(
             db, reads_notifications=principal.may_read_notifications
@@ -166,6 +172,7 @@ async def admin_suggest_check_parents(
 ) -> DataResponse[ParentSuggestions]:
     """The checks to have depend on their machine's ping check, and the dependents
     whose parent pings another machine. Nothing is changed."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await ParentSuggestionCoreService.suggest(db, agent_id=agent_id)
     )
@@ -186,6 +193,7 @@ async def admin_explain_alerts(
 ) -> DataResponse[ExplainedAlerts]:
     """The alerts that cover the check, what holds each back now, who it would tell,
     and how its last notification went."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await InsightCoreService.explain_alerts(db, principal.user.role, check_id)
     )

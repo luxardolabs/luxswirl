@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.outage_acknowledgement_schema import OutageStart
 from app.services.views.outages_view_service import OutagesViewService, offered_period
@@ -33,6 +34,7 @@ async def outages_page(
     hours: Hours = 24,
 ) -> HTMLResponse:
     """The outages of the last hours."""
+    enrich_span_from_user(current_user)
     context = await OutagesViewService.build_context(
         db, request, current_user, hours, draw_outage_list
     )
@@ -47,6 +49,7 @@ async def outages_list(
     hours: Hours = 24,
 ) -> HTMLResponse:
     """The page's list, which it asks for again each minute."""
+    enrich_span_from_user(current_user)
     return HTMLResponse(
         await OutagesViewService.draw_list(
             db, request, current_user, hours, draw_outage_list
@@ -68,6 +71,7 @@ async def acknowledge_outage(
     hours: Hours = 24,
 ) -> HTMLResponse:
     """Say that the user is on the check's outage; answers the list as it is now."""
+    enrich_span_from_user(current_user)
     return hx_list_with_toast(
         *await OutagesViewService.acknowledge(
             db, request, current_user, check_id, started_at, hours, draw_outage_list
@@ -89,6 +93,7 @@ async def withdraw_outage_acknowledgement(
     hours: Hours = 24,
 ) -> HTMLResponse:
     """Say that nobody is on it; answers the list as it is now."""
+    enrich_span_from_user(current_user)
     return hx_list_with_toast(
         *await OutagesViewService.withdraw(
             db, request, current_user, check_id, started_at, hours, draw_outage_list

@@ -19,6 +19,7 @@ from app.core.query_params import (
     SearchFilter,
 )
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_notification_schema import NotificationLogPage
 from app.schemas.admin_page_schema import MAX_PAGE
@@ -56,6 +57,7 @@ async def admin_list_notification_logs(
 ) -> DataResponse[NotificationLogPage]:
     """One page of notification attempts, newest first, filtered by `status`,
     `alert_id`, `notification_provider_id` or a `search` of alert, provider and check names."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminNotificationCoreService.list_logs(
             db,

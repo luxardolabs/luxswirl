@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import HistoryHoursFilter, RunFilter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.check_detail_view_service import CheckDetailViewService
 from app.shared.logger import get_logger
@@ -42,6 +43,7 @@ async def check_detail_panel(
     A page without a split screen (outages, alerting, notification logs) asks for it
     into the slide-over's container, and gets it in a slide-over that closes.
     """
+    enrich_span_from_user(current_user)
     if hours is None:
         hours = await CheckDetailViewService.resolve_default_chart_hours(db)
 
@@ -88,6 +90,7 @@ async def check_detail_empty(
 
     Used when deleting a check to restore the default empty state.
     """
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/checks/check_detail_empty.html",

@@ -19,6 +19,7 @@ from app.core.query_params import (
     UserRoleFilter,
 )
 from app.core.rate_limit import limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.web_users_view_service import WebUsersViewService
@@ -48,6 +49,7 @@ async def users_page(
     search: SearchFilter = None,
 ) -> HTMLResponse:
     """User management page (admin only)."""
+    enrich_span_from_user(user)
     context = await WebUsersViewService().build_users_page_context(
         db,
         request=request,
@@ -79,6 +81,7 @@ async def users_table_partial(
     search: SearchFilter = None,
 ) -> HTMLResponse:
     """HTMX partial: users table with filtering and pagination."""
+    enrich_span_from_user(user)
     context = await WebUsersViewService().build_users_table_partial_context(
         db,
         request=request,
@@ -109,6 +112,7 @@ async def create_user_form(
     """
     HTMX partial - returns form for creating a new user.
     """
+    enrich_span_from_user(user)
     context = await WebUsersViewService.build_user_create_form_context(
         db, request=request, user=user
     )
@@ -143,6 +147,7 @@ async def create_user_submit(
     The form says each box's state, ticked or not. A request that leaves one out
     gets the safe reading: an inactive account, whose password must be changed.
     """
+    enrich_span_from_user(admin)
     web_users = WebUsersViewService()
 
     new_user, error = await web_users.create_user(
@@ -194,6 +199,7 @@ async def edit_user_form(
     """
     HTMX partial - returns form for editing a user.
     """
+    enrich_span_from_user(admin)
 
     web_users = WebUsersViewService()
 
@@ -242,6 +248,7 @@ async def update_user_submit(
     A request that does not say whether the password must be changed leaves that
     as it is: only the form's unticked box lifts it.
     """
+    enrich_span_from_user(admin)
 
     web_users = WebUsersViewService()
 
@@ -286,6 +293,7 @@ async def delete_user(
     """
     Delete user (admin only).
     """
+    enrich_span_from_user(admin)
 
     web_users = WebUsersViewService()
 
@@ -327,6 +335,7 @@ async def reset_user_password(
     or, in the panel, with why the password was refused. A request that does not
     say whether it must be changed at the next sign-in makes it so.
     """
+    enrich_span_from_user(admin)
 
     web_users = WebUsersViewService()
 
@@ -361,6 +370,7 @@ async def unlock_user(
     """
     Unlock locked user account (admin only).
     """
+    enrich_span_from_user(admin)
 
     web_users = WebUsersViewService()
 

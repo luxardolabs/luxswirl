@@ -23,6 +23,7 @@ from app.core.query_params import (
     empty_to_none,
 )
 from app.core.rate_limit import limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.maintenance_job_view_service import MaintenanceJobViewService
@@ -68,6 +69,7 @@ async def status_pages_list(
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Status pages list page — manage custom status dashboards."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.build_list_context(
         db, request, current_user, is_public, page, per_page
     )
@@ -87,6 +89,7 @@ async def create_form(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """Get the create form for a new status page."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/status_page_form.html",
@@ -110,6 +113,7 @@ async def edit_form(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Get the edit form for an existing status page."""
+    enrich_span_from_user(current_user)
     try:
         context = await StatusPagesViewService.build_edit_form_context(
             db, request, current_user, status_page_id
@@ -147,6 +151,7 @@ async def create_status_page(
     filter_tags: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
     """Create a new status page."""
+    enrich_span_from_user(current_user)
     await StatusPagesViewService.create_status_page(
         db,
         name,
@@ -184,6 +189,7 @@ async def update_status_page(
     filter_drawn: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Update an existing status page."""
+    enrich_span_from_user(current_user)
     await StatusPagesViewService.update_status_page(
         db,
         status_page_id,
@@ -217,6 +223,7 @@ async def delete_status_page(
     Status pages cascade through dashboard_items. The cascade runs in the
     maintenance worker on its own session so this request commits in <100ms.
     """
+    enrich_span_from_user(current_user)
     job = await StatusPagesViewService.enqueue_delete(
         db, status_page_id, owner_id=current_user.id
     )
@@ -243,6 +250,7 @@ async def manage_status_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Management page for editing status page items (checks and groups)."""
+    enrich_span_from_user(current_user)
     try:
         context = await StatusPagesViewService.build_manage_context(
             db, request, current_user, status_page_id
@@ -274,6 +282,7 @@ async def get_available_checks(
     search: SearchFilter = None,
 ) -> HTMLResponse:
     """Get filtered list of available checks for adding to dashboard."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.build_available_checks_context(
         db,
         request,
@@ -305,6 +314,7 @@ async def add_check_to_dashboard(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Add a check to the dashboard. Returns refreshed dashboard_items partial."""
+    enrich_span_from_user(current_user)
     context, error = await StatusPagesViewService.add_check_to_dashboard(
         db, request, current_user, status_page_id, check_id
     )
@@ -334,6 +344,7 @@ async def remove_item_from_dashboard(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Remove an item from the dashboard."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.remove_item_from_dashboard(
         db, request, current_user, status_page_id, item_index
     )
@@ -361,6 +372,7 @@ async def reorder_dashboard_items(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Reorder items in the dashboard. Returns refreshed dashboard_items partial."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.reorder_dashboard_items(
         db, request, current_user, status_page_id, items_json
     )
@@ -383,6 +395,7 @@ async def add_group_to_dashboard(
     filter_json: Annotated[str | None, Form()] = None,
 ) -> HTMLResponse:
     """Add a group to the dashboard. Returns refreshed dashboard_items partial."""
+    enrich_span_from_user(current_user)
     context, error = await StatusPagesViewService.add_group_to_dashboard(
         db, request, current_user, status_page_id, name, filter_json
     )
@@ -413,6 +426,7 @@ async def rename_group_in_dashboard(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Rename a group. Returns refreshed dashboard_items partial."""
+    enrich_span_from_user(current_user)
     if not name.strip():
         return HTMLResponse(content="", status_code=400)
     context = await StatusPagesViewService.rename_group(
@@ -438,6 +452,7 @@ async def update_group_filters_in_dashboard(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Update filters for a dynamic filter group. Returns dashboard_items partial."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.update_group_filters(
         db, request, current_user, status_page_id, item_index, filter_json
     )
@@ -462,6 +477,7 @@ async def update_group_sort_in_dashboard(
     sort_direction: Annotated[str, Form()] = "asc",
 ) -> HTMLResponse:
     """Update sort settings for a group. Returns refreshed dashboard_items partial."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.update_group_sort(
         db, request, current_user, status_page_id, item_index, sort_by, sort_direction
     )
@@ -482,6 +498,7 @@ async def get_dashboard_items(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Get dashboard items HTML (used for refreshing after filter changes)."""
+    enrich_span_from_user(current_user)
     context = await StatusPagesViewService.build_dashboard_items_context(
         db, request, current_user, status_page_id
     )
@@ -506,6 +523,7 @@ async def view_public_status_page(
     time_range: TimeRangeFilter = None,
 ) -> Response:
     """Public view of a status page by slug at /status/{slug}."""
+    enrich_span_from_user(current_user)
     try:
         context, signal = await StatusPagesViewService.build_public_view(
             db, request, current_user, slug, time_range, public_status_content
@@ -551,6 +569,7 @@ async def view_public_status_page_partial(
     time_range: TimeRangeFilter = None,
 ) -> HTMLResponse:
     """Partial refresh endpoint for public status page (HTMX polling)."""
+    enrich_span_from_user(current_user)
     content, status_code = await StatusPagesViewService.build_public_view_partial(
         db, request, current_user, slug, time_range, public_status_content
     )

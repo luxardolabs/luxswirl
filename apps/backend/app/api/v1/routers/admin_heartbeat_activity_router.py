@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import empty_to_none
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import HeartbeatCallKind
 from app.schemas.admin_page_schema import MAX_PAGE
@@ -57,6 +58,7 @@ async def admin_list_heartbeat_calls(
 ) -> DataResponse[HeartbeatCallPage]:
     """One page of the calls its job made, the newest first, without their texts. The
     newest 1,000 are kept."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.list_calls(
             db,
@@ -83,6 +85,7 @@ async def admin_get_heartbeat_call(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatCallDetail]:
     """One call, with the end of what the job sent for an editor."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.get_call(
             db, principal.user.role, check_id, call_id
@@ -106,6 +109,7 @@ async def admin_list_heartbeat_runs(
 ) -> DataResponse[HeartbeatRunPage]:
     """One page of the runs its job said it started, the newest first: when each
     began and ended, how long it took and how it ended. The newest 1,000 are kept."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminHeartbeatCoreService.list_runs(
             db, check_id, page=page, per_page=per_page

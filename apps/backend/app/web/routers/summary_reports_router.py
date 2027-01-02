@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.summary_reports_view_service import SummaryReportsViewService
 from app.web.deps import CurrentUserWeb, EditorUserWeb
@@ -36,6 +37,7 @@ async def summary_reports_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The reports, when each is due, and how the last one went."""
+    enrich_span_from_user(current_user)
     context = await SummaryReportsViewService.build_list_context(
         db, request, current_user
     )
@@ -51,6 +53,7 @@ async def new_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The empty form."""
+    enrich_span_from_user(current_user)
     context = await SummaryReportsViewService.build_new_context(
         db, request, current_user
     )
@@ -66,6 +69,7 @@ async def create_summary_report(
     fields: Annotated[SummaryReportFields, Depends()],
 ) -> Response:
     """Make a report."""
+    enrich_span_from_user(current_user)
     said = await SummaryReportsViewService.create(db, current_user, fields.as_dict())
     return hx_empty_with_toast(said, extra_events=_SAVED)
 
@@ -82,6 +86,7 @@ async def edit_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The form of one report."""
+    enrich_span_from_user(current_user)
     context = await SummaryReportsViewService.build_edit_context(
         db, request, current_user, report_id
     )
@@ -100,6 +105,7 @@ async def preview_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """What the report would say now."""
+    enrich_span_from_user(current_user)
     context = await SummaryReportsViewService.build_preview_context(
         db, current_user, report_id
     )
@@ -118,6 +124,7 @@ async def last_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The last one made: what it said, and how it went."""
+    enrich_span_from_user(current_user)
     context = await SummaryReportsViewService.build_last_context(
         db, current_user, report_id
     )
@@ -136,6 +143,7 @@ async def update_summary_report(
     fields: Annotated[SummaryReportFields, Depends()],
 ) -> Response:
     """Save the form."""
+    enrich_span_from_user(current_user)
     said = await SummaryReportsViewService.update(
         db, current_user, report_id, fields.as_dict()
     )
@@ -153,6 +161,7 @@ async def send_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Make it now, and have it sent within a minute."""
+    enrich_span_from_user(current_user)
     await SummaryReportsViewService.send(db, current_user, report_id)
     return hx_empty_with_toast(
         "The report goes out within a minute", extra_events={"refreshPage": {}}
@@ -170,5 +179,6 @@ async def delete_summary_report(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete a report."""
+    enrich_span_from_user(current_user)
     await SummaryReportsViewService.delete(db, current_user, report_id)
     return hx_empty_with_toast("Report deleted")

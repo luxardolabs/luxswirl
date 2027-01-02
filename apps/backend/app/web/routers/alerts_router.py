@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.alert_form_view_service import AlertFormViewService
 from app.services.views.alerts_view_service import AlertsViewService
@@ -35,6 +36,7 @@ async def create_alert_form(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """HTMX partial - returns form for creating a new alert."""
+    enrich_span_from_user(current_user)
     form_data = await AlertsViewService.get_alert_form_data(db, request)
 
     # Get form defaults
@@ -63,6 +65,7 @@ async def edit_alert_form(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """HTMX partial - returns form for editing an existing alert."""
+    enrich_span_from_user(current_user)
     form_data = await AlertsViewService.get_alert_form_data(db, request, alert_id)
 
     # Get form defaults
@@ -88,6 +91,7 @@ async def create_alert(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Create a new alert rule."""
+    enrich_span_from_user(current_user)
     form = await request.form()
 
     logger.info(
@@ -210,6 +214,7 @@ async def snooze_alert_check(
     Returns the re-rendered notification log row partial (HTMX swap target) and
     an HX-Trigger toast event.
     """
+    enrich_span_from_user(current_user)
     message = await AlertsViewService.snooze_alert_check(
         db, alert_id, check_id, current_user
     )
@@ -231,6 +236,7 @@ async def unsnooze_alert_check(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """Un-snooze an alert-check relationship — resume notifications immediately."""
+    enrich_span_from_user(current_user)
     message = await AlertsViewService.unsnooze_alert_check(
         db, alert_id, check_id, current_user
     )
@@ -248,6 +254,7 @@ async def update_alert(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Update an existing alert rule."""
+    enrich_span_from_user(current_user)
     form = await request.form()
 
     # Extract basic fields
@@ -326,6 +333,7 @@ async def delete_alert(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Delete an alert rule (soft delete)."""
+    enrich_span_from_user(current_user)
     await AlertsViewService.delete_alert(db, alert_id)
 
     logger.info("Deleted alert", extra={"alert_id": str(alert_id)})
@@ -344,6 +352,7 @@ async def toggle_alert(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Toggle alert enabled/disabled status."""
+    enrich_span_from_user(current_user)
     return await AlertsViewService.toggle_alert_enabled(db, alert_id)
 
 

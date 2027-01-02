@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import PublicFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.admin_status_page_schema import (
@@ -55,6 +56,7 @@ async def admin_list_status_pages(
 ) -> DataResponse[StatusPagePage]:
     """One page of status pages by name; only public or private ones with
     `is_public`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminStatusPageCoreService.list_pages(
             db, page=page, per_page=per_page, is_public=is_public
@@ -74,6 +76,7 @@ async def admin_get_status_page(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminStatusPage]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminStatusPageCoreService.get_page(db, status_page_id)
     )
@@ -93,6 +96,7 @@ async def admin_create_status_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminStatusPage]:
     """A new page, private unless `is_public`; a taken slug is a 409."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminStatusPageCoreService.create_page(db, data))
 
 
@@ -110,6 +114,7 @@ async def admin_update_status_page(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminStatusPage]:
     """Change the fields sent."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminStatusPageCoreService.update_page(db, status_page_id, data)
     )
@@ -129,6 +134,7 @@ async def admin_set_status_page_items(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminStatusPage]:
     """Make exactly these items the page's, in this order."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminStatusPageCoreService.replace_items(db, status_page_id, data)
     )
@@ -151,6 +157,7 @@ async def admin_delete_status_page(
 
     Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminStatusPageCoreService.delete_page(
             db, status_page_id, principal.user.id

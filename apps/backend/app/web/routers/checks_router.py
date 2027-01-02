@@ -22,6 +22,7 @@ from app.core.rate_limit import (
     limiter,
     web_session_rate_limit_key,
 )
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.check_bulk_form_schema import BulkActionForm, BulkModifyForm
 from app.services.views.check_dependents_view_service import (
@@ -67,6 +68,7 @@ async def assignment_mode_selector(
     ] = None,
 ) -> Response:
     """Return assignment selector UI based on mode."""
+    enrich_span_from_user(current_user)
     try:
         context = await ChecksViewService.build_assignment_mode_selector_context(
             db, request, current_user, assignment_mode, check_id
@@ -96,6 +98,7 @@ async def retry_room(
     retry_interval_seconds: Annotated[str, Query()] = "",
 ) -> HTMLResponse:
     """How many retries the values in the check form leave room for."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/checks/retry_room.html",
@@ -123,6 +126,7 @@ async def create_form(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Get the create form for a new check."""
+    enrich_span_from_user(current_user)
     context = await ChecksViewService.build_create_form_context(
         db, request, current_user
     )
@@ -144,6 +148,7 @@ async def edit_form(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Get the edit form for an existing check."""
+    enrich_span_from_user(current_user)
     try:
         context = await ChecksViewService.build_edit_form_context(
             db, request, current_user, check_id
@@ -169,6 +174,7 @@ async def clone_form(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Get the clone form for an existing check."""
+    enrich_span_from_user(current_user)
     try:
         context = await ChecksViewService.build_clone_form_context(
             db, request, current_user, check_id
@@ -199,6 +205,7 @@ async def clone_check_handler(
     fields: Annotated[CheckCloneFields, Depends()],
 ) -> Response:
     """Create a clone of an existing check."""
+    enrich_span_from_user(current_user)
     return await ChecksViewService.handle_clone_check_form(
         db, request, check_id, current_user, fields.as_dict()
     )
@@ -218,6 +225,7 @@ async def create_check_assignment(
     fields: Annotated[CheckCreateFields, Depends()],
 ) -> Response:
     """Create a new check (or bulk import if check_type is http-bulk)."""
+    enrich_span_from_user(current_user)
     return await ChecksViewService.handle_create_check_form(
         db, request, current_user, fields.as_dict()
     )
@@ -242,6 +250,7 @@ async def test_check(
     ] = None,
 ) -> Response:
     """Try the form's check on its agent, saving nothing."""
+    enrich_span_from_user(current_user)
     return await CheckRunViewService.try_form(
         db, request, current_user, fields.as_dict(), shown_id=source_id
     )
@@ -262,6 +271,7 @@ async def test_check_edit(
     fields: Annotated[CheckUpdateFields, Depends()],
 ) -> Response:
     """Try an edit on the check's agent, saving nothing."""
+    enrich_span_from_user(current_user)
     return await CheckRunViewService.try_form(
         db, request, current_user, fields.as_dict(), shown_id=check_id
     )
@@ -284,6 +294,7 @@ async def run_check_now(
     ] = None,
 ) -> Response:
     """Run a saved check now, or offer its agents when several run it."""
+    enrich_span_from_user(current_user)
     return await CheckRunViewService.run_now(
         db, request, current_user, check_id, agent_id
     )
@@ -303,6 +314,7 @@ async def check_run_status(
     current_user: EditorUserWeb,
 ) -> Response:
     """A run asked for, as it stands: polled while it is open."""
+    enrich_span_from_user(current_user)
     return await CheckRunViewService.status(db, request, current_user, run_id)
 
 
@@ -321,6 +333,7 @@ async def update_check(
     fields: Annotated[CheckUpdateFields, Depends()],
 ) -> Response:
     """Update an existing check."""
+    enrich_span_from_user(current_user)
     return await ChecksViewService.handle_update_check_form(
         db, request, check_id, current_user, fields.as_dict()
     )
@@ -340,6 +353,7 @@ async def toggle_check(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """Toggle check enabled/disabled status."""
+    enrich_span_from_user(current_user)
     context = await ChecksViewService.toggle_check_handler(
         db, request, check_id, current_user
     )
@@ -362,6 +376,7 @@ async def delete_check(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete a check: enqueues a maintenance job that runs the cascade."""
+    enrich_span_from_user(current_user)
     return await ChecksViewService.enqueue_check_delete(
         db, request, current_user, check_id
     )
@@ -387,6 +402,7 @@ async def dependents_panel(
     search: SearchFilter = None,
 ) -> Response:
     """Side-panel: manage which checks depend on this one."""
+    enrich_span_from_user(current_user)
     try:
         context = await CheckDependentsViewService.build_panel_context(
             db,
@@ -421,6 +437,7 @@ async def update_dependents(
 ) -> HTMLResponse:
     """Save the panel: the ticked checks attached, and of the dependents it listed
     those unticked detached. One its filters hid stays."""
+    enrich_span_from_user(current_user)
     added, removed = await CheckDependentsViewService.set_dependents(
         db, check_id, dependent_ids, shown_dependent_ids, current_user
     )
@@ -452,6 +469,7 @@ async def bulk_action(
     runs in the worker, not the web request). Other actions
     stay synchronous — they're in-place UPDATEs, no cascade.
     """
+    enrich_span_from_user(current_user)
     # Background-friendly cases (cascade or large N) → enqueue maintenance
     # job; UI polls /maintenance/{id}/status via OOB swap into the slot.
     if form.action == "delete" or form.select_all:
@@ -485,6 +503,7 @@ async def bulk_delete_impact(
 ) -> HTMLResponse:
     """What a delete of the selection does, asked for by its first click. A POST, as
     the selection can be too long for an address; it changes nothing."""
+    enrich_span_from_user(current_user)
     context = await ChecksViewService.build_bulk_delete_impact_context(
         db, request, form, current_user
     )
@@ -507,6 +526,7 @@ async def bulk_modify(
     form: Annotated[BulkModifyForm, Form()],
 ) -> HTMLResponse:
     """Enqueue a bulk_check_modify maintenance job."""
+    enrich_span_from_user(current_user)
     job, count = await ChecksViewService.enqueue_bulk_modify(db, form, current_user)
     return job_status_oob_response(
         request, current_user, job, f"Modifying {count} check(s) in background…"
@@ -528,6 +548,7 @@ async def bulk_check_preview(
     bulk_urls: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
     """Generate preview of bulk check names from URLs and validate them."""
+    enrich_span_from_user(current_user)
     context = await ChecksViewService.build_bulk_preview_context(
         db, request, current_user, bulk_urls
     )

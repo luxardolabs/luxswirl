@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import RowKey, SettingCategoryFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_setting_schema import (
     AdminSetting,
@@ -45,6 +46,7 @@ async def admin_list_settings(
     category: SettingCategoryFilter = None,
 ) -> DataResponse[list[AdminSetting]]:
     """Every setting by key, or one `category`'s."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSettingCoreService.list_settings(db, category))
 
 
@@ -62,6 +64,7 @@ async def admin_generate_metrics_token(
 ) -> DataResponse[MetricsToken]:
     """A new bearer token for `/metrics`, in this answer and nowhere again; the
     old one stops working now."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSettingCoreService.generate_metrics_token(db))
 
 
@@ -75,6 +78,7 @@ async def admin_get_setting(
     principal: ApiAdmin,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminSetting]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSettingCoreService.get_setting(db, key))
 
 
@@ -92,6 +96,7 @@ async def admin_set_setting(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminSetting]:
     """Set the value; it must be of the setting's type and meet its rules."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSettingCoreService.set_setting(db, key, data))
 
 
@@ -108,4 +113,5 @@ async def admin_reset_setting(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminSetting]:
     """Set the value back to its default."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSettingCoreService.reset_setting(db, key))

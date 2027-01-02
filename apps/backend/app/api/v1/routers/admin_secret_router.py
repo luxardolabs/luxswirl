@@ -15,6 +15,7 @@ from app.api.deps import ApiAdmin, ApiEditor, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
@@ -48,6 +49,7 @@ async def admin_list_secrets(
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> DataResponse[StoredSecretPage]:
     """One page of secrets, by name, without their values."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await StoredSecretCoreService.list_secrets(
             db, page=page, per_page=per_page
@@ -68,6 +70,7 @@ async def admin_get_secret(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[StoredSecretView]:
     """One secret, without its value."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await StoredSecretCoreService.get_secret(db, secret_id))
 
 
@@ -85,6 +88,7 @@ async def admin_create_secret(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[StoredSecretView]:
     """Keep a new secret. Its value is not in this answer, nor in any other."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await StoredSecretCoreService.create_secret(
             db, principal.user.username, data
@@ -107,6 +111,7 @@ async def admin_update_secret(
 ) -> DataResponse[StoredSecretView]:
     """Change a secret, or give it a new value: its checks use it from their agent's
     next heartbeat."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await StoredSecretCoreService.update_secret(
             db, principal.user.username, secret_id, data
@@ -127,4 +132,5 @@ async def admin_delete_secret(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> None:
     """Delete a secret no check refers to; one in use is refused (409)."""
+    enrich_span_from_user(principal.user)
     await StoredSecretCoreService.delete_secret(db, principal.user.username, secret_id)

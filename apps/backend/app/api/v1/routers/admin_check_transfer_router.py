@@ -17,6 +17,7 @@ from app.api.deps import ApiAdmin, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_check_schema import AdminCheckImport, BulkCheckResult
 from app.schemas.envelope_schema import DataResponse
@@ -52,6 +53,7 @@ async def admin_export_agent_checks(
 ) -> DataResponse[CheckExportDocument]:
     """The agent's checks in the form `import` takes back. Header values and bodies are
     left out, and named in `left_out`, unless `with_credentials`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await CheckTransferCoreService.export_document(
             db, agent_id, with_credentials=with_credentials
@@ -78,6 +80,7 @@ async def admin_import_agent_checks(
     """Import checks onto the agent in the background; with `dry_run`, say what it
     would do. Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         response.status_code = status.HTTP_200_OK
         return DataResponse(

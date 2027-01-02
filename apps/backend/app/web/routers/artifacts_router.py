@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.artifacts_view_service import ArtifactsViewService
 from app.shared.logger import get_logger
@@ -36,6 +37,7 @@ async def view_artifact(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """View/download artifact binary data from web UI (editors and admins)."""
+    enrich_span_from_user(current_user)
     return await ArtifactsViewService.build_artifact_download_response(db, artifact_id)
 
 
@@ -53,6 +55,7 @@ async def trace_viewer(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Serve the Playwright trace viewer page (editors and admins)."""
+    enrich_span_from_user(current_user)
     context, error = await ArtifactsViewService.build_trace_viewer_context(
         db, artifact_id, request, current_user
     )

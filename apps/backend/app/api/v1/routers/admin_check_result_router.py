@@ -22,6 +22,7 @@ from app.core.query_params import (
     UntilFilter,
 )
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import ArtifactContentType
 from app.schemas.admin_check_result_schema import (
@@ -70,6 +71,7 @@ async def admin_list_check_results(
     """One page of the check's results, newest first: the last 24 hours unless
     `since`/`until` say otherwise (at most 31 days). `success=false` keeps the
     failed ones alone."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckResultCoreService.list_results(
             db,
@@ -98,6 +100,7 @@ async def admin_get_check_result(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminCheckResultDetail]:
     """One result of the check, whole, with its artifacts' metadata."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckResultCoreService.get_result(
             db, principal.user.role, check_id, result_id
@@ -131,6 +134,7 @@ async def admin_get_check_artifact(
     """A result's screenshot (`image/png`) or Playwright trace (`application/zip`),
     itself and not in the envelope, for an editor or admin. It is read only through
     the result's own check."""
+    enrich_span_from_user(principal.user)
     artifact = await AdminCheckResultCoreService.get_artifact(
         db, check_id, result_id, artifact_id
     )
@@ -164,6 +168,7 @@ async def admin_get_check_history(
 ) -> DataResponse[CheckHistory]:
     """The check's results over the last `hours`, in time buckets. `since`, at most
     30 days ago, takes the place of `hours`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckResultCoreService.history(
             db,
@@ -192,6 +197,7 @@ async def admin_get_check_summary(
 ) -> DataResponse[CheckSummary]:
     """Counts, uptime and latency over the last `hours`, and the latest result.
     `since`, at most 30 days ago, takes the place of `hours`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminCheckResultCoreService.summary(
             db, principal.user.role, check_id, hours, since=since

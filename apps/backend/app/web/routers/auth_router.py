@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.rate_limit import limiter, login_rate_limit
 from app.core.request_helpers import client_ip_from_request
 from app.core.same_origin import is_cross_site
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.admin_bootstrap_view_service import AdminBootstrapViewService
 from app.services.views.web_auth_view_service import WebAuthViewService
@@ -44,6 +45,7 @@ async def login_page(
     If first-run setup is pending, redirect to the setup wizard.
     If already authenticated, redirect to home.
     """
+    enrich_span_from_user(user)
     # First run: no user exists yet -> the token-gated /setup.
     setup_path = await AdminBootstrapViewService().login_page_redirect(request, db)
     if setup_path:
@@ -193,6 +195,7 @@ async def logout(
     The cross-site guard covers the POST; a GET from another site (a link or an
     image there) is refused here, so a hostile page cannot sign the visitor out.
     """
+    enrich_span_from_user(user)
     headers = {key.lower(): value for key, value in request.headers.items()}
     if is_cross_site(headers, settings.same_origin_hosts):
         return Response(
@@ -218,6 +221,7 @@ async def change_password_page(
 
     If required=true, user must change password before accessing system.
     """
+    enrich_span_from_user(user)
     if not user:
         return RedirectResponse(
             url=request.app.url_path_for("auth.login_page"),
@@ -255,6 +259,7 @@ async def change_password_submit(
     """
     Handle change password form submission.
     """
+    enrich_span_from_user(user)
     if not user:
         return RedirectResponse(
             url=request.app.url_path_for("auth.login_page"),

@@ -12,6 +12,7 @@ from app.core.admin_openapi import admin_openapi_schema
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.schemas.api_token_schema import ApiWhoAmIResponse
 from app.schemas.envelope_schema import DataResponse
 from app.services.core.api_token_core_service import ApiTokenCoreService
@@ -32,6 +33,7 @@ router = APIRouter(route_class=HandlerNamedRoute, tags=["Admin API"])
 async def admin_me(
     request: Request, principal: ApiUser
 ) -> DataResponse[ApiWhoAmIResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=ApiTokenCoreService.who_am_i(principal))
 
 
@@ -41,6 +43,7 @@ async def admin_me(
 )
 async def admin_openapi(request: Request, principal: ApiUser) -> Response:
     # The OpenAPI document itself: served as the JSON document it is.
+    enrich_span_from_user(principal.user)
     return Response(
         content=json.dumps(admin_openapi_schema(request.app)),
         media_type="application/json",

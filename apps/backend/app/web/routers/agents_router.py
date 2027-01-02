@@ -18,6 +18,7 @@ from app.core.exceptions import (
     value_error_message,
 )
 from app.core.query_params import PerPageFilter, SearchFilter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.base_schema import StorableText
@@ -63,6 +64,7 @@ async def agents_list_page(
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Agents list page — paginated."""
+    enrich_span_from_user(current_user)
     context = await AgentsViewService.build_agents_list_context(
         db,
         request,
@@ -92,6 +94,7 @@ async def agent_edit_form(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """Get agent edit form for the side panel."""
+    enrich_span_from_user(current_user)
     try:
         context = await AgentsViewService.build_edit_form_context(
             db, request, current_user, agent_id
@@ -122,6 +125,7 @@ async def agent_runs_panel(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """The agent's runs and how each ended, for the side panel."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/panels/agents/agent_runs_panel.html",
@@ -165,6 +169,7 @@ async def update_agent_web(
     """Update agent via web form: a field posted blank is cleared, one not
     posted is left as it is. A blank one is read as None above, so which were
     posted is read from the form itself."""
+    enrich_span_from_user(current_user)
     posted = await request.form()
     fields = {
         "agent_name": agent_name,
@@ -206,6 +211,7 @@ async def agent_delete_impact(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """What deleting the agent removes, shown in its delete confirmation."""
+    enrich_span_from_user(current_user)
     try:
         context = await AgentsViewService.build_delete_impact_context(
             db, request, agent_id, current_user
@@ -241,6 +247,7 @@ async def delete_agent_web(
     /maintenance/{job_id}/status until terminal. A `confirm_name` that is not
     the agent's name queues nothing and answers 422 into the form's error slot.
     """
+    enrich_span_from_user(current_user)
     # No explicit commit/rollback: get_db() commits on clean return (before the
     # polling partial is sent, so the job is visible to the first poll) and rolls
     # back on any exception.
@@ -292,6 +299,7 @@ async def force_reload_agent(
     current_user: EditorUserWeb,
 ) -> Response:
     """Force agent to reload checks by updating checks_updated_at timestamp."""
+    enrich_span_from_user(current_user)
     return await AgentsViewService.force_reload(db, agent_id)
 
 
@@ -312,6 +320,7 @@ async def approve_agent_web(
     ] = None,
 ) -> Response:
     """Approve agent via web UI (auto-generates API key)."""
+    enrich_span_from_user(current_user)
     return await AgentsViewService.approve_agent(db, agent_id, current_user, tags_shown)
 
 
@@ -326,6 +335,7 @@ async def reject_agent_web(
     reason: StatusReason = None,
 ) -> Response:
     """Reject agent via web UI."""
+    enrich_span_from_user(current_user)
     return await AgentsViewService.reject_agent(db, agent_id, reason)
 
 
@@ -339,6 +349,7 @@ async def pause_agent_web(
     current_user: EditorUserWeb,
     reason: StatusReason = None,
 ) -> Response:
+    enrich_span_from_user(current_user)
     return await AgentsViewService.pause_agent(db, agent_id, reason)
 
 
@@ -351,6 +362,7 @@ async def resume_agent_web(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
 ) -> Response:
+    enrich_span_from_user(current_user)
     return await AgentsViewService.resume_agent(db, agent_id)
 
 
@@ -364,6 +376,7 @@ async def disable_agent_web(
     current_user: EditorUserWeb,
     reason: StatusReason = None,
 ) -> Response:
+    enrich_span_from_user(current_user)
     return await AgentsViewService.disable_agent(db, agent_id, reason)
 
 
@@ -376,6 +389,7 @@ async def enable_agent_web(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
 ) -> Response:
+    enrich_span_from_user(current_user)
     return await AgentsViewService.enable_agent(db, agent_id)
 
 
@@ -388,6 +402,7 @@ async def archive_agent_web(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
 ) -> Response:
+    enrich_span_from_user(current_user)
     return await AgentsViewService.archive_agent(db, agent_id)
 
 
@@ -400,6 +415,7 @@ async def restore_agent_web(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     current_user: EditorUserWeb,
 ) -> Response:
+    enrich_span_from_user(current_user)
     return await AgentsViewService.restore_agent(db, agent_id)
 
 
@@ -420,6 +436,7 @@ async def get_key_management_panel(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """Get agent key management panel."""
+    enrich_span_from_user(current_user)
     try:
         context = await AgentsViewService.build_key_management_panel_context(
             db, request, current_user, agent_id
@@ -452,6 +469,7 @@ async def generate_key_web(
     current_user: EditorUserWeb,
 ) -> Response:
     """Generate initial API key for agent (if none exists)."""
+    enrich_span_from_user(current_user)
     try:
         return await AgentsViewService.generate_agent_key(
             db, request, current_user, agent_id
@@ -476,6 +494,7 @@ async def regenerate_key_web(
     current_user: EditorUserWeb,
 ) -> Response:
     """Regenerate API key (revokes old)."""
+    enrich_span_from_user(current_user)
     try:
         return await AgentsViewService.regenerate_agent_key(
             db, request, current_user, agent_id
@@ -496,6 +515,7 @@ async def revoke_key_web(
     current_user: EditorUserWeb,
 ) -> Response:
     """Revoke agent API key."""
+    enrich_span_from_user(current_user)
     try:
         return await AgentsViewService.revoke_agent_key(db, agent_id)
     except AgentNotFoundException:

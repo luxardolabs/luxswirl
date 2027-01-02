@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import SchedulerJobNotFoundException
 from app.core.query_params import RowKey
+from app.core.telemetry import enrich_span_from_user
 from app.db import Conditions, get_db
 from app.services.views.scheduler_view_service import SchedulerViewService
 from app.shared.logger import get_logger
@@ -39,6 +40,7 @@ async def scheduler_page(
     """
     Scheduler admin page - lists all job configurations with controls.
     """
+    enrich_span_from_user(current_user)
     context = await SchedulerViewService.get_list_context(request)
 
     return templates.TemplateResponse(
@@ -67,6 +69,7 @@ async def toggle_job(
     """
     Toggle job enabled/disabled state. Returns updated job row partial.
     """
+    enrich_span_from_user(current_user)
     try:
         row = await SchedulerViewService.toggle_job(request, db, job_key)
 
@@ -104,6 +107,7 @@ async def run_job(
     """
     Execute a job immediately. Returns updated job row partial.
     """
+    enrich_span_from_user(current_user)
     try:
         data = await SchedulerViewService.run_job(request, job_key, let_in_by=let_in_by)
         row = data["row"]
@@ -140,6 +144,7 @@ async def reset_job(
     """
     Reset job retry state and re-enable. Returns updated job row partial.
     """
+    enrich_span_from_user(current_user)
     try:
         row = await SchedulerViewService.reset_job(request, db, job_key)
 
@@ -175,6 +180,7 @@ async def job_history(
     """
     Get job execution history panel. Loaded into the side panel.
     """
+    enrich_span_from_user(current_user)
     try:
         context = await SchedulerViewService.get_job_history(job_key)
 

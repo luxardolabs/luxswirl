@@ -20,6 +20,7 @@ from app.core.query_params import (
     TagsFilter,
 )
 from app.core.safe_redirect import safe_redirect_target
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.status_view_service import StatusViewService
@@ -57,6 +58,7 @@ async def status_summary_partial(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """HTMX partial - summary stats header (polled ~10s)."""
+    enrich_span_from_user(current_user)
     context = await StatusViewService.build_summary_partial_context(
         db,
         request=request,
@@ -87,6 +89,7 @@ async def status_page(
     ] = None,
 ) -> HTMLResponse:
     """Main status dashboard - split-screen layout with inline 15-minute bars."""
+    enrich_span_from_user(current_user)
     context = await StatusViewService.build_dashboard_context(
         db,
         request=request,

@@ -9,6 +9,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import StatementStatsUnavailableException
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import StatementSort
 from app.services.views.database_health_view_service import DatabaseHealthViewService
@@ -32,6 +33,7 @@ async def database_health_page(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """Database health page — comprehensive database metrics and monitoring."""
+    enrich_span_from_user(current_user)
     context = await DatabaseHealthViewService.build_health_page_context(
         db, request, current_user
     )
@@ -52,6 +54,7 @@ async def database_health_refresh(
     current_user: AdminUserWeb,
 ) -> HTMLResponse:
     """HTMX endpoint — refresh database health metrics."""
+    enrich_span_from_user(current_user)
     context = await DatabaseHealthViewService.build_health_refresh_context(
         db, request, current_user
     )
@@ -75,6 +78,7 @@ async def database_growth_chart_data(
     ] = 168,
 ) -> HTMLResponse:
     """The growth chart's data fragment, fetched by the page's chart script."""
+    enrich_span_from_user(current_user)
     context = await DatabaseHealthViewService.build_growth_chart_context(
         db, request, hours
     )
@@ -96,6 +100,7 @@ async def slowest_statements(
     sort: Annotated[StatementSort, Query()] = StatementSort.TOTAL,
 ) -> HTMLResponse:
     """The slowest statements, which the page fetches on its own."""
+    enrich_span_from_user(current_user)
     context = await DatabaseHealthViewService.build_statements_context(
         db, request, sort
     )
@@ -117,6 +122,7 @@ async def reset_slowest_statements(
     sort: Annotated[StatementSort, Query()] = StatementSort.TOTAL,
 ) -> Response:
     """Start the statements' figures afresh. Returns the fragment."""
+    enrich_span_from_user(current_user)
     try:
         context = await DatabaseHealthViewService.reset_statements(
             db, request, sort, current_user

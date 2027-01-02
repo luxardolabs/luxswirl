@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import EnabledFilter, GlobalFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_alert_schema import (
     AdminAlertChecks,
@@ -55,6 +56,7 @@ async def admin_list_alerts(
     is_global: GlobalFilter = None,
 ) -> DataResponse[AlertPage]:
     """One page of alerts, filtered by `is_enabled` and `is_global`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.list_alerts(
             db, page=page, per_page=per_page, is_enabled=is_enabled, is_global=is_global
@@ -75,6 +77,7 @@ async def admin_get_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminAlertDetail]:
     """The alert, with the providers it notifies and the checks it watches."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminAlertCoreService.get_alert(db, alert_id))
 
 
@@ -91,6 +94,7 @@ async def admin_create_alert(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminAlertDetail]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.create_alert(
             db, data, actor_is_admin=principal.actor_is_admin
@@ -112,6 +116,7 @@ async def admin_update_alert(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminAlertDetail]:
     """Change the fields sent; a field left out is unchanged."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.update_alert(db, alert_id, data)
     )
@@ -129,6 +134,7 @@ async def admin_delete_alert(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
+    enrich_span_from_user(principal.user)
     await AdminAlertCoreService.delete_alert(db, alert_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -145,6 +151,7 @@ async def admin_enable_alert(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminAlertDetail]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.set_enabled(db, alert_id, enabled=True)
     )
@@ -162,6 +169,7 @@ async def admin_disable_alert(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AdminAlertDetail]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.set_enabled(db, alert_id, enabled=False)
     )
@@ -181,6 +189,7 @@ async def admin_set_alert_providers(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AlertMappingChange]:
     """Make exactly these providers the ones the alert notifies."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.set_providers(db, alert_id, data)
     )
@@ -200,6 +209,7 @@ async def admin_set_alert_checks(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AlertMappingChange]:
     """Make exactly these checks the ones a non-global alert watches."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.set_checks(
             db, alert_id, data, actor_is_admin=principal.actor_is_admin
@@ -224,6 +234,7 @@ async def admin_snooze_alert_check(
     """Hold back this alert's notifications for this check (15 minutes unless
     `minutes` says otherwise; a running snooze is extended, to at most a day
     from now)."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAlertCoreService.snooze(
             db,
@@ -249,6 +260,7 @@ async def admin_unsnooze_alert_check(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Resume this alert's notifications for this check now."""
+    enrich_span_from_user(principal.user)
     await AdminAlertCoreService.unsnooze(
         db, principal.user.username, alert_id, check_id
     )

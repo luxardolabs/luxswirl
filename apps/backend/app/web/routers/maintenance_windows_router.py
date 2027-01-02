@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from app.core.query_params import MaintenanceStateFilter, PerPageFilter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.maintenance_windows_view_service import (
@@ -44,6 +45,7 @@ async def maintenance_windows_page(
     state: MaintenanceStateFilter = None,
 ) -> HTMLResponse:
     """The windows: open, to come, over."""
+    enrich_span_from_user(current_user)
     context = await MaintenanceWindowsViewService.build_list_context(
         db, request, current_user, page=page, per_page=per_page, state=state
     )
@@ -63,6 +65,7 @@ async def new_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The empty form."""
+    enrich_span_from_user(current_user)
     context = await MaintenanceWindowsViewService.build_new_context(
         db, request, current_user
     )
@@ -80,6 +83,7 @@ async def create_maintenance_window(
     fields: Annotated[MaintenanceWindowFields, Depends()],
 ) -> Response:
     """Make a window."""
+    enrich_span_from_user(current_user)
     said = await MaintenanceWindowsViewService.create(
         db, current_user, fields.as_dict()
     )
@@ -98,6 +102,7 @@ async def edit_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> HTMLResponse:
     """The form of one window."""
+    enrich_span_from_user(current_user)
     context = await MaintenanceWindowsViewService.build_edit_context(
         db, request, current_user, window_id
     )
@@ -117,6 +122,7 @@ async def update_maintenance_window(
     version: Annotated[datetime, Form()],
 ) -> Response:
     """Save the form."""
+    enrich_span_from_user(current_user)
     said = await MaintenanceWindowsViewService.update(
         db, current_user, window_id, fields.as_dict(), version
     )
@@ -134,6 +140,7 @@ async def end_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Close an open window now."""
+    enrich_span_from_user(current_user)
     said = await MaintenanceWindowsViewService.end(db, current_user, window_id)
     return hx_empty_with_toast(said, extra_events={"refreshPage": {}})
 
@@ -149,5 +156,6 @@ async def delete_maintenance_window(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Delete a window."""
+    enrich_span_from_user(current_user)
     await MaintenanceWindowsViewService.delete(db, current_user, window_id)
     return hx_empty_with_toast("Window deleted")

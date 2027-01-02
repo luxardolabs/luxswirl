@@ -16,6 +16,7 @@ from app.api.deps import ApiEditor, ApiUser, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.schemas.envelope_schema import DataResponse
@@ -51,6 +52,7 @@ async def admin_list_heartbeat_groups(
     per_page: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> DataResponse[HeartbeatGroupPage]:
     """One page of groups, by name."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await HeartbeatGroupCoreService.list_groups(
             db, principal.user.role, page=page, per_page=per_page
@@ -71,6 +73,7 @@ async def admin_get_heartbeat_group(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatGroupResponse]:
     """One group with every heartbeat its key made; the key for an editor."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await HeartbeatGroupCoreService.get_group(
             db, principal.user.role, group_id
@@ -92,6 +95,7 @@ async def admin_create_heartbeat_group(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatGroupResponse]:
     """A new group, with the address its jobs are to call."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await HeartbeatGroupCoreService.create_group(db, principal.user.role, data)
     )
@@ -111,6 +115,7 @@ async def admin_update_heartbeat_group(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatGroupResponse]:
     """Change the fields sent; the heartbeats it has stay as they are."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await HeartbeatGroupCoreService.update_group(
             db, principal.user.role, group_id, data
@@ -131,6 +136,7 @@ async def admin_replace_heartbeat_group_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[HeartbeatGroupResponse]:
     """Give it a new key: every job still calling with the old one is refused."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await HeartbeatGroupCoreService.replace_key(
             db, principal.user.role, group_id
@@ -152,6 +158,7 @@ async def admin_revoke_heartbeat_group_key(
 ) -> DataResponse[HeartbeatGroupResponse]:
     """Refuse its key, with none in its place: its heartbeats go down as their calls
     are missed."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await HeartbeatGroupCoreService.revoke_key(
             db, principal.user.role, group_id
@@ -173,4 +180,5 @@ async def admin_delete_heartbeat_group(
 ) -> None:
     """Delete the group and its key. Its heartbeats stay, each at an address of its
     own."""
+    enrich_span_from_user(principal.user)
     await HeartbeatGroupCoreService.delete_group(db, group_id)

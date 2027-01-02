@@ -18,6 +18,7 @@ from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import SearchFilter
 from app.core.rate_limit import api_token_rate_limit_key, limiter
 from app.core.request_helpers import site_url_from_request
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_agent_schema import (
     AdminAgentReason,
@@ -58,6 +59,7 @@ async def admin_list_agents(
 ) -> DataResponse[AgentPage]:
     """One page of agents: search name, hostname or address; archived ones only
     when `archived`; pending and rejected ones left out with `exclude_pending`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.list_agents(
             db,
@@ -93,6 +95,7 @@ async def admin_get_agent_install(
 ) -> DataResponse[AgentInstall]:
     """The compose.yml that starts an agent of this release on another machine, and the
     steps around it. It holds no registration key."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=AgentInstallCoreService.install(
             site_url_from_request(request), server_url=server_url, agent_name=agent_name
@@ -112,6 +115,7 @@ async def admin_get_agent(
     principal: ApiUser,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminAgentCoreService.get_agent(db, agent_id))
 
 
@@ -133,6 +137,7 @@ async def admin_get_agent_runs(
     `runs` holds its newest `limit`; the counts, the average uptime and the share of
     clean stops are of every run kept, the newest 200.
     """
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.get_runs(db, agent_id, limit=limit)
     )
@@ -152,6 +157,7 @@ async def admin_update_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
     """Change the agent's name, tags or configuration (the fields sent)."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.update_agent(
             db, agent_id, data, actor_is_admin=principal.actor_is_admin
@@ -181,6 +187,7 @@ async def admin_delete_agent(
 
     Poll `/api/v1/admin/maintenance-jobs/{id}` for the outcome.
     """
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.enqueue_delete(
             db, principal.user.id, agent_id, actor_is_admin=principal.actor_is_admin
@@ -204,6 +211,7 @@ async def admin_approve_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
     """Admit a pending or rejected agent; it fetches its key itself."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "approve", actor_is_admin=principal.actor_is_admin
@@ -224,6 +232,7 @@ async def admin_reject_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     data: AdminAgentReason | None = None,
 ) -> DataResponse[AgentResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "reject", data, actor_is_admin=principal.actor_is_admin
@@ -244,6 +253,7 @@ async def admin_pause_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     data: AdminAgentReason | None = None,
 ) -> DataResponse[AgentResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "pause", data, actor_is_admin=principal.actor_is_admin
@@ -263,6 +273,7 @@ async def admin_resume_agent(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "resume", actor_is_admin=principal.actor_is_admin
@@ -283,6 +294,7 @@ async def admin_disable_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     data: AdminAgentReason | None = None,
 ) -> DataResponse[AgentResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "disable", data, actor_is_admin=principal.actor_is_admin
@@ -302,6 +314,7 @@ async def admin_enable_agent(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "enable", actor_is_admin=principal.actor_is_admin
@@ -322,6 +335,7 @@ async def admin_archive_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
     """Retire the agent: it gets no checks, while it and its history are kept."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "archive", actor_is_admin=principal.actor_is_admin
@@ -342,6 +356,7 @@ async def admin_restore_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
     """Bring an archived agent back as disabled."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "restore", actor_is_admin=principal.actor_is_admin
@@ -362,6 +377,7 @@ async def admin_force_reload_agent(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentResponse]:
     """Make the agent fetch its checks again on its next sync."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminAgentCoreService.act(
             db, agent_id, "force-reload", actor_is_admin=principal.actor_is_admin
@@ -391,6 +407,7 @@ async def admin_generate_agent_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentKey]:
     """A first key for an agent with none, shown this once."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminAgentCoreService.generate_key(db, agent_id))
 
 
@@ -409,6 +426,7 @@ async def admin_regenerate_agent_key(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[AgentKey]:
     """A new key, shown this once; the old one stops working now."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminAgentCoreService.regenerate_key(db, agent_id))
 
 
@@ -426,5 +444,6 @@ async def admin_revoke_agent_key(
 ) -> Response:
     """Revoke the agent's key and its recovery secret: that install can never
     recover a key, and must register again for an operator to approve."""
+    enrich_span_from_user(principal.user)
     await AdminAgentCoreService.revoke_key(db, agent_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import ProviderTypeFilter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.services.views.notification_providers_view_service import (
     NotificationProvidersViewService,
@@ -36,6 +37,7 @@ async def create_provider_form(
     provider_type: ProviderTypeFilter = None,
 ) -> HTMLResponse:
     """HTMX partial — empty 'new provider' form (or type selector)."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/panels/notifications/notification_provider_form.html",
@@ -58,6 +60,7 @@ async def edit_provider_form(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """HTMX partial — populated edit form."""
+    enrich_span_from_user(current_user)
     return templates.TemplateResponse(
         request,
         "partials/panels/notifications/notification_provider_form.html",
@@ -79,6 +82,7 @@ async def create_provider(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Create a new notification provider."""
+    enrich_span_from_user(current_user)
     form = await request.form()
     await NotificationProvidersViewService.create_provider(
         db, dict(form), [str(kind) for kind in form.getlist("starter_alerts")]
@@ -99,6 +103,7 @@ async def update_provider(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Update an existing notification provider."""
+    enrich_span_from_user(current_user)
     form = await request.form()
     await NotificationProvidersViewService.update_provider(db, provider_id, dict(form))
     return hx_close_panel_and_refresh()
@@ -116,6 +121,7 @@ async def delete_provider(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Delete a notification provider (soft delete)."""
+    enrich_span_from_user(current_user)
     await NotificationProvidersViewService.delete_provider(db, provider_id)
     return hx_empty_with_toast("Notification provider deleted")
 
@@ -133,6 +139,7 @@ async def toggle_provider(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Toggle notification provider enabled/disabled status."""
+    enrich_span_from_user(current_user)
     await NotificationProvidersViewService.toggle_provider(db, provider_id)
     return HTMLResponse(
         content="", status_code=200, headers={"HX-Trigger": "refreshPage"}
@@ -151,4 +158,5 @@ async def test_provider(
     current_user: EditorUserWebNoSession,
 ) -> HTMLResponse:
     """Send a test notification through this provider (toast feedback)."""
+    enrich_span_from_user(current_user)
     return await NotificationProvidersViewService.test_provider(provider_id)

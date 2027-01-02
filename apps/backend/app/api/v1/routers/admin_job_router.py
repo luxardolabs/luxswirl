@@ -22,6 +22,7 @@ from app.core.query_params import (
     TagFilter,
 )
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_job_schema import (
     AdminJobChecks,
@@ -64,6 +65,7 @@ async def admin_list_agent_jobs(
     ] = True,
 ) -> DataResponse[JobPage]:
     """One page of jobs, highest priority first, then newest."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminJobCoreService.list_jobs(
             db,
@@ -89,6 +91,7 @@ async def admin_list_job_types(
     request: Request, principal: ApiUser
 ) -> DataResponse[list[JobTypeInfo]]:
     """Every job type, with the JSON Schema of the params it takes."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=AdminJobCoreService.job_types())
 
 
@@ -106,6 +109,7 @@ async def admin_create_agent_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[JobResponse]:
     """Queue a job; its agent picks it up on its next heartbeat."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminJobCoreService.create_job(db, principal.user.username, data)
     )
@@ -122,6 +126,7 @@ async def admin_get_agent_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[JobResponse]:
     """One job, with its result once it has finished."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminJobCoreService.get_job(db, principal.user.role, job_id)
     )
@@ -145,6 +150,7 @@ async def admin_get_scan_coverage(
 ) -> DataResponse[ScanCoverage]:
     """The hosts and open ports a completed network scan found that no check of its
     agent watches."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await ScanCoverageCoreService.coverage(
             db, principal.user.role, job_id, limit=limit
@@ -165,6 +171,7 @@ async def admin_cancel_agent_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[JobResponse]:
     """Cancel a job that has not finished; a finished one is a 409."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminJobCoreService.cancel_job(db, job_id))
 
 
@@ -180,6 +187,7 @@ async def admin_delete_agent_job(
     principal: ApiEditor,
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
+    enrich_span_from_user(principal.user)
     await AdminJobCoreService.delete_job(db, job_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -210,6 +218,7 @@ async def admin_create_checks_from_job(
 ) -> DataResponse[JobChecksCreated]:
     """Create checks from a scan's hosts, one kind of them or by a template that says
     which host and port gets which; one that exists is skipped."""
+    enrich_span_from_user(principal.user)
     if data.dry_run:
         response.status_code = status.HTTP_200_OK
     return DataResponse(data=await AdminJobCoreService.create_checks(db, job_id, data))

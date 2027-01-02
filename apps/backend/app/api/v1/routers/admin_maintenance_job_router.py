@@ -16,6 +16,7 @@ from app.api.deps import ApiEditor, ApiUser, require_scope
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
@@ -44,6 +45,7 @@ async def admin_get_maintenance_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[MaintenanceJobResponse]:
     """The job's status, and once it has run, its counts and first errors."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await MaintenanceJobCoreService.get_by_id(db, job_id))
 
 
@@ -65,6 +67,7 @@ async def admin_cancel_maintenance_job(
     A running or finished job is a 409 (`JOB_STARTED`): a running job commits
     its entries as it goes, so it is never stopped half way.
     """
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await MaintenanceJobCoreService.cancel(
             db, job_id, principal.user.id, actor_is_admin=principal.actor_is_admin

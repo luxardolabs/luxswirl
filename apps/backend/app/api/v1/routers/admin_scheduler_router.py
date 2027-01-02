@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.query_params import RowKey
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import Conditions, get_db
 from app.schemas.envelope_schema import DataResponse
 from app.schemas.scheduler_schema import (
@@ -44,6 +45,7 @@ async def admin_list_jobs(
     request: Request, principal: ApiAdmin
 ) -> DataResponse[list[SchedulerJobResponse]]:
     """Every scheduled job, with its schedule and run statistics."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSchedulerCoreService.list_jobs())
 
 
@@ -56,6 +58,7 @@ async def admin_list_jobs(
 async def admin_get_job(
     request: Request, job_key: RowKey, principal: ApiAdmin
 ) -> DataResponse[SchedulerJobResponse]:
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSchedulerCoreService.get_job(job_key))
 
 
@@ -72,6 +75,7 @@ async def admin_get_job_history(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> DataResponse[list[SchedulerExecutionResponse]]:
     """The job's newest runs, newest first."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminSchedulerCoreService.get_history(job_key, limit)
     )
@@ -90,6 +94,7 @@ async def admin_enable_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SchedulerJobResponse]:
     """Turn the job on; it is scheduled from now."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminSchedulerCoreService.set_enabled(db, job_key, True)
     )
@@ -108,6 +113,7 @@ async def admin_disable_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SchedulerJobResponse]:
     """Turn the job off; it runs again only when turned on or run by hand."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminSchedulerCoreService.set_enabled(db, job_key, False)
     )
@@ -127,6 +133,7 @@ async def admin_run_job(
 ) -> DataResponse[SchedulerRunResult]:
     """Run the job now and answer when it ends; a failed run is a `200` whose
     `status` is `failed`, with its `error`."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AdminSchedulerCoreService.run_job(job_key, let_in_by=let_in_by)
     )
@@ -145,4 +152,5 @@ async def admin_reset_job(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[SchedulerJobResponse]:
     """Clear the job's retry count and failures, and turn it back on."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AdminSchedulerCoreService.reset_job(db, job_key))

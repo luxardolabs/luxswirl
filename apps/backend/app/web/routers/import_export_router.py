@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AgentNotFoundException
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import ImportMode
 from app.services.views.import_export_view_service import ImportExportViewService
@@ -38,6 +39,7 @@ async def import_export_form(
     """
     Get the import/export form for an agent.
     """
+    enrich_span_from_user(current_user)
     try:
         return templates.TemplateResponse(
             request,
@@ -77,6 +79,7 @@ async def export_checks(
     AgentNotFoundException (a LuxSwirlException) propagates to the global handler,
     which renders it content-negotiated — the router does not hand-roll an error body.
     """
+    enrich_span_from_user(current_user)
     return await ImportExportViewService.build_export_download(
         db, agent_id, with_credentials=with_credentials
     )
@@ -103,6 +106,7 @@ async def import_checks(
     The actual import (which for mode=replace cascades through check_results)
     runs in the worker.
     """
+    enrich_span_from_user(current_user)
     content = await file.read()
     return await ImportExportViewService.handle_import(
         db, request, current_user, agent_id, content, mode

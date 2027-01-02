@@ -16,6 +16,7 @@ from app.api.deps import ApiAdmin, ApiEditor, ApiUser, require_scope, require_sc
 from app.core.config import settings
 from app.core.openapi_operations import HandlerNamedRoute
 from app.core.rate_limit import api_token_rate_limit_key, limiter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.models.enum_model import AlertingFinding
 from app.schemas.alerting_health_schema import (
@@ -63,6 +64,7 @@ async def admin_alerting_health(
 ) -> DataResponse[AlertingHealth]:
     """Whether anybody would be told of an outage: what is wrong with LuxSwirl itself,
     the providers that fail, the checks no alert covers, what is off or held back."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AlertingHealthCoreService.read(db, principal.user.role)
     )
@@ -83,6 +85,7 @@ async def admin_add_starter_alerts(
 ) -> DataResponse[StarterAlertsMade]:
     """Make the alerts an install should have and has none of: a check down, an agent
     offline, a silent check, a certificate, and LuxSwirl itself."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AlertingHealthCoreService.add_starters(db, data))
 
 
@@ -102,6 +105,7 @@ async def admin_accept_alerting_finding(
 ) -> DataResponse[AcceptedFindingShown]:
     """Leave a finding that is a choice as it is: alerting is in order without it. It
     comes back when it gets worse, and what is broken cannot be accepted."""
+    enrich_span_from_user(principal.user)
     return DataResponse(
         data=await AlertingChoiceCoreService.accept(
             db, finding, data, principal.user.username
@@ -122,6 +126,7 @@ async def admin_take_back_alerting_finding(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Show an accepted finding as something to see to again."""
+    enrich_span_from_user(principal.user)
     await AlertingChoiceCoreService.take_back(db, finding, principal.user.username)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -140,6 +145,7 @@ async def admin_snooze_platform_problem(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformProblemShown]:
     """Tell nobody of a problem of LuxSwirl's own for a while, a day at most."""
+    enrich_span_from_user(principal.user)
     problem = await AlertingHealthCoreService.snooze(
         db, problem_id, data.minutes, principal.user.username
     )
@@ -164,6 +170,7 @@ async def admin_unsnooze_platform_problem(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> DataResponse[PlatformProblemShown]:
     """Tell of the problem again."""
+    enrich_span_from_user(principal.user)
     problem = await AlertingHealthCoreService.snooze(
         db, problem_id, None, principal.user.username
     )
@@ -190,6 +197,7 @@ async def admin_set_outside_watch(
 ) -> DataResponse[OutsideWatchState]:
     """Give the address outside this server that is told it is alive, or change how
     often. It is called at once, and shown again by its host alone."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AliveCallCoreService.configure(db, data))
 
 
@@ -204,6 +212,7 @@ async def admin_call_outside_watch(
     request: Request, principal: ApiAdmin
 ) -> DataResponse[OutsideCallResult]:
     """Call the address now, and say how it went."""
+    enrich_span_from_user(principal.user)
     return DataResponse(data=await AliveCallCoreService.call_now())
 
 
@@ -220,5 +229,6 @@ async def admin_delete_outside_watch(
     db: Annotated[AsyncSession, Depends(get_db, scope="function")],
 ) -> Response:
     """Forget the address: whatever watches there soon says that the calls stopped."""
+    enrich_span_from_user(principal.user)
     await AliveCallCoreService.forget(db)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

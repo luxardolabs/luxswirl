@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import JobStatusFilter, JobTypeFilter, PerPageFilter
+from app.core.telemetry import enrich_span_from_user
 from app.db import get_db
 from app.schemas.admin_page_schema import MAX_PAGE
 from app.services.views.job_bulk_check_view_service import JobBulkCheckViewService
@@ -51,6 +52,7 @@ async def jobs_page(
     per_page: PerPageFilter = None,
 ) -> HTMLResponse:
     """Main jobs page — paginated list with filters."""
+    enrich_span_from_user(current_user)
     context = await JobsViewService.build_jobs_page_context(
         db,
         request,
@@ -86,6 +88,7 @@ async def jobs_table_partial(
     per_page: Annotated[int, Query(ge=10, le=200)] = 25,
 ) -> HTMLResponse:
     """HTMX partial — jobs table for live updates (10s polling)."""
+    enrich_span_from_user(current_user)
     context = await JobsViewService.build_jobs_table_partial_context(
         db,
         request,
@@ -115,6 +118,7 @@ async def job_detail_panel(
     current_user: CurrentUserWeb,
 ) -> HTMLResponse:
     """Job detail panel for the side panel."""
+    enrich_span_from_user(current_user)
     try:
         context = await JobsViewService.build_job_detail_context(
             db, request, current_user, job_id
@@ -146,6 +150,7 @@ async def job_create_form(
     ] = None,
 ) -> HTMLResponse:
     """Job creation form for the side panel."""
+    enrich_span_from_user(current_user)
     context = await JobsViewService.build_job_create_form_context(
         db, request, current_user, job_type, agent_filter, priority, prefill_params
     )
@@ -168,6 +173,7 @@ async def create_job_web(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Create a new job via web form (toast + close panel + refresh on success)."""
+    enrich_span_from_user(current_user)
     job_type = await JobsViewService.handle_create_job_form(db, request, current_user)
     return hx_empty_with_toast(
         f"Job created successfully: {job_type}",
@@ -183,6 +189,7 @@ async def delete_job_web(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Delete job via web UI."""
+    enrich_span_from_user(current_user)
     await JobsViewService.handle_delete_job(db, job_id)
     return hx_empty_with_toast("Job deleted successfully", kind="success")
 
@@ -195,6 +202,7 @@ async def cancel_job_web(
     current_user: EditorUserWeb,
 ) -> HTMLResponse:
     """Cancel a pending/running job."""
+    enrich_span_from_user(current_user)
     await JobsViewService.handle_cancel_job(db, job_id)
     return hx_empty_with_toast(
         "Job cancelled successfully", kind="success", extra_events={"refreshPage": {}}
@@ -218,6 +226,7 @@ async def bulk_create_ping_checks(
     current_user: EditorUserWeb,
 ) -> Response:
     """Create ping checks for all discovered hosts from a network scan job."""
+    enrich_span_from_user(current_user)
     form_data = await request.form()
     result, error = await JobBulkCheckViewService.create_ping_checks_from_job(
         db, job_id, dict(form_data)
@@ -239,6 +248,7 @@ async def bulk_create_web_checks(
     current_user: EditorUserWeb,
 ) -> Response:
     """Create HTTP checks for all web servers discovered in a network scan."""
+    enrich_span_from_user(current_user)
     form_data = await request.form()
     result, error = await JobBulkCheckViewService.create_web_checks_from_job(
         db, job_id, dict(form_data)
@@ -260,6 +270,7 @@ async def bulk_create_ssh_checks(
     current_user: EditorUserWeb,
 ) -> Response:
     """Create TCP checks for all SSH servers discovered in a network scan."""
+    enrich_span_from_user(current_user)
     form_data = await request.form()
     result, error = await JobBulkCheckViewService.create_ssh_checks_from_job(
         db, job_id, dict(form_data)
@@ -281,6 +292,7 @@ async def bulk_create_database_checks(
     current_user: EditorUserWeb,
 ) -> Response:
     """Create TCP checks for all database servers discovered in a network scan."""
+    enrich_span_from_user(current_user)
     form_data = await request.form()
     result, error = await JobBulkCheckViewService.create_database_checks_from_job(
         db, job_id, dict(form_data)
@@ -305,6 +317,7 @@ async def bulk_create_tcp_checks(
 ) -> Response:
     """Create a check for each open port the web, SSH and database checks leave: DNS
     for a DNS server, TCP for the rest."""
+    enrich_span_from_user(current_user)
     form_data = await request.form()
     result, error = await JobBulkCheckViewService.create_other_checks_from_job(
         db, job_id, dict(form_data)
@@ -332,6 +345,7 @@ async def quick_create_check_from_host(
     scan detail page. Returns a toast and no swap — the page refreshes the
     network-scan detail naturally on next visit so duplicate-detect works.
     """
+    enrich_span_from_user(current_user)
     form_data = await request.form()
     created, error = await JobBulkCheckViewService.quick_create_check(
         db, dict(form_data)
