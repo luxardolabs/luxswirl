@@ -73,6 +73,13 @@ for how in pass fail; do
   else [ "$how" = fail ] || fail "a part that passed was taken for one that failed"; fi
   clean "$how"; no_image "$how"
 done
+echo "== red by a step that no message goes with: the run has a line that says FAIL, and of which part"
+red() {
+  if MAKES=$1 MADE='' BUILD='' tests/install/run.sh makes > "$work/$1.log" 2>&1 < /dev/null; then fail "a part that ended red was taken for one that passed"; fi
+  grep -q "^FAIL  makes $2" "$work/$1.log" || fail "a part that was told to $1 ended without a line that says FAIL"
+}
+red stop 'stopped at line [0-9]*: false'
+red quit 'ended with exit status 7'
 echo "== longer than its limit: the run says so"
 # Without the images this part was given by name: they are the other parts', which are still at work.
 if MAKES=wait MADE='' BUILD='' PART_LIMIT=1 tests/install/run.sh makes > "$work/limit.log" 2>&1 < /dev/null; then fail "a part that outlasted its limit was taken for one that passed"; fi

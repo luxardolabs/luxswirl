@@ -52,7 +52,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/luxswirl-install.XXXXXX")
 leftovers note "$run" "$$" "$work"
 server_image="${SERVER_IMAGE:-ghcr.io/luxardolabs/luxswirl-backend}:${TAG:-$(cat "$repo/VERSION")}"
 agent_image="${AGENT_IMAGE:-ghcr.io/luxardolabs/luxswirl-agent}:${TAG:-$(cat "$repo/VERSION")}"
-domain= via=host
+domain= via=host stopped=
 
 # Everything the stack names, made this run's own. A user sets none of these.
 export COMPOSE_PROJECT_NAME="luxswirl-install-$run" STACK_SUFFIX="_$run" VOLUME_PREFIX="${run}_"
@@ -67,6 +67,7 @@ cleanup() {
   trap - EXIT
   trap '' HUP INT TERM
   cd /
+  [ "$status" = 0 ] || [ -z "$stopped" ] || echo "FAIL  $mode stopped at $stopped"
   if [ "$status" != 0 ] && [ "$mode" != settings ]; then
     echo "--- the stack at the failure"
     docker ps -a --filter "name=$run" --format '{{.Names}}  {{.Status}}' || :
@@ -85,9 +86,10 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-# Where a step that no message goes with ends the part.
+# Where a step that no message goes with ends the part. One in a subshell may be no end: its line is
+# there to help, and the cleanup says FAIL of the one that was.
 set -E
-trap 'echo "stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+trap 'echo "stopped at line $LINENO: $BASH_COMMAND" >&2; [ "$BASH_SUBSHELL" != 0 ] || stopped="line $LINENO: $BASH_COMMAND"' ERR
 # What compose says of a step is shown only when the step fails.
 quietly() {
   local status=0
@@ -2247,6 +2249,8 @@ makes)
   case "${MAKES:-pass}" in
     pass) echo "PASS  one of each was made";;
     fail) fail "as it was told to";;
+    stop) false;;
+    quit) exit 7;;
     wait) sleep 600;;
   esac
   ;;

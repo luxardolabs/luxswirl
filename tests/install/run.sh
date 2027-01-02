@@ -74,6 +74,7 @@ for part in "$@"; do
     # `timeout` answers 124, or 137 for a part that had to be killed.
     case "$(cat "$logs/$part.exit" 2>/dev/null)" in
       124|137) echo "FAIL  $part was stopped: it took longer than its limit of ${PART_LIMIT:-3600} s" ;;
+      *) grep -q '^FAIL' "$logs/$part.log" || echo "FAIL  $part ended with exit status $(cat "$logs/$part.exit" 2>/dev/null), and says nothing of why" ;;
     esac
   fi
 done
