@@ -67,15 +67,17 @@ async def page(db: AsyncSession) -> StatusPage:
     return status_page
 
 
-async def test_consecutive_checks_share_one_row(
+async def test_consecutive_checks_share_one_grid(
     client: AsyncClient, page: StatusPage
 ) -> None:
     resp = await client.get(f"/status/{page.slug}")
 
     assert resp.status_code == 200, resp.text[:500]
     # Runs: [check] and [check, check]; the group between them breaks the run
-    # (and draws its own grid, with mt-4).
-    assert resp.text.count('class="flex flex-wrap gap-4 card-grid"') == 2
+    # (and draws its own grid, a margin under its name).
+    grids = re.findall(r'class="card-grid ([^"]*)"', resp.text)
+    assert len(grids) == 3
+    assert len([grid for grid in grids if " mt-4" not in grid]) == 2
 
 
 async def test_each_item_removes_itself(client: AsyncClient, page: StatusPage) -> None:

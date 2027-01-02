@@ -3,7 +3,7 @@
 {% from 'macros/states.html' import state_bars, state_frame, state_mark %}
 {% from 'macros/status.html' import check_type_icon %}
 {% set state = 'late' if check.late else ('degraded' if check.degraded else ('up' if check.latest_success else ('unknown' if check.latest_success is none else 'down'))) %}
-<div class="status-card animate-fade-in w-64 flex-shrink-0 rounded-lg border transition-all duration-300 p-3 group hover:shadow-lg hover:scale-110 hover:z-50 {{ state_frame(state) }}">
+<div class="status-card animate-fade-in group flex min-w-0 flex-col rounded-lg border p-3 transition-all duration-300 hover:z-10 hover:shadow-lg sm:hover:scale-105 {{ state_frame(state) }}">
 
     <!-- Uptime, then the type with its latency, and the state's mark -->
     <div class="flex items-center justify-between mb-2">
@@ -29,16 +29,16 @@
     </div>
 
     <!-- Name -->
-    <div class="text-sm font-medium text-fg truncate mb-3">
+    <div class="mb-3 truncate text-sm font-medium text-fg" title="{{ check.display_name }}">
         {{ check.display_name }}
     </div>
     {% if check.degraded %}
     <p class="text-xs font-medium text-state-degraded-text -mt-2 mb-2">{% if check.late %}Late{% else %}Degraded: {{ '{:,}'.format(check.slow_ms|round(0, 'ceil')|int) }} ms{% endif %}</p>
     {% endif %}
 
-    <!-- One bar a minute -->
+    <!-- One bar a minute. What is under the name stands at the card's foot, so that the bars of a row are level. -->
     {% if check.minute_bars %}
-    <div class="mb-1">
+    <div class="mb-1 mt-auto">
         {{ state_bars(check.minute_bars, class='h-7', gap='gap-px') }}
     </div>
 

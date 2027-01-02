@@ -5,15 +5,15 @@
     <!-- Open unless the group is collapsed; status-page-public.js keeps what a visitor chose through a refresh. -->
     <details id="{{ item.dom_id }}" class="group/section" data-status-group{% if not item.collapsed %} open{% endif %}>
     <!-- Group Header -->
-    <summary class="flex items-center justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <h2 class="text-xl font-bold text-fg flex items-center gap-3">
-            <span class="w-4 h-4 text-fg-subtle inline-flex transition-transform group-open/section:rotate-90 [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-right.svg" %}</span>
-            <span class="w-5 h-5 text-fg-subtle inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/folder.svg" %}</span>
-            {{ item.name }}
+    <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
+        <h2 class="flex min-w-0 max-w-full items-center gap-3 text-lg font-bold text-fg sm:text-xl">
+            <span class="inline-flex h-4 w-4 shrink-0 text-fg-subtle transition-transform group-open/section:rotate-90 [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-right.svg" %}</span>
+            <span class="inline-flex h-5 w-5 shrink-0 text-fg-subtle [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/folder.svg" %}</span>
+            <span class="min-w-0 break-words">{{ item.name }}</span>
         </h2>
 
         <!-- Group Status Summary -->
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
             {% if not item.resolved %}
             {{ state_badge('unknown', 'Not Shown') }}
             {% elif item.status == 'operational' %}
@@ -35,11 +35,13 @@
         </div>
     </summary>
 
-    <div class="flex flex-wrap gap-4 mt-6 card-grid">
+    {% if item.checks %}
+    <div class="card-grid grid grid-cols-[repeat(auto-fill,minmax(min(15.5rem,100%),1fr))] gap-4 mt-4 sm:mt-6">
         {% for check in item.checks %}
         {% include 'partials/public_check_card.html' %}
         {% endfor %}
     </div>
+    {% endif %}
     {% if not item.resolved %}
     <p class="mt-4 text-sm text-fg-subtle" data-group-unresolved>
         Not shown: a status page shows the checks of its first {{ item.max_filter_groups }} filter groups.
