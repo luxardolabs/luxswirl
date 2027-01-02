@@ -23,7 +23,7 @@ from app.schemas.check_schema import (
     CheckCreate,
     CheckUpdate,
 )
-from app.services.views.status_view_service import StatusRow
+from app.schemas.status_row_schema import StatusRow
 from pydantic import ValidationError
 
 pytestmark = pytest.mark.unit

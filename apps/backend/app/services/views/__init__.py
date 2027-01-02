@@ -2,6 +2,6 @@
 Web services - business logic for web UI.
 """
 
-from app.services.views.status_view_service import StatusRow, StatusViewService
+from app.services.views.status_view_service import StatusViewService
 
-__all__ = ["StatusViewService", "StatusRow"]
+__all__ = ["StatusViewService"]
