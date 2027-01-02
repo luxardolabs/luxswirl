@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
+from _paths import BACKEND_ROOT
 from app.core.config import settings
 from app.core.datetime_utils import utc_now
 from app.core.rate_limit import limiter
@@ -118,3 +119,32 @@ async def test_a_viewer_does_not_get_the_data(
 
     assert resp.status_code == 307
     assert "database-growth-data" not in resp.text
+
+
+async def test_one_chunk_is_said_as_one(client: AsyncClient, db: AsyncSession) -> None:
+    agent = make_agent()
+    db.add(agent)
+    await db.flush()
+    check = make_check(agent_id=agent.id)
+    db.add(check)
+    await db.flush()
+    db.add(make_check_result(check_id=check.id, agent_id=agent.id, timestamp=utc_now()))
+    await db.flush()
+    await _sign_in(client, db, "admin")
+
+    page = (await client.get("/database-health")).text
+
+    said = set(re.findall(r"(\d+) (chunks?) ", page))
+    assert ("1", "chunk") in said
+    assert {word for count, word in said if count != "1"} <= {"chunks"}
+    assert ("1", "chunks") not in said
+
+
+def test_no_axis_rounds_its_figures_to_whole_ones() -> None:
+    """A small database's axis steps by a part of a megabyte, so each place on it has the
+    decimals that tell it from the next."""
+    script = (BACKEND_ROOT / "static/js/database-health.js").read_text()
+
+    assert "toFixed(0)" not in script
+    axes = re.findall(r"ticks: \{.*?callback: ([^\n]*?)[,\s}]", script, re.DOTALL)
+    assert axes == ["axisMb", "axisMb"]

@@ -139,12 +139,12 @@ panels/
 **Standard Panel Structure:**
 
 ```html
-<div class="h-full w-full max-w-2xl bg-dark-bg-secondary border-l border-dark-border overflow-y-auto scrollbar-thin flex flex-col">
+<div class="h-full w-full max-w-2xl bg-surface border-l border-border overflow-y-auto scrollbar-thin flex flex-col">
     <!-- Header -->
-    <div class="sticky top-0 bg-dark-bg-secondary border-b border-dark-border px-6 py-4 z-10">
+    <div class="sticky top-0 bg-surface border-b border-border px-6 py-4 z-10">
         <div class="flex items-center justify-between">
-            <h2 class="text-xl font-semibold text-dark-text-primary">{Title}</h2>
-            <button onclick="closeSidePanel()" class="p-2 hover:bg-dark-bg-tertiary rounded-lg transition-colors">
+            <h2 class="text-xl font-semibold text-fg">{Title}</h2>
+            <button onclick="closeSidePanel()" class="p-2 hover:bg-surface-2 rounded-lg transition-colors">
                 {Close Icon}
             </button>
         </div>
@@ -227,20 +227,20 @@ ______________________________________________________________________
 
 ```
 macros/
+├── actions.html             # A row's small buttons, and the two-click ones
 ├── agents.html              # Agent-specific components
 ├── badges.html              # Base badge + role/category badges, tags
-├── buttons.html             # Button variants
 ├── cards.html               # Card components
 ├── charts.html              # Chart/sparkline components
-├── filters.html             # Filter controls
-├── form_fields.html         # Form field components
+├── choices.html             # Radio buttons and a checkbox drawn as cards
+├── icons.html               # The icons
 ├── jobs.html                # Job-specific components
 ├── library/                 # Fields, buttons, links, page parts: emitted, edited in their EDIT THIS regions alone
-├── page.html                # Page-level layout helpers
 ├── panels.html              # Side panel components
 ├── settings.html            # Settings-specific macros
 ├── states.html              # How a check, an agent or a job is: color, shape and word
 ├── status.html              # A check's row and its badges (builds on states.html)
+├── status_pages.html        # What a status page's editor draws
 └── tables.html              # Table components
 ```
 
@@ -255,14 +255,14 @@ macros/
 <div class="mb-6">
     <div class="flex items-center gap-3 mb-2">
         {% if icon_svg %}
-        <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-brand-500/20 to-brand-600/20 border border-brand-500/30 flex items-center justify-center">
+        <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-accent/20 to-accent/10 border border-accent/30 flex items-center justify-center">
             {{ icon_svg|safe }}
         </div>
         {% endif %}
-        <h2 class="text-2xl font-bold text-dark-text-primary">{{ title }}</h2>
+        <h2 class="text-2xl font-bold text-fg">{{ title }}</h2>
     </div>
     {% if description %}
-    <p class="text-sm text-dark-text-muted">{{ description }}</p>
+    <p class="text-sm text-fg-subtle">{{ description }}</p>
     {% endif %}
 </div>
 {% endmacro %}
@@ -303,7 +303,7 @@ The tree under `apps/backend/app/templates/web/`. Each directory holds one role 
 ```
 templates/web/
 ├── layouts/          # bases pages extend (base.html, public_status.html)
-├── macros/           # component macro libraries (buttons, cards, form_fields, …),
+├── macros/           # component macro libraries (library/, actions, cards, …),
 │                     #   catalogued at /settings/components
 ├── icons/            # inline SVGs ({% include "icons/hero/outline/x.svg" %})
 ├── pages/            # full pages: one per console screen
@@ -456,7 +456,9 @@ ______________________________________________________________________
 **File:** `pages/settings/notifications.html`
 
 ```html
-{% extends "base.html" %}
+{% extends "layouts/base.html" %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
 {% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/settings.html' import section_header %}
 
@@ -472,11 +474,7 @@ ______________________________________________________________________
 ) }}
 
 <div class="flex justify-end mb-4">
-    <button hx-get="/notification-providers/create-form"
-            hx-target="#side-panel"
-            class="btn-primary">
-        Add Provider
-    </button>
+    {{ button('Add Provider', icon=icon('plus'), hx_get=create_form_url, hx_target='#panel-container') }}
 </div>
 
 {% include 'partials/notifications/provider_list.html' %}

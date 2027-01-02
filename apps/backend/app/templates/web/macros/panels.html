@@ -22,7 +22,8 @@ close button calls it, so a panel_header needs a panel_wrapper around it to clos
 Canonical usage:
 
     {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
-    {% from 'macros/buttons.html' import btn_save, btn_cancel_text %}
+    {% from 'macros/icons.html' import busy_icon, icon %}
+    {% from 'macros/library/buttons.html' import button %}
 
     {% call panel_wrapper() %}
         {{ panel_header('Edit Check', subtitle='Update the check configuration') }}
@@ -30,8 +31,8 @@ Canonical usage:
             ... form fields ...
         {% endcall %}
         {% call panel_footer() %}
-            {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-            {{ btn_save(label='Save Changes', extra_classes='flex-1') }}
+            {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1', attrs={'data-close-panel': ''}) }}
+            {{ button('Save Changes', type='submit', icon=busy_icon('check'), class='flex-1') }}
         {% endcall %}
     {% endcall %}
 
@@ -87,7 +88,7 @@ buttons keep working without per-template Alpine click handlers.
                  x-transition:leave-start="translate-x-0"
                  x-transition:leave-end="translate-x-full">
 
-                <div class="h-full flex flex-col bg-dark-bg-secondary border-l border-dark-border shadow-2xl overflow-y-auto scrollbar-thin {{ extra_classes }}">
+                <div class="h-full flex flex-col bg-surface border-l border-border shadow-2xl overflow-y-auto scrollbar-thin {{ extra_classes }}">
                     {{ caller() }}
                 </div>
             </div>
@@ -112,18 +113,18 @@ buttons keep working without per-template Alpine click handlers.
 #}
 {% macro panel_header(title, subtitle='', title_size='xl', extra_pre='', extra_left='') %}
 {%- set h_class = 'text-xl font-semibold' if title_size == 'xl' else 'text-lg font-mono' -%}
-<header class="sticky top-0 bg-dark-bg-secondary border-b border-dark-border px-6 py-4 z-10">
+<header class="sticky top-0 bg-surface border-b border-border px-6 py-4 z-10">
     <div class="flex items-start justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
             {%- if extra_pre -%}{{ extra_pre | safe }}{%- endif -%}
-            <h2 id="panel-title" class="{{ h_class }} text-dark-text-primary truncate">{{ title }}</h2>
+            <h2 id="panel-title" class="{{ h_class }} text-fg truncate">{{ title }}</h2>
             {%- if extra_left -%}{{ extra_left | safe }}{%- endif -%}
         </div>
         {{ button(icon=icon('x-mark', 'h-6 w-6'), title='Close panel', variant='ghost', size='icon_lg', class='flex-shrink-0',
                   attrs={'data-close-panel': '', '@click': 'close()'}) }}
     </div>
     {%- if subtitle %}
-    <p class="text-sm text-dark-text-muted mt-1">{{ subtitle }}</p>
+    <p class="text-sm text-fg-subtle mt-1">{{ subtitle }}</p>
     {%- endif %}
 </header>
 {% endmacro %}
@@ -152,7 +153,7 @@ buttons keep working without per-template Alpine click handlers.
 {# ─── panel_footer — sticky bottom action bar ───────────────────────────── #}
 {#
     Sticky footer for action buttons. Caller content is the row of buttons
-    (use existing button macros: btn_save, btn_cancel_text, btn_clone, etc.).
+    (macros/library/buttons.html).
 
     Args:
         align: 'between' (justify-between) | 'end' (justify-end) | 'stretch'
@@ -165,7 +166,7 @@ buttons keep working without per-template Alpine click handlers.
     'between': 'justify-between gap-3',
     'end':     'justify-end gap-3',
 }.get(align, 'gap-3') -%}
-<footer class="sticky bottom-0 bg-dark-bg-secondary border-t border-dark-border px-6 py-4 flex items-center {{ a_class }}">
+<footer class="sticky bottom-0 bg-surface border-t border-border px-6 py-4 flex items-center {{ a_class }}">
     {{ caller() }}
 </footer>
 {% endmacro %}

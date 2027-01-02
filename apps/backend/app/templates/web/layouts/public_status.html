@@ -23,19 +23,19 @@
 
     {% block head %}{% endblock %}
 </head>
-<body class="font-sans antialiased bg-dark-bg-primary text-dark-text-primary min-h-screen">
+<body class="font-sans antialiased bg-canvas text-fg min-h-screen">
     <!-- Main content -->
     <main class="px-4 sm:px-6 lg:px-8 py-8">
         {% block content %}{% endblock %}
     </main>
 
     <!-- Footer -->
-    <footer class="px-4 sm:px-6 lg:px-8 py-8 mt-12 border-t border-dark-border">
-        <div class="flex items-center justify-between text-sm text-dark-text-muted">
+    <footer class="px-4 sm:px-6 lg:px-8 py-8 mt-12 border-t border-border">
+        <div class="flex items-center justify-between text-sm text-fg-subtle">
             <div>
                 {# undefined-guards: config is a JSONB blob whose branding keys are optional per page #}
                 {% if status_page and status_page.config and status_page.config.get('branding', {}).get('show_powered_by', True) %}
-                <p>Powered by <span class="font-semibold text-dark-text-secondary">LuxSwirl</span></p>
+                <p>Powered by <span class="font-semibold text-fg-muted">LuxSwirl</span></p>
                 {% endif %}
             </div>
             <div id="last-updated" class="text-xs">

@@ -423,7 +423,7 @@ class SettingsViewService:
             "current_user": current_user,
             "page_title": "Settings - Components",
             "sample_pagination": build_pagination(page=2, per_page=10, total=42),
-            # The sample filter/pagination swatches link back to this page.
+            # The sample pagination links back to this page.
             "list_url": str(request.app.url_path_for("settings.components")),
             "sample_status_row": {
                 "check_id": "00000000-0000-0000-0000-000000000000",
@@ -452,13 +452,6 @@ class SettingsViewService:
             },
             "sample_chart_empty": {"has_data": False},
             "sample_sparkline": [12.0, 18.5, 15.2, 22.8, 19.1, 25.4, 21.0],
-            "sample_job_param": {
-                "type": "integer",
-                "description": "TCP port to probe",
-                "minimum": 1,
-                "maximum": 65535,
-                "default": 443,
-            },
         }
 
     @staticmethod

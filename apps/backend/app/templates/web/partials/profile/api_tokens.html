@@ -3,8 +3,8 @@
    Vars: current_user, tokens [{token, access, revoke_url}], create_url,
          created_token (plaintext, once) or none, created_name, error or none. #}
 {% from 'macros/actions.html' import confirm_action %}
-{% from 'macros/cards.html' import notice %}
-{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/cards.html' import copy_box, notice %}
+{% from 'macros/icons.html' import busy_icon %}
 {% from 'macros/library/buttons.html' import button %}
 {% from 'macros/library/forms.html' import input, select %}
 <div id="api-tokens" class="space-y-4">
@@ -15,10 +15,7 @@
     {% if created_token %}
     {% call notice('warning') %}
         <p class="font-semibold">Copy "{{ created_name }}" now: it is shown only this once.</p>
-        <div class="my-3 flex flex-col gap-3 rounded-lg border border-accent bg-canvas p-3 sm:flex-row sm:items-center">
-            <code id="api-token-value" class="min-w-0 flex-1 select-all break-all font-mono text-xs text-fg">{{ created_token }}</code>
-            {{ button('Copy', size='sm', icon=icon('clipboard-document'), class='shrink-0', attrs={'data-copy-source': 'api-token-value'}) }}
-        </div>
+        <div class="my-3">{{ copy_box(created_token, 'api-token-value') }}</div>
         <p class="text-xs text-fg-muted">Send it as <code>Authorization: Bearer &lt;token&gt;</code> to <code>/api/v1/admin</code>, or to <code>/mcp</code> from an AI agent. It acts as you, with your role, narrowed to the access you gave it.</p>
     {% endcall %}
     {% endif %}

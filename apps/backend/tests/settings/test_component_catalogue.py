@@ -37,17 +37,17 @@ async def client(db: AsyncSession) -> AsyncIterator[AsyncClient]:
 @pytest.mark.parametrize(
     "rendered",
     [
-        "#components-delete-demo",  # delete_icon_button targets it
-        "Delete Job",  # confirm_action_btn
-        "ALL",  # segmented_option
-        'id="filter-search"',  # filter_search inside filter_card
-        'id="filter-status"',  # filter_select
-        'id="filter-per_page"',  # filter_per_page
+        "#library-nothing",  # confirm_delete targets it
+        "The second click sends it",  # confirm_action
+        'id="library-select"',  # select
+        'id="library-toggle"',  # toggle
+        "choice_cards",  # choice_cards
+        'id="showcase-copy-value"',  # copy_box
+        "Go to page 3",  # pagination_controls
         "New Registration Key",  # panel_header
         "api-health",  # status_row_compressed
         "No history data available",  # latency_chart, empty state
         "Email, webhook and Home Assistant providers",  # settings_category_card
-        "TCP port to probe",  # render_field_from_schema
     ],
 )
 async def test_each_swatch_renders(client: AsyncClient, rendered: str) -> None:

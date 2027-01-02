@@ -48,7 +48,7 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {% for ht in health.hypertables %}
         {% call _store(ht.name, ht.total_size, 'circle-stack', 'blue') %}
-        <div>{{ ht.chunk_count }} chunks • {% if ht.compression_enabled %}<span class="text-success">Compressed</span>{% else %}Uncompressed{% endif %}</div>
+        <div>{{ ht.chunk_count }} chunk{{ 's' if ht.chunk_count != 1 }} • {% if ht.compression_enabled %}<span class="text-success">Compressed</span>{% else %}Uncompressed{% endif %}</div>
         {% endcall %}
         {% endfor %}
 

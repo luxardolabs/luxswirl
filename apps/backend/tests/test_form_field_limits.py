@@ -41,7 +41,10 @@ from pydantic import BaseModel, ValidationError
 pytestmark = pytest.mark.unit
 
 _TEMPLATES = BACKEND_ROOT / "templates"
-_INPUT = re.compile(r"\{\{\s*input\((.*?)\)\s*\}\}", re.DOTALL)
+# A field, and an agent's own figure (macros/agents.html), which is one with its name second.
+_INPUT = re.compile(
+    r"\{\{\s*(?:input\(|agent_number\(agent,)(.*?)\)\s*\}\}", re.DOTALL
+)
 # A form a script draws holds its fields as HTML.
 _SCRIPTS = BACKEND_ROOT / "static/js"
 _DRAWN = re.compile(r"<input\b[^>]*>")
@@ -137,8 +140,6 @@ def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
             limits = dict(_LIMIT.findall(call))
             named = re.search(r"(?:^\s*|name=)['\"]([\w-]+)['\"]", call)
             limits = {k: v for k, v in limits.items() if "_value" not in v}
-            if limits == {"step": "any"}:  # which refuses no number
-                continue
             if limits and named and "field." not in call:
                 yield path.relative_to(_TEMPLATES), named[1], limits
     for path in sorted(_SCRIPTS.glob("*.js")):
@@ -180,6 +181,8 @@ def test_every_limit_written_in_a_form_has_its_server_rule_here() -> None:
     }
 
     assert unknown == {
+        # Its limits are the setting's own rule.
+        ("web/partials/settings/setting_card.html", "value"),
         ("web/partials/settings/user_create_panel.html", "username"),
         ("web/partials/status_page_form.html", "slug"),
     }

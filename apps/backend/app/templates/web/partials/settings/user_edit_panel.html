@@ -76,8 +76,7 @@
                     <p class="text-sm font-medium text-danger-text">Delete User</p>
                     <p class="text-xs text-fg-subtle">Permanently remove user account</p>
                 </div>
-                {# The page is loaded again once the server has answered. #}
-                <span class="contents" hx-on::after-request="if (event.detail.xhr.status) document.body.dispatchEvent(new CustomEvent('refreshPage'))">{{ confirm_action('Delete', icon='trash', tone='danger', title='Delete user', hx_post=user_urls.delete) }}</span>
+                {{ confirm_action('Delete', icon='trash', tone='danger', title='Delete user', hx_post=user_urls.delete, after='reload') }}
             </div>
             {% endif %}
         </section>

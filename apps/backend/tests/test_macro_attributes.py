@@ -57,10 +57,10 @@ def _one(html: str, tag: str) -> dict[str, str | None]:
 
 def _macros(call: str, **context: Any) -> str:
     source = (
-        '{% from "macros/buttons.html" import icon_btn, text_btn, tag_pill_button, '
-        "toggle_switch, btn_save, segmented_option, confirm_action_btn, "
-        "delete_icon_button %}"
-        '{% from "macros/form_fields.html" import input, select, checkbox, textarea %}'
+        '{% from "macros/library/buttons.html" import button %}'
+        '{% from "macros/actions.html" import confirm_action, icon_action %}'
+        '{% from "macros/library/forms.html" import checkbox, input, select, '
+        "textarea, toggle %}"
         '{% from "macros/panels.html" import panel_wrapper, panel_header %}' + call
     )
     return templates.env.from_string(source).render(**context)
@@ -75,57 +75,44 @@ def _partial(name: str, **context: Any) -> str:
     ("call", "tag", "expected"),
     [
         (
-            "{{ tag_pill_button('t', attrs={'data-tag': value}) }}",
+            "{{ button('Go', attrs={'data-tag': value}) }}",
             "button",
             {"type", "class", "data-tag"},
         ),
         (
-            "{{ text_btn('', 'Go', type='button', attrs={'data-tag': value}) }}",
-            "button",
-            {"type", "class", "data-tag"},
-        ),
-        (
-            "{{ text_btn('', 'Go', href='/x', attrs={'data-tag': value}) }}",
+            "{{ button('Go', href='/x', attrs={'data-tag': value}) }}",
             "a",
             {"href", "class", "data-tag"},
         ),
         (
-            "{{ btn_save(attrs={'data-tag': value}) }}",
-            "button",
-            {"type", "class", "data-tag"},
-        ),
-        (
-            "{{ icon_btn('', attrs={'data-tag': value}) }}",
+            "{{ icon_action('eye', 'View', attrs={'data-tag': value}) }}",
             "button",
             {"type", "class", "title", "data-tag"},
         ),
         (
-            "{{ input(id=false, attrs={'data-tag': value}) }}",
+            "{{ input('f', attrs={'data-tag': value}) }}",
             "input",
-            {"type", "class", "data-tag"},
+            {"id", "name", "type", "value", "class", "data-tag"},
         ),
         (
-            "{% call select(id=false, attrs={'data-tag': value}) %}{% endcall %}",
+            "{{ checkbox('f', 'F', attrs={'data-tag': value}) }}",
+            "input",
+            {"id", "name", "type", "value", "class", "data-tag"},
+        ),
+        (
+            "{{ toggle('f', 'F', attrs={'data-tag': value}) }}",
+            "input",
+            {"id", "name", "type", "role", "value", "class", "data-tag"},
+        ),
+        (
+            "{{ select('f', attrs={'data-tag': value}) }}",
             "select",
-            {"class", "data-tag"},
+            {"id", "name", "class", "data-tag"},
         ),
         (
-            "{{ segmented_option('t', attrs={'data-tag': value}) }}",
-            "button",
-            {"type", "class", "data-tag"},
-        ),
-        (
-            "{{ toggle_switch(true, attrs={'data-tag': value}) }}",
-            "button",
-            {
-                "type",
-                "role",
-                "aria-checked",
-                "class",
-                "title",
-                "data-tag",
-                "hx-swap",
-            },
+            "{{ textarea('f', attrs={'data-tag': value}) }}",
+            "textarea",
+            {"id", "name", "rows", "class", "data-tag"},
         ),
     ],
 )
@@ -138,7 +125,7 @@ def test_a_hostile_value_stays_inside_its_attribute(
     assert element["data-tag"] == value
 
 
-@pytest.mark.parametrize("call", ["input", "checkbox", "textarea"])
+@pytest.mark.parametrize("call", ["input", "textarea"])
 def test_a_field_with_no_value_never_reads_none(call: str) -> None:
     """An untouched save would store the word."""
     html = _macros("{{ " + call + "(name='f', value=value) }}", value=None)
@@ -148,14 +135,12 @@ def test_a_field_with_no_value_never_reads_none(call: str) -> None:
 
 def test_attrs_refuses_a_key_that_could_end_the_attribute() -> None:
     with pytest.raises(ValueError):
-        _macros("{{ tag_pill_button('t', attrs={'a onclick=x': 'y'}) }}")
+        _macros("{{ button('t', attrs={'a onclick=x': 'y'}) }}")
 
 
-def test_attrs_comes_before_the_buttons_default_indicator() -> None:
-    """The browser keeps an attribute's first value, so a caller's indicator wins."""
+def test_a_callers_own_indicator_wins_over_the_spinner() -> None:
     html = _macros(
-        "{{ text_btn('', 'Ping', type='button', hx_post='/x', "
-        "attrs={'hx-indicator': '#mine'}) }}"
+        "{{ icon_action('bolt', 'Ping', hx_post='/x', attrs={'hx-indicator': '#mine'}) }}"
     )
 
     assert _one(html, "button")["hx-indicator"] == "#mine"
@@ -200,12 +185,12 @@ def test_a_tab_url_adds_no_attribute_to_its_tab(value: str) -> None:
 
 
 @pytest.mark.parametrize("value", HOSTILE)
-def test_a_copy_value_button_copies_and_never_submits(value: str) -> None:
+def test_a_copy_button_copies_and_never_submits(value: str) -> None:
     """A key shown once to copy: its button copies the value element, carries a
     hostile id only as text, and is type=button, so it never submits a form."""
     html = templates.env.from_string(
-        '{% from "macros/form_fields.html" import copy_value %}'
-        "{{ copy_value(token, 'key-value', button_id=bid) }}"
+        '{% from "macros/cards.html" import copy_box %}'
+        "{{ copy_box(token, 'key-value', button_id=bid) }}"
     ).render(token=value, bid=value)
 
     (button,) = _find(html, "button")
@@ -233,7 +218,8 @@ def test_a_metrics_token_stays_in_its_data_attributes(value: str) -> None:
 @pytest.mark.parametrize("value", HOSTILE)
 def test_hx_vals_carries_a_hostile_value_as_json(value: str) -> None:
     html = _macros(
-        "{{ icon_btn('', hx_post='/x', hx_vals={'target': value, 'port': '80'}) }}",
+        "{{ icon_action('bolt', 'Go', hx_post='/x', attrs={'hx-vals': "
+        "({'target': value, 'port': '80'} | tojson).unescape()}) }}",
         value=value,
     )
 
@@ -248,7 +234,7 @@ CONFIRM_ATTRS = {
     "@click",
     ":class",
     ":title",
-    "aria-label",
+    "title",
     "hx-disabled-elt",
     "hx-indicator",
     "class",
@@ -266,7 +252,7 @@ CONFIRM_ATTRS = {
 @pytest.mark.parametrize("value", HOSTILE)
 def test_a_hostile_value_reaches_the_confirm_button_as_data(value: str) -> None:
     html = _macros(
-        "{{ confirm_action_btn(hx_post=value, hx_target=value, hx_swap=value, "
+        "{{ confirm_action('Go', hx_post=value, hx_target=value, hx_swap=value, "
         "title=value, timeout=value) }}",
         value=value,
     )
@@ -287,12 +273,12 @@ def test_a_hostile_value_reaches_the_confirm_button_as_data(value: str) -> None:
 
 def test_the_confirm_buttons_javascript_is_the_same_whatever_it_is_given() -> None:
     first = _one(
-        _macros("{{ confirm_action_btn(hx_delete='/a', color='red', title='A') }}"),
+        _macros("{{ confirm_action('Go', hx_delete='/a', tone='danger', title='A') }}"),
         "button",
     )
     second = _one(
         _macros(
-            "{{ confirm_action_btn(hx_post='/b', color='green', title='B', "
+            "{{ confirm_action('Go', hx_post='/b', tone='success', title='B', "
             "hx_target='closest tr', hx_swap='outerHTML', timeout=500, after='reload') }}"
         ),
         "button",
@@ -305,8 +291,8 @@ def test_the_confirm_buttons_javascript_is_the_same_whatever_it_is_given() -> No
 def test_the_confirm_button_carries_what_the_request_needs() -> None:
     button = _one(
         _macros(
-            "{{ confirm_action_btn(hx_delete='/a', hx_target='closest tr', "
-            "hx_swap='outerHTML', color='amber', timeout=500, after='reload') }}"
+            "{{ confirm_action('Go', hx_delete='/a', hx_target='closest tr', "
+            "hx_swap='outerHTML', tone='warning', timeout=500, after='reload') }}"
         ),
         "button",
     )
@@ -317,15 +303,15 @@ def test_the_confirm_button_carries_what_the_request_needs() -> None:
     assert button["data-ajax-swap"] == "outerHTML"
     assert button["data-ajax-after"] == "reload"
     assert button["data-confirm-timeout"] == "500"
-    assert "bg-amber-500" in (button["data-armed-class"] or "")
-    assert "bg-amber-600/20" in (button["data-normal-class"] or "")
+    assert "bg-warning " in (button["data-armed-class"] or "")
+    assert "bg-warning/15" in (button["data-normal-class"] or "")
 
 
 def test_a_dashboard_delete_names_its_source_and_page_version_as_data() -> None:
     button = _one(
         _macros(
-            "{{ delete_icon_button('/a', 'row', hx_target='#dashboard-items', "
-            "ajax_source='#dashboard-items', "
+            "{{ confirm_action(icon='trash', hx_delete='/a', "
+            "hx_target='#dashboard-items', ajax_source='#dashboard-items', "
             "page_version_from='#dashboard-page-version') }}"
         ),
         "button",
@@ -337,7 +323,7 @@ def test_a_dashboard_delete_names_its_source_and_page_version_as_data() -> None:
 
 def test_no_macro_takes_javascript_for_the_confirm_button() -> None:
     with pytest.raises(TypeError):
-        _macros("{{ confirm_action_btn(hx_post='/x', ajax_extra='alert(1)') }}")
+        _macros("{{ confirm_action('Go', hx_post='/x', ajax_extra='alert(1)') }}")
 
 
 def test_the_panel_closes_through_one_method_on_its_wrapper() -> None:
@@ -459,14 +445,16 @@ def test_a_scanned_hostname_stays_inside_its_quick_create_values(value: str) -> 
 
 
 def _typed_by_hand() -> Iterator[str]:
-    """Each macro call whose `extra_attrs` names a type."""
+    """Each call of the library's button whose `attrs` names a type."""
     root = BACKEND_ROOT / "templates"
     for path in sorted(root.rglob("*.html")):
         for call in templates.env.parse(path.read_text()).find_all(nodes.Call):
+            if not isinstance(call.node, nodes.Name) or call.node.name != "button":
+                continue
             for given in call.kwargs:
-                if given.key == "extra_attrs" and any(
-                    "type" in _one(f"<button {text.value}>", "button")
-                    for text in given.find_all(nodes.Const)
+                if given.key == "attrs" and any(
+                    isinstance(pair.key, nodes.Const) and pair.key.value == "type"
+                    for pair in given.find_all(nodes.Pair)
                 ):
                     yield f"{path.relative_to(root)}:{call.lineno}"
 
@@ -477,46 +465,35 @@ def test_no_button_is_given_its_type_twice() -> None:
     assert list(_typed_by_hand()) == []
 
 
-def test_a_cancel_button_is_never_the_one_enter_presses() -> None:
+def test_a_button_is_never_the_one_enter_presses_unless_told() -> None:
     """Enter in a field presses its form's first submit button."""
-    html = templates.env.from_string(
-        '{% from "macros/buttons.html" import btn_cancel_text %}{{ btn_cancel_text() }}'
-    ).render()
-
-    assert _one(html, "button")["type"] == "button"
+    assert _one(_macros("{{ button('Cancel') }}"), "button")["type"] == "button"
 
 
-_BUTTONS = '{% from "macros/buttons.html" import btn_disable, text_btn %}'
-
-
-def _render(source: str, **context: Any) -> str:
-    return templates.env.from_string(_BUTTONS + source).render(**context)
-
-
-def test_a_missing_field_under_attrs_raises_at_render() -> None:
+def test_a_missing_field_under_attrs_raises_at_macros() -> None:
     """A renamed URL is a loud error, never a button that posts nowhere."""
     alert = SimpleNamespace(urls=SimpleNamespace())
 
     with pytest.raises(UndefinedError):
-        _render("{{ btn_disable(attrs={'hx-post': alert.urls.toggle}) }}", alert=alert)
+        _macros("{{ button('Go', attrs={'hx-post': alert.urls.toggle}) }}", alert=alert)
 
 
-def test_a_missing_name_under_attrs_raises_at_render() -> None:
+def test_a_missing_name_under_attrs_raises_at_macros() -> None:
     with pytest.raises(UndefinedError):
-        _render("{{ btn_disable(attrs={'data-tag': no_such_name}) }}")
+        _macros("{{ button('Go', attrs={'data-tag': no_such_name}) }}")
 
 
 @pytest.mark.parametrize(
     "source",
     [
-        """{% set v %}x" onclick="1{% endset %}{{ btn_disable(attrs={'data-a': v}) }}""",
-        "{{ btn_disable(attrs={'data-a': name | e}) }}",
-        "{{ btn_disable(attrs={'data-a': name | safe}) }}",
+        """{% set v %}x" onclick="1{% endset %}{{ button('Go', attrs={'data-a': v}) }}""",
+        "{{ button('Go', attrs={'data-a': name | e}) }}",
+        "{{ button('Go', attrs={'data-a': name | safe}) }}",
     ],
 )
 def test_markup_under_attrs_is_refused(source: str) -> None:
     with pytest.raises(ValueError, match="plain value"):
-        _render(source, name="a&b")
+        _macros(source, name="a&b")
 
 
 class _StrIsMarkup:
@@ -526,7 +503,7 @@ class _StrIsMarkup:
 
 def test_a_value_whose_str_is_markup_stays_in_its_attribute() -> None:
     parser = _Tags()
-    parser.feed(_render("{{ btn_disable(attrs={'data-a': v}) }}", v=_StrIsMarkup()))
+    parser.feed(_macros("{{ button('Go', attrs={'data-a': v}) }}", v=_StrIsMarkup()))
 
     button = dict(parser.tags[0][1])
     assert "onclick" not in button
@@ -534,8 +511,8 @@ def test_a_value_whose_str_is_markup_stays_in_its_attribute() -> None:
 
 
 def test_none_leaves_the_attribute_out_and_other_values_keep_it() -> None:
-    out = _render(
-        """{{ btn_disable(attrs={'data-none': none, 'data-empty': '', 'data-zero': 0}) }}"""
+    out = _macros(
+        """{{ button('Go', attrs={'data-none': none, 'data-empty': '', 'data-zero': 0}) }}"""
     )
 
     assert "data-none" not in out
@@ -561,4 +538,4 @@ def test_none_leaves_the_attribute_out_and_other_values_keep_it() -> None:
 )
 def test_a_key_that_is_not_an_attribute_name_is_refused(name: str) -> None:
     with pytest.raises(ValueError, match="attribute name"):
-        _render("{{ btn_disable(attrs={name: 'x'}) }}", name=name)
+        _macros("{{ button('Go', attrs={name: 'x'}) }}", name=name)

@@ -296,7 +296,7 @@ signals = ["metrics"]
 [target.design]
 # The written decisions, and what each token below is for.
 doc = "docs/architecture/design-system.md"
-# The tokens' neutrals are one blue-gray family: slate, as tailwind.config.js shades it.
+# The tokens' neutrals are one blue-gray family, nearest to Tailwind's slate.
 neutral = "slate"
 hues_in = ["apps/backend/app/templates/web/macros"]
 text_floor = "slate-400"
@@ -304,8 +304,7 @@ text_floor = "slate-400"
 [target.color_tokens]
 # luxswirl is a single-mode dark product: <html class="dark"> is fixed and no template
 # carries a `dark:` sibling. Each token is a variable of static/css/input.css, and
-# tailwind.config.js names it; pages not on the macro library yet reach the same variables
-# as dark-bg-*, dark-text-* and dark-border.
+# tailwind.config.js names it.
 canvas = "#0a101d"
 surface = "#141d2f"
 "surface-2" = "#232f47"

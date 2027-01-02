@@ -1,5 +1,6 @@
-{% from 'macros/buttons.html' import icon_btn %}
+{% from 'macros/actions.html' import icon_action as _icon_action %}
 {% from 'macros/icons.html' import icon as _icon %}
+{% from 'macros/library/buttons.html' import button as _button %}
 {# The content card: the branded box every page section sits in. A call block,
    so the page writes only what goes inside:
      {% call card(extra_classes='space-y-6') %}...{% endcall %} #}
@@ -43,11 +44,7 @@
 {# A dismissible error card: the HTMX error swap target on both surfaces. #}
 {% macro error_card(error) %}
 <div class="card p-6 bg-danger/20 border-danger relative">
-    <!-- Dismiss button (cancel/close = orange per /settings/components) -->
-    {% set dismiss_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
-    {{ icon_btn(dismiss_svg, color='orange', title='Dismiss error',
-                extra_classes='absolute top-4 right-4',
-                extra_attrs='data-dismiss-error aria-label="Dismiss error"') }}
+    {{ _icon_action('x-mark', 'Dismiss error', tone='caution', class='absolute right-4 top-4', attrs={'data-dismiss-error': ''}) }}
 
     <div class="flex items-start gap-3 pr-6">
         <span class="w-6 h-6 text-danger-text flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
@@ -56,6 +53,14 @@
             <p class="text-xs text-danger-text mt-1 whitespace-pre-wrap font-mono break-words overflow-wrap-anywhere">{{ error }}</p>
         </div>
     </div>
+</div>
+{% endmacro %}
+
+{# A key or a token shown once: selected whole by a click, with a Copy button (registration-keys.js). #}
+{% macro copy_box(value, value_id, button_id=none) %}
+<div class="flex flex-col gap-3 rounded-lg border border-accent bg-canvas p-3 sm:flex-row sm:items-center">
+    <code id="{{ value_id }}" class="min-w-0 flex-1 select-all break-all font-mono text-sm text-fg">{{ value }}</code>
+    {{ _button('Copy', id=button_id, size='sm', icon=_icon('clipboard-document'), class='shrink-0', attrs={'data-copy-source': value_id}) }}
 </div>
 {% endmacro %}
 

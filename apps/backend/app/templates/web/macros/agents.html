@@ -10,6 +10,7 @@
 #}
 {% from 'macros/actions.html' import confirm_action %}
 {% from 'macros/badges.html' import badge, tag %}
+{% from 'macros/cards.html' import copy_box %}
 {% from 'macros/icons.html' import busy_icon, icon %}
 {% from 'macros/library/buttons.html' import button %}
 {% from 'macros/library/forms.html' import input %}
@@ -39,13 +40,10 @@
 {{ input(name, label=says, type='number', value=agent[name], placeholder=placeholder, min=min, max=max, step=step, attrs={'inputmode': 'decimal' if step == 'any' else 'numeric'}) }}
 {%- endmacro %}
 
-{# A key shown once: selected whole by a click, with a Copy button (registration-keys.js). #}
+{# A section for a key shown once. #}
 {% macro shown_once(label, value, value_id, button_id='copy-key-button') -%}
 {% call section(label) %}
-    <div class="flex flex-col gap-3 rounded-lg border border-accent bg-canvas p-3 sm:flex-row sm:items-center">
-        <code id="{{ value_id }}" class="min-w-0 flex-1 select-all break-all font-mono text-sm text-fg">{{ value }}</code>
-        {{ button('Copy', id=button_id, size='sm', icon=icon('clipboard-document'), class='shrink-0', attrs={'data-copy-source': value_id}) }}
-    </div>
+    {{ copy_box(value, value_id, button_id=button_id) }}
     <p class="mt-2 text-xs text-fg-subtle">Click to select, or use the Copy button</p>
 {% endcall %}
 {%- endmacro %}

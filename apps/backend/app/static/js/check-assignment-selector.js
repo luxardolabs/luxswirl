@@ -107,15 +107,17 @@ function drawMatchMode(mode) {
     anyButton.setAttribute('aria-pressed', String(mode !== 'all'));
 
     if (!helpText) return;
-    const rule = mode === 'all'
-        ? '<strong>ALL tags (AND):</strong> Agent must have ALL selected tags.'
-        : '<strong>ANY tag (OR):</strong> Agent needs at least ONE of the selected tags.';
+    const [name, rule] = mode === 'all'
+        ? ['ALL tags (AND):', 'Agent must have ALL selected tags.']
+        : ['ANY tag (OR):', 'Agent needs at least ONE of the selected tags.'];
     helpText.innerHTML = `
-        ${rule}
+        <strong></strong> <span></span>
         <br>
         Simple tags: <code class="rounded bg-surface-2 px-1 py-0.5">production</code> or
         key:value pairs: <code class="rounded bg-surface-2 px-1 py-0.5">role:monitor</code>
     `;
+    helpText.querySelector('strong').textContent = name;
+    helpText.querySelector('span').textContent = rule;
 }
 
 /**

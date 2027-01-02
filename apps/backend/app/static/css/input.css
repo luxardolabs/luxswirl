@@ -42,8 +42,8 @@
   }
 
   body {
-    background-color: theme('colors.dark.bg.primary');
-    color: theme('colors.dark.text.primary');
+    background-color: rgb(var(--color-canvas));
+    color: rgb(var(--color-fg));
   }
 
   /* Alpine: hidden until Alpine initialises the element (x-show takes over). */
@@ -56,7 +56,7 @@
 @layer components {
   /* Cards */
   .card {
-    @apply bg-dark-bg-secondary border border-dark-border rounded-lg shadow-sm;
+    @apply bg-surface border border-border rounded-lg shadow-sm;
   }
 
   .card-hover {
@@ -80,7 +80,7 @@
 
   /* Buttons */
   .btn {
-    @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-medium transition duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-dark-bg-primary;
+    @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-medium transition duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-canvas;
   }
 
   .btn-primary {
@@ -105,11 +105,11 @@
 
   /* Form inputs */
   .label {
-    @apply block text-sm font-medium text-dark-text-primary mb-1.5;
+    @apply block text-sm font-medium text-fg mb-1.5;
   }
 
   .input {
-    @apply w-full px-3 py-2 bg-dark-bg-tertiary border border-dark-border text-dark-text-primary placeholder-dark-text-muted rounded-md text-sm focus:ring-2 focus:ring-focus focus:border-focus transition-colors;
+    @apply w-full px-3 py-2 bg-surface-2 border border-border text-fg placeholder-fg-subtle rounded-md text-sm focus:ring-2 focus:ring-focus focus:border-focus transition-colors;
   }
 
   /* Extra padding for select dropdowns - adds breathing room */
@@ -127,11 +127,11 @@
   }
 
   .table thead {
-    @apply bg-dark-bg-tertiary;
+    @apply bg-surface-2;
   }
 
   .table th {
-    @apply px-6 py-3 text-xs font-medium text-dark-text-secondary uppercase tracking-wider;
+    @apply px-6 py-3 text-xs font-medium text-fg-muted uppercase tracking-wider;
   }
 
   /* No stronger than one class, so that a column's own text-right or text-center wins. */
@@ -140,16 +140,16 @@
   }
 
   .table td {
-    @apply px-6 py-4 text-sm text-dark-text-primary border-t border-dark-border;
+    @apply px-6 py-4 text-sm text-fg border-t border-border;
   }
 
   .table tbody tr {
-    @apply transition-colors duration-150 hover:bg-dark-bg-tertiary/50 cursor-pointer;
+    @apply transition-colors duration-150 hover:bg-surface-2/50 cursor-pointer;
   }
 
   /* Sidebar */
   .sidebar {
-    @apply fixed left-0 top-0 h-screen bg-dark-bg-secondary border-r border-dark-border z-30 transition-all duration-300;
+    @apply fixed left-0 top-0 h-screen bg-surface border-r border-border z-30 transition-all duration-300;
   }
 
   .sidebar-expanded {
@@ -179,20 +179,20 @@
   }
 
   .stat-label {
-    @apply text-xs font-medium text-dark-text-secondary uppercase tracking-wider;
+    @apply text-xs font-medium text-fg-muted uppercase tracking-wider;
   }
 
   .stat-value {
-    @apply text-3xl font-bold text-dark-text-primary mt-2;
+    @apply text-3xl font-bold text-fg mt-2;
   }
 
   .stat-change {
-    @apply text-xs text-dark-text-muted mt-1;
+    @apply text-xs text-fg-subtle mt-1;
   }
 
   /* Loading states */
   .loading-pulse {
-    @apply animate-pulse bg-dark-bg-tertiary rounded;
+    @apply animate-pulse bg-surface-2 rounded;
   }
 
   /* HTMX indicators */
@@ -245,12 +245,12 @@
 /* Custom utilities */
 @layer utilities {
   .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-brand-400 to-blue-600;
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-accent to-blue-600;
   }
 
   .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: theme('colors.dark.bg.tertiary') theme('colors.dark.bg.secondary');
+    scrollbar-color: rgb(var(--color-surface-2)) rgb(var(--color-surface));
   }
 
   .scrollbar-thin::-webkit-scrollbar {
@@ -259,11 +259,11 @@
   }
 
   .scrollbar-thin::-webkit-scrollbar-track {
-    @apply bg-dark-bg-secondary;
+    @apply bg-surface;
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb {
-    @apply bg-dark-bg-tertiary rounded-full;
+    @apply bg-surface-2 rounded-full;
   }
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {

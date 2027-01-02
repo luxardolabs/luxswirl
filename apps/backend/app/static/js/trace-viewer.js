@@ -29,8 +29,7 @@ function openTraceViewer(btn) {
     opened.location.replace('https://trace.playwright.dev');
 
     btn.innerHTML = '✓ Opened in new tab';
-    btn.classList.remove('btn-primary');
-    btn.classList.add('bg-green-600');
+    btn.classList.replace('bg-accent', 'bg-success');
     setTimeout(showOpenedPanel, 1000);
 }
 

@@ -26,19 +26,9 @@ A page takes its fields, buttons, links and page parts from the macro library (`
 | `danger-fg`     | `#ffffff` | The text on it: 5.6:1                                                                                                                                   |
 | `danger-text`   | `#ff8b7b` | Error text and the mark of a required field: 7.4:1 on a card, 5.8:1 on `surface-2`. `danger` itself is too dark to read as text                         |
 
-The palette is teal and coral on deep slate. The neutrals are one family. A raw hue (`text-red-400`) belongs in a macro, which names what it means; a page never writes one. A page that is not on the library yet draws with the same colors by older names: `dark-bg-secondary` is `surface`, `dark-text-muted` is `fg-subtle`, and `tailwind.config.js` gives `green`, `red`, `yellow` and `slate` the palette's own shades.
+The palette is teal and coral on deep slate. The neutrals are one family. A raw hue (`text-red-400`) belongs in a macro, which names what it means; a page never writes one.
 
-| Older name                                                  | Token                                                                                                        |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `bg-dark-bg-primary`, `-secondary`, `-tertiary`             | `bg-canvas`, `bg-surface`, `bg-surface-2`                                                                    |
-| `border-dark-border`                                        | `border-border`                                                                                              |
-| `text-dark-text-primary`, `-secondary`, `-muted`            | `text-fg`, `text-fg-muted`, `text-fg-subtle`                                                                 |
-| `text-brand-300`, `text-brand-400`, `text-blue-400`         | `text-accent-text`                                                                                           |
-| `bg-brand-600`, `bg-brand-700` with `text-white`            | `bg-accent` with `text-accent-fg`                                                                            |
-| `text-green-*`, `text-yellow-*`, `text-red-*` of an outcome | `text-success`, `text-warning`, `text-danger-text`                                                           |
-| the same of how a check or an agent is                      | `text-state-up-text`, `text-state-degraded-text`, `text-state-down-text`, or a macro of `macros/states.html` |
-
-Macros of our own that add something call the library: `macros/actions.html` (a row's small buttons, and the two-click ones), `macros/choices.html` (radio buttons and a checkbox as cards), `macros/icons.html`, `macros/cards.html` (`card`, and `notice` for a line that asks for attention).
+Macros of our own that add something call the library: `macros/actions.html` (a row's small buttons, and the two-click ones), `macros/choices.html` (radio buttons and a checkbox as cards), `macros/icons.html`, `macros/cards.html` (`card`, `copy_box` for a key shown once, and `notice` for a line that asks for attention).
 
 ______________________________________________________________________
 
@@ -74,469 +64,68 @@ A state is said by a color, a shape and a word together, so nobody needs the col
 
 ______________________________________________________________________
 
-## 2. TAGS (Agent tags, Check tags, etc)
+## 2. TAGS AND BADGES
 
-**Standard Pattern:** Monospace font, transparent background (10% opacity), colored border, small rounded corners
+Both are `macros/badges.html`'s. None of them has a state's color by chance: a state is section 1's to say.
 
-**Base Classes:**
-
-```html
-<span class="px-2 py-0.5 text-xs font-mono rounded bg-{color}-600/10 text-{color}-300 border border-{color}-600/30">
-    tag_name
-</span>
-```
-
-**Current Implementation:**
-
-- `tag(text)` in `macros/badges.html`, in its `info` or `neutral` variant
-
-**Key Features:**
-
-- More transparent background than status badges (10% vs 20% opacity)
-- Monospace font (`font-mono`) for technical/code-like appearance
-- Colored text (300 shade - lighter than status badges)
-- Border with 30% opacity
-- Small rounded corners (`rounded`)
-- Tighter vertical padding (`py-0.5` vs `py-1` for status badges)
-- Extra small text (`text-xs`)
-- Never a state's color
-
-**Hover States (for clickable tags):**
-
-```html
-<!-- Example from tag browser buttons -->
-<button class="px-2 py-0.5 text-xs font-mono bg-blue-600/10 hover:bg-blue-600/20 text-blue-300 border border-blue-600/40 rounded transition-colors">
-    tag_name
-</button>
-```
-
-**Reference Implementation:**
-
-- Display: `partials/status_table.html`
-- Interactive: `panels/agents/fields/tags.html`
+- `tag(text, variant)` is the name of an agent, or a tag of an agent or a check: monospace, in the `info` or `neutral` variant.
+- `badge(text, variant)` is anything else said about a thing. `success` is that it worked or is on, `warning` that it needs a look, `danger` that it failed or is refused, `neutral` that it is off or plain. A notification that was sent is `success`, one that failed `danger`, one held back by a rate limit `warning`.
+- `check_type_badge(type)` has one look for every type, since a color says how a check is.
+- `role_badge(role)` tells an administrator (purple), an editor (blue) and a viewer (gray) apart.
 
 ______________________________________________________________________
 
-## 3. NOTIFICATION STATUS (Sent/Failed/Rate Limited/etc)
+## 3. BUTTONS AND ACTIONS
 
-**Standard Pattern:** `badge(text, variant)` in `macros/badges.html`: "Sent" is `success`, "Failed" `danger`, "Rate Limited" `warning`
+```jinja
+{% from 'macros/actions.html' import confirm_action, confirm_delete, icon_action %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{{ button('New Report', icon=icon('plus'), hx_get=url, hx_target='#panel-container') }}
+{{ button('Save', type='submit', icon=busy_icon('check')) }}
+{{ icon_action('pencil-square', 'Edit', hx_get=url, hx_target='#panel-container') }}
+{{ confirm_action('Revoke', icon='no-symbol', tone='danger', title='Revoke key', hx_post=url, after='reload') }}
+{{ confirm_delete(url, target_id='key-' ~ key.id) }}
+```
 
-**Reference Implementation:** `pages/notification_logs.html` (notification status column)
+- `button` says what it means by its `variant`: `primary` is the one main action, `secondary` any other, `danger` deletes or ends access. A button is never written by hand.
+- `icon_action` is a row's small square with an icon, and its `title` names it. Its `tone` is what it does: `brand` (look, change, send), `success` (run, turn on), `warning` (reset), `caution` (pause, turn off, close), `danger` (delete, revoke).
+- A button that writes is held, and shows a spinner in place of its icon, until its request ends.
+
+**What cannot be undone takes two clicks** (`confirm_action`, `confirm_delete`), and never a browser's `confirm()`. The first click arms the button: it is filled, it pulses, and its title says to click again. The second sends the request (`sendConfirmedAction` in `static/js/app.js`, which reads the button's `data-*` attributes). Left alone for 3 seconds it is at rest again. `armed_note` says what the action does besides, under the button while it is armed, which then lasts 10 seconds. No handler is written inline: the CSP refuses `on*=` attributes.
 
 ______________________________________________________________________
 
-## 4. CHECK TYPE BADGES (ping, http, tcp, etc)
+## 4. FIELDS
 
-**Standard Pattern:** Gray solid background, no border, medium rounded corners
-
-**Base Classes:**
-
-```html
-<span class="px-2 py-1 text-xs font-medium rounded-md bg-dark-bg-tertiary text-dark-text-secondary">
-    ping
-</span>
-```
-
-**Current Implementation:**
-
-- Solid gray background (`bg-dark-bg-tertiary`)
-- Muted text color (`text-dark-text-secondary`)
-- Medium rounded corners (`rounded-md`)
-- Same padding as status badges (`px-2 py-1`)
-- NO border (different from status badges and tags)
-- All check types use the same gray color (not color-coded)
-
-**Examples:**
-
-- `ping`, `http`, `tcp`, `dns`, `json`, `mysql`, `postgres`, `synthetic`
-
-**Note:** Different from status badges - check types are neutral/informational, not indicating success/failure, so they use consistent gray styling.
-
-**Reference Implementation:** `apps/backend/app/web/templates/macros/badges.html` (`check_type_badge` macro)
+`macros/library/forms.html` draws every field with its label, its help and its error tied to it. A number field steps by any amount unless told `step=1`. A choice that needs a line of explanation is a card (`choice_cards`, `choice_card` of `macros/choices.html`).
 
 ______________________________________________________________________
 
-## 5. ROLE BADGES (Admin/Editor/Viewer)
+## 5. CARDS
 
-**Standard Pattern:** Same as status indicators, but with role-specific colors
-
-**Base Classes:**
-
-```html
-<span class="px-2 py-1 text-xs font-medium rounded-md bg-{color}-600/20 text-{color}-400 border border-{color}-600/30">
-    Role Name
-</span>
-```
-
-**Current Implementation (Color-coded by role):**
-
-- **Admin**: `bg-purple-600/20 text-purple-400 border border-purple-600/30`
-- **Editor**: `bg-blue-600/20 text-blue-400 border border-blue-600/30`
-- **Viewer**: `bg-gray-600/20 text-gray-400 border border-gray-600/30`
-
-**Key Features:**
-
-- Transparent background (20% opacity)
-- Colored text (400 shade)
-- Border with 30% opacity
-- Medium rounded corners (`rounded-md`)
-- Color-coded by role for visual hierarchy
-- Purple for highest privilege (Admin), gray for lowest (Viewer)
-
-**Reference Implementation:** `pages/settings/users.html`
+A page section sits in a card: `card()` of `macros/cards.html`, or the class `card` (`bg-surface`, a `border-border` line, `rounded-lg`, `shadow-sm`). Inside one, a smaller box is `bg-surface-2`.
 
 ______________________________________________________________________
 
-## 6. ICON BUTTONS
+## 6. TABLES
 
-**Standard Pattern:** Square buttons with opacity states (from network scan jobs)
-
-**Base Pattern:**
-
-```html
-<button class="p-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded border border-blue-600/30 transition-colors">
-    <svg class="w-3 h-3">...</svg>
-</button>
-```
-
-**Disabled State (slightly opaque):**
-
-```html
-<button class="p-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded border border-blue-600/30 transition-colors opacity-30 cursor-not-allowed" disabled>
-    <svg class="w-3 h-3">...</svg>
-</button>
-```
-
-**Key Classes:**
-
-- `p-1.5` - Square padding
-- `bg-{color}-600/20` - Transparent colored background
-- `hover:bg-{color}-600/30` - Slightly darker on hover
-- `text-{color}-300` - Icon color
-- `rounded` - Small rounded corners
-- `border border-{color}-600/30` - Colored border matching background
-- `transition-colors` - Smooth color transitions
-- **Disabled:** `opacity-30 cursor-not-allowed` - Semi-transparent when not clickable
-- **Enabled:** Full opacity (default) - Bright and clickable
-
-**Color Variants (by action type):**
-
-- **Blue (Edit)**: `bg-blue-600/20 text-blue-300 border-blue-600/30`
-- **Green (View)**: `bg-green-600/20 text-green-300 border-green-600/30`
-- **Red (Delete)**: `bg-red-600/20 text-red-300 border-red-600/30` *(see Delete Button Pattern below)*
-- **Yellow (Cancel)**: `bg-yellow-600/20 text-yellow-300 border-yellow-600/30`
-- **Purple (Clone/Manage)**: `bg-purple-600/20 text-purple-300 border-purple-600/30`
-- **Orange (Reset)**: `bg-orange-600/20 text-orange-300 border-orange-600/30`
-
-**Delete Button Pattern (Red with Pulsing Confirmation):**
-
-Red delete buttons use a special double-click pattern with visual feedback:
-
-```html
-{# A red icon button: armed (pulsing) on the first click, sent on the second #}
-{{ delete_icon_button(delete_url=key.urls.delete, target_id='key-' ~ key.id) }}
-
-{# Any confirmed action, any colour #}
-{{ confirm_action_btn(icon_svg=reset_svg, color='orange', title='Reset', hx_post=item.urls.reset, hx_target='#row-' ~ item.id, hx_swap='outerHTML') }}
-```
-
-**Delete Button States:**
-
-- **Idle**: `bg-red-600/20 hover:bg-red-600/30` - Normal appearance
-- **First Click (Waiting)**: `bg-red-600/50 hover:bg-red-600/60 scale-110 animate-pulse shadow-lg shadow-red-500/50` - **Pulsing with glowing halo**
-- **Second Click (Executing)**: `opacity-50 cursor-not-allowed` - Disabled loading state
-- **Timeout**: Reverts to idle after 3 seconds (the macro's `timeout`) if no second click
-
-**Key Features:**
-
-- NO browser `confirm()` dialogs
-- Visual feedback via pulsing glow with "light leak" shadow halo on first click
-- 3-second timeout window for confirmation
-- Smooth animations and state transitions
-- Glowing shadow creates dramatic attention-grabbing effect
-- Consistent with double-click pattern (Section 11)
-
-**Implementation:** the `confirm_action_btn` macro in `apps/backend/app/templates/web/macros/buttons.html` (Alpine state on the button; `sendConfirmedAction` sends the request on the second click)
-
-**Example (Network Scan Jobs):**
-
-```html
-<!-- Enabled - Full color, clickable -->
-<button class="p-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded border border-blue-600/30 transition-colors"
-        hx-post="/jobs/network-scan/create" hx-vals='{"ip": "192.168.1.1"}'>
-    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-    </svg>
-</button>
-
-<!-- Disabled - Opaque, not clickable -->
-<button class="p-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 rounded border border-blue-600/30 transition-colors opacity-30 cursor-not-allowed"
-        disabled>
-    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-    </svg>
-</button>
-```
-
-**Reference Implementation:** `apps/backend/app/web/templates/partials/jobs/network_scan_detail.html`
+Every table is `data_table(columns)` of `macros/tables.html`, whose rows are the call's body. It scrolls sideways by itself where the screen is narrow, and gives each heading its `scope`. A column of figures, and the one of actions, is `'align': 'right'`, with `text-right` on its cells. The class `.table` (`static/css/input.css`) does the rest; a cell takes a class for its width or alignment alone. `pagination_controls` is the one pager.
 
 ______________________________________________________________________
 
-## 7. BUTTON STYLES
+## 7. SIDE PANELS
 
-**Standard Pattern:** Medium rounded corners with colored backgrounds
-
-**Base Classes:**
-
-```html
-<button class="btn btn-{variant}">Button Text</button>
-```
-
-**Current Implementation:**
-
-```css
-.btn-primary   /* the main action */        bg-accent text-accent-fg
-.btn-secondary /* any other */              bg-surface-2 text-fg hover:bg-surface-muted
-.btn-danger    /* deletes, or ends access */ bg-danger text-danger-fg
-.btn-sm        /* px-3 py-1.5 text-sm */
-.btn-xs        /* px-2 py-1 text-xs */
-```
-
-These are `static/css/input.css`'s, for pages that are not on the library. New work calls `button(variant=…, size=…)` of `macros/library/buttons.html`, which has the same colors.
-
-**Key Features:**
-
-- Medium rounded corners (`rounded-md`)
-- Focus ring with offset for accessibility
-- 200ms color transitions
-- Icon support via inline flex
-- Size variants for different contexts
-
-**Reference Implementation:** `apps/backend/app/static/css/input.css`
+A form and a detail view slide in from the right, over the page (`panel_wrapper`, `panel_header`, `panel_content`, `panel_footer` of `macros/panels.html`); there are no modal dialogs. Escape, the close button, a click beside it and anything with `data-close-panel` close it.
 
 ______________________________________________________________________
 
-## 8. CARD CORNERS
+## 8. FEEDBACK
 
-**Standard Pattern:** Large rounded corners on all cards
-
-**Base Classes:**
-
-```css
-.card {
-  @apply bg-dark-bg-secondary border border-dark-border rounded-lg shadow-sm;
-}
-```
-
-**Current Implementation:**
-
-- All cards use `rounded-lg` (larger radius than buttons)
-- Shadow: `shadow-sm` for subtle depth
-- Border: `border-dark-border` for definition
-- Background: `bg-dark-bg-secondary`
-
-**Variant:**
-
-```css
-.card-hover {
-  @apply card transition-all duration-200 hover:shadow-md hover:border-brand-500/50;
-}
-```
-
-**Reference Implementation:** `apps/backend/app/static/css/input.css`
+Every action says how it went: a toast (`showToast(message, 'success' | 'error')`, `static/js/app.js`), or a message beside what was done. One that takes a while shows a spinner or what it has done so far.
 
 ______________________________________________________________________
 
-## 9. TABLE STYLES
+## 9. A PHONE
 
-**Standard Pattern:** Consistent padding, hover effects, gray header background
-
-**Base Classes:**
-
-```css
-.table {
-  @apply w-full border-collapse;
-}
-
-.table thead {
-  @apply bg-dark-bg-tertiary;
-}
-
-.table th {
-  @apply px-6 py-3 text-left text-xs font-medium text-dark-text-secondary
-         uppercase tracking-wider;
-}
-
-.table td {
-  @apply px-6 py-4 text-sm text-dark-text-primary border-t border-dark-border;
-}
-
-.table tbody tr {
-  @apply transition-colors duration-150 hover:bg-dark-bg-tertiary/50 cursor-pointer;
-}
-```
-
-**Key Features:**
-
-- Headers: `px-6 py-3` with gray background, uppercase text
-- Cells: `px-6 py-4` with top border for row separation
-- Hover: Semi-transparent tertiary background (50% opacity)
-- Cursor: Pointer on rows (indicates clickability)
-- Transition: 150ms smooth color change
-- NO striped rows (clean, modern look)
-
-**Important:**
-
-- ALWAYS use `class="table"` on table element
-- NO hardcoded classes on `<thead>`, `<tbody>`, `<th>`, or `<td>`
-- CSS handles all styling automatically
-- Only add width/alignment classes when needed (e.g., `class="w-12"`)
-
-**Reference Implementation:** `apps/backend/app/static/css/input.css`
-
-______________________________________________________________________
-
-## 10. SIDE PANELS (Not Modals)
-
-**Standard Pattern:** Slide-out panels from the right side of the screen
-
-**Base Structure:**
-
-```css
-#side-panel {
-  @apply fixed right-0 top-0 h-screen z-40 transition-transform duration-300;
-}
-
-#side-panel.hidden {
-  @apply translate-x-full;
-}
-```
-
-**Key Features:**
-
-- Fixed positioning on right edge
-- Full screen height
-- High z-index (40) to overlay content
-- 300ms slide animation using `translate-x-full`
-- Panels used for: check details, agent edit, user edit, job details
-
-**Pattern:**
-
-```html
-<div id="side-panel" class="hidden">
-    <!-- Panel content slides in from right when 'hidden' class removed -->
-    <div class="w-[600px] bg-dark-bg-secondary h-full shadow-2xl">
-        <!-- Panel header with close button -->
-        <button data-close-panel>Close</button>
-
-        <!-- Panel content -->
-    </div>
-</div>
-```
-
-**Important:**
-
-- Use side panels, NOT browser modals/dialogs
-- No `confirm()` or `alert()` - use HTMX responses or double-click pattern instead
-
-**Reference Implementation:** `apps/backend/app/static/css/input.css`
-
-______________________________________________________________________
-
-## 11. DOUBLE-CLICK DELETE CONFIRMATION
-
-**Standard Pattern:** Click counter with 3-second timeout and pulsing glow feedback
-
-**Purpose:** Replace browser `confirm()` dialogs with smooth, visual UX
-
-**Implementation Pattern:** the `confirm_action_btn` macro (`apps/backend/app/templates/web/macros/buttons.html`) keeps the armed state in Alpine (`x-data="{ confirm: false }"`): the first click arms it and starts the timeout, the second calls `sendConfirmedAction` (`apps/backend/app/static/js/app.js`), which sends the request the button's `data-ajax-*` attributes describe. `delete_icon_button` is the red delete form of it. No handler is written inline: the CSP refuses `on*=` attributes.
-
-**Key Features:**
-
-- **3-second timeout** (`timeout=3000`) (not 300ms) - gives user time to see feedback
-- **Pulsing glow feedback** on first click (`animate-pulse` + `scale-110` + brighter red + `shadow-lg shadow-red-500/50`)
-- **"Light leak" effect** - Glowing red halo around button creates dramatic visual attention
-- Visual state progression: Idle → Pulsing with glow (waiting) → Loading (executing)
-- No browser dialogs - smooth in-app experience
-- Per-button state in Alpine
-- Automatic cleanup on completion
-
-**Visual Feedback States:**
-
-1. **Idle**: Normal red button appearance
-1. **First Click**: Brighter red + scale up + **pulsing animation + glowing shadow halo**
-1. **Second Click**: Disabled state with opacity (glow removed)
-1. **Timeout**: Reverts to idle if no second click
-
-**Current Status:**
-
-- ✅ **Fully Implemented**: All delete buttons use this pattern
-- ✅ Pulsing glow feedback on all delete confirmations
-- ✅ NO browser `confirm()` dialogs anywhere
-
-**Browser Confirms to Remove:**
-
-```html
-<!-- OLD - Browser modal -->
-<button hx-confirm="Are you sure?">Delete</button>
-<form onsubmit="return confirm('Are you sure?')">
-
-<!-- NEW - Double-click pattern with pulsing glow -->
-{{ delete_icon_button(delete_url=item.urls.delete, target_id='item-' ~ item.id) }}
-```
-
-**Reference Implementation:** the `confirm_action_btn` macro in `apps/backend/app/templates/web/macros/buttons.html`
-
-______________________________________________________________________
-
-## 12. ACTION FEEDBACK
-
-**Standard Pattern:** All user actions MUST have visible feedback
-
-**Required Feedback Types:**
-
-1. **Success actions**: Toast notification or inline success message
-1. **Error actions**: Toast notification or inline error message
-1. **Loading states**: Spinner, skeleton, or disabled button state
-1. **Delete actions**: Use double-click pattern (Section 11) with visual feedback
-
-**Toast Pattern:**
-
-```javascript
-// Show success toast
-showToast('Check deleted successfully', 'success');
-
-// Show error toast
-showToast('Failed to delete check', 'error');
-
-// Show loading state
-button.disabled = true;
-button.innerHTML = '<spinner> Deleting...';
-```
-
-______________________________________________________________________
-
-## IMPLEMENTATION COMPLETE
-
-All design patterns documented above represent the current LuxSwirl design system.
-
-**Completed Sections:**
-
-1. ✅ States - A color, a shape and a word each
-1. ✅ Tags - Monospace, never a state's color
-1. ✅ Notification Status - `badge` by variant
-1. ✅ Check Type Badges - Gray solid, no border
-1. ✅ Role Badges - Color-coded (Admin=purple, Editor=blue, Viewer=gray)
-1. ✅ Icon Buttons - Square with opacity states, color-coded by action
-1. ✅ Button Styles - Primary, secondary, danger variants
-1. ✅ Card Corners - rounded-lg on all cards
-1. ✅ Table Styles - Consistent padding, hover effects
-1. ✅ Side Panels - Slide-out from right (not modals)
-1. ✅ Double-Click Delete - **Fully implemented with pulsing glow feedback**
-1. ✅ Action Feedback - Toast notifications for settings save/reset
-
-**Next Steps:**
-
-1. Apply these patterns consistently across all new components
-1. Continue using toast notifications for async actions
-1. Maintain the square icon button pattern for all new action buttons
+At 390 px a page is one column, and nothing runs off it: `min-w-0` lets a child of a row shrink, a long name breaks (`break-words`, `break-all` for a path or a key), and a table scrolls inside its card.

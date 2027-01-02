@@ -1,9 +1,3 @@
-// The shades of the chosen palette under Tailwind's own names, which the pages that write a hue
-// draw with: green is its teal, red its coral, yellow its gold, slate its deeper neutral.
-const teal = { 200: '#a5f3e4', 300: '#5eead4', 400: '#2dd4bf', 500: '#14b8a6', 600: '#0d9488', 700: '#0f766e', 800: '#115e59' };
-const coral = { 200: '#ffd2ca', 300: '#ffb0a3', 400: '#ff8b7b', 500: '#ff5d4a', 600: '#e2402e', 700: '#c22f1f', 800: '#8f2217', 900: '#5c1710' };
-const gold = { 200: '#fdeea8', 300: '#fde047', 400: '#facc15', 500: '#eab308', 600: '#ca8a04', 700: '#a16207' };
-
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -42,27 +36,6 @@ module.exports = {
           fg: 'rgb(var(--color-danger-fg) / <alpha-value>)',
           text: 'rgb(var(--color-danger-text) / <alpha-value>)',
         },
-        green: teal,
-        emerald: teal,
-        red: coral,
-        rose: coral,
-        yellow: gold,
-        amber: gold,
-        slate: { 500: '#5b6d8c', 600: '#33425e', 700: '#26334c' },
-        // Brand colors
-        brand: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-          800: '#075985',
-          900: '#0c4a6e',
-          950: '#082f49',
-        },
         // How a check, an agent or a job is. DEFAULT fills a bar, `text` reads as text; drawn by
         // macros/states.html, and never spent on anything that is no state.
         state: {
@@ -72,26 +45,6 @@ module.exports = {
           unknown: { DEFAULT: 'rgb(var(--color-state-unknown) / <alpha-value>)', text: 'rgb(var(--color-state-unknown-text) / <alpha-value>)' },
           paused: { DEFAULT: 'rgb(var(--color-state-paused) / <alpha-value>)', text: 'rgb(var(--color-state-paused-text) / <alpha-value>)' },
           maintenance: { DEFAULT: 'rgb(var(--color-state-maintenance) / <alpha-value>)', text: 'rgb(var(--color-state-maintenance-text) / <alpha-value>)' },
-        },
-        // The same tokens under the names that pages not on the macro library yet use.
-        dark: {
-          bg: {
-            primary: 'rgb(var(--color-canvas) / <alpha-value>)',
-            secondary: 'rgb(var(--color-surface) / <alpha-value>)',
-            tertiary: 'rgb(var(--color-surface-2) / <alpha-value>)',
-          },
-          border: 'rgb(var(--color-border) / <alpha-value>)',
-          // The "unknown / disabled" state hue. Used as a tint (/10, /20) for
-          // badge backgrounds and (/30) for their borders — one name for the
-          // neutral that means "no signal", so it can't drift into a bare gray.
-          surface: {
-            muted: 'rgb(var(--color-surface-muted) / <alpha-value>)',
-          },
-          text: {
-            primary: 'rgb(var(--color-fg) / <alpha-value>)',
-            secondary: 'rgb(var(--color-fg-muted) / <alpha-value>)',
-            muted: 'rgb(var(--color-fg-subtle) / <alpha-value>)',
-          },
         },
       },
       // The library's focus outline is `outline-accent`: it takes the color of `focus`, as the

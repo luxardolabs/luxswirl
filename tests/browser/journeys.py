@@ -1208,14 +1208,14 @@ def test_a_switch_and_a_list_among_the_settings_save_as_they_change(
     """What a new alert, and a new check, start with: nothing that runs reads them."""
     page = page_as("admin")
     switch = "alert.default_notify_on_recovery"
-    was_on = _setting(page, switch).get_by_role("checkbox").is_checked()
+    was_on = _setting(page, switch).get_by_role("switch").is_checked()
     for on in (not was_on, was_on):
         card = _setting(page, switch)
         with page.expect_response(lambda got: got.request.method == "POST") as saved:
             card.locator("label").click()
         assert saved.value.ok
-        expect(card.get_by_role("checkbox")).to_be_checked(checked=on)
-        expect(_setting(page, switch).get_by_role("checkbox")).to_be_checked(checked=on)
+        expect(card.get_by_role("switch")).to_be_checked(checked=on)
+        expect(_setting(page, switch).get_by_role("switch")).to_be_checked(checked=on)
 
     chosen = "check.default_http_method"
     was = _setting(page, chosen).get_by_role("combobox").input_value()

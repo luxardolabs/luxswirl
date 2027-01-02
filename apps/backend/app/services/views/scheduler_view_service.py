@@ -27,12 +27,6 @@ STATUS_BADGE_VARIANTS = {
 }
 
 # Category badge color mapping
-CATEGORY_COLORS = {
-    "cleanup": "purple",
-    "monitoring": "cyan",
-    "system": "gray",
-}
-
 
 def format_duration(seconds: float | None) -> str:
     """Format duration in human-readable form."""
@@ -92,7 +86,6 @@ def _job_row(request: Request, job: SchedulerJobResponse) -> dict[str, Any]:
     return {
         "job": job,
         "schedule_display": format_schedule(job),
-        "category_color": CATEGORY_COLORS.get(job.category, "gray"),
         "status_variant": STATUS_BADGE_VARIANTS.get(job.last_status or "", "neutral"),
         "is_running": _is_running(job),
         "avg_duration": format_duration(job.average_duration),
@@ -194,7 +187,6 @@ class SchedulerViewService:
         return {
             "job": job,
             "schedule_display": format_schedule(job),
-            "category_color": CATEGORY_COLORS.get(job.category, "gray"),
             "status_variant": STATUS_BADGE_VARIANTS.get(
                 job.last_status or "", "neutral"
             ),

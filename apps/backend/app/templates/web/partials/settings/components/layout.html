@@ -1,12 +1,11 @@
-{% from 'macros/cards.html' import card, error_card, info_note, notice, stat_card %}
+{% from 'macros/cards.html' import card, copy_box, error_card, info_note, notice, stat_card %}
 {% from 'macros/icons.html' import icon, icon_tile %}
 {% from 'macros/badges.html' import check_type_badge, role_badge %}
-{% from 'macros/buttons.html' import icon_view, icon_edit, icon_delete, dashed_add_btn, text_btn, btn_save %}
-{% from 'macros/form_fields.html' import checkbox, input, select, textarea, render_field_from_schema, copy_value %}
+{% from 'macros/actions.html' import icon_action %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
 {% from 'macros/status.html' import status_badge as check_status_badge %}
-{% from 'macros/page.html' import page_header %}
 {% from 'macros/tables.html' import data_table, pagination_controls %}
-{% from 'macros/filters.html' import filter_card, filter_search, filter_select, filter_per_page %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 {% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/settings.html' import section_header, settings_category_card %}
@@ -18,12 +17,12 @@
    CARDS — macros/cards.html + CSS classes
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Cards</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/cards.html</code> and <code class="text-brand-400">input.css</code></p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Cards</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/cards.html</code> and <code class="text-accent-text">input.css</code></p>
 
     <div class="space-y-4">
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">stat_card(label, value, change, icon, color)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">stat_card(label, value, change, icon, color)</h3>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 {% set icon_checks = icon('check-circle', 'h-6 w-6 text-accent-text') %}
                 {% set icon_up = icon('arrow-long-up', 'h-6 w-6 text-success') %}
@@ -37,16 +36,21 @@
         </div>
 
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">error_card(error)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">error_card(error)</h3>
             {{ error_card("Check 'web-01' could not be saved: the target is not a valid URL.") }}
         </div>
 
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">info_note(title), icon_tile(name, tone)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">copy_box(value, value_id)</h3>
+            {{ copy_box('lsw_showcase_example_token', 'showcase-copy-value') }}
+        </div>
+
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">info_note(title), icon_tile(name, tone)</h3>
             {% call info_note('What this page is about') %}
-            <p class="text-dark-text-muted">Said once, at its top.</p>
+            <p class="text-fg-subtle">Said once, at its top.</p>
             {% endcall %}
-            <h3 class="text-sm font-medium text-dark-text-secondary mt-4 mb-3">notice(tone)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mt-4 mb-3">notice(tone)</h3>
             <div class="space-y-2">
                 {% for tone in ('warning', 'danger', 'success', 'info') %}{% call notice(tone) %}A line in the tone {{ tone }}{% endcall %}{% endfor %}
             </div>
@@ -57,70 +61,21 @@
         </div>
 
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Base Card (CSS class: card)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">Base Card (CSS class: card)</h3>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div class="card p-4">
-                    <p class="text-sm text-dark-text-primary">Standard card</p>
-                    <p class="text-xs text-dark-text-muted mt-1">Uses .card class from input.css</p>
+                    <p class="text-sm text-fg">Standard card</p>
+                    <p class="text-xs text-fg-subtle mt-1">Uses .card class from input.css</p>
                 </div>
                 <div class="card-hover p-4">
-                    <p class="text-sm text-dark-text-primary">Hover card</p>
-                    <p class="text-xs text-dark-text-muted mt-1">Uses .card-hover — hover to see effect</p>
+                    <p class="text-sm text-fg">Hover card</p>
+                    <p class="text-xs text-fg-subtle mt-1">Uses .card-hover — hover to see effect</p>
                 </div>
-                <div class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
-                    <p class="text-sm text-dark-text-primary">Info card (inline)</p>
-                    <p class="text-xs text-dark-text-muted mt-1">Used inside cards for key-value grids</p>
+                <div class="p-3 bg-surface-2 rounded-lg border border-border">
+                    <p class="text-sm text-fg">Info card (inline)</p>
+                    <p class="text-xs text-fg-subtle mt-1">Used inside cards for key-value grids</p>
                 </div>
             </div>
-        </div>
-    </div>
-</section>
-
-{# ═══════════════════════════════════════════════════════════════════════
-   FORMS — CSS classes from input.css
-   ═══════════════════════════════════════════════════════════════════════ #}
-<section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Form Elements</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/form_fields.html</code> — <code class="text-brand-400">input()</code>, <code class="text-brand-400">select()</code>, <code class="text-brand-400">checkbox()</code>. The macro owns the element and bakes in the branded <code class="text-brand-400">.input</code> class (from <code class="text-brand-400">input.css</code>); the page keeps the <code>&lt;form&gt;</code> and <code>&lt;label&gt;</code>. select() takes its <code>&lt;option&gt;</code> loop as a call-block body.</p>
-
-    {% call card() %}
-        <div class="grid grid-cols-2 gap-6">
-            <div>
-                <label class="label" for="demo-text-input">Text Input — input(name, value, placeholder)</label>
-                {{ input('demo-text-input', value='Example value', placeholder='Placeholder text...') }}
-            </div>
-            <div>
-                <label class="label" for="demo-select">Select — {% raw %}{% call select(name) %}…options…{% endcall %}{% endraw %}</label>
-                {% call select('demo-select') %}
-                    <option>Option 1</option>
-                    <option>Option 2</option>
-                    <option>Option 3</option>
-                {% endcall %}
-            </div>
-            <div>
-                <label class="label" for="demo-mono">Monospace Input — input(class='input w-full font-mono')</label>
-                {{ input('demo-mono', value='swrl_abc123def456', placeholder='api_key_here...', class='input w-full font-mono') }}
-            </div>
-            <div>
-                <label class="label flex items-center gap-2">
-                    {{ checkbox('demo-check', checked=true, class='rounded') }}
-                    Checkbox — checkbox(name, checked, class)
-                </label>
-                <label class="label mt-4">Textarea (CSS class: textarea)</label>
-                {{ textarea(rows="2", placeholder="Multi-line content...", class="textarea w-full", value="SELECT COUNT(*) FROM checks") }}
-                <label class="label mt-4">Copy value — copy_value(value, value_id): a key or token shown once</label>
-                {{ copy_value("lsw_showcase_example_token", "showcase-copy-value") }}
-            </div>
-        </div>
-    {% endcall %}
-
-    <div class="mt-6">
-        <h3 class="text-sm font-medium text-dark-text-secondary mb-3">dashed_add_btn(icon_svg, label, color) — from macros/buttons.html</h3>
-        <div class="grid grid-cols-2 gap-3">
-            {% set demo_lock %}{% include "icons/hero/outline/lock-closed.svg" %}{% endset %}
-            {% set demo_funnel %}{% include "icons/hero/outline/funnel.svg" %}{% endset %}
-            {{ dashed_add_btn(demo_lock, 'Container Group', color='brand') }}
-            {{ dashed_add_btn(demo_funnel, 'Dynamic Group', color='purple') }}
         </div>
     </div>
 </section>
@@ -129,8 +84,8 @@
    DATA TABLE — macros/tables.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Data Table</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/tables.html</code> — <code class="text-brand-400">data_table(columns)</code> + a call-block body. Bakes in <code class="text-brand-400">.table</code> styling and the <code class="text-brand-400">scope="col"</code> headers screen readers need; rows are plain <code>&lt;tr&gt;&lt;td&gt;</code> (no per-cell classes — <code class="text-brand-400">.table</code> handles them).</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Data Table</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/tables.html</code> — <code class="text-accent-text">data_table(columns)</code> + a call-block body. Bakes in <code class="text-accent-text">.table</code> styling and the <code class="text-accent-text">scope="col"</code> headers screen readers need; rows are plain <code>&lt;tr&gt;&lt;td&gt;</code> (no per-cell classes — <code class="text-accent-text">.table</code> handles them).</p>
 
     <div class="card overflow-hidden">
         {% call data_table([
@@ -145,71 +100,34 @@
                 <td>{{ check_type_badge("http") }}</td>
                 <td>{{ check_status_badge("success") }}</td>
                 <td>{{ role_badge("admin") }}</td>
-                <td><div class="flex items-center justify-end gap-1">{{ icon_view() }}{{ icon_edit() }}{{ icon_delete() }}</div></td>
+                <td><div class="flex items-center justify-end gap-1">{{ icon_action('eye', 'View') }}{{ icon_action('pencil-square', 'Edit') }}{{ icon_action('trash', 'Delete', tone='danger') }}</div></td>
             </tr>
             <tr>
                 <td>Database Health</td>
                 <td>{{ check_type_badge("postgres") }}</td>
                 <td>{{ check_status_badge("error") }}</td>
                 <td>{{ role_badge("editor") }}</td>
-                <td><div class="flex items-center justify-end gap-1">{{ icon_view() }}{{ icon_edit() }}{{ icon_delete() }}</div></td>
+                <td><div class="flex items-center justify-end gap-1">{{ icon_action('eye', 'View') }}{{ icon_action('pencil-square', 'Edit') }}{{ icon_action('trash', 'Delete', tone='danger') }}</div></td>
             </tr>
             <tr>
                 <td>DNS Resolver</td>
                 <td>{{ check_type_badge("dns") }}</td>
                 <td>{{ check_status_badge("unknown") }}</td>
                 <td>{{ role_badge("viewer") }}</td>
-                <td><div class="flex items-center justify-end gap-1">{{ icon_view() }}{{ icon_edit(disabled=true) }}{{ icon_delete(disabled=true) }}</div></td>
+                <td><div class="flex items-center justify-end gap-1">{{ icon_action('eye', 'View') }}{{ icon_action('pencil-square', 'Edit', disabled=true) }}{{ icon_action('trash', 'Delete', tone='danger', disabled=true) }}</div></td>
             </tr>
         {% endcall %}
     </div>
 </section>
 
-{# ═══════════════════════════════════════════════════════════════════════
-   PAGE HEADER — macros/page.html
-   ═══════════════════════════════════════════════════════════════════════ #}
-<section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Page Header</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/page.html</code> — <code class="text-brand-400">page_header(title, description, actions)</code></p>
-
-    {% call card() %}
-        <div class="bg-dark-bg-primary rounded-lg p-4 border border-dark-border">
-            {%- set example_action %}{{ text_btn('', 'Add New', style='primary', size='sm', type='button') }}{% endset -%}
-            {{ page_header(
-                title="Example Page Title",
-                description="This is how page headers render with a description and action buttons.",
-                actions=example_action
-            ) }}
-        </div>
-    {% endcall %}
-</section>
-
-{%- set ICO_BELL %}<span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>{% endset -%}
-
-{# ═══════════════════════════════════════════════════════════════════════
-   FILTERS — macros/filters.html
-   ═══════════════════════════════════════════════════════════════════════ #}
-<section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Filters</h2>
-    <p class="text-sm text-dark-text-muted mb-4"><code class="text-brand-400">filter_card</code> wraps a list page's filters and re-queries on change, resetting to page 1. The fields inside are <code class="text-brand-400">filter_search</code>, <code class="text-brand-400">filter_select</code> and <code class="text-brand-400">filter_per_page</code>.</p>
-
-    {% call filter_card(list_url) %}
-        {{ filter_search('search', 'Search', 'Name or target…', '') }}
-        {% call filter_select('status', 'Status') %}
-            <option value="">All</option>
-            <option value="up">Up</option>
-            <option value="down">Down</option>
-        {% endcall %}
-        {{ filter_per_page(25) }}
-    {% endcall %}
-</section>
+{%- set ICO_BELL %}<span class="w-6 h-6 text-accent-text inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>{% endset -%}
 
 {# ═══════════════════════════════════════════════════════════════════════
    PAGINATION — macros/tables.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Pagination</h2>
-    <p class="text-sm text-dark-text-muted mb-4"><code class="text-brand-400">pagination_controls</code> renders the page navigation for a <code class="text-brand-400">build_pagination()</code> result (here: page 2 of 42 rows, 10 per page).</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Pagination</h2>
+    <p class="text-sm text-fg-subtle mb-4"><code class="text-accent-text">pagination_controls</code> renders the page navigation for a <code class="text-accent-text">build_pagination()</code> result (here: page 2 of 42 rows, 10 per page).</p>
 
     <div class="card p-4">
         {{ pagination_controls(sample_pagination, list_url) }}
@@ -220,17 +138,16 @@
    SIDE PANELS — macros/panels.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Side Panels</h2>
-    <p class="text-sm text-dark-text-muted mb-4">Every create/edit form opens in <code class="text-brand-400">panel_wrapper</code> (a full-screen slide-over, so it is not opened here). Inside it: <code class="text-brand-400">panel_header</code>, <code class="text-brand-400">panel_content</code> and <code class="text-brand-400">panel_footer</code>, shown below as they render in the panel.</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Side Panels</h2>
+    <p class="text-sm text-fg-subtle mb-4">Every create/edit form opens in <code class="text-accent-text">panel_wrapper</code> (a full-screen slide-over, so it is not opened here). Inside it: <code class="text-accent-text">panel_header</code>, <code class="text-accent-text">panel_content</code> and <code class="text-accent-text">panel_footer</code>, shown below as they render in the panel.</p>
 
     <div class="card overflow-hidden max-w-2xl">
         {{ panel_header('New Registration Key', subtitle='Agents register with this key') }}
         {% call panel_content() %}
-            <label class="label" for="components-panel-name">Name</label>
-            {{ input('components-panel-name', value='edge-fleet') }}
+            {{ input('components-panel-name', label='Name', value='edge-fleet') }}
         {% endcall %}
         {% call panel_footer() %}
-            {{ btn_save() }}
+            {{ button('Save', icon=icon('check')) }}
         {% endcall %}
     </div>
 </section>
@@ -239,8 +156,8 @@
    SETTINGS LAYOUT — macros/settings.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Settings Layout</h2>
-    <p class="text-sm text-dark-text-muted mb-4">The settings tab bar (the library's <code class="text-brand-400">tabs</code>, also at the top of this page), section headers and the settings index cards.</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Settings Layout</h2>
+    <p class="text-sm text-fg-subtle mb-4">The settings tab bar (the library's <code class="text-accent-text">tabs</code>, also at the top of this page), section headers and the settings index cards.</p>
 
     {% call card(extra_classes='space-y-6') %}
         {{ tabs(navigation.groups.settings, label='Settings, as an example', class='mb-6') }}
@@ -252,39 +169,27 @@
 </section>
 
 {# ═══════════════════════════════════════════════════════════════════════
-   SCHEMA-DRIVEN FIELDS — macros/form_fields.html
-   ═══════════════════════════════════════════════════════════════════════ #}
-<section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Schema-driven Fields</h2>
-    <p class="text-sm text-dark-text-muted mb-4"><code class="text-brand-400">render_field_from_schema</code> renders a job parameter from its JSON schema (type, bounds, default, description).</p>
-
-    {% call card(extra_classes='max-w-md') %}
-        {{ render_field_from_schema('port', sample_job_param, true, none) }}
-    {% endcall %}
-</section>
-
-{# ═══════════════════════════════════════════════════════════════════════
    DATA DISPLAYS — macros/status.html, macros/charts.html, macros/agents.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Data Displays</h2>
-    <p class="text-sm text-dark-text-muted mb-4">The dashboard's check row with its 15-minute bar, the latency chart (shown in its empty state), and the agent sparkline. <code class="text-brand-400">agent_row</code> is the /agents row; it takes the full agent list item, so it renders there rather than here.</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Data Displays</h2>
+    <p class="text-sm text-fg-subtle mb-4">The dashboard's check row with its 15-minute bar, the latency chart (shown in its empty state), and the agent sparkline. <code class="text-accent-text">agent_row</code> is the /agents row; it takes the full agent list item, so it renders there rather than here.</p>
 
     {% call card(extra_classes='space-y-6') %}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">status_row_compressed</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">status_row_compressed</h3>
             <div>{{ status_row_compressed(sample_status_row, current_user) }}</div>
         </div>
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">maintenance_badge</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">maintenance_badge</h3>
             {{ maintenance_badge(sample_status_row.maintenance) }}
         </div>
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">latency_chart</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">latency_chart</h3>
             {{ latency_chart(sample_chart_empty) }}
         </div>
         <div class="max-w-xs">
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">sparkline</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">sparkline</h3>
             {{ sparkline(sample_sparkline, type='cpu', color='brand') }}
         </div>
     {% endcall %}

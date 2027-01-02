@@ -3,8 +3,8 @@
    MACRO INDEX
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Macro Index</h2>
-    <p class="text-sm text-dark-text-muted mb-4">All available macro files and their exports.</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Macro Index</h2>
+    <p class="text-sm text-fg-subtle mb-4">All available macro files and their exports.</p>
 
     <div class="card overflow-hidden">
         {% call data_table([
@@ -13,109 +13,89 @@
             {'label': 'Purpose'},
         ]) %}
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/library/forms.html</td>
-                    <td class="text-xs text-dark-text-secondary">input, textarea, select, checkbox, toggle, radio_group, file_input, form_error</td>
-                    <td class="text-xs text-dark-text-muted">The fields of every page moved onto the library: each with its label, help and error. Use these, not form_fields.html, in new work.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/library/forms.html</td>
+                    <td class="text-xs text-fg-muted">input, textarea, select, checkbox, toggle, radio_group, file_input, form_error</td>
+                    <td class="text-xs text-fg-subtle">Every field of every page: each with its label, help and error.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/library/buttons.html</td>
-                    <td class="text-xs text-dark-text-secondary">button, post_button, confirm_button</td>
-                    <td class="text-xs text-dark-text-muted">The buttons: variant says what it means, size how large it is, icon takes icon() or busy_icon().</td>
+                    <td class="font-mono text-xs text-accent-text">macros/library/buttons.html</td>
+                    <td class="text-xs text-fg-muted">button, post_button, confirm_button</td>
+                    <td class="text-xs text-fg-subtle">The buttons: variant says what it means, size how large it is, icon takes icon() or busy_icon().</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/library/navigation.html</td>
-                    <td class="text-xs text-dark-text-secondary">nav_bar, side_nav, nav_links, tabs, breadcrumbs</td>
-                    <td class="text-xs text-dark-text-muted">Links. The shared lists are app/services/views/navigation_view_service.py's.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/library/navigation.html</td>
+                    <td class="text-xs text-fg-muted">nav_bar, side_nav, nav_links, tabs, breadcrumbs</td>
+                    <td class="text-xs text-fg-subtle">Links. The shared lists are app/services/views/navigation_view_service.py's.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/library/layout.html</td>
-                    <td class="text-xs text-dark-text-secondary">skip_link, page_width, page_header, section, collapsible, empty_state</td>
-                    <td class="text-xs text-dark-text-muted">A page's title and actions, its titled parts, and what an empty list says.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/library/layout.html</td>
+                    <td class="text-xs text-fg-muted">skip_link, page_width, page_header, section, collapsible, empty_state</td>
+                    <td class="text-xs text-fg-subtle">A page's title and actions, its titled parts, and what an empty list says.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/icons.html</td>
-                    <td class="text-xs text-dark-text-secondary">icon, busy_icon, icon_tile</td>
-                    <td class="text-xs text-dark-text-muted">A Heroicon, and one that gives way to a spinner while its button's request runs; icon_tile is an icon in a tinted square.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/icons.html</td>
+                    <td class="text-xs text-fg-muted">icon, busy_icon, icon_tile</td>
+                    <td class="text-xs text-fg-subtle">A Heroicon, and one that gives way to a spinner while its button's request runs; icon_tile is an icon in a tinted square.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/actions.html</td>
-                    <td class="text-xs text-dark-text-secondary">icon_action, confirm_action, confirm_delete</td>
-                    <td class="text-xs text-dark-text-muted">What a row can have done: a small colored square, and the two-click actions.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/actions.html</td>
+                    <td class="text-xs text-fg-muted">icon_action, confirm_action, confirm_delete</td>
+                    <td class="text-xs text-fg-subtle">What a row can have done: a small colored square, and the two-click actions.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/choices.html</td>
-                    <td class="text-xs text-dark-text-secondary">choice_cards, choice_card</td>
-                    <td class="text-xs text-dark-text-muted">Radio buttons and a checkbox drawn as cards, each with a line of explanation.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/choices.html</td>
+                    <td class="text-xs text-fg-muted">choice_cards, choice_card</td>
+                    <td class="text-xs text-fg-subtle">Radio buttons and a checkbox drawn as cards, each with a line of explanation.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/states.html</td>
-                    <td class="text-xs text-dark-text-secondary">state_badge, state_mark, state_bars, state_note, state_frame</td>
-                    <td class="text-xs text-dark-text-muted">How a check, an agent or a job is (up, degraded, late, down, unknown, paused, maintenance), in one color, one shape and one word each. Any other name fails the render.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/states.html</td>
+                    <td class="text-xs text-fg-muted">state_badge, state_mark, state_bars, state_note, state_frame</td>
+                    <td class="text-xs text-fg-subtle">How a check, an agent or a job is (up, degraded, late, down, unknown, paused, maintenance), in one color, one shape and one word each. Any other name fails the render.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/badges.html</td>
-                    <td class="text-xs text-dark-text-secondary">badge, tag, status_badge, category_badge, status_dot, status_pip, role_badge, check_type_badge</td>
-                    <td class="text-xs text-dark-text-muted">Anything else said about a thing, metadata tags, and a system's status by its shape. badge() and tag() support extra_classes param. status_pip() is a check's state in a compact list.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/badges.html</td>
+                    <td class="text-xs text-fg-muted">badge, tag, status_badge, category_badge, status_dot, status_pip, role_badge, check_type_badge</td>
+                    <td class="text-xs text-fg-subtle">Anything else said about a thing, metadata tags, and a system's status by its shape. badge() and tag() support extra_classes param. status_pip() is a check's state in a compact list.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/buttons.html</td>
-                    <td class="text-xs text-dark-text-secondary">icon_btn, icon_view, icon_edit, icon_run, icon_history, icon_reset, icon_toggle_on, icon_toggle_off, icon_delete, icon_cancel, text_btn, btn_save, btn_create, btn_delete_text, btn_cancel_text, btn_approve, btn_reject, btn_pause, btn_resume, btn_disable, btn_enable, btn_copy, btn_download, btn_upload, btn_clone, btn_external, btn_password, btn_regenerate, btn_revoke, btn_back, btn_refresh, btn_filter, btn_signin, btn_view_text, btn_edit_text, btn_prev, btn_next, delete_icon_button, cancel_icon_button, confirm_action_btn, dashed_add_btn, segmented_option, filter_pill, tag_pill_button, toggle_switch, collapse_toggle, link_btn</td>
-                    <td class="text-xs text-dark-text-muted">Icon square buttons (icon_*), text buttons with icons (btn_*), pagination (btn_prev/btn_next), double-click confirmation (delete/cancel_icon_button, and confirm_action_btn for a labelled arm-then-fire action), dashed_add_btn for full-width "add a group/section" tiles. segmented_option is one cell of an inline ALL/ANY switch; filter_pill is a rounded count pill for client-side list filters. icon_btn/icon_edit support href. text_btn is the base for all labeled buttons.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/cards.html</td>
+                    <td class="text-xs text-fg-muted">card, copy_box, stat_card, error_card, info_note, notice</td>
+                    <td class="text-xs text-fg-subtle">card is the content box every page section sits in (a call block); copy_box is a key shown once with its Copy button; stat_card is a figure; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it); info_note says at a page's top what it is about; notice is a line that asks for attention (warning, danger, success, info)</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/cards.html</td>
-                    <td class="text-xs text-dark-text-secondary">card, stat_card, error_card, info_note, notice</td>
-                    <td class="text-xs text-dark-text-muted">card is the content box every page section sits in (a call block); dashboard statistics cards; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it); info_note says at a page's top what it is about; notice is a line that asks for attention (warning, danger, success, info)</td>
+                    <td class="font-mono text-xs text-accent-text">macros/status.html</td>
+                    <td class="text-xs text-fg-muted">status_badge, check_type_icon, maintenance_badge, status_row_compressed</td>
+                    <td class="text-xs text-fg-subtle">Check status and dashboard rows</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/page.html</td>
-                    <td class="text-xs text-dark-text-secondary">page_header</td>
-                    <td class="text-xs text-dark-text-muted">Consistent page title structure</td>
+                    <td class="font-mono text-xs text-accent-text">macros/jobs.html</td>
+                    <td class="text-xs text-fg-muted">job_status_badge, job_type_icon, priority_indicator</td>
+                    <td class="text-xs text-fg-subtle">Job queue badges and icons</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/status.html</td>
-                    <td class="text-xs text-dark-text-secondary">status_badge, check_type_icon, maintenance_badge, status_row_compressed</td>
-                    <td class="text-xs text-dark-text-muted">Check status and dashboard rows</td>
+                    <td class="font-mono text-xs text-accent-text">macros/charts.html</td>
+                    <td class="text-xs text-fg-muted">latency_chart</td>
+                    <td class="text-xs text-fg-subtle">SVG latency chart with tooltips</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/jobs.html</td>
-                    <td class="text-xs text-dark-text-secondary">job_status_badge, job_type_icon, priority_indicator</td>
-                    <td class="text-xs text-dark-text-muted">Job queue badges and icons</td>
+                    <td class="font-mono text-xs text-accent-text">macros/agents.html</td>
+                    <td class="text-xs text-fg-muted">agent_number, agent_row, approval_badge, points, reload_action, shown_once, sparkline, steps</td>
+                    <td class="text-xs text-fg-subtle">Agent cards with sparkline charts, and what the agents' and registration keys' panels share: reload_action is a two-click action that loads the page again, shown_once the section of a key shown once, steps and points what to do and what to keep to.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/charts.html</td>
-                    <td class="text-xs text-dark-text-secondary">latency_chart</td>
-                    <td class="text-xs text-dark-text-muted">SVG latency chart with tooltips</td>
+                    <td class="font-mono text-xs text-accent-text">macros/settings.html</td>
+                    <td class="text-xs text-fg-muted">section_header, settings_category_card</td>
+                    <td class="text-xs text-fg-subtle">Settings page layout; its tabs are library/navigation.html's</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/agents.html</td>
-                    <td class="text-xs text-dark-text-secondary">agent_number, agent_row, approval_badge, points, reload_action, shown_once, sparkline, steps</td>
-                    <td class="text-xs text-dark-text-muted">Agent cards with sparkline charts, and what the agents' and registration keys' panels share: reload_action is a two-click action that loads the page again, shown_once a key with its Copy button, steps and points what to do and what to keep to.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/tables.html</td>
+                    <td class="text-xs text-fg-muted">data_table, pagination_controls</td>
+                    <td class="text-xs text-fg-subtle">data_table() owns the &lt;table&gt; — pass column dicts and supply the rows as a call-block body; it renders accessible scope="col" headers and scrolls wide tables. pagination_controls() renders the page navigation for a build_pagination() result.</td>
                 </tr>
                 <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/settings.html</td>
-                    <td class="text-xs text-dark-text-secondary">section_header, settings_category_card</td>
-                    <td class="text-xs text-dark-text-muted">Settings page layout; its tabs are library/navigation.html's</td>
-                </tr>
-                <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/filters.html</td>
-                    <td class="text-xs text-dark-text-secondary">filter_card, filter_select, filter_search, filter_per_page</td>
-                    <td class="text-xs text-dark-text-muted">Standardized filter layouts with HTMX auto-navigation. filter_card wraps filters (flex or grid) with hx-get/hx-trigger/hx-push-url for zero-JS filtering. filter_select/filter_search render labeled inputs, filter_per_page is pre-configured.</td>
-                </tr>
-                <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/form_fields.html</td>
-                    <td class="text-xs text-dark-text-secondary">input, checkbox, select, textarea, render_field_from_schema, copy_value</td>
-                    <td class="text-xs text-dark-text-muted">Form field primitives — input()/checkbox()/select() own the &lt;input&gt;/&lt;select&gt; element (default <code>.input</code> class); the page keeps the &lt;form&gt; wrapper and &lt;label&gt;. select() takes its &lt;option&gt; loop as a call-block body; textarea() takes its content as value=; checkbox() also renders radios via type='radio'. render_field_from_schema for dynamic schema-driven fields.</td>
-                </tr>
-                <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/tables.html</td>
-                    <td class="text-xs text-dark-text-secondary">data_table, pagination_controls</td>
-                    <td class="text-xs text-dark-text-muted">data_table() owns the &lt;table&gt; — pass column dicts and supply the rows as a call-block body; it renders accessible scope="col" headers and scrolls wide tables. pagination_controls() renders the page navigation for a build_pagination() result.</td>
-                </tr>
-                <tr>
-                    <td class="font-mono text-xs text-brand-400">macros/panels.html</td>
-                    <td class="text-xs text-dark-text-secondary">panel_wrapper, panel_header, panel_content, panel_footer</td>
-                    <td class="text-xs text-dark-text-muted">Side-panel chrome, composed in order: panel_wrapper() is the outer shell, then panel_header() (title/subtitle), panel_content() (scrolling body) and panel_footer() (action row). Each takes its body as a call-block.</td>
+                    <td class="font-mono text-xs text-accent-text">macros/panels.html</td>
+                    <td class="text-xs text-fg-muted">panel_wrapper, panel_header, panel_content, panel_footer</td>
+                    <td class="text-xs text-fg-subtle">Side-panel chrome, composed in order: panel_wrapper() is the outer shell, then panel_header() (title/subtitle), panel_content() (scrolling body) and panel_footer() (action row). Each takes its body as a call-block.</td>
                 </tr>
         {% endcall %}
     </div>

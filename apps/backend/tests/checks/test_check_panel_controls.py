@@ -95,9 +95,9 @@ async def test_a_delete_that_moves_checks_says_so_while_it_is_armed(
         moves = (await web.get(f"/check/{above.id}")).text
         plain = (await web.get(f"/check/{alone.id}")).text
 
-    # The note and the button are at rest after the same time.
+    # The note shows while its button is armed.
     assert "Click again to delete." in moves
     assert 'data-confirm-timeout="10000"' in _tag(moves, "button", "DELETE")
-    assert "told = false, 10000" in html.unescape(moves)
+    assert 'x-show="confirm"' in moves[: moves.index("Click again to delete.")]
     assert "Click again to delete." not in plain
     assert 'data-confirm-timeout="3000"' in _tag(plain, "button", "DELETE")

@@ -50,13 +50,13 @@
    BADGES — macros/badges.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Badges</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/badges.html</code> — <code class="text-brand-400">badge(text, variant, extra_classes='')</code></p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Badges</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/badges.html</code> — <code class="text-accent-text">badge(text, variant, extra_classes='')</code></p>
 
     {% call card(extra_classes='space-y-6') %}
         {# Generic badge #}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">badge(text, variant)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">badge(text, variant)</h3>
             <div class="flex flex-wrap items-center gap-2">
                 {{ badge("Neutral", "neutral") }}
                 {{ badge("Brand", "brand") }}
@@ -72,7 +72,7 @@
 
         {# Status badge #}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">status_badge(is_active)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">status_badge(is_active)</h3>
             <div class="flex items-center gap-4">
                 {{ status_badge(true) }}
                 {{ status_badge(false) }}
@@ -81,7 +81,7 @@
 
         {# Role badge #}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">role_badge(role)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">role_badge(role)</h3>
             <div class="flex items-center gap-2">
                 {{ role_badge("admin") }}
                 {{ role_badge("editor") }}
@@ -91,7 +91,7 @@
 
         {# Category badge #}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">category_badge(category)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">category_badge(category)</h3>
             <div class="flex items-center gap-2">
                 {{ category_badge("cleanup") }}
                 {{ category_badge("monitoring") }}
@@ -103,7 +103,7 @@
 
         {# Check type badge #}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">check_type_badge(check_type)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">check_type_badge(check_type)</h3>
             <div class="flex items-center gap-2">
                 {{ check_type_badge("http") }}
                 {{ check_type_badge("ping") }}
@@ -122,12 +122,12 @@
    METADATA TAGS — macros/badges.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Metadata Tags</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/badges.html</code> — <code class="text-brand-400">tag(text, variant)</code> — Monospace identifier labels with lighter /10 opacity backgrounds (vs /20 for badges)</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Metadata Tags</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/badges.html</code> — <code class="text-accent-text">tag(text, variant)</code> — Monospace identifier labels with lighter /10 opacity backgrounds (vs /20 for badges)</p>
 
     {% call card(extra_classes='space-y-6') %}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">tag(text, variant)</h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">tag(text, variant)</h3>
             <div class="flex flex-wrap items-center gap-2">
                 {{ tag("agent-prod-01", "info") }}
                 {{ tag("us-east-1", "success") }}
@@ -138,8 +138,8 @@
         </div>
 
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Usage: Agent &amp; Check Metadata</h3>
-            <p class="text-xs text-dark-text-muted mb-3">Tags are used for agent names, agent tags, and check tags throughout the status table, dashboard items, and available checks panels.</p>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">Usage: Agent &amp; Check Metadata</h3>
+            <p class="text-xs text-fg-subtle mb-3">Tags are used for agent names, agent tags, and check tags throughout the status table, dashboard items, and available checks panels.</p>
             <div class="flex flex-wrap items-center gap-2">
                 {{ tag("web-monitor", "info") }}
                 {{ tag("production", "info") }}
@@ -155,8 +155,8 @@
    STATUS DOTS — macros/badges.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Status Dots</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/badges.html</code> — <code class="text-brand-400">status_dot(status, show_label=false)</code></p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Status Dots</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/badges.html</code> — <code class="text-accent-text">status_dot(status, show_label=false)</code></p>
 
     {% call card() %}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -213,26 +213,26 @@
    STATUS PIPS — macros/badges.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Status Pips</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/badges.html</code> — <code class="text-brand-400">status_pip(status)</code> — The shape of a check's state, for compact check status in dashboard items and check lists</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Status Pips</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/badges.html</code> — <code class="text-accent-text">status_pip(status)</code> — The shape of a check's state, for compact check status in dashboard items and check lists</p>
 
     {% call card() %}
         <div class="flex items-center gap-6">
             <div class="flex items-center gap-2">
                 {{ status_pip("up") }}
-                <span class="text-xs text-dark-text-muted">up</span>
+                <span class="text-xs text-fg-subtle">up</span>
             </div>
             <div class="flex items-center gap-2">
                 {{ status_pip("degraded") }}
-                <span class="text-xs text-dark-text-muted">degraded</span>
+                <span class="text-xs text-fg-subtle">degraded</span>
             </div>
             <div class="flex items-center gap-2">
                 {{ status_pip("down") }}
-                <span class="text-xs text-dark-text-muted">down</span>
+                <span class="text-xs text-fg-subtle">down</span>
             </div>
             <div class="flex items-center gap-2">
                 {{ status_pip("unknown") }}
-                <span class="text-xs text-dark-text-muted">unknown / other</span>
+                <span class="text-xs text-fg-subtle">unknown / other</span>
             </div>
         </div>
     {% endcall %}
@@ -242,12 +242,12 @@
    STATUS BADGES — macros/status.html + macros/jobs.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Status Badges (Domain)</h2>
-    <p class="text-sm text-dark-text-muted mb-4">From <code class="text-brand-400">macros/status.html</code> and <code class="text-brand-400">macros/jobs.html</code></p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Status Badges (Domain)</h2>
+    <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/status.html</code> and <code class="text-accent-text">macros/jobs.html</code></p>
 
     {% call card(extra_classes='space-y-6') %}
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">check status_badge(status) <span class="text-dark-text-muted font-normal">— macros/status.html</span></h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">check status_badge(status) <span class="text-fg-subtle font-normal">— macros/status.html</span></h3>
             <div class="flex items-center gap-2">
                 {{ check_status_badge("success") }}
                 {{ check_status_badge("degraded") }}
@@ -257,7 +257,7 @@
         </div>
 
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">job_status_badge(status) <span class="text-dark-text-muted font-normal">— macros/jobs.html</span></h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">job_status_badge(status) <span class="text-fg-subtle font-normal">— macros/jobs.html</span></h3>
             <div class="flex items-center gap-2">
                 {{ job_status_badge("pending") }}
                 {{ job_status_badge("assigned") }}
@@ -269,7 +269,7 @@
         </div>
 
         <div>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">priority_indicator(priority) <span class="text-dark-text-muted font-normal">— macros/jobs.html</span></h3>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">priority_indicator(priority) <span class="text-fg-subtle font-normal">— macros/jobs.html</span></h3>
             <div class="flex items-center gap-2">
                 {{ priority_indicator(10) }}
                 {{ priority_indicator(50) }}
@@ -283,15 +283,15 @@
    TYPE ICONS — macros/status.html, macros/jobs.html
    ═══════════════════════════════════════════════════════════════════════ #}
 <section>
-    <h2 class="text-lg font-semibold text-dark-text-primary mb-1">Type Icons</h2>
-    <p class="text-sm text-dark-text-muted mb-4">The icon for a check type (<code class="text-brand-400">check_type_icon</code>) and a job type (<code class="text-brand-400">job_type_icon</code>).</p>
+    <h2 class="text-lg font-semibold text-fg mb-1">Type Icons</h2>
+    <p class="text-sm text-fg-subtle mb-4">The icon for a check type (<code class="text-accent-text">check_type_icon</code>) and a job type (<code class="text-accent-text">job_type_icon</code>).</p>
 
     {% call card(extra_classes='space-y-4') %}
         <div class="flex flex-wrap items-center gap-6">
             {% for type in ['http', 'json', 'ping', 'tcp', 'dns', 'mysql', 'postgres', 'synthetic'] %}
             <div class="flex flex-col items-center gap-1">
                 {{ check_type_icon(type) }}
-                <span class="text-xs text-dark-text-muted">{{ type }}</span>
+                <span class="text-xs text-fg-subtle">{{ type }}</span>
             </div>
             {% endfor %}
         </div>
@@ -299,7 +299,7 @@
             {% for type in ['network_scan', 'network_discover'] %}
             <div class="flex flex-col items-center gap-1">
                 {{ job_type_icon(type) }}
-                <span class="text-xs text-dark-text-muted">{{ type }}</span>
+                <span class="text-xs text-fg-subtle">{{ type }}</span>
             </div>
             {% endfor %}
         </div>

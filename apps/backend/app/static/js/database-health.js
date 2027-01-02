@@ -19,6 +19,17 @@ const SERIES_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#
 const SERIES_MARKERS = ['circle', 'rect', 'triangle', 'rectRot', 'crossRot', 'star', 'rectRounded'];
 
 /**
+ * A place on an axis of megabytes, with as many decimals as tell it from the next one: an axis
+ * from 0 to 1 that steps by 0.2 reads 0.2 MB, one that steps by 50 reads 50 MB
+ */
+function axisMb(value, index, ticks) {
+    const step = ticks.length > 1 ? Math.abs(ticks[1].value - ticks[0].value) : 0;
+    let decimals = 0;
+    while (decimals < 6 && Math.abs(step - Number(step.toFixed(decimals))) > step / 1000) decimals += 1;
+    return `${value.toFixed(decimals)} MB`;
+}
+
+/**
  * One kind of storage in the growth chart, stacked on the ones before it
  */
 function storage(label, data, place) {
@@ -169,9 +180,7 @@ async function updateGrowthChart(hours) {
                         },
                         ticks: {
                             color: token('fg-subtle'),
-                            callback: function(value) {
-                                return value.toFixed(0) + ' MB';
-                            }
+                            callback: axisMb,
                         },
                         title: {
                             display: true,
@@ -248,7 +257,7 @@ function trendOptions(stacked) {
                 stacked,
                 beginAtZero: true,
                 grid: { color: hairline },
-                ticks: { color: ink, callback: value => `${value} MB` }
+                ticks: { color: ink, callback: axisMb }
             },
             x: {
                 stacked,

@@ -116,7 +116,7 @@ def _sections(html: str) -> dict[str, str]:
     starts = [
         (m.start(), title)
         for title, _ in GROUPS
-        if (m := re.search(rf"</span>\s*{re.escape(title)}\s*</h2>", html))
+        if (m := re.search(rf">\s*{re.escape(title)}\s*</span>\s*</h2>", html))
     ]
     assert len(starts) == len(GROUPS), [title for _, title in starts]
     ends = [start for start, _ in starts[1:]] + [len(html)]
