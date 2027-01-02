@@ -1,5 +1,6 @@
-"""Every field a person fills in the check form, in the dashboard's bulk edit and in the
-maintenance window form has a label that names it to a screen reader and takes the click."""
+"""Every field a person fills in the check form, in the dashboard's bulk edit, in the
+maintenance window form and in the forms of a heartbeat and of a group has a label that
+names it to a screen reader and takes the click."""
 
 from __future__ import annotations
 
@@ -18,7 +19,15 @@ _WRAPPED = re.compile(r"<label\b[^>]*>(?:(?!</label>).)*</label>", re.S)
 
 
 @pytest.mark.parametrize(
-    "path", ["/checks/create-form", "/dashboard", "/maintenance-windows/new"]
+    "path",
+    [
+        "/checks/create-form",
+        "/dashboard",
+        "/heartbeat-groups/new",
+        "/heartbeats/new",
+        "/maintenance-windows",
+        "/maintenance-windows/new",
+    ],
 )
 async def test_each_field_has_its_own_label(db: AsyncSession, path: str) -> None:
     async with web_client_as(db, "editor") as client:

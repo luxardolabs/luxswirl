@@ -59,7 +59,7 @@ def own_outage(page_as: Callable[[str], Page]) -> Iterator[Page]:
         page.goto("/dashboard")
         page.get_by_role("button", name="New Heartbeat").click()
         panel = page.get_by_role("dialog")
-        panel.get_by_label("Name", exact=True).fill(JOB)
+        panel.get_by_role("textbox", name="Name", exact=True).fill(JOB)
         panel.get_by_role("button", name="Create Heartbeat").click()
         failed = panel.get_by_text(re.compile(r"/fail$"))
         expect(failed).to_be_visible()
@@ -68,10 +68,12 @@ def own_outage(page_as: Callable[[str], Page]) -> Iterator[Page]:
 
         page.goto("/maintenance-windows")
         page.get_by_role("button", name="New Window").click()
-        panel.get_by_label("Name", exact=True).fill(MADE)
+        panel.get_by_role("textbox", name="Name", exact=True).fill(MADE)
         panel.get_by_label("Time zone").fill("UTC")
         ends = datetime.now(UTC) + timedelta(hours=1)
-        panel.get_by_label("Ends", exact=True).fill(ends.strftime("%Y-%m-%dT%H:%M"))
+        panel.get_by_role("textbox", name="Ends", exact=True).fill(
+            ends.strftime("%Y-%m-%dT%H:%M")
+        )
         panel.get_by_role("checkbox", name=JOB).check()
         with reloads(page):
             panel.get_by_role("button", name="Create Window").click()

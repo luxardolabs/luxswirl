@@ -1,25 +1,24 @@
-{% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input, select %}
+{% from 'macros/choices.html' import choice_card, choice_cards %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
-{% set box = 'w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded' %}
-{% set radio = 'mt-1 w-4 h-4 text-brand-500 bg-dark-bg-tertiary border-dark-border' %}
-
-{# One list of things to tick, with a field that narrows a long one. #}
+{# One list of things to tick, with a field that narrows a long one (maintenance-form.js).
+   That field belongs to no form, so it is never sent. #}
 {% macro pick_list(legend, name, choices, chosen, empty) %}
 <fieldset data-pick-list>
     <legend class="label">{{ legend }}</legend>
     {% if choices|length > 8 %}
-    {{ input(id='maintenance-find-' ~ name, type='search', placeholder='Find…', class='input w-full mb-2', attrs={'data-pick-find': '', 'aria-label': 'Find in ' ~ legend}) }}
+    {{ input('find_' ~ name, id='maintenance-find-' ~ name, label='Find in ' ~ legend, hide_label=true, type='search', placeholder='Find…', class='mb-2',
+             attrs={'data-pick-find': '', 'form': ''}) }}
     {% endif %}
-    <div class="card p-3 max-h-48 overflow-y-auto">
+    <div class="card max-h-48 overflow-y-auto p-3 scrollbar-thin">
         {% for value, label in choices %}
-        <label class="flex items-center gap-2 p-1.5 hover:bg-dark-bg-tertiary rounded cursor-pointer" data-pick>
-            {{ checkbox(name=name, value=value, checked=(value in chosen), class=box) }}
-            <span class="text-sm">{{ label }}</span>
-        </label>
+        <div data-pick>{{ checkbox(name, label, id='maintenance-' ~ name ~ '-' ~ loop.index, value=value, checked=(value in chosen),
+                                   class='rounded hover:bg-surface-2 [&>label]:cursor-pointer [&>label]:p-1.5') }}</div>
         {% else %}
-        <p class="text-sm text-dark-text-muted">{{ empty }}</p>
+        <p class="text-sm text-fg-subtle">{{ empty }}</p>
         {% endfor %}
     </div>
 </fieldset>
@@ -31,117 +30,82 @@
     {% if form.is_edit %}<input type="hidden" name="version" value="{{ form.version }}">{% endif %}
     {% call panel_content() %}
     <div class="space-y-6">
-        <div>
-            <label class="label" for="maintenance-name">Name</label>
-            {{ input(name='name', id='maintenance-name', required=true, placeholder='Hypervisor patching', value=form.name, attrs={'maxlength': 255}) }}
-            <p class="text-xs text-dark-text-muted mt-1">Shown wherever a notification it held is listed</p>
-        </div>
+        {{ input('name', id='maintenance-name', label='Name', required=true, placeholder='Hypervisor patching', value=form.name,
+                 help='Shown wherever a notification it held is listed', attrs={'maxlength': 255}) }}
 
-        <fieldset>
-            <legend class="label">When</legend>
-            <div class="grid grid-cols-2 gap-4">
-                <label class="flex items-start gap-3 p-3 card cursor-pointer">
-                    {{ checkbox(name='kind', value='once', type='radio', checked=(form.kind == 'once'), class=radio) }}
-                    <span><span class="font-medium text-dark-text-primary">Once</span><span class="block text-xs text-dark-text-muted">From one time to another</span></span>
-                </label>
-                <label class="flex items-start gap-3 p-3 card cursor-pointer">
-                    {{ checkbox(name='kind', value='weekly', type='radio', checked=(form.kind == 'weekly'), class=radio) }}
-                    <span><span class="font-medium text-dark-text-primary">Every week</span><span class="block text-xs text-dark-text-muted">On the days you choose</span></span>
-                </label>
-            </div>
-        </fieldset>
+        {{ choice_cards('kind', [
+            {'value': 'once', 'label': 'Once', 'note': 'From one time to another'},
+            {'value': 'weekly', 'label': 'Every week', 'note': 'On the days you choose'},
+        ], label='When', value=form.kind, id='maintenance-kind', class='grid-cols-1 sm:grid-cols-2') }}
 
         <fieldset data-window-kind="once"{% if form.kind != 'once' %} class="hidden" disabled{% endif %}>
             <legend class="sr-only">Start and end</legend>
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label class="label" for="maintenance-starts">Starts</label>
-                    {{ input(name='starts_at', id='maintenance-starts', type='datetime-local', value=form.starts_at) }}
-                    <p class="text-xs text-dark-text-muted mt-1">Left empty, it starts when you save</p>
-                </div>
-                <div>
-                    <label class="label" for="maintenance-ends">Ends</label>
-                    {{ input(name='ends_at', id='maintenance-ends', type='datetime-local', required=true, value=form.ends_at) }}
-                    <p class="text-xs text-dark-text-muted mt-1">At most 31 days later. You can end it early.</p>
-                </div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {{ input('starts_at', id='maintenance-starts', label='Starts', type='datetime-local', value=form.starts_at, help='Left empty, it starts when you save') }}
+                {{ input('ends_at', id='maintenance-ends', label='Ends', type='datetime-local', required=true, value=form.ends_at, help='At most 31 days later. You can end it early.') }}
             </div>
         </fieldset>
 
         <fieldset data-window-kind="weekly"{% if form.kind != 'weekly' %} class="hidden" disabled{% endif %}>
             <legend class="label">Days</legend>
-            <div class="flex flex-wrap gap-3 mb-4">
+            <div class="mb-4 flex flex-wrap gap-x-4 gap-y-3">
                 {% for day in choices.days %}
-                <label class="flex items-center gap-2 cursor-pointer">
-                    {{ checkbox(name='days', value=day, checked=(day in form.days), class=box) }}
-                    <span class="text-sm">{{ day|capitalize }}</span>
-                </label>
+                {{ checkbox('days', day|capitalize, id='maintenance-day-' ~ day, value=day, checked=(day in form.days), class='[&>label]:cursor-pointer') }}
                 {% endfor %}
             </div>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {{ input('start_time', id='maintenance-start-time', label='Opens at', type='time', required=true, value=form.start_time) }}
                 <div>
-                    <label class="label" for="maintenance-start-time">Opens at</label>
-                    {{ input(name='start_time', id='maintenance-start-time', type='time', required=true, value=form.start_time) }}
-                </div>
-                <div>
-                    <label class="label" for="maintenance-duration">Stays open for</label>
-                    <div class="flex gap-2">
-                        {{ input(name='duration', id='maintenance-duration', type='number', min=1, max=10080, required=true, value=form.duration, class='input flex-1') }}
-                        {% call select(name='duration_unit', id='maintenance-duration-unit', class='input w-28', attrs={'aria-label': 'Stays open for, unit'}) %}
+                    <div class="flex items-end gap-2">
+                        {{ input('duration', id='maintenance-duration', label='Stays open for', type='number', min=1, max=10080, step=1, required=true, value=form.duration,
+                                 class='min-w-0 flex-1', attrs={'aria-describedby': 'maintenance-duration-help'}) }}
+                        {% call select('duration_unit', id='maintenance-duration-unit', label='Stays open for, unit', hide_label=true, class='w-32 shrink-0') %}
                             {% for unit in choices.units %}
-                            <option value="{{ unit }}" {% if unit == form.duration_unit %}selected{% endif %}>{{ unit }}</option>
+                            <option value="{{ unit }}"{% if unit == form.duration_unit %} selected{% endif %}>{{ unit }}</option>
                             {% endfor %}
                         {% endcall %}
                     </div>
-                    <p class="text-xs text-dark-text-muted mt-1">At most 7 days. It may run past midnight.</p>
+                    <p id="maintenance-duration-help" class="mt-1 text-xs text-fg-subtle">At most 7 days. It may run past midnight.</p>
                 </div>
             </div>
         </fieldset>
 
         <div>
-            <label class="label" for="maintenance-zone">Time zone</label>
-            {{ input(name='time_zone', id='maintenance-zone', required=true, value=form.time_zone, attrs={'list': 'maintenance-zones', 'autocomplete': 'off'}) }}
+            {{ input('time_zone', id='maintenance-zone', label='Time zone', required=true, value=form.time_zone, autocomplete='off',
+                     help='The times above are read in it, through any clock change', attrs={'list': 'maintenance-zones'}) }}
             <datalist id="maintenance-zones">
                 {% for zone in choices.time_zones %}
                 <option value="{{ zone }}"></option>
                 {% endfor %}
             </datalist>
-            <p class="text-xs text-dark-text-muted mt-1">The times above are read in it, through any clock change</p>
         </div>
 
         <div class="space-y-4">
             <div>
-                <h3 class="text-sm font-semibold text-dark-text-primary">What it covers</h3>
-                <p class="text-xs text-dark-text-muted mt-1">Tick any of these. An agent brings every check it runs, and its own offline notices.</p>
+                <h3 class="font-semibold text-fg">What it covers</h3>
+                <p class="mt-1 text-xs text-fg-subtle">Tick any of these. An agent brings every check it runs, and its own offline notices.</p>
             </div>
             {{ pick_list('Tags of checks or agents', 'tags', choices.tags, form.tags, 'No check or agent has a tag') }}
             {{ pick_list('Agents', 'agent_ids', choices.agents, form.agent_ids, 'No agent yet') }}
             {{ pick_list('Checks', 'check_ids', choices.checks, form.check_ids, 'No check yet') }}
-            <label class="flex items-start gap-3 cursor-pointer">
-                {{ checkbox(name='include_dependents', value='true', checked=form.include_dependents, class=box ~ ' mt-0.5') }}
-                <span><span class="text-sm font-medium text-dark-text-primary">Also cover the checks that depend on these</span><span class="block text-xs text-dark-text-muted">All the way down the chain. Without it, one that fails while what it depends on is up is still notified.</span></span>
-            </label>
+            {{ choice_card('include_dependents', 'Also cover the checks that depend on these', id='maintenance-dependents', checked=form.include_dependents,
+                           note='All the way down the chain. Without it, one that fails while what it depends on is up is still notified.') }}
         </div>
 
-        <div class="card p-4 space-y-3">
-            <label class="flex items-start gap-3 cursor-pointer">
-                {{ checkbox(name='show_on_status_pages', value='true', checked=form.show_on_status_pages, class=box ~ ' mt-0.5') }}
-                <span><span class="text-sm font-medium text-dark-text-primary">Announce it on status pages</span><span class="block text-xs text-dark-text-muted">On each page that shows a check it covers, from 7 days before</span></span>
-            </label>
+        <div class="space-y-4">
+            {{ choice_card('show_on_status_pages', 'Announce it on status pages', id='maintenance-announced', checked=form.show_on_status_pages,
+                           note='On each page that shows a check it covers, from 7 days before') }}
             <div data-window-public{% if not form.show_on_status_pages %} class="hidden"{% endif %}>
-                <label class="label" for="maintenance-public-text">What the status pages say</label>
-                {{ input(name='public_text', id='maintenance-public-text', value=form.public_text or '', placeholder='We are upgrading our servers. Short interruptions are possible.', attrs={'maxlength': 500}) }}
-                <p class="text-xs text-dark-text-muted mt-1">Anyone can read it. The window's name is not shown there.</p>
+                {{ input('public_text', id='maintenance-public-text', label='What the status pages say', value=form.public_text or '',
+                         placeholder='We are upgrading our servers. Short interruptions are possible.',
+                         help="Anyone can read it. The window's name is not shown there.", attrs={'maxlength': 500}) }}
             </div>
         </div>
     </div>
     {% endcall %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-        {% if form.is_edit %}
-            {{ btn_save(label='Save', extra_classes='flex-1') }}
-        {% else %}
-            {{ btn_create(label='Create Window', extra_classes='flex-1') }}
-        {% endif %}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-auto whitespace-nowrap sm:flex-1', attrs={'data-close-panel': ''}) }}
+        {{ button('Save' if form.is_edit else 'Create Window', type='submit', icon=busy_icon('check' if form.is_edit else 'plus'), class='flex-auto whitespace-nowrap sm:flex-1') }}
     {% endcall %}
     </form>
 {% endcall %}

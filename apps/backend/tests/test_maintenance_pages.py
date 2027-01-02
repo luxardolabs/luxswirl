@@ -47,12 +47,12 @@ async def _check(db: AsyncSession, **over: Any) -> Check:
 
 def _fields(page: str) -> dict[str, list[str]]:
     """What the form would post, as a browser reads it: the fields of a disabled
-    fieldset left out."""
+    fieldset left out, and a field that belongs to no form."""
     page = re.sub(r"<fieldset[^>]*\bdisabled>.*?</fieldset>", "", page, flags=re.DOTALL)
     found: dict[str, list[str]] = {}
     for tag in re.findall(r"<input\b[^>]*>", page):
         attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
-        if "name" not in attrs:
+        if "name" not in attrs or attrs.get("form") == "":
             continue
         ticks = attrs["type"] in ("checkbox", "radio")
         if ticks and not re.search(r"\schecked\b", tag):
@@ -61,7 +61,7 @@ def _fields(page: str) -> dict[str, list[str]]:
             html.unescape(attrs.get("value", ""))
         )
     for name, options in re.findall(
-        r'<select name="([^"]+)".*?>(.*?)</select>', page, re.DOTALL
+        r'<select\b[^>]*\sname="([^"]+)".*?>(.*?)</select>', page, re.DOTALL
     ):
         chosen = re.search(r'value="([^"]*)"\s+selected', options)
         assert chosen is not None
@@ -135,6 +135,8 @@ async def test_a_long_list_to_tick_can_be_searched(
     async with web_client_as(db, "editor") as client:
         form = (await client.get(f"{PAGE}/new")).text
     assert ("maintenance-find-agent_ids" in form) is (agents > 8)
+    # What is typed there narrows the list, and is not saved.
+    assert [name for name in _fields(form) if name.startswith("find")] == []
 
 
 async def test_a_window_is_made_from_the_form(db: AsyncSession) -> None:
@@ -248,7 +250,7 @@ async def test_the_dashboard_and_the_panel_say_so(
             (await client.get("/dashboard")).text,
             (await client.get(f"/check/{check.id}?hours=4")).text,
         ]
-    says = {"check": "In maintenance\n", "part": "In maintenance on some agents"}
+    says = {"check": "In maintenance</span>", "part": "In maintenance on some agents"}
     for page in pages:
         assert ("Rack 9 swap, until" in page) is (covered != "none")
         if covered in says:
