@@ -23,6 +23,7 @@ from app.agent.http_client import (
     server_client,
 )
 from app.agent.install_key import EncryptionKeyError
+from app.core.telemetry import create_client_span
 from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
@@ -194,9 +195,10 @@ class AgentRegistration:
                 "Registering with server (using registration key)",
                 extra={"register_url": register_url},
             )
-            response = await client.post(
-                register_url, json=payload, headers=headers, timeout=10.0
-            )
+            with create_client_span("AgentRegistration", "post_registration"):
+                response = await client.post(
+                    register_url, json=payload, headers=headers, timeout=10.0
+                )
             response.raise_for_status()
 
             data = response_data(response.json())
@@ -433,7 +435,10 @@ class AgentRegistration:
                 "Recovering agent-specific key",
                 extra={"recovery_url": recovery_url},
             )
-            response = await client.post(recovery_url, headers=headers, timeout=10.0)
+            with create_client_span("AgentRegistration", "post_recovery"):
+                response = await client.post(
+                    recovery_url, headers=headers, timeout=10.0
+                )
             response.raise_for_status()
 
             data = response_data(response.json())

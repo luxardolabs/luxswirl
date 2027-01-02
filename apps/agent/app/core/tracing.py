@@ -6,9 +6,9 @@ server, which goes on with it as it decides the result's alerts and sends their
 notifications. A report holds the results of many runs, so it is a trace of its own too,
 linked to each run it carries.
 
-Only the clients that talk to the LuxSwirl server are instrumented (`traced`), never a
-check's: what a check sends its target stays as it was, and names no trace. Spans leave
-by `app/core/telemetry.py`, through `app.shared.tracing.exported_attributes`.
+Each request is a span, opened where it is sent (`create_client_span`). Only the clients
+that talk to the LuxSwirl server name the trace in it (`traced`), never a check's: what a
+check sends its target stays as it was. Spans leave by `app/core/telemetry.py`, through `app.shared.tracing.exported_attributes`.
 """
 
 from __future__ import annotations
@@ -17,24 +17,13 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 import httpx
-from opentelemetry import propagate, trace
-from opentelemetry.context import Context
-from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-from opentelemetry.propagators.textmap import (
-    CarrierT,
-    Getter,
-    Setter,
-    TextMapPropagator,
-    default_getter,
-    default_setter,
-)
+from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from app.shared.tracing import (
     current_traceparent,
     exporting,
     span_context,
-    traceparent_of,
 )
 
 # The runs a report's span links to: a span keeps 128 links at most.
@@ -42,43 +31,31 @@ _MAX_LINKS = 100
 _TRACEPARENT = "traceparent"
 
 
-class OutgoingTraceContext(TextMapPropagator):
-    """Names the trace in the agent's requests to the server, as `traceparent` alone,
-    and reads none: nobody calls an agent."""
-
-    def extract(
-        self,
-        carrier: CarrierT,
-        context: Context | None = None,
-        getter: Getter[CarrierT] = default_getter,
-    ) -> Context:
-        return context if context is not None else Context()
-
-    def inject(
-        self,
-        carrier: CarrierT,
-        context: Context | None = None,
-        setter: Setter[CarrierT] = default_setter,
-    ) -> None:
-        here = traceparent_of(trace.get_current_span(context).get_span_context())
-        if here is not None:
-            setter.set(carrier, _TRACEPARENT, here)
-
-    @property
-    def fields(self) -> set[str]:
-        return {_TRACEPARENT}
+async def _name_the_trace(request: httpx.Request) -> None:
+    """Say in a request which trace it belongs to, as `traceparent` alone."""
+    traceparent = current_traceparent()
+    if traceparent is not None:
+        request.headers[_TRACEPARENT] = traceparent
+    trace.get_current_span().set_attribute("http.request.method", request.method)
 
 
-def name_traces_to_the_server() -> None:
-    """Have the instrumented clients send `traceparent`, and no `baggage`."""
-    propagate.set_global_textmap(OutgoingTraceContext())
+async def _say_the_answer(response: httpx.Response) -> None:
+    """Say on a request's span what it was answered: an error fails it."""
+    span, code = trace.get_current_span(), response.status_code
+    span.set_attribute("http.response.status_code", code)
+    if code >= 400:
+        span.set_attribute("error.type", str(code))
+        span.set_status(Status(StatusCode.ERROR))
 
 
 def traced(client: httpx.AsyncClient) -> httpx.AsyncClient:
-    """`client`, a client of the LuxSwirl server, with a span for each request while
-    this agent sends traces."""
+    """`client`, a client of the LuxSwirl server, whose requests name the trace of the
+    span they are sent in while this agent sends traces."""
     if exporting():
-        HTTPXClientInstrumentor.instrument_client(client)
+        client.event_hooks = {
+            "request": [*client.event_hooks["request"], _name_the_trace],
+            "response": [*client.event_hooks["response"], _say_the_answer],
+        }
     return client
 
 

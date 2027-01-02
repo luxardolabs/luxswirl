@@ -28,6 +28,7 @@ from app.agent.http_client import is_servers_error, server_client, server_refuse
 from app.agent.result_limits import fit_result, json_body
 from app.checks._ssrf_policy import apply_server_policy
 from app.checks.base import BaseCheck
+from app.core.telemetry import create_client_span
 from app.shared.agent_protocol import response_data
 from app.shared.logger import get_logger
 
@@ -133,16 +134,17 @@ class CheckRuns:
         """The runs the server hands over, or None when it did not answer."""
         headers = self._headers()
         try:
-            response = await server_client().post(
-                server_api.check_runs_url(self.config),
-                params={
-                    "agent_id": str(self.config.get("agent_id")),
-                    "limit": limit,
-                    "wait": HOLD_SECONDS,
-                },
-                headers=headers,
-                timeout=HOLD_SECONDS + 10.0,
-            )
+            with create_client_span("CheckRuns", "post_claim"):
+                response = await server_client().post(
+                    server_api.check_runs_url(self.config),
+                    params={
+                        "agent_id": str(self.config.get("agent_id")),
+                        "limit": limit,
+                        "wait": HOLD_SECONDS,
+                    },
+                    headers=headers,
+                    timeout=HOLD_SECONDS + 10.0,
+                )
         except httpx.HTTPError as e:
             logger.warning(
                 "Could not ask for check runs", extra={"error_type": type(e).__name__}
@@ -226,12 +228,13 @@ class CheckRuns:
         body = json_body({"result": fitted, "will_retry": will_retry})
         for delay in (*RETRY_DELAYS, None):
             with contextlib.suppress(httpx.HTTPError):
-                response = await server_client().post(
-                    server_api.check_run_result_url(self.config, run_id),
-                    content=body,
-                    headers={**self._headers(), "Content-Type": "application/json"},
-                    timeout=10.0,
-                )
+                with create_client_span("CheckRuns", "post_result"):
+                    response = await server_client().post(
+                        server_api.check_run_result_url(self.config, run_id),
+                        content=body,
+                        headers={**self._headers(), "Content-Type": "application/json"},
+                        timeout=10.0,
+                    )
                 if response.is_success:
                     return
                 if server_refused(response) or (

@@ -56,7 +56,6 @@ psutil = "^7.1.2"
 opentelemetry-api = "^1.46.2"
 opentelemetry-sdk = "^1.46.2"
 opentelemetry-exporter-otlp-proto-http = "^1.46.2"
-opentelemetry-instrumentation-httpx = "^0.67b2"
 
 # UUID v7 (time-ordered UUIDs)
 uuid7 = "^0.1.0"

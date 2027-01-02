@@ -32,6 +32,7 @@ from app.checks._ssrf_policy import (
     block_private_networks,
     lookup_allowed_addresses,
 )
+from app.core.telemetry import create_client_span
 from app.shared import ssrf_http
 from app.shared.secret_mask import SecretMask
 
@@ -236,21 +237,22 @@ async def _send(
     """One request's answer, read within the limit and its connection released.
     `authorized`: it carries an `Authorization` of the check's own, which a user in its
     URL would replace."""
-    response = await client.send(
-        request,
-        auth=httpx.Auth() if authorized else httpx.USE_CLIENT_DEFAULT,
-        follow_redirects=False,
-        stream=True,
-    )
-    try:
-        stream = response.extensions.get("network_stream")
-        tls = stream.get_extra_info("ssl_object") if stream is not None else None
-        certificate = tls.getpeercert(binary_form=True) if tls is not None else None
-        read = await _read(response)
-        read.extensions[CERTIFICATE] = certificate
-        return read
-    finally:
-        await response.aclose()
+    with create_client_span("VettedTransport", "send"):
+        response = await client.send(
+            request,
+            auth=httpx.Auth() if authorized else httpx.USE_CLIENT_DEFAULT,
+            follow_redirects=False,
+            stream=True,
+        )
+        try:
+            stream = response.extensions.get("network_stream")
+            tls = stream.get_extra_info("ssl_object") if stream is not None else None
+            certificate = tls.getpeercert(binary_form=True) if tls is not None else None
+            read = await _read(response)
+            read.extensions[CERTIFICATE] = certificate
+            return read
+        finally:
+            await response.aclose()
 
 
 async def _masked(response: httpx.Response, mask: SecretMask) -> httpx.Response:

@@ -38,7 +38,6 @@ from app.core.telemetry import (
     current_trace_ids,
     shutdown_tracing,
 )
-from app.core.tracing import name_traces_to_the_server
 from app.shared.config import get_config, load_config_file, validate_config
 from app.shared.jobs.network_discover import NetworkDiscoverJob
 from app.shared.jobs.network_scan import NetworkScanJob
@@ -83,15 +82,13 @@ configure_logging(
 # (docs/user-guide/opentelemetry.md). What they may carry: app/shared/tracing.py.
 bound_exporter(telemetry)
 with refused_settings_said("traces"):
-    tracer_provider = configure_tracing(
+    configure_tracing(
         "luxswirl-agent",
         version=__version__,
         namespace="luxswirl",
         redact=exported_attributes,
         exception_text="withhold",
     )
-    if tracer_provider is not None:
-        name_traces_to_the_server()
 
 # How long the last spans may take to go: a stop has Docker's 10 s in all, and the
 # results come first (`SEND_WITHIN_SECONDS`).

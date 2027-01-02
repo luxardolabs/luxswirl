@@ -20,6 +20,7 @@ import httpx
 from app.agent import server_api
 from app.agent.http_client import is_servers_error, server_client
 from app.agent.reporter import Reporter
+from app.core.telemetry import create_client_span
 from app.shared.logger import get_logger
 
 logger = get_logger("luxswirl.agent.result_processor")
@@ -283,7 +284,10 @@ class ResultProcessor:
         """Send an artifact, again after each of `waits` while the server answers that
         it is busy; not while the agent stops. The last answer."""
         while True:
-            response = await server_client().post(url, json=artifact, headers=headers)
+            with create_client_span("ResultProcessor", "post_artifact"):
+                response = await server_client().post(
+                    url, json=artifact, headers=headers
+                )
             if not _is_busy(response) or self._stopped():
                 return response
             delay = next(waits, None)

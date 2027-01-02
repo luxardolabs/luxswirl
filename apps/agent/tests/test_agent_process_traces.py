@@ -27,6 +27,7 @@ KEY = f"luxswirl_ak_{PLANT}{'b' * 25}"
 SECRET = f"luxswirl_rs_{PLANT}{'c' * 57}"
 RUN = "CheckExecutor.run_check"
 REPORT = "Reporter.report"
+SENT = "Reporter.post_report"
 
 
 def _check(number: int, check_type: str, target: str, **more: Any) -> dict[str, Any]:
@@ -171,13 +172,26 @@ def test_runs_reports_and_heartbeats_arrive_and_nothing_private_does(
     assert reports[-1].links
     assert reports[-1].attributes["report.outcome"] == "sent"
     sent = [r for r in server.requests if r.path.endswith("/reports")]
-    clients = {span.span_id: span for span in arrived if span.name == "POST"}
+    clients = {span.span_id: span for span in arrived if span.name == SENT}
     for request in sent:
         _, trace_id, span_id, _ = request.headers["traceparent"].split("-")
         assert clients[span_id].trace_id == trace_id
         assert trace_id in {span.trace_id for span in reports}
+        assert clients[span_id].attributes == {
+            "code.function.name": SENT,
+            "http.request.method": "POST",
+            "http.response.status_code": 200,
+        }
     assert any(span.name == "HeartbeatSender.heartbeat" for span in arrived)
 
+    # A check's own request is a step of its run, which says how long it took alone.
+    asked = [span for span in arrived if span.name == "VettedTransport.send"]
+    assert {span.trace_id for span in asked} <= set(by_trace)
+    assert asked
+    assert all(
+        span.attributes == {"code.function.name": "VettedTransport.send"}
+        for span in asked
+    )
     # A check asks its target what it asked before, and names no trace.
     assert target.requests
     for request in target.requests:

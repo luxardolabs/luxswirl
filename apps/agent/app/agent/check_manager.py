@@ -32,6 +32,7 @@ from app.checks._secrets import GivenSecrets
 from app.checks._ssrf_policy import apply_server_policy, block_private_networks
 from app.checks.base import BaseCheck, CheckConfigError
 from app.checks.unloadable import UnloadableCheck
+from app.core.telemetry import create_client_span
 from app.shared.agent_protocol import response_data
 from app.shared.check_error import CheckFailureKind
 from app.shared.log_redaction import hide_in_logs
@@ -313,15 +314,16 @@ class CheckManager:
 
         try:
             client = server_client()
-            response = await client.get(
-                api_url,
-                params={
-                    "agent_id": str(agent_id),
-                    "features": agent_features(self.config),
-                },
-                headers=headers,
-                timeout=10.0,
-            )
+            with create_client_span("CheckManager", "get_checks"):
+                response = await client.get(
+                    api_url,
+                    params={
+                        "agent_id": str(agent_id),
+                        "features": agent_features(self.config),
+                    },
+                    headers=headers,
+                    timeout=10.0,
+                )
             response.raise_for_status()
             data = response_data(response.json())
 

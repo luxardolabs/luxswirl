@@ -37,7 +37,7 @@ from app.agent.http_client import (
 )
 from app.checks._process_limit import memory, processes
 from app.checks._ssrf_policy import apply_server_policy
-from app.core.telemetry import spanned
+from app.core.telemetry import create_client_span, spanned
 from app.shared.agent_protocol import response_data as protocol_response_data
 from app.shared.logger import get_logger
 
@@ -494,9 +494,10 @@ class HeartbeatSender:
         url: str, heartbeat: dict[str, Any], headers: dict[str, str], timeout: float
     ) -> httpx.Response:
         """Send one heartbeat."""
-        return await server_client().post(
-            url, json=heartbeat, headers=headers, timeout=timeout
-        )
+        with create_client_span("HeartbeatSender", "post_heartbeat"):
+            return await server_client().post(
+                url, json=heartbeat, headers=headers, timeout=timeout
+            )
 
     async def _send_watched(
         self, url: str, heartbeat: dict[str, Any], headers: dict[str, str]

@@ -17,6 +17,7 @@ from app.agent import server_api
 from app.agent.admission import Admission
 from app.agent.http_client import is_servers_error, server_refused
 from app.agent.result_limits import json_body, sendable
+from app.core.telemetry import create_client_span
 from app.core.tracing import traced
 from app.shared.agent_protocol import REFUSAL_STATUSES, response_data
 from app.shared.jobs.base import BaseJob
@@ -455,9 +456,10 @@ class JobProcessor:
                 )
                 return None
             try:
-                response = await self.client.post(
-                    self._job_url(job_id, action), **request
-                )
+                with create_client_span("JobProcessor", "post_job"):
+                    response = await self.client.post(
+                        self._job_url(job_id, action), **request
+                    )
             # swallowed-exceptions: the server is unreachable, or a new agent key
             # just replaced the client: the next attempt reads both afresh.
             except (httpx.HTTPError, RuntimeError) as e:

@@ -32,6 +32,7 @@ from app.agent.emergency_settings import (
     WebhookSettings,
 )
 from app.checks._lookups import TARGET_LOOKUPS, run_blocking
+from app.core.telemetry import create_client_span
 from app.shared import ssrf
 from app.shared.logger import get_logger
 from app.shared.ssrf_http import VettedTransport
@@ -95,19 +96,20 @@ class WebhookWay(Way):
             given = given or step.endswith("send_request_body.complete")
 
         try:
-            async with (
-                asyncio.timeout(POST_SECONDS),
-                self._open_client().stream(
-                    "POST",
-                    self._settings.url,
-                    content=body,
-                    headers=headers,
-                    extensions={"trace": note_step},
-                ) as response,
-            ):
-                if response.is_success:
-                    return
-                status = response.status_code
+            async with asyncio.timeout(POST_SECONDS):
+                with create_client_span("WebhookWay", "post_message"):
+                    async with (
+                        self._open_client().stream(
+                            "POST",
+                            self._settings.url,
+                            content=body,
+                            headers=headers,
+                            extensions={"trace": note_step},
+                        ) as response,
+                    ):
+                        if response.is_success:
+                            return
+                        status = response.status_code
         except (TimeoutError, httpx.TimeoutException) as error:
             if given:
                 logger.warning(

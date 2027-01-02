@@ -37,6 +37,7 @@ from app.agent.dead_letter import (
 from app.agent.report_storage import ReportStorage, StorageUnavailableError
 from app.agent.result_limits import fit_result, json_body
 from app.core.telemetry import (
+    create_client_span,
     record_exception_in_span,
     set_span_attribute,
     spanned,
@@ -787,11 +788,12 @@ class Reporter:
                 if not self.client:
                     await self.start()
                 assert self.client is not None
-                resp = await self.client.post(
-                    self.reports_url,
-                    content=body,
-                    headers={"Content-Type": "application/json"},
-                )
+                with create_client_span("Reporter", "post_report"):
+                    resp = await self.client.post(
+                        self.reports_url,
+                        content=body,
+                        headers={"Content-Type": "application/json"},
+                    )
             except httpx.RequestError as error:
                 record_exception_in_span(error)
                 self.logger.warning(
