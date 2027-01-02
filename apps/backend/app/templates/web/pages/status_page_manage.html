@@ -1,7 +1,9 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import btn_back, btn_view_text, btn_edit_text, dashed_add_btn %}
-{% from 'macros/form_fields.html' import input, select %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input, select %}
+{% from 'macros/library/layout.html' import page_header %}
 
 {% block head %}
 <script src="/static/js/vendor/sortable.min.js?v={{ static_version }}"></script>
@@ -9,152 +11,88 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-full mx-auto">
-    {% set description_html %}
-    {% if status_page.is_public %}
-        <span class="inline-flex items-center px-2 py-0.5 text-xs font-medium bg-green-600/20 text-green-400 border border-green-600/30 rounded">
-            Public
-        </span>
-        <span class="ml-2">{{ request.url.scheme }}://{{ request.url.netloc }}/status/{{ status_page.slug }}</span>
-    {% else %}
-        <span class="inline-flex items-center px-2 py-0.5 text-xs font-medium bg-dark-surface-muted/20 text-dark-text-muted border border-dark-surface-muted/30 rounded">
-            Private
-        </span>
-    {% endif %}
-    {% if status_page.description %}
-        <br><span class="text-dark-text-secondary">{{ status_page.description }}</span>
-    {% endif %}
-    {% endset %}
-
-    {% set actions_html %}
-    {{ btn_back(href=nav.status_pages) }}
-    {{ btn_view_text(label='View', href=sp_urls.public, extra_attrs='target="_blank"') }}
+{% set about %}
+<span class="flex flex-wrap items-center gap-2">
+    {{- badge('Public', 'success') if status_page.is_public else badge('Private', 'neutral') -}}
+    {%- if status_page.is_public %}<span class="min-w-0 break-all text-sm">{{ request.url.scheme }}://{{ request.url.netloc }}/status/{{ status_page.slug }}</span>{% endif -%}
+</span>
+{%- if status_page.description %}<span class="mt-2 block text-fg-muted">{{ status_page.description }}</span>{% endif %}
+{% endset %}
+{% call page_header(status_page.name, description=about, class='[&>div:first-child]:min-w-0 [&>div:last-child]:sm:shrink-0') -%}
+    {{ button('Back', variant='secondary', icon=icon('arrow-left'), href=nav.status_pages) }}
+    {{ button('View', variant='secondary', icon=icon('eye'), href=sp_urls.public, attrs={'target': '_blank'}) }}
     {% if current_user.role in ('admin', 'editor') %}
-    {{ btn_edit_text(label='Settings', size='', hx_get=sp_urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {{ button('Settings', variant='secondary', icon=icon('pencil-square'), hx_get=sp_urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
     {% endif %}
-    {% endset %}
+{%- endcall %}
 
-    {{ page_header(
-        title=status_page.name,
-        description=description_html,
-        actions=actions_html
-    ) }}
+{# Every filter of the available checks sends all of them. #}
+{% set all_filters = {'hx-include': "[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']"} %}
 
-    <!-- Side-by-side layout: 60% dashboard, 40% available checks -->
-    <div class="grid grid-cols-12 gap-6 items-start">
-        <!-- LEFT: Dashboard Layout (60% - 7 columns) -->
-        <div class="col-span-7">
-            <div class="card">
-                <div class="p-4 border-b border-dark-border">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <h2 class="text-lg font-semibold text-dark-text-primary">Dashboard Layout</h2>
-                            <p class="text-sm text-dark-text-muted mt-1">
-                                <span id="items-count">
-                                    {% if status_page.items %}
-                                        {{ status_page.items|length }} items
-                                    {% else %}
-                                        Add checks from the right
-                                    {% endif %}
-                                </span>
-                                <span class="text-dark-text-secondary mx-2">·</span>
-                                <span class="text-dark-text-secondary">Drag to reorder</span>
-                            </p>
-                            {% if filter_says %}
-                            <p class="text-sm text-dark-text-muted mt-1">Dynamic groups show only checks {{ filter_says }} (Settings).</p>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-                <div class="p-4">
-                    <div class="space-y-2" id="dashboard-items" hx-sync="this:queue all" data-items-url="{{ sp_urls.items }}" data-reorder-url="{{ sp_urls.reorder }}" data-add-check-url="{{ sp_urls.add_check }}" data-add-group-url="{{ sp_urls.add_group }}">
-                        {% include 'partials/dashboard_items.html' %}
-                    </div>
+{# The page's own layout, and beside it on a wide screen, under it on a narrow one, what can be added. #}
+<div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
+    <section class="card min-w-0 xl:col-span-7">
+        <div class="border-b border-border p-4">
+            <h2 class="text-lg font-semibold text-fg">Dashboard Layout</h2>
+            <p class="mt-1 text-sm text-fg-subtle">
+                <span id="items-count">{% if status_page.items %}{{ status_page.items|length }} items{% else %}Add checks from Available Checks{% endif %}</span>
+                <span class="mx-1" aria-hidden="true">·</span>
+                <span>Drag to reorder</span>
+            </p>
+            {% if filter_says %}
+            <p class="mt-1 text-sm text-fg-subtle">Dynamic groups show only checks {{ filter_says }} (Settings).</p>
+            {% endif %}
+        </div>
+        <div class="p-3 sm:p-4">
+            <div class="space-y-2" id="dashboard-items" hx-sync="this:queue all" data-items-url="{{ sp_urls.items }}" data-reorder-url="{{ sp_urls.reorder }}" data-add-check-url="{{ sp_urls.add_check }}" data-add-group-url="{{ sp_urls.add_group }}">
+                {% include 'partials/dashboard_items.html' %}
+            </div>
 
-                    <!-- Add Group buttons -->
-                    {% set add_group_icon %}{% include "icons/hero/outline/lock-closed.svg" %}{% endset %}
-                    {% set add_filter_icon %}{% include "icons/hero/outline/funnel.svg" %}{% endset %}
-                    <div class="mt-4 grid grid-cols-2 gap-3">
-                        {{ dashed_add_btn(add_group_icon, 'Container Group', id='add-group-btn', color='brand') }}
-                        {{ dashed_add_btn(add_filter_icon, 'Dynamic Group', id='add-filter-group-btn', color='purple') }}
-                    </div>
-                </div>
+            {% set dashed = 'border-2 border-dashed border-border py-3 text-sm text-fg-subtle hover:border-accent hover:text-accent-text' %}
+            <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {{ button('Container Group', variant='bare', icon=icon('folder'), id='add-group-btn', class=dashed) }}
+                {{ button('Dynamic Group', variant='bare', icon=icon('funnel'), id='add-filter-group-btn', class=dashed) }}
             </div>
         </div>
+    </section>
 
-        <!-- RIGHT: Available Checks (40% - 5 columns, sticky) -->
-        <div class="col-span-5 sticky top-6 max-h-[calc(100vh-8rem)]">
-            <div class="card h-full flex flex-col max-h-[calc(100vh-8rem)]">
-            <div class="p-4 border-b border-dark-border flex-shrink-0">
-                <h2 class="text-lg font-semibold text-dark-text-primary">Available Checks</h2>
-                <p class="text-sm text-dark-text-muted mt-1">Click to add · Drag to organize</p>
-            </div>
+    <section class="card flex min-w-0 flex-col xl:sticky xl:top-6 xl:col-span-5 xl:max-h-[calc(100vh-4rem)]">
+        <div class="shrink-0 border-b border-border p-4">
+            <h2 class="text-lg font-semibold text-fg">Available Checks</h2>
+            <p class="mt-1 text-sm text-fg-subtle">Click to add · Drag to organize</p>
+        </div>
 
-            <!-- Filters -->
-            <div class="p-4 border-b border-dark-border bg-dark-bg-secondary space-y-3 flex-shrink-0">
-                <div class="grid grid-cols-2 gap-3">
-                    <!-- Agent filter -->
-                    <div>
-                        <label for="filter-agent" class="block text-xs font-medium text-dark-text-secondary uppercase tracking-wider mb-1.5">Agent</label>
-                        {% call select('agent_id', id='filter-agent', class='input text-sm w-full', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_include="[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']") %}
-                            <option value="">All Agents</option>
-                            {% for agent in all_agents %}
-                            <option value="{{ agent.id }}">{{ agent.agent_name or agent.id }}</option>
-                            {% endfor %}
-                        {% endcall %}
-                    </div>
+        <div class="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 border-b border-border p-4">
+            {% call select('agent_id', id='filter-agent', label='Agent', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', attrs=all_filters) %}
+                <option value="">All Agents</option>
+                {% for agent in all_agents %}
+                <option value="{{ agent.id }}">{{ agent.agent_name or agent.id }}</option>
+                {% endfor %}
+            {% endcall %}
+            {% call select('check_type', id='filter-type', label='Type', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', attrs=all_filters) %}
+                <option value="">All Types</option>
+                {% for check_type in all_types %}
+                <option value="{{ check_type }}">{{ check_type }}</option>
+                {% endfor %}
+            {% endcall %}
+            {{ select('status', [{'value': 'up', 'label': 'Up'}, {'value': 'down', 'label': 'Down'}, {'value': 'unknown', 'label': 'No data'}],
+                      id='filter-status', label='Status', placeholder='All Status', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', attrs=all_filters) }}
+            {% call select('tag_picker', id='filter-tag', label='Tags', placeholder='Add tag filter...') %}
+                {% for tag in all_tags %}
+                <option value="{{ tag }}">{{ tag }}</option>
+                {% endfor %}
+            {% endcall %}
+            {# The tags picked, drawn by dashboard-manage.js, which writes them in the hidden field and tells it that it changed. #}
+            <div class="flex flex-wrap gap-1.5 empty:hidden sm:col-span-2" id="selected-tags"></div>
+            <input type="hidden" name="tags" id="filter-tags-hidden" value="" hx-get="{{ sp_urls.available_checks }}" hx-trigger="change" hx-target="#available-checks-list" hx-swap="innerHTML"{{ all_filters | xmlattr }}>
+            {{ input('search', id='filter-search', label='Search', placeholder='Filter by name or target...', class='sm:col-span-2', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_trigger='keyup changed delay:300ms', attrs=all_filters) }}
+        </div>
 
-                    <!-- Type filter -->
-                    <div>
-                        <label for="filter-type" class="block text-xs font-medium text-dark-text-secondary uppercase tracking-wider mb-1.5">Type</label>
-                        {% call select('check_type', id='filter-type', class='input text-sm w-full', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_include="[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']") %}
-                            <option value="">All Types</option>
-                            {% for check_type in all_types %}
-                            <option value="{{ check_type }}">{{ check_type }}</option>
-                            {% endfor %}
-                        {% endcall %}
-                    </div>
-                </div>
-
-                <!-- Status filter -->
-                <div>
-                    <label for="filter-status" class="block text-xs font-medium text-dark-text-secondary uppercase tracking-wider mb-1.5">Status</label>
-                    {% call select('status', id='filter-status', class='input text-sm w-full', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_include="[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']") %}
-                        <option value="">All Status</option>
-                        <option value="up">Up</option>
-                        <option value="down">Down</option>
-                        <option value="unknown">No data</option>
-                    {% endcall %}
-                </div>
-
-                <!-- Tags filter -->
-                <div>
-                    <label for="filter-tag" class="block text-xs font-medium text-dark-text-secondary uppercase tracking-wider mb-1.5">Tags</label>
-                    <div class="flex flex-wrap gap-1.5 mb-2 min-h-[24px]" id="selected-tags"></div>
-                    {% call select('tag_picker', id='filter-tag', class='input text-sm w-full') %}
-                        <option value="">Add tag filter...</option>
-                        {% for tag in all_tags %}
-                        <option value="{{ tag }}">{{ tag }}</option>
-                        {% endfor %}
-                    {% endcall %}
-                    <input type="hidden" name="tags" id="filter-tags-hidden" value="">
-                </div>
-
-                <!-- Search -->
-                <div>
-                    <label class="block text-xs font-medium text-dark-text-secondary uppercase tracking-wider mb-1.5">Search</label>
-                    {{ input('search', type='text', id='filter-search', placeholder='Filter by name or target...', class='input text-sm w-full', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_trigger='keyup changed delay:300ms', hx_include="[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']") }}
-                </div>
-            </div>
-
-            <!-- Available checks list -->
-            <div class="p-4 overflow-y-auto flex-1 scrollbar-thin">
-                <div id="available-checks-list">
-                    {% include 'partials/available_checks.html' %}
-                </div>
-            </div>
+        <div class="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-3 sm:p-4" tabindex="0" role="group" aria-label="Available checks">
+            <div id="available-checks-list">
+                {% include 'partials/available_checks.html' %}
             </div>
         </div>
-    </div>
+    </section>
 </div>
 {% endblock %}

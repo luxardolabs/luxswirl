@@ -1,294 +1,136 @@
-{% from 'macros/status.html' import check_type_icon %}
-{% from 'macros/form_fields.html' import input, select %}
-{% from 'macros/buttons.html' import icon_edit, delete_icon_button, icon_btn %}
-{% from 'macros/badges.html' import tag as meta_tag, status_pip %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input, select %}
+{% from 'macros/library/layout.html' import empty_state %}
+{% from 'macros/status_pages.html' import check_line, check_now, drag_handle, remove_item, sort_button %}
+{# Changing a page is an EditorUserWeb endpoint; this partial renders on a CurrentUserWeb page. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
 {# The page version this list was drawn from: every editor request that names an
    item by its position sends it, and the server refuses one the page has moved
    past (409), so the editor redraws instead of changing the wrong item. #}
 <span hidden id="dashboard-page-version" data-page-version="{{ status_page.updated_at.isoformat() }}"></span>
 {% if status_page.items %}
     {% for item, item_urls, shown in dashboard_items %}
+        {% set at = loop.index0 %}
         {% if item.type == 'group' %}
-            <!-- Group -->
-            <div id="dashboard-item-{{ loop.index0 }}" class="border border-dark-border rounded-lg bg-dark-bg-secondary dashboard-item" data-item-index="{{ loop.index0 }}" data-item-type="group" data-rename-url="{{ item_urls.rename_group }}" data-filters-url="{{ item_urls.update_group_filters }}" data-sort-url="{{ item_urls.sort }}">
-                <div class="p-3 bg-dark-bg-tertiary {% if 'checks' not in item %}border-b border-dark-border{% endif %} rounded-t-lg group hover:bg-dark-bg-secondary transition-colors">
-                    <!-- Title row -->
-                    <div class="flex items-center justify-between mb-2">
-                        <div class="flex items-center gap-2">
-                            <span class="w-4 h-4 text-dark-text-muted cursor-move drag-handle inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-2.svg" %}</span>
-                            {% if 'checks' in item %}
-                            <!-- Container group icon -->
-                            <span class="w-4 h-4 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/lock-closed.svg" %}</span>
-                            {% else %}
-                            <!-- Dynamic filter group icon -->
-                            <span class="w-4 h-4 text-purple-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/funnel.svg" %}</span>
-                            {% endif %}
-                            <span class="font-medium text-dark-text-primary group-name">{{ item.name }}</span>
-                            {% if 'checks' in item %}
-                            <span class="text-xs text-dark-text-muted">({{ item.checks|length }} checks)</span>
-                            {% endif %}
+            {% set lists_checks = 'checks' in item %}
+            <section id="dashboard-item-{{ at }}" class="overflow-hidden rounded-lg border border-border bg-surface dashboard-item" data-item-index="{{ at }}" data-item-type="group" data-rename-url="{{ item_urls.rename_group }}" data-filters-url="{{ item_urls.update_group_filters }}" data-sort-url="{{ item_urls.sort }}">
+                <div class="space-y-3 border-b border-border bg-surface-2/40 p-3">
+                    <div class="flex items-center gap-2">
+                        {{ drag_handle() }}
+                        <span class="shrink-0 text-fg-subtle" title="{{ 'Container group' if lists_checks else 'Dynamic group' }}">{{ icon('folder' if lists_checks else 'funnel') }}</span>
+                        <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                            <span class="group-name min-w-0 break-words font-medium text-fg">{{ item.name }}</span>
+                            {% if lists_checks %}<span class="text-xs text-fg-subtle">({{ item.checks|length }} checks)</span>{% endif %}
                         </div>
-                        <div class="flex items-center gap-2">
-                            {{ icon_edit(extra_classes='opacity-0 group-hover:opacity-100 rename-group-btn', attrs={'data-item-index': loop.index0}) }}
-                            {# Removing a dashboard item is an EditorUserWeb endpoint;
-                               this partial renders on a CurrentUserWeb page. #}
-                            {% if current_user.role in ('admin', 'editor') %}
-                            {{ delete_icon_button(delete_url=item_urls.remove, target_id='dashboard-item-' ~ loop.index0, hx_target='#dashboard-items', hx_swap='innerHTML', extra_classes='opacity-0 group-hover:opacity-100', ajax_source='#dashboard-items', page_version_from='#dashboard-page-version') }}
-                            {% endif %}
-                        </div>
+                        {{ button(icon=icon('pencil-square', 'h-3.5 w-3.5'), title='Edit', variant='bare', size='icon',
+                                  class='rename-group-btn shrink-0 border-border text-fg-muted hover:bg-surface hover:text-fg', attrs={'data-item-index': at}) }}
+                        {% if can_edit %}{{ remove_item(item_urls.remove) }}{% endif %}
                     </div>
 
                     {% if 'filter' in item %}
-                    <!-- Filter and Sort controls row (dynamic groups) -->
-                    <div class="flex items-center gap-3 mb-2">
-                        <!-- Filter controls -->
-                        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 flex-1">
-                            {# JS-driven filters: no form name, addressed by class + data-item-index. #}
-                            {% set item_index = loop.index0 %}
-                            {% call select(class='input text-xs filter-agent-select',
-                                           extra_attrs='aria-label="Filter by agent"', attrs={'data-item-index': item_index}) %}
-                                <option value="">All Agents</option>
-                                {% for agent in all_agents %}
-                                <option value="{{ agent.id }}" {% if item.filter.get('agent_id') == agent.id|string %}selected{% endif %}>
-                                    {{ agent.agent_name or agent.id }}
-                                </option>
-                                {% endfor %}
-                            {% endcall %}
-                            {% call select(class='input text-xs filter-type-select',
-                                           extra_attrs='aria-label="Filter by type"', attrs={'data-item-index': item_index}) %}
-                                <option value="">All Types</option>
-                                {% for check_type in all_types %}
-                                <option value="{{ check_type }}" {% if item.filter.get('check_type') == check_type %}selected{% endif %}>{{ check_type }}</option>
-                                {% endfor %}
-                            {% endcall %}
-                            {{ input(class='input text-xs filter-tags-input', placeholder='Tags',
-                                     value=(item.filter.tags|join(', ') if item.filter.get('tags') else ''),
-                                     attrs={'data-item-index': item_index}) }}
-                            {{ input(class='input text-xs filter-exclude-tags-input', placeholder='Without tags',
-                                     value=(item.filter.exclude_tags|join(', ') if item.filter.get('exclude_tags') else ''),
-                                     attrs={'data-item-index': item_index}) }}
-                            {{ input(class='input text-xs filter-search-input', placeholder='Search...',
-                                     value=item.filter.get('search', ''),
-                                     attrs={'data-item-index': item_index}) }}
-                        </div>
-                    {% endif %}
-                    {# One sort row for both group kinds — a dynamic group sits it
-                       beside the filter inputs, a container group on its own line.
-                       Opening it once keeps the tags balanced per branch. #}
-                    {%- set sort_row_classes = 'flex items-center gap-1 flex-shrink-0' if 'filter' in item else 'flex items-center gap-1 mb-2' -%}
-                    <div class="{{ sort_row_classes }}">
-                        <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Sort:</span>
-                        {% set current_sort = item.get('sort_by', 'manual') %}
-                        {% set current_direction = item.get('sort_direction', 'asc') %}
-
-                        {# Sort toggles — icon_btn(active=…) renders the pressed state. #}
-                        {% set group_index = loop.index0 %}
-
-                        <!-- Manual -->
-                        {% set manual_ico %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-3.svg" %}</span>{% endset %}
-                        {{ icon_btn(manual_ico, color='brand', title='Manual Order',
-                                    active=(current_sort == 'manual'),
-                                    extra_attrs='data-group-sort data-sort-by="manual" data-sort-direction="asc"', attrs={'data-group-index': group_index}) }}
-
-                        <!-- Name -->
-                        {% set name_dir = 'desc' if (current_sort == 'name' and current_direction == 'asc') else 'asc' %}
-                        {% set name_lbl %}A{% if current_sort == 'name' %}{% if current_direction == 'asc' %}↓{% else %}↑{% endif %}{% endif %}{% endset %}
-                        {{ icon_btn(name_lbl, color='purple',
-                                    title='Sort by Name (' ~ ('Z-A' if (current_sort == 'name' and current_direction == 'asc') else 'A-Z') ~ ')',
-                                    active=(current_sort == 'name'), extra_classes='font-bold text-xs',
-                                    extra_attrs='data-group-sort data-sort-by="name"', attrs={'data-group-index': group_index, 'data-sort-direction': name_dir}) }}
-
-                        <!-- Status -->
-                        {% set status_dir = 'desc' if (current_sort == 'status' and current_direction == 'asc') else 'asc' %}
-                        {% set status_lbl %}{% if current_sort == 'status' and current_direction == 'desc' %}✗{% else %}✓{% endif %}{% if current_sort == 'status' %}{% if current_direction == 'asc' %}↓{% else %}↑{% endif %}{% endif %}{% endset %}
-                        {{ icon_btn(status_lbl, color='green',
-                                    title='Sort by Status (' ~ ('Down First' if (current_sort == 'status' and current_direction == 'asc') else 'Up First') ~ ')',
-                                    active=(current_sort == 'status'), extra_classes='text-xs',
-                                    extra_attrs='data-group-sort data-sort-by="status"', attrs={'data-group-index': group_index, 'data-sort-direction': status_dir}) }}
-
-                        <!-- Latency -->
-                        {% set latency_dir = 'desc' if (current_sort == 'latency' and current_direction == 'asc') else 'asc' %}
-                        {% set latency_ico %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bolt.svg" %}</span>{% endset %}
-                        {{ icon_btn(latency_ico, color='yellow',
-                                    title='Sort by Latency (' ~ ('Slow First' if (current_sort == 'latency' and current_direction == 'asc') else 'Fast First') ~ ')',
-                                    active=(current_sort == 'latency'),
-                                    extra_attrs='data-group-sort data-sort-by="latency"', attrs={'data-group-index': group_index, 'data-sort-direction': latency_dir}) }}
-
-                        <!-- Uptime -->
-                        {% set uptime_dir = 'asc' if (current_sort == 'uptime' and current_direction == 'desc') else 'desc' %}
-                        {% set uptime_lbl %}%{% if current_sort == 'uptime' %}{% if current_direction == 'desc' %}↓{% else %}↑{% endif %}{% endif %}{% endset %}
-                        {{ icon_btn(uptime_lbl, color='pink',
-                                    title='Sort by Uptime (' ~ ('Low First' if (current_sort == 'uptime' and current_direction == 'desc') else 'High First') ~ ')',
-                                    active=(current_sort == 'uptime'), extra_classes='font-bold text-xs',
-                                    extra_attrs='data-group-sort data-sort-by="uptime"', attrs={'data-group-index': group_index, 'data-sort-direction': uptime_dir}) }}
-                    </div>
-                    {% if 'filter' in item %}
-                    </div>
-                    {% endif %}
-                </div>
-                <!-- Group content area -->
-                <div class="{% if 'filter' in item %}p-2{% else %}p-2 space-y-1 min-h-[60px] group-checks-container{% endif %}" data-group-index="{{ loop.index0 }}">
-                    {% if 'filter' in item %}
-                        <!-- Filter-based group - show matching checks -->
-                        {% set matching_checks = shown.matching_checks %}
-                        {% if shown.match and not shown.match.resolved %}
-                        <div class="text-xs text-yellow-400 text-center py-4 border-2 border-dashed border-yellow-600/30 rounded" data-group-unresolved>
-                            Not shown: a status page shows the checks of its first {{ max_filter_groups }} filter groups. Remove filter groups to show this one.
-                        </div>
-                        {% elif matching_checks %}
-                        <div class="space-y-1">
-                            <div class="text-xs text-purple-400 font-medium px-2 mb-1">Matching: {{ matching_checks|length }} checks{% if shown.match and shown.match.more %} <span data-more-checks="{{ shown.match.more }}">and {{ shown.match.more }} more not shown</span>{% endif %}</div>
-                            {% for check in matching_checks %}
-                            <div class="flex items-center gap-2 p-2 bg-dark-bg-tertiary rounded border border-purple-600/20">
-                                <div class="flex-1 min-w-0 text-xs">
-                                    <div class="flex items-center gap-2">
-                                        <span class="font-medium text-dark-text-primary truncate">{{ check.display_name }}</span>
-                                        <span class="px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted flex items-center gap-1 flex-shrink-0">
-                                            {{ check_type_icon(check.check_type) }}
-                                            {{ check.check_type }}
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center gap-1 mt-0.5 flex-wrap">
-                                        {{ meta_tag(check.agent.agent_name or check.agent.id, 'info') }}
-                                        {% if check.agent.tags %}
-                                            {% for tag in check.agent.tags %}
-                                                {% set tag_clean = tag.strip() %}
-                                                {% if tag_clean %}
-                                                {{ meta_tag(tag_clean, 'info') }}
-                                                {% endif %}
-                                            {% endfor %}
-                                        {% endif %}
-                                        {% if check.tags %}
-                                            {% for tag in check.tags %}
-                                            {{ meta_tag(tag, 'success') }}
-                                            {% endfor %}
-                                        {% endif %}
-                                        <span class="text-xs font-mono text-dark-text-secondary truncate">{{ check.target|shown_target(current_user) }}</span>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-2 flex-shrink-0">
-                                    {% if check.latency_ms %}
-                                    <span class="text-xs text-dark-text-muted">{{ check.latency_ms|int }}ms</span>
-                                    {% endif %}
-                                    {{ status_pip(check.shown_status) }}
-                                </div>
-                            </div>
+                    {# What the group shows. dashboard-manage.js sends the five together, and finds
+                       each by what it filters by and its group's place. #}
+                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-6">
+                        {% call select('group_agent', id='group-' ~ at ~ '-agent', label='Filter by agent', hide_label=true, class='sm:col-span-3',
+                                       attrs={'data-group-filter': 'agent', 'data-item-index': at}) %}
+                            <option value="">All Agents</option>
+                            {% for agent in all_agents %}
+                            <option value="{{ agent.id }}"{% if item.filter.get('agent_id') == agent.id|string %} selected{% endif %}>{{ agent.agent_name or agent.id }}</option>
                             {% endfor %}
+                        {% endcall %}
+                        {% call select('group_type', id='group-' ~ at ~ '-type', label='Filter by type', hide_label=true, class='sm:col-span-3',
+                                       attrs={'data-group-filter': 'type', 'data-item-index': at}) %}
+                            <option value="">All Types</option>
+                            {% for check_type in all_types %}
+                            <option value="{{ check_type }}"{% if item.filter.get('check_type') == check_type %} selected{% endif %}>{{ check_type }}</option>
+                            {% endfor %}
+                        {% endcall %}
+                        {{ input('group_tags', id='group-' ~ at ~ '-tags', label='Filter by tags', hide_label=true, placeholder='Tags', class='sm:col-span-2',
+                                 value=item.filter.tags|join(', ') if item.filter.get('tags') else '',
+                                 attrs={'data-group-filter': 'tags', 'data-item-index': at}) }}
+                        {{ input('group_exclude_tags', id='group-' ~ at ~ '-exclude-tags', label='Leave out tags', hide_label=true, placeholder='Without tags', class='sm:col-span-2',
+                                 value=item.filter.exclude_tags|join(', ') if item.filter.get('exclude_tags') else '',
+                                 attrs={'data-group-filter': 'exclude-tags', 'data-item-index': at}) }}
+                        {{ input('group_search', id='group-' ~ at ~ '-search', label='Filter by name or target', hide_label=true, placeholder='Search...', class='sm:col-span-2',
+                                 value=item.filter.get('search', ''),
+                                 attrs={'data-group-filter': 'search', 'data-item-index': at}) }}
+                    </div>
+                    {% endif %}
+
+                    {# A click on the order in force turns it round, and each button says what its next click does. #}
+                    {% set by = item.get('sort_by', 'manual') %}
+                    {% set rising = item.get('sort_direction', 'asc') == 'asc' %}
+                    {% set arrow = '↓' if rising else '↑' %}
+                    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sort">
+                        <span class="mr-1 text-xs text-fg-subtle">Sort:</span>
+                        {{ sort_button('manual', 'asc', 'Manual Order', icon('bars-3', 'h-3.5 w-3.5'), at, by == 'manual') }}
+                        {{ sort_button('name', 'desc' if by == 'name' and rising else 'asc',
+                                       'Sort by Name (' ~ ('Z-A' if by == 'name' and rising else 'A-Z') ~ ')',
+                                       'A' ~ (arrow if by == 'name' else ''), at, by == 'name') }}
+                        {{ sort_button('status', 'desc' if by == 'status' and rising else 'asc',
+                                       'Sort by Status (' ~ ('Down First' if by == 'status' and rising else 'Up First') ~ ')',
+                                       ('✓' if by != 'status' or rising else '✗') ~ (arrow if by == 'status' else ''), at, by == 'status') }}
+                        {{ sort_button('latency', 'desc' if by == 'latency' and rising else 'asc',
+                                       'Sort by Latency (' ~ ('Slow First' if by == 'latency' and rising else 'Fast First') ~ ')',
+                                       icon('bolt', 'h-3.5 w-3.5'), at, by == 'latency') }}
+                        {{ sort_button('uptime', 'asc' if by == 'uptime' and not rising else 'desc',
+                                       'Sort by Uptime (' ~ ('Low First' if by == 'uptime' and not rising else 'High First') ~ ')',
+                                       '%' ~ (('↑' if rising else '↓') if by == 'uptime' else ''), at, by == 'uptime') }}
+                    </div>
+                </div>
+
+                <div class="space-y-1.5 p-2{% if 'filter' not in item %} min-h-[60px] group-checks-container{% endif %}" data-group-index="{{ at }}">
+                    {% if 'filter' in item %}
+                        {% if shown.match and not shown.match.resolved %}
+                        <div data-group-unresolved>
+                            {% call notice('warning') %}Not shown: a status page shows the checks of its first {{ max_filter_groups }} filter groups. Remove filter groups to show this one.{% endcall %}
                         </div>
+                        {% elif shown.matching_checks %}
+                        <p class="px-1 text-xs text-fg-subtle">Matching: {{ shown.matching_checks|length }} checks{% if shown.match and shown.match.more %} <span data-more-checks="{{ shown.match.more }}">and {{ shown.match.more }} more not shown</span>{% endif %}</p>
+                        {% for check in shown.matching_checks %}
+                        <div class="flex items-center gap-3 rounded-md border border-border p-2.5">
+                            {{ check_line(check, current_user) }}
+                            {{ check_now(check) }}
+                        </div>
+                        {% endfor %}
                         {% else %}
-                        <div class="text-xs text-dark-text-muted text-center py-4 border-2 border-dashed border-purple-600/30 rounded">
-                            No checks match current filters
-                        </div>
+                        <p class="rounded-md border-2 border-dashed border-border py-4 text-center text-xs text-fg-subtle">No checks match current filters</p>
                         {% endif %}
-                    {% elif 'checks' in item and item.checks %}
-                        <!-- Container group with checks -->
+                    {% elif lists_checks and item.checks %}
                         {% for check_id, check in shown.group_checks %}
+                        {# One the page cannot describe is drawn too: a reorder saves the group as drawn. #}
+                        <div class="flex items-center gap-3 rounded-md bg-surface-2 p-2.5 group-check dashboard-item" data-item-type="check" data-check-id="{{ check_id }}">
+                            {{ drag_handle() }}
                             {% if check %}
-                            <div class="flex items-center gap-2 p-2 bg-dark-bg-tertiary rounded hover:bg-dark-bg-primary transition-colors group-check dashboard-item" data-item-type="check" data-check-id="{{ check_id }}">
-                                <span class="w-3 h-3 text-dark-text-muted cursor-move drag-handle flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-2.svg" %}</span>
-                                <div class="flex-1 min-w-0 text-xs">
-                                    <div class="flex items-center gap-2">
-                                        <span class="font-medium text-dark-text-primary truncate">{{ check.display_name }}</span>
-                                        <span class="px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted flex items-center gap-1 flex-shrink-0">
-                                            {{ check_type_icon(check.check_type) }}
-                                            {{ check.check_type }}
-                                        </span>
-                                    </div>
-                                    <div class="flex items-center gap-1 mt-0.5 flex-wrap">
-                                        {{ meta_tag(check.agent.agent_name or check.agent.id, 'info') }}
-                                        {% if check.agent.tags %}
-                                            {% for tag in check.agent.tags %}
-                                                {% set tag_clean = tag.strip() %}
-                                                {% if tag_clean %}
-                                                {{ meta_tag(tag_clean, 'info') }}
-                                                {% endif %}
-                                            {% endfor %}
-                                        {% endif %}
-                                        {% if check.tags %}
-                                            {% for tag in check.tags %}
-                                            {{ meta_tag(tag, 'success') }}
-                                            {% endfor %}
-                                        {% endif %}
-                                        <span class="text-xs font-mono text-dark-text-secondary truncate">{{ check.target|shown_target(current_user) }}</span>
-                                    </div>
-                                </div>
-                                <div class="flex items-center gap-2 flex-shrink-0">
-                                    {% if check.latency_ms %}
-                                    <span class="text-xs text-dark-text-muted">{{ check.latency_ms|int }}ms</span>
-                                    {% endif %}
-                                    {{ status_pip(check.shown_status) }}
-                                </div>
-                            </div>
+                            {{ check_line(check, current_user) }}
+                            {{ check_now(check) }}
                             {% else %}
-                            {# Drawn even when the page cannot describe it: a reorder saves the group as drawn. #}
-                            <div class="flex items-center gap-2 p-2 bg-dark-bg-tertiary rounded hover:bg-dark-bg-primary transition-colors group-check dashboard-item" data-item-type="check" data-check-id="{{ check_id }}">
-                                <span class="w-3 h-3 text-dark-text-muted cursor-move drag-handle flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-2.svg" %}</span>
-                                <span class="flex-1 min-w-0 text-xs font-medium text-dark-text-primary truncate">Check #{{ check_id }}</span>
-                            </div>
+                            <span class="min-w-0 flex-1 truncate text-sm font-medium text-fg">Check #{{ check_id }}</span>
                             {% endif %}
+                        </div>
                         {% endfor %}
                     {% else %}
-                        <!-- Empty container group -->
-                        <div class="text-xs text-dark-text-muted text-center py-4 border-2 border-dashed border-dark-border rounded">
-                            Drop checks here
-                        </div>
+                        <p class="rounded-md border-2 border-dashed border-border py-4 text-center text-xs text-fg-subtle">Drop checks here</p>
                     {% endif %}
                 </div>
-            </div>
+            </section>
         {% elif item.type == 'check' %}
-            <!-- Check -->
-            {% set check = shown.check %}
-            <div id="dashboard-item-{{ loop.index0 }}" class="flex items-center gap-2 p-2.5 bg-dark-bg-tertiary rounded-lg hover:bg-dark-bg-secondary transition-colors group dashboard-item" data-item-index="{{ loop.index0 }}" data-item-type="check" data-check-id="{{ item.check_id }}">
-                <span class="w-4 h-4 text-dark-text-muted cursor-move drag-handle flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-2.svg" %}</span>
-                <div class="flex-1 min-w-0 text-xs">
-                    {% if check %}
-                        <div class="flex items-center gap-2">
-                            <span class="font-medium text-dark-text-primary truncate">{{ check.display_name }}</span>
-                            <span class="px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted flex items-center gap-1 flex-shrink-0">
-                                {{ check_type_icon(check.check_type) }}
-                                {{ check.check_type }}
-                            </span>
-                        </div>
-                        <div class="flex items-center gap-1 mt-0.5 flex-wrap">
-                            {{ meta_tag(check.agent.agent_name or check.agent.id, 'info') }}
-                            {% if check.agent.tags %}
-                                {% for t in check.agent.tags %}
-                                    {% set tag_clean = t.strip() %}
-                                    {% if tag_clean %}
-                                    {{ meta_tag(tag_clean, 'info') }}
-                                    {% endif %}
-                                {% endfor %}
-                            {% endif %}
-                            {% if check.tags %}
-                                {% for t in check.tags %}
-                                {{ meta_tag(t, 'success') }}
-                                {% endfor %}
-                            {% endif %}
-                            <span class="text-xs font-mono text-dark-text-secondary truncate">{{ check.target|shown_target(current_user) }}</span>
-                        </div>
-                    {% else %}
-                        <span class="font-medium text-dark-text-primary">Check #{{ item.check_id }}</span>
-                    {% endif %}
-                </div>
-                {% if check %}
-                <div class="flex items-center gap-2 flex-shrink-0">
-                    {% if check.latency_ms %}
-                    <span class="text-xs text-dark-text-muted">{{ check.latency_ms|int }}ms</span>
-                    {% endif %}
-                    {{ status_pip(check.shown_status) }}
-                </div>
+            <div id="dashboard-item-{{ at }}" class="flex items-center gap-3 rounded-lg bg-surface-2 p-3 dashboard-item" data-item-index="{{ at }}" data-item-type="check" data-check-id="{{ item.check_id }}">
+                {{ drag_handle() }}
+                {% if shown.check %}
+                {{ check_line(shown.check, current_user) }}
+                {{ check_now(shown.check) }}
+                {% else %}
+                <span class="min-w-0 flex-1 truncate text-sm font-medium text-fg">Check #{{ item.check_id }}</span>
                 {% endif %}
-                {% if current_user.role in ('admin', 'editor') %}
-                {{ delete_icon_button(delete_url=item_urls.remove, target_id='dashboard-item-' ~ loop.index0, hx_target='#dashboard-items', hx_swap='innerHTML', extra_classes='opacity-0 group-hover:opacity-100 flex-shrink-0', ajax_source='#dashboard-items', page_version_from='#dashboard-page-version') }}
-                {% endif %}
+                {% if can_edit %}{{ remove_item(item_urls.remove) }}{% endif %}
             </div>
         {% endif %}
     {% endfor %}
 {% else %}
-    <!-- Empty state -->
-    <div class="text-center py-16 text-dark-text-muted" id="empty-state">
-        <span class="w-16 h-16 mx-auto mb-4 opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-plus.svg" %}</span>
-        <p class="text-sm font-medium">No checks added yet</p>
-        <p class="text-xs mt-1">Click checks on the right to add them →</p>
+    <div id="empty-state">
+        {{ empty_state('No checks added yet', description='Add one from Available Checks with its + button.', icon=icon('document-plus', 'mb-4 h-16 w-16 text-fg-subtle opacity-50')) }}
     </div>
 {% endif %}

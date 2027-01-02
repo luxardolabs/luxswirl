@@ -141,8 +141,8 @@ function initializeTagFiltering() {
         selectedTagsContainer.innerHTML = '';
         selectedTags.forEach(tag => {
             selectedTagsContainer.appendChild(tagPill(tag, {
-                pillClass: 'inline-flex items-center gap-1 px-2 py-1 bg-brand-600/20 text-brand-300 rounded-full text-xs border border-brand-500/30',
-                buttonClass: 'remove-tag-btn hover:text-white',
+                pillClass: 'inline-flex items-center gap-1 rounded border border-accent/30 bg-accent/10 px-2 py-1 text-xs text-accent-text',
+                buttonClass: 'remove-tag-btn rounded hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                 dataKey: 'tag',
                 element: 'span',
             }));
@@ -330,38 +330,14 @@ function redrawEditor() {
 }
 
 /**
- * Update a check card's visual state in the available-checks list.
+ * Say on a check's card whether the page has it: its look and its button's icon follow
+ * `data-added` (partials/available_checks.html), and the button's name says it.
  */
 function updateCheckCardVisual(checkEl, isAdded) {
+    checkEl.dataset.added = String(isAdded);
     const addBtn = checkEl.querySelector('.add-check-btn');
-
-    if (isAdded) {
-        checkEl.classList.remove('bg-dark-bg-tertiary', 'hover:bg-dark-bg-secondary');
-        checkEl.classList.add('bg-dark-bg-secondary', 'opacity-60');
-        if (addBtn) {
-            addBtn.classList.remove('text-brand-400', 'hover:text-brand-300');
-            addBtn.classList.add('text-green-500');
-            addBtn.title = 'Already on dashboard';
-            addBtn.innerHTML = `
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
-                </svg>
-            `;
-        }
-    } else {
-        checkEl.classList.remove('bg-dark-bg-secondary', 'opacity-60');
-        checkEl.classList.add('bg-dark-bg-tertiary', 'hover:bg-dark-bg-secondary');
-        if (addBtn) {
-            addBtn.classList.remove('text-green-500');
-            addBtn.classList.add('text-brand-400', 'hover:text-brand-300');
-            addBtn.title = 'Add to dashboard';
-            addBtn.innerHTML = `
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
-                </svg>
-            `;
-        }
-    }
+    addBtn.title = isAdded ? 'Already on dashboard' : 'Add to dashboard';
+    addBtn.querySelector('.sr-only').textContent = addBtn.title;
 }
 
 /**
@@ -383,7 +359,8 @@ function renameGroup(itemIndex) {
     const input = document.createElement('input');
     input.type = 'text';
     input.value = currentName;
-    input.className = 'input text-sm font-medium px-2 py-0.5 w-48';
+    input.setAttribute('aria-label', 'Group name');
+    input.className = 'w-48 max-w-full rounded-md border border-border bg-canvas px-2 py-0.5 text-sm font-medium text-fg focus:border-focus focus:ring-0';
 
     nameSpan.replaceWith(input);
     input.focus();
@@ -391,7 +368,7 @@ function renameGroup(itemIndex) {
 
     const revertToSpan = () => {
         const span = document.createElement('span');
-        span.className = 'font-medium text-dark-text-primary group-name';
+        span.className = 'group-name min-w-0 break-words font-medium text-fg';
         span.textContent = currentName;
         input.replaceWith(span);
     };
@@ -465,17 +442,13 @@ function initializeGroupActions() {
  */
 function initializeFilterInputs() {
     document.body.addEventListener('change', (e) => {
-        if (e.target.classList.contains('filter-agent-select') ||
-            e.target.classList.contains('filter-type-select')) {
+        if (e.target.matches('select[data-group-filter]')) {
             const itemIndex = parseInt(e.target.dataset.itemIndex);
             updateGroupFilters(itemIndex);
         }
     });
 
-    const isTextFilter = (el) =>
-        el.classList.contains('filter-tags-input') ||
-        el.classList.contains('filter-exclude-tags-input') ||
-        el.classList.contains('filter-search-input');
+    const isTextFilter = (el) => el.matches('input[data-group-filter]');
 
     // One timer per group, so typing in another group does not cancel this
     // group's save. The page version is read when the save is sent, from the
@@ -510,11 +483,12 @@ function updateGroupFilters(itemIndex) {
     const groupElement = document.querySelector(`.dashboard-item[data-item-index="${itemIndex}"]`);
     if (!groupElement) return;
 
-    const agentSelect = document.querySelector(`.filter-agent-select[data-item-index="${itemIndex}"]`);
-    const typeSelect = document.querySelector(`.filter-type-select[data-item-index="${itemIndex}"]`);
-    const tagsInput = document.querySelector(`.filter-tags-input[data-item-index="${itemIndex}"]`);
-    const excludeTagsInput = document.querySelector(`.filter-exclude-tags-input[data-item-index="${itemIndex}"]`);
-    const searchInput = document.querySelector(`.filter-search-input[data-item-index="${itemIndex}"]`);
+    const field = (by) => groupElement.querySelector(`[data-group-filter="${by}"]`);
+    const agentSelect = field('agent');
+    const typeSelect = field('type');
+    const tagsInput = field('tags');
+    const excludeTagsInput = field('exclude-tags');
+    const searchInput = field('search');
 
     // This save sends every field of the group, typed text included.
     clearTimeout(pendingFilterSaves.get(itemIndex)?.timer);
@@ -585,10 +559,10 @@ function renameAddedGroup(event) {
 function updateItemsCount() {
     const dashboardItems = document.getElementById('dashboard-items');
     if (!dashboardItems) return;
-    const items = dashboardItems.querySelectorAll('.dashboard-item');
+    const items = dashboardItems.querySelectorAll(':scope > .dashboard-item');
     const countEl = document.getElementById('items-count');
     if (countEl) {
-        countEl.textContent = items.length > 0 ? `${items.length} items` : 'Add checks from the right';
+        countEl.textContent = items.length > 0 ? `${items.length} items` : 'Add checks from Available Checks';
     }
 }
 

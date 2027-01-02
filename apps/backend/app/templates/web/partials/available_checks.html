@@ -1,62 +1,34 @@
-{% from 'macros/status.html' import check_type_icon %}
-{% from 'macros/badges.html' import tag as meta_tag, status_pip %}
-{% from 'macros/buttons.html' import icon_btn %}
+{% from 'macros/actions.html' import tones %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import empty_state %}
+{% from 'macros/status_pages.html' import check_line, check_now %}
+{# A check is on the page or not: `data-added` says which, and its card and button follow it, here and
+   as static/js/dashboard-manage.js changes it. #}
+{% set face %}
+<span class="group-data-[added=true]/check:hidden">{{ icon('plus', 'h-3.5 w-3.5') }}</span><span class="hidden group-data-[added=true]/check:block">{{ icon('check', 'h-3.5 w-3.5') }}</span>
+{% endset %}
 {% if filtered_checks %}
-<div class="text-xs text-dark-text-muted mb-3">Showing {{ filtered_checks|length }} checks</div>
+<p class="mb-3 text-xs text-fg-subtle">Showing {{ filtered_checks|length }} checks</p>
 <div class="space-y-1.5">
     {% for check in filtered_checks %}
     {% set is_added = check.id in dashboard_check_ids if dashboard_check_ids else false %}
     <div
-        class="flex items-center gap-2 p-2 rounded transition-colors cursor-pointer group available-check {{ 'bg-dark-bg-secondary opacity-60' if is_added else 'bg-dark-bg-tertiary hover:bg-dark-bg-secondary' }}"
+        class="available-check group/check flex items-center gap-3 rounded-lg border border-transparent bg-surface-2 p-2.5 transition-colors data-[added=true]:border-border data-[added=true]:bg-transparent"
         data-check-id="{{ check.id }}"
         data-check-name="{{ check.display_name }}"
         data-check-type="{{ check.check_type }}"
         data-agent-id="{{ check.agent.id }}"
         data-target="{{ check.target|shown_target(current_user) }}"
+        data-added="{{ 'true' if is_added else 'false' }}"
     >
-        {% if is_added %}
-            {% set added_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>{% endset %}
-            {{ icon_btn(added_svg, color='green', title='Already on dashboard', extra_classes='flex-shrink-0 add-check-btn') }}
-        {% else %}
-            {% set add_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>{% endset %}
-            {{ icon_btn(add_svg, color='brand', title='Add to dashboard', extra_classes='flex-shrink-0 add-check-btn') }}
-        {% endif %}
-        <div class="flex-1 min-w-0 text-xs">
-            <div class="flex items-center gap-2">
-                <span class="font-medium text-dark-text-primary truncate">{{ check.display_name }}</span>
-                <span class="px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted flex items-center gap-1 flex-shrink-0">
-                    {{ check_type_icon(check.check_type) }}
-                    {{ check.check_type }}
-                </span>
-            </div>
-            <div class="flex items-center gap-1 mt-0.5 flex-wrap">
-                {{ meta_tag(check.agent.agent_name or check.agent.id, 'info') }}
-                {% if check.agent.tags %}
-                    {% for t in check.agent.tags %}
-                        {% set tag_clean = t.strip() %}
-                        {% if tag_clean %}
-                        {{ meta_tag(tag_clean, 'info') }}
-                        {% endif %}
-                    {% endfor %}
-                {% endif %}
-                {% if check.tags %}
-                    {% for t in check.tags %}
-                    {{ meta_tag(t, 'success') }}
-                    {% endfor %}
-                {% endif %}
-                <span class="text-xs font-mono text-dark-text-secondary truncate">{{ check.target|shown_target(current_user) }}</span>
-            </div>
-        </div>
-        <div class="flex-shrink-0">
-            {{ status_pip(check.shown_status) }}
-        </div>
+        {{ button(icon=face, title='Already on dashboard' if is_added else 'Add to dashboard', variant='bare', size='icon',
+                  class='add-check-btn shrink-0 group-data-[added=true]/check:border-transparent group-data-[added=true]/check:bg-transparent group-data-[added=true]/check:text-success ' ~ tones.brand.rest) }}
+        {{ check_line(check, current_user) }}
+        {{ check_now(check) }}
     </div>
     {% endfor %}
 </div>
 {% else %}
-<div class="text-center py-12 text-dark-text-muted">
-    <span class="w-12 h-12 mx-auto mb-3 opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/magnifying-glass.svg" %}</span>
-    <p class="text-sm">No checks found</p>
-    <p class="text-xs mt-1">Try adjusting your filters</p>
-</div>
+{{ empty_state('No checks found', description='Try adjusting your filters', icon=icon('magnifying-glass', 'mb-3 h-12 w-12 text-fg-subtle opacity-50')) }}
 {% endif %}

@@ -1,0 +1,75 @@
+{# What a status page's editor draws of the checks and groups on a page.
+
+       {% from 'macros/status_pages.html' import check_line, check_now, drag_handle, remove_item, sort_button %}
+       {{ drag_handle() }}{{ check_line(check, current_user) }}{{ check_now(check) }}
+       {{ remove_item(item_urls.remove) }}
+       {{ sort_button('name', 'asc', 'Sort by Name (A-Z)', 'A', group=0, active=false) }} #}
+{% from 'macros/actions.html' import tones %}
+{% from 'macros/badges.html' import status_pip, tag %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/status.html' import check_type_icon %}
+
+{# What a check is: its name and type, then its agent, the tags of both and its target. `user`:
+   who reads it, since the target is shown as their role may read it. #}
+{% macro check_line(check, user) -%}
+<div class="min-w-0 flex-1 text-xs">
+    <div class="flex items-center gap-2">
+        <span class="truncate text-sm font-medium text-fg" title="{{ check.display_name }}">{{ check.display_name }}</span>
+        <span class="flex shrink-0 items-center gap-1 text-fg-subtle">{{ check_type_icon(check.check_type) }}{{ check.check_type }}</span>
+    </div>
+    <div class="mt-1 flex flex-wrap items-center gap-1">
+        {{ tag(check.agent.agent_name or check.agent.id, 'neutral') }}
+        {% for name in check.agent.tags or [] if name.strip() %}{{ tag(name.strip(), 'neutral') }}{% endfor %}
+        {% for name in check.tags or [] %}{{ tag(name, 'info') }}{% endfor %}
+        <span class="min-w-0 max-w-full truncate font-mono text-fg-muted">{{ check.target|shown_target(user) }}</span>
+    </div>
+</div>
+{%- endmacro %}
+
+{# How a check is now: its last latency, where it has one, and its state. #}
+{% macro check_now(check) -%}
+<div class="flex shrink-0 items-center gap-2">
+    {% if check.latency_ms %}<span class="text-xs tabular-nums text-fg-subtle">{{ check.latency_ms|int }}ms</span>{% endif %}
+    {{ status_pip(check.shown_status) }}
+</div>
+{%- endmacro %}
+
+{# What an item is dragged by (.drag-handle in static/js/dashboard-manage.js). #}
+{% macro drag_handle() -%}
+<span class="drag-handle -m-1 shrink-0 cursor-move touch-none p-1 text-fg-subtle" title="Drag to reorder">{{ icon('bars-2') }}</span>
+{%- endmacro %}
+
+{# Take an item off the page: the first click arms it, the second sends the request
+   (sendConfirmedAction in static/js/app.js). The request belongs to the list, which sends its
+   edits in turn, and names the page version the list was drawn from. #}
+{% macro remove_item(url) -%}
+{{ button(icon=busy_icon('trash', 'h-3.5 w-3.5'), title='Delete', variant='bare', size='icon', class='shrink-0', attrs={
+    'x-data': '{ confirm: false }',
+    'data-ajax-method': 'DELETE',
+    'data-ajax-url': url,
+    'data-ajax-target': '#dashboard-items',
+    'data-ajax-swap': 'innerHTML',
+    'data-ajax-source': '#dashboard-items',
+    'data-page-version-from': '#dashboard-page-version',
+    'data-normal-class': tones.danger.rest,
+    'data-armed-class': tones.danger.armed,
+    '@click': 'if (confirm) { sendConfirmedAction($el); confirm = false; } else { confirm = true; setTimeout(() => confirm = false, 3000); }',
+    ':class': 'confirm ? $el.dataset.armedClass : $el.dataset.normalClass',
+    ':title': "confirm ? 'Click again to confirm' : 'Delete'",
+    'hx-disabled-elt': 'this',
+    'hx-indicator': 'find .btn-busy-only',
+}) }}
+{%- endmacro %}
+
+{# One order a group's checks can be shown in. `face` is its icon or letter, `title` what the next
+   click does, and `active` the order in force. #}
+{% macro sort_button(by, direction, title, face, group, active) -%}
+{{ button(icon=face, title=title, variant='bare', size='icon', class='text-xs font-semibold ' ~ (tones.brand.rest if active else 'border-border text-fg-muted hover:bg-surface hover:text-fg'), attrs={
+    'data-group-sort': '',
+    'data-sort-by': by,
+    'data-sort-direction': direction,
+    'data-group-index': group,
+    'aria-pressed': 'true' if active else 'false',
+}) }}
+{%- endmacro %}

@@ -141,7 +141,8 @@ async def test_the_form_of_a_page_with_no_description_shows_none(
     page = await _page(db, description=None)
     form = await editor.get(f"/status-pages/{page.id}/edit-form")
     drawn = re.search(r'<textarea[^>]*name="description"[^>]*>(.*?)</', form.text, re.S)
-    assert drawn is not None and drawn[1] == ""
+    # A browser drops the line break right after the tag.
+    assert drawn is not None and drawn[1].removeprefix("\n") == ""
 
 
 async def test_an_edit_clears_a_description(
