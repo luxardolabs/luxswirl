@@ -1,15 +1,16 @@
-{% from 'macros/buttons.html' import btn_cancel_text %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header(heartbeat.title, subtitle=heartbeat.display_name) }}
     {% call panel_content() %}
     <div class="space-y-6">
-        <p class="text-sm text-dark-text-secondary">{{ heartbeat.next_step }}</p>
+        <p class="text-sm text-fg-muted">{{ heartbeat.next_step }}</p>
         {% include 'partials/panels/heartbeats/heartbeat_address.html' %}
     </div>
     {% endcall %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(label='Done', extra_classes='flex-1', extra_attrs='data-close-panel') }}
+        {{ button('Done', variant='secondary', icon=icon('check'), class='flex-1', attrs={'data-close-panel': ''}) }}
     {% endcall %}
 {% endcall %}

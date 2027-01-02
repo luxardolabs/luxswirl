@@ -1,24 +1,20 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import btn_back, btn_create, btn_next, btn_prev, btn_view_text %}
-{% from 'macros/page.html' import page_header %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import empty_state, page_header %}
 {% from 'macros/tables.html' import data_table %}
 
 {% block content %}
 {# Making a group is an EditorUserWeb endpoint on a CurrentUserWeb page: its button is
    hidden from a viewer. #}
-{% set actions_html %}
-{{ btn_back(label='Status', href=status_url) }}
-{% if current_user.role in ('admin', 'editor') %}
-{{ btn_create(label='New Group', hx_get=new_url, hx_target='#panel-container', hx_swap='innerHTML') }}
-{% endif %}
-{% endset %}
-
-{{ page_header(
-    title='Heartbeat groups',
-    description='One key for the jobs of many machines. Each job calls it with its own name, and its heartbeat is made on the first call.',
-    actions=actions_html
-) }}
+{% call page_header('Heartbeat groups', description='One key for the jobs of many machines. Each job calls it with its own name, and its heartbeat is made on the first call.',
+                     class='[&>div:last-child]:shrink-0') -%}
+    {{ button('Status', variant='secondary', icon=icon('arrow-left'), href=status_url) }}
+    {%- if current_user.role in ('admin', 'editor') %}
+    {{ button('New Group', icon=icon('plus'), hx_get=new_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {%- endif -%}
+{%- endcall %}
 
 {% if groups %}
 <div class="card overflow-hidden">
@@ -27,37 +23,35 @@
         {% set group = row.group %}
         <tr id="heartbeat-group-{{ group.id }}">
             <td>
-                <span class="font-medium text-dark-text-primary">{{ group.name }}</span>
+                <span class="font-medium text-fg">{{ group.name }}</span>
                 {% if group.description %}
-                <p class="text-xs text-dark-text-muted line-clamp-1">{{ group.description }}</p>
+                <p class="line-clamp-1 text-xs text-fg-subtle">{{ group.description }}</p>
                 {% endif %}
             </td>
             <td class="text-sm">
-                {{ group.heartbeat_count }} of {{ group.max_heartbeats }}
+                <span class="whitespace-nowrap">{{ group.heartbeat_count }} of {{ group.max_heartbeats }}</span>
                 {% if row.is_full %}{{ badge('Full', 'warning') }}{% endif %}
             </td>
-            <td class="text-sm text-dark-text-secondary">
+            <td class="text-sm text-fg-muted">
                 {{ row.expected }}
                 {% if group.defaults.tags %}
-                <div class="flex flex-wrap gap-1 mt-1">{% for tag in group.defaults.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
+                <div class="mt-1 flex flex-wrap gap-1">{% for tag in group.defaults.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
                 {% endif %}
             </td>
-            <td class="text-sm">{% if group.has_key %}Since {{ group.key_set_at | format_datetime(include_date=true) }}{% else %}{{ badge('Revoked', 'danger') }}{% endif %}</td>
-            <td class="text-right">{{ btn_view_text(label='Open', size='sm', attrs={'hx-get': row.url, 'hx-target': '#panel-container', 'hx-swap': 'innerHTML', 'aria-label': 'Open ' ~ group.name}) }}</td>
+            <td class="text-sm text-fg-muted">{% if group.has_key %}Since {{ group.key_set_at | format_datetime(include_date=true) }}{% else %}{{ badge('Revoked', 'danger') }}{% endif %}</td>
+            <td class="text-right">{{ button('Open', variant='secondary', size='sm', icon=icon('eye'), hx_get=row.url, hx_target='#panel-container', hx_swap='innerHTML', attrs={'aria-label': 'Open ' ~ group.name}) }}</td>
         </tr>
         {% endfor %}
     {% endcall %}
 </div>
 {% if earlier_url or later_url %}
-<div class="flex items-center justify-end gap-2 mt-4">
-    {{ btn_prev(href=earlier_url, disabled=not earlier_url) }}
-    {{ btn_next(href=later_url, disabled=not later_url) }}
+<div class="mt-4 flex items-center justify-end gap-2">
+    {{ button('Previous', variant='secondary', size='sm', icon=icon('chevron-left'), href=earlier_url, disabled=not earlier_url) }}
+    {{ button('Next', variant='secondary', size='sm', icon=icon('chevron-right'), href=later_url, disabled=not later_url, class='flex-row-reverse') }}
 </div>
 {% endif %}
 {% else %}
-<div class="card p-12 text-center">
-    <h2 class="text-lg font-semibold mb-2">No groups yet</h2>
-    <p class="text-dark-text-muted">A group saves making a heartbeat by hand for every host that runs the same job.</p>
-</div>
+{{ empty_state('No groups yet', description='A group saves making a heartbeat by hand for every host that runs the same job.',
+               icon=icon('key', 'mb-4 h-16 w-16 text-fg-subtle opacity-50'), class='card') }}
 {% endif %}
 {% endblock %}

@@ -341,8 +341,8 @@ async def test_a_groups_form_takes_and_draws_every_setting(db: AsyncSession) -> 
         "Mon..Fri 02:00; Sat 04:00 (Europe/London), up to 1 h 30 min late" in made.text
     )
     assert "One run may take 3 h." in made.text
-    assert ">Mon..Fri 02:00\nSat 04:00</textarea>" in form.text
-    assert ">ERROR\nTraceback</textarea>" in form.text
+    assert ">\nMon..Fri 02:00\nSat 04:00</textarea>" in form.text
+    assert ">\nERROR\nTraceback</textarea>" in form.text
     assert f'value="{host.id}" selected' in form.text
 
 

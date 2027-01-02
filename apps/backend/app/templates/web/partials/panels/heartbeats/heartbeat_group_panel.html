@@ -1,11 +1,12 @@
 {# One heartbeat group: what its jobs call, the heartbeats its key made, and its key. An
    editor alone has the calls and the buttons (`calls` is empty for a viewer). #}
+{% from 'macros/actions.html' import confirm_action %}
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/cards.html' import notice as notice_box %}
-{% from 'macros/states.html' import state_badge %}
-{% from 'macros/buttons.html' import btn_edit_text, btn_view_text, confirm_action_btn %}
-{% from 'macros/form_fields.html' import copy_value %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
+{% from 'macros/states.html' import state_badge %}
 {% set can_edit = current_user.role in ('admin', 'editor') %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
@@ -13,21 +14,21 @@
     {% call panel_content() %}
     <div class="space-y-6">
         {% if notice %}
-        <p role="status" class="card p-3 text-sm text-dark-text-primary">{{ notice }}</p>
+        {% call notice_box('success') %}{{ notice }}{% endcall %}
         {% endif %}
 
         <div class="flex items-start justify-between gap-4">
-            <div class="text-sm text-dark-text-secondary">
+            <div class="min-w-0 text-sm text-fg-muted">
                 <p>A new heartbeat is expected {{ expected }}.</p>
                 {% if standing %}
                 <p>{{ standing }}</p>
                 {% endif %}
                 {% if group.defaults.tags %}
-                <div class="flex flex-wrap gap-1 mt-2">{% for tag in group.defaults.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
+                <div class="mt-2 flex flex-wrap gap-1">{% for tag in group.defaults.tags %}{{ badge(tag, 'info') }}{% endfor %}</div>
                 {% endif %}
             </div>
             {% if can_edit %}
-            {{ btn_edit_text(hx_get=urls.edit, hx_target='#panel-container', hx_swap='innerHTML') }}
+            {{ button('Edit', variant='secondary', size='sm', icon=icon('pencil-square'), class='shrink-0', hx_get=urls.edit, hx_target='#panel-container', hx_swap='innerHTML') }}
             {% endif %}
         </div>
 
@@ -38,34 +39,31 @@
         {% if not group.has_key %}
         {% call notice_box('danger') %}The key was revoked on {{ group.key_set_at | format_datetime(include_date=true) }}: no job of this group is heard by it.{% endcall %}
         {% elif calls %}
-        <section class="card p-5 space-y-3">
-            <h3 class="text-sm font-medium text-dark-text-primary">What every host runs</h3>
+        <section class="card space-y-3 p-5">
+            <h3 class="font-semibold text-fg">What every host runs</h3>
             {% for call in calls %}
-            <div>
-                <p class="text-xs text-dark-text-muted mb-1">{{ call.when }}</p>
-                {% set command %}{{ call.before }}curl -fsS -X POST "<span data-own-origin></span>{{ call.path }}"{% endset %}
-                {{ copy_value(command, call.element_id, text_size='text-xs', break_all=true) }}
-            </div>
+            {% set command %}{{ call.before }}curl -fsS -X POST "<span data-own-origin></span>{{ call.path }}"{% endset %}
+            {% include 'partials/panels/heartbeats/heartbeat_command.html' %}
             {% endfor %}
-            <p class="text-xs text-dark-text-muted">A name no heartbeat of the group has is made by <code>create=1</code>; without it, such a call is refused. <code>/start</code>, <code>/fail</code> and <code>/log</code> go after the name too. A heartbeat's name is one of a kind: with two groups on the same hosts, use <code>$(hostname)-backup</code> and the like.</p>
-            <p class="text-xs text-dark-text-muted">Anyone with this key can say that a job of the group ran, and fill the group. Keep it as you keep a password.</p>
+            <p class="text-xs text-fg-subtle">A name no heartbeat of the group has is made by <code>create=1</code>; without it, such a call is refused. <code>/start</code>, <code>/fail</code> and <code>/log</code> go after the name too. A heartbeat's name is one of a kind: with two groups on the same hosts, use <code>$(hostname)-backup</code> and the like.</p>
+            <p class="text-xs text-fg-subtle">Anyone with this key can say that a job of the group ran, and fill the group. Keep it as you keep a password.</p>
         </section>
         {% endif %}
 
         <section>
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Heartbeats ({{ group.heartbeat_count }} of {{ group.max_heartbeats }}) {% if is_full %}{{ badge('Full: no more are made', 'warning') }}{% endif %}</h3>
+            <h3 class="mb-3 flex flex-wrap items-center gap-2 font-semibold text-fg">Heartbeats ({{ group.heartbeat_count }} of {{ group.max_heartbeats }}) {% if is_full %}{{ badge('Full: no more are made', 'warning') }}{% endif %}</h3>
             {% if members %}
             <ul class="space-y-2">
                 {% for row in members %}
-                <li class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
+                <li class="card p-3">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="font-mono text-sm text-dark-text-primary truncate">{{ row.beat.called_as }}</span>
-                        <span class="flex items-center gap-2 shrink-0">
+                        <span class="truncate font-mono text-sm text-fg">{{ row.beat.called_as }}</span>
+                        <span class="flex shrink-0 items-center gap-2">
                             {{ state_badge(row.state) }}
-                            {{ btn_view_text(label='Open', size='sm', attrs={'hx-get': row.url, 'hx-target': '#panel-container', 'hx-swap': 'innerHTML', 'aria-label': 'Open ' ~ row.beat.called_as}) }}
+                            {{ button('Open', variant='secondary', size='xs', icon=icon('eye', 'h-3.5 w-3.5'), hx_get=row.url, hx_target='#panel-container', hx_swap='innerHTML', attrs={'aria-label': 'Open ' ~ row.beat.called_as}) }}
                         </span>
                     </div>
-                    <p class="text-xs text-dark-text-muted">
+                    <p class="mt-1 text-xs text-fg-subtle">
                         {% if row.beat.display_name != row.beat.called_as %}Shown as {{ row.beat.display_name }}. {% endif %}
                         Last run ended {{ row.beat.last_call_at | format_datetime(include_date=true) if row.beat.last_call_at else 'never' }}. Made {{ row.beat.made_at | format_datetime(include_date=true) }}{% if row.beat.made_from %} from {{ row.beat.made_from }}{% endif %}
                     </p>
@@ -73,26 +71,26 @@
                 {% endfor %}
             </ul>
             {% else %}
-            <p class="text-sm text-dark-text-muted">None yet: each is made by its job's first call.</p>
+            <p class="text-sm text-fg-subtle">None yet: each is made by its job's first call.</p>
             {% endif %}
         </section>
 
         {% if can_edit %}
-        <section class="card p-5 space-y-4">
-            <h3 class="text-sm font-medium text-dark-text-primary">Key</h3>
-            <div class="flex items-start justify-between gap-4">
-                <p class="text-xs text-dark-text-muted">A new key refuses the old one at once. Every job of the group needs it before its next run.</p>
-                {{ confirm_action_btn(label='New key', color='red', hx_post=urls.replace_key, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the old key') }}
+        <section class="card divide-y divide-border px-5">
+            <h3 class="py-4 font-semibold text-fg">Key</h3>
+            <div class="flex items-center justify-between gap-4 py-4">
+                <p class="text-xs text-fg-subtle">A new key refuses the old one at once. Every job of the group needs it before its next run.</p>
+                {{ confirm_action('New key', tone='danger', hx_post=urls.replace_key, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the old key', class='shrink-0') }}
             </div>
             {% if group.has_key %}
-            <div class="flex items-start justify-between gap-4">
-                <p class="text-xs text-dark-text-muted">{{ revoking }}</p>
-                {{ confirm_action_btn(label='Revoke', color='red', hx_post=urls.revoke_key, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the key') }}
+            <div class="flex items-center justify-between gap-4 py-4">
+                <p class="text-xs text-fg-subtle">{{ revoking }}</p>
+                {{ confirm_action('Revoke', tone='danger', hx_post=urls.revoke_key, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the key', class='shrink-0') }}
             </div>
             {% endif %}
-            <div class="flex items-start justify-between gap-4">
-                <p class="text-xs text-dark-text-muted">{{ deleting }}</p>
-                {{ confirm_action_btn(label='Delete group', color='red', hx_delete=urls.delete, title='Delete the group and keep its heartbeats') }}
+            <div class="flex items-center justify-between gap-4 py-4">
+                <p class="text-xs text-fg-subtle">{{ deleting }}</p>
+                {{ confirm_action('Delete group', tone='danger', hx_delete=urls.delete, title='Delete the group and keep its heartbeats', class='shrink-0') }}
             </div>
         </section>
         {% endif %}

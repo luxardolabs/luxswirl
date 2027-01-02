@@ -1,14 +1,14 @@
 {# When a schedule comes next, or why it cannot be saved. #}
 {% if preview.refused %}
-<p class="text-sm text-red-400">{{ preview.refused }}</p>
+<p class="text-sm text-danger-text">{{ preview.refused }}</p>
 {% elif preview.times %}
 <p class="label">Next times</p>
-<ol class="text-sm font-mono text-dark-text-secondary">
+<ol class="font-mono text-sm text-fg-muted">
     {% for at in preview.times %}
     {# By the clock of the schedule's own time zone, with how far from UTC that is then. #}
     <li>{{ at | format_datetime('%a %Y-%m-%d %H:%M' ~ (':%S' if at.second else '') ~ ' (UTC%:z)', timezone=at.tzinfo|string) }}</li>
     {% endfor %}
 </ol>
 {% else %}
-<p class="text-xs text-dark-text-muted">The next five times are shown here</p>
+<p class="text-xs text-fg-subtle">The next five times are shown here</p>
 {% endif %}

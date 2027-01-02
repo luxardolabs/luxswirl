@@ -1,16 +1,17 @@
 {# What a heartbeat's job said: its runs, and its calls with their texts. #}
+{% from 'macros/tables.html' import data_table %}
 {% set activity = heartbeat.activity %}
 {% if activity.runs %}
 <div class="card overflow-hidden">
-    <p class="px-4 py-3 text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Runs</p>
-    <div tabindex="0" role="region" aria-label="Runs" class="max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border">
+    <p class="px-4 py-3 text-sm font-medium uppercase tracking-wider text-fg-muted">Runs</p>
+    <div tabindex="0" role="region" aria-label="Runs" class="max-h-96 overflow-y-auto border-t border-border scrollbar-thin">
         {% call data_table([{'label': 'Started'}, {'label': 'Took'}, {'label': 'Ended'}, {'label': 'Note'}]) %}
             {% for run in activity.runs %}
             <tr>
-                <td class="text-sm text-dark-text-muted">{{ run.started_at | format_datetime(include_date=true) }}</td>
+                <td class="text-sm text-fg-subtle">{{ run.started_at | format_datetime(include_date=true) }}</td>
                 <td class="font-mono text-sm">{{ run.took }}</td>
-                <td class="text-sm"><span class="{{ 'text-red-400' if run.failed else 'text-dark-text-secondary' }}">{{ run.ended }}</span></td>
-                <td class="text-sm text-dark-text-muted">{{ run.note or '-' }}</td>
+                <td class="text-sm"><span class="{{ 'text-danger-text' if run.failed else 'text-fg-muted' }}">{{ run.ended }}</span></td>
+                <td class="text-sm text-fg-subtle">{{ run.note or '-' }}</td>
             </tr>
             {% endfor %}
         {% endcall %}
@@ -20,28 +21,28 @@
 
 {% if activity.calls %}
 <div class="card overflow-hidden">
-    <p class="px-4 py-3 text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Calls</p>
+    <p class="px-4 py-3 text-sm font-medium uppercase tracking-wider text-fg-muted">Calls</p>
     {# It scrolls, so the keyboard reaches it. #}
-    <ul tabindex="0" aria-label="Calls" class="max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border divide-y divide-dark-border">
+    <ul tabindex="0" aria-label="Calls" class="max-h-96 divide-y divide-border overflow-y-auto border-t border-border scrollbar-thin">
         {% for call in activity.calls %}
-        <li class="px-4 py-2 space-y-1">
+        <li class="space-y-1 px-4 py-2">
             <div class="flex items-center justify-between gap-4 text-sm">
-                <span class="{{ 'text-red-400' if call.failure else 'text-dark-text-primary' }}">{{ call.said }}</span>
-                <span class="text-dark-text-muted">{{ call.at | format_datetime(include_date=true, seconds=true) }}</span>
+                <span class="{{ 'text-danger-text' if call.failure else 'text-fg' }}">{{ call.said }}</span>
+                <span class="text-right text-fg-subtle">{{ call.at | format_datetime(include_date=true, seconds=true) }}</span>
             </div>
             {% if call.failure %}
-            <p class="text-xs text-dark-text-secondary">{{ call.failure }}</p>
+            <p class="break-words text-xs text-fg-muted">{{ call.failure }}</p>
             {% endif %}
             {% if call.came_from %}
-            <p class="text-xs text-dark-text-muted break-all">From {{ call.came_from }}</p>
+            <p class="break-all text-xs text-fg-subtle">From {{ call.came_from }}</p>
             {% endif %}
             {% if call.text %}
             <details>
-                <summary class="text-xs text-brand-400 cursor-pointer">What it sent</summary>
-                <pre class="mt-1 max-h-60 overflow-y-auto scrollbar-thin rounded-lg bg-dark-bg-primary p-3 text-xs font-mono whitespace-pre-wrap break-words text-dark-text-secondary">{{ call.text }}</pre>
+                <summary class="w-fit cursor-pointer rounded text-xs text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">What it sent</summary>
+                <pre class="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted scrollbar-thin">{{ call.text }}</pre>
             </details>
             {% elif call.no_longer_kept %}
-            <p class="text-xs text-dark-text-muted">What it sent is no longer kept</p>
+            <p class="text-xs text-fg-subtle">What it sent is no longer kept</p>
             {% endif %}
         </li>
         {% endfor %}

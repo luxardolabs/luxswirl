@@ -4,6 +4,7 @@ agent's check that they have not."""
 from __future__ import annotations
 
 import re
+from dataclasses import fields
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from app.models.check_model import Check
 from app.models.enum_model import CheckType
 from app.schemas.heartbeat_schema import HeartbeatCreate
 from app.services.core.heartbeat_core_service import HeartbeatCoreService
+from app.web.heartbeat_form import HeartbeatFields, HeartbeatGroupFields
 from fixtures.web_client import web_client_as
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +69,25 @@ async def test_what_it_cannot_be_is_said(db: AsyncSession, bad: dict[str, str]) 
         resp = await client.post("/heartbeats", data=FORM | bad)
     assert resp.status_code == 422
     assert await db.scalar(select(Check.id)) is None
+
+
+@pytest.mark.parametrize(
+    ("path", "taken"),
+    [
+        ("/heartbeats/new", HeartbeatFields),
+        ("/heartbeat-groups/new", HeartbeatGroupFields),
+    ],
+)
+async def test_a_form_has_each_field_its_save_takes_and_no_other(
+    db: AsyncSession, path: str, taken: type[HeartbeatFields | HeartbeatGroupFields]
+) -> None:
+    async with web_client_as(db, "editor") as client:
+        page = (await client.get(path)).text
+    drawn = re.findall(r'<(?:input|select|textarea)\b[^>]*?\sname="(\w+)"', page)
+    assert set(drawn) == {field.name for field in fields(taken)}
+    # One of each, but for the three ways to say when a job runs.
+    assert sorted(drawn) == sorted([*set(drawn), "runs", "runs"])
+    assert len(re.findall(r'<input\b[^>]*name="runs"[^>]*\schecked', page)) == 1
 
 
 async def test_a_saved_form_changes_only_what_was_typed(db: AsyncSession) -> None:

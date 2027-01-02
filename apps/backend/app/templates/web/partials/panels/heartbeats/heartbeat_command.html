@@ -1,0 +1,11 @@
+{# A command a job runs, to copy, under when it runs it. `call`: the view service's dict;
+   `command`: the command as markup, where own-origin.js puts in the server's address. #}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+<div>
+    <p class="mb-1 text-xs text-fg-subtle">{{ call.when }}</p>
+    <div class="flex flex-wrap items-start gap-2 rounded-md border border-border bg-canvas p-2 pl-3">
+        <code class="min-w-[min(100%,14rem)] flex-1 self-center break-all font-mono text-xs text-fg"><span id="{{ call.element_id }}" class="select-all">{{ command }}</span></code>
+        {{ button('Copy', variant='secondary', size='xs', icon=icon('document-duplicate', 'h-3.5 w-3.5'), class='ml-auto shrink-0', attrs={'data-copy-source': call.element_id}) }}
+    </div>
+</div>

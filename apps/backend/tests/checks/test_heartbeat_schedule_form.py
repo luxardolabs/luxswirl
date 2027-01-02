@@ -43,7 +43,7 @@ async def test_the_form_saves_a_schedule_and_draws_it_again(db: AsyncSession) ->
             data=TYPED | {"runs": "every", "period": "2", "period_unit": "hours"},
         )
 
-    assert ">Mon..Fri 02:00\nSat 04:00</textarea>" in form.text
+    assert ">\nMon..Fri 02:00\nSat 04:00</textarea>" in form.text
     assert form.text.count("02:00 (UTC") >= 3
     assert "Mon..Fri 02:00; Sat 04:00 (Europe/London), up to 1 h late" in panel.text
     assert every.status_code == 200, every.text

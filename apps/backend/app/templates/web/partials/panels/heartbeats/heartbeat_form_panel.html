@@ -1,5 +1,7 @@
-{% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input, textarea %}
+{% from 'macros/choices.html' import choice_card %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
@@ -7,39 +9,21 @@
     <form data-heartbeat-settings="own" hx-post="{{ form.action }}" hx-target="#panel-container" hx-swap="innerHTML" class="contents">
     {% call panel_content() %}
     <div class="space-y-6">
-        <div>
-            <label class="label" for="heartbeat-name">Name</label>
-            {{ input(name='display_name', id='heartbeat-name', required=true, placeholder='nightly_backup', value=form.display_name) }}
-        </div>
+        {{ input('display_name', id='heartbeat-name', label='Name', required=true, placeholder='nightly_backup', value=form.display_name) }}
 
         {% include 'partials/panels/heartbeats/heartbeat_settings_fields.html' %}
 
-        <div>
-            <label class="label" for="heartbeat-description">Description</label>
-            {{ textarea(name='description', id='heartbeat-description', rows='2', class='input', value=form.description) }}
-        </div>
+        {{ textarea('description', id='heartbeat-description', label='Description', rows=2, value=form.description) }}
 
-        <div class="card p-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <label class="text-sm font-medium text-dark-text-primary" for="heartbeat-enabled">Enable</label>
-                    <p class="text-xs text-dark-text-muted mt-1">When disabled, a missed call goes unnoticed</p>
-                </div>
-                {{ checkbox(name='enabled', id='heartbeat-enabled', checked=form.enabled, class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
-            </div>
-        </div>
+        {{ choice_card('enabled', 'Enable', note='When disabled, a missed call goes unnoticed', checked=form.enabled, id='heartbeat-enabled') }}
         {% if not form.is_edit %}
-        <p class="text-xs text-dark-text-muted">An alert that covers every check covers it too. Any other is put on it on the Alerts page.</p>
+        <p class="text-xs text-fg-subtle">An alert that covers every check covers it too. Any other is put on it on the Alerts page.</p>
         {% endif %}
     </div>
     {% endcall %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-        {% if form.is_edit %}
-            {{ btn_save(label='Save', extra_classes='flex-1') }}
-        {% else %}
-            {{ btn_create(label='Create Heartbeat', extra_classes='flex-1') }}
-        {% endif %}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-auto whitespace-nowrap sm:flex-1', attrs={'data-close-panel': ''}) }}
+        {{ button('Save' if form.is_edit else 'Create Heartbeat', type='submit', icon=busy_icon('check' if form.is_edit else 'plus'), class='flex-auto whitespace-nowrap sm:flex-1') }}
     {% endcall %}
     </form>
 {% endcall %}
