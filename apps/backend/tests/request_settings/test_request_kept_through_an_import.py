@@ -255,10 +255,8 @@ async def test_a_form_saved_as_opened_keeps_the_request(
     page = await web.get(f"/checks/{check.id}/edit-form")
     fields = []
     for name, value in _posted(page.text):
-        # As a browser: one line break, and none right after the tag.
+        # As a browser writes each line break.
         text = value.replace("\r\n", "\n").replace("\r", "\n")
-        if name in ("body", "headers"):
-            text = text.removeprefix("\n")
         fields.append((name, text.replace("\n", "\r\n")))
     assert await _save(web, check, "update", fields) == 200
     await db.refresh(check)

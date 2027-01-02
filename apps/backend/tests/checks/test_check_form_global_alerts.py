@@ -76,7 +76,7 @@ def _row(page: str, alert: Alert) -> str:
 
 
 def _ticked(page: str, alert: Alert) -> bool:
-    box = re.search(r'<input type="checkbox"[^>]*>', _row(page, alert), re.S)
+    box = re.search(r'<input\b[^>]*type="checkbox"[^>]*>', _row(page, alert), re.S)
     assert box is not None
     return " checked" in box.group()
 
@@ -84,7 +84,7 @@ def _ticked(page: str, alert: Alert) -> bool:
 def _posted(page: str, *, untick: tuple[Alert, ...] = ()) -> dict[str, list[str]]:
     """What the alert part of the form posts, as a browser would send it."""
     off = {str(alert.id) for alert in untick}
-    boxes = re.findall(r'<input type="checkbox"[^>]*name="alert_ids"[^>]*>', page)
+    boxes = re.findall(r'<input\b[^>]*name="alert_ids"[^>]*>', page)
     return {
         "alert_ids": [
             value

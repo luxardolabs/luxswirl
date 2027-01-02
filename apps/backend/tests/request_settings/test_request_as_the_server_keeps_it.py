@@ -129,17 +129,6 @@ async def test_a_value_written_into_an_entry_is_what_is_stored(
     assert check.headers == {"X-Key": "rotated"} or done["errors"], done
 
 
-def _as_a_browser_reads(page: str) -> str:
-    """HTML: a line break right after `<textarea ...>` is dropped."""
-    out, rest = "", page
-    while "<textarea" in rest:
-        before, _, after = rest.partition("<textarea")
-        tag, _, text = after.partition(">")
-        out += f"{before}<textarea{tag}>"
-        rest = text.removeprefix("\n")
-    return out + rest
-
-
 @pytest.mark.parametrize("body", ["a\nb\n", "\na\nb"])
 async def test_a_form_saved_unchanged_keeps_the_body(
     db: AsyncSession, body: str
@@ -151,7 +140,7 @@ async def test_a_form_saved_unchanged_keeps_the_body(
     assert check.body == body
     async with await _signed_in(db, "editor") as web:
         page = await web.get(f"/checks/{check.id}/edit-form")
-        fields = _posted(_as_a_browser_reads(page.text))
+        fields = _posted(page.text)
         assert await _save(web, check, "update", fields) == 200
     await db.refresh(check)
     assert check.body == body

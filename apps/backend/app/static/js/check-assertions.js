@@ -5,6 +5,22 @@
  * fields share their names with every other's, and are posted in order.
  */
 
+// How many rows this page was given: each one's fields have ids of their own
+let added = 0;
+
+/**
+ * A new row from the <template> of `list`, whose ids hold "-new-": a label names its
+ * field by id, so each row takes its own
+ */
+function newRow(list) {
+    const row = list.querySelector('template').content.cloneNode(true);
+    added += 1;
+    const own = (id) => id.replace('-new-', `-added-${added}-`);
+    row.querySelectorAll('[id]').forEach((field) => { field.id = own(field.id); });
+    row.querySelectorAll('label').forEach((label) => { label.htmlFor = own(label.htmlFor); });
+    return row;
+}
+
 /**
  * Add a row to the fieldset of `button`, up to as many as a check takes
  */
@@ -15,7 +31,7 @@ function addRow(button) {
         window.showToast?.('A check takes at most 20 assertions', 'error');
         return;
     }
-    rows.append(list.querySelector('template').content.cloneNode(true));
+    rows.append(newRow(list));
     rows.lastElementChild.querySelector('select, textarea').focus();
 }
 
@@ -26,7 +42,9 @@ function addRow(button) {
 function updateValue(operator) {
     const value = operator.closest('[data-assertion]').querySelector('[name="assertion_value"]');
     const compared = !['exists', 'not_empty'].includes(operator.value);
-    value.classList.toggle('invisible', !compared);
+    const field = value.closest('[data-assertion-value]');
+    field?.classList.toggle('max-sm:hidden', !compared);
+    field?.classList.toggle('sm:invisible', !compared);
     value.required = compared;
     if (!compared) value.value = '';
 }

@@ -673,7 +673,7 @@ def test_enter_in_a_form_is_never_its_cancel_nor_its_helper(
     form = new_check(page, own_agent, "typed", Target="")
     name = form.get_by_label("Display Name")
     name.press("Enter")
-    expect(form.get_by_label("Target", exact=True)).to_be_focused()
+    expect(form.get_by_role("textbox", name="Target", exact=True)).to_be_focused()
     expect(name).to_have_value("typed")
     page.keyboard.press("Escape")
 

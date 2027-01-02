@@ -1,82 +1,49 @@
-{% from 'macros/form_fields.html' import checkbox, select, textarea %}
-<!-- Synthetic-specific fields -->
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/library/forms.html' import checkbox, select, textarea %}
 <fieldset id="synthetic-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'synthetic' %}hidden{% endif %}" {% if not check or check.check_type != 'synthetic' %}disabled{% endif %}>
-    <!-- Security Warning Banner -->
-    <div class="rounded-lg border-2 border-yellow-600 bg-gradient-to-br from-yellow-900/30 to-orange-900/20 p-4 shadow-lg">
-        <div class="flex items-start gap-3">
-            <div class="flex-shrink-0">
-                <span class="w-6 h-6 text-yellow-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-            </div>
-            <div class="flex-1">
-                <h4 class="text-lg font-semibold text-yellow-400 mb-2">Security Warning: Arbitrary Code Execution</h4>
-                <ul class="text-sm text-dark-text-secondary space-y-1 mb-3">
-                    <li class="flex items-start gap-2">
-                        <span class="text-yellow-500 flex-shrink-0">•</span>
-                        <span><strong class="text-dark-text-primary">Administrator access required:</strong> Synthetic checks execute arbitrary Python code on agent hosts</span>
-                    </li>
-                    <li class="flex items-start gap-2">
-                        <span class="text-yellow-500 flex-shrink-0">•</span>
-                        <span><strong class="text-dark-text-primary">Trusted environments only:</strong> Designed for self-hosted, single-organization deployments</span>
-                    </li>
-                    <li class="flex items-start gap-2">
-                        <span class="text-yellow-500 flex-shrink-0">•</span>
-                        <span><strong class="text-dark-text-primary">Code runs with agent privileges:</strong> Has access to agent environment variables and file system</span>
-                    </li>
-                    <li class="flex items-start gap-2">
-                        <span class="text-yellow-500 flex-shrink-0">•</span>
-                        <span><strong class="text-dark-text-primary">Review carefully:</strong> Only use scripts from trusted sources. Malicious code could compromise your infrastructure</span>
-                    </li>
-                </ul>
-                <div class="text-xs text-dark-text-muted">
-                    <strong>Security Model:</strong> Scripts are validated using AST analysis to block obvious attacks (eval, exec, os, subprocess, etc.),
-                    but this is not a complete sandbox. Docker containerization provides additional isolation.
-                </div>
-            </div>
-        </div>
-    </div>
+    {% call notice('warning') %}
+        <h4 class="mb-2 text-base font-semibold">Security Warning: Arbitrary Code Execution</h4>
+        <ul class="mb-3 list-disc space-y-1 pl-4 text-fg-muted">
+            <li><strong class="text-fg">Administrator access required:</strong> Synthetic checks execute arbitrary Python code on agent hosts</li>
+            <li><strong class="text-fg">Trusted environments only:</strong> Designed for self-hosted, single-organization deployments</li>
+            <li><strong class="text-fg">Code runs with agent privileges:</strong> Has access to agent environment variables and file system</li>
+            <li><strong class="text-fg">Review carefully:</strong> Only use scripts from trusted sources. Malicious code could compromise your infrastructure</li>
+        </ul>
+        <p class="text-xs text-fg-subtle">
+            <strong>Security Model:</strong> Scripts are validated using AST analysis to block obvious attacks (eval, exec, os, subprocess, etc.),
+            but this is not a complete sandbox. Docker containerization provides additional isolation.
+        </p>
+    {% endcall %}
 
-    <div>
-        <label class="label" for="script-ref">Shared script</label>
-        {% call select(name='script_ref', id='script-ref', class='input') %}
-            <option value="">None: run the script below</option>
-            {% for name in script_names %}
-            <option value="{{ name }}" {% if check and check.script_ref == name %}selected{% endif %}>{{ name }}</option>
-            {% endfor %}
-        {% endcall %}
-        <p class="text-xs text-dark-text-muted mt-1">One script that several checks run, from Settings, Scripts. Chosen, it takes the place of the one below</p>
-    </div>
-    <div>
-        <label class="label" for="script-params">Parameters</label>
-        {{ textarea(name='script_params', id='script-params', rows=3, class='input font-mono text-sm', placeholder='{"heading": "Overview"}', value=script_params_text) }}
-        <p class="text-xs text-dark-text-muted mt-1">A JSON object the script reads as <code>params["heading"]</code>. Not for passwords: those are secrets</p>
-    </div>
+    {% call select('script_ref', id='script-ref', label='Shared script', placeholder='None: run the script below',
+                   help='One script that several checks run, from Settings, Scripts. Chosen, it takes the place of the one below') %}
+        {% for name in script_names %}
+        <option value="{{ name }}"{% if check and check.script_ref == name %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+    {% endcall %}
+    {%- set params_help %}A JSON object the script reads as <code>params["heading"]</code>. Not for passwords: those are secrets{% endset %}
+    {{ textarea('script_params', id='script-params', label='Parameters', rows=3, class='[&_textarea]:font-mono', placeholder='{"heading": "Overview"}', value=script_params_text, help=params_help) }}
     <fieldset>
         <legend class="label">Secrets the script is given</legend>
         {# Says the form shows them: with none ticked, the script is given none. #}
         <input type="hidden" name="script_secrets" value="">
-        {% for name in script_secret_names %}
-        <label class="flex items-center gap-3" for="script-secret-{{ name }}">
-            {{ checkbox(name='script_secrets', id='script-secret-' ~ name, value=name, checked=(check and check.script_secrets and name in check.script_secrets), class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
-            <span class="text-sm text-dark-text-primary">{{ name }}{% if name in script_secrets_withheld %} <span class="text-yellow-400">(withheld: it no longer allows scripts)</span>{% endif %}</span>
-        </label>
-        {% else %}
-        <p class="text-sm text-dark-text-muted">No secret is allowed for scripts yet.</p>
-        {% endfor %}
-        <p class="text-xs text-dark-text-muted mt-1">The script reads one as <code>params.secrets["name"]</code>. A run given one keeps no screenshot and no trace</p>
+        <div class="space-y-2">
+            {% for name in script_secret_names %}
+            {%- set secret_label %}{{ name }}{% if name in script_secrets_withheld %} <span class="text-warning">(withheld: it no longer allows scripts)</span>{% endif %}{% endset %}
+            {{ checkbox('script_secrets', secret_label, id='script-secret-' ~ name, value=name, checked=(check and check.script_secrets and name in check.script_secrets)) }}
+            {% else %}
+            <p class="text-sm text-fg-subtle">No secret is allowed for scripts yet.</p>
+            {% endfor %}
+        </div>
+        <p class="mt-1 text-xs text-fg-subtle">The script reads one as <code>params.secrets["name"]</code>. A run given one keeps no screenshot and no trace</p>
     </fieldset>
 
-    <div>
-        <label class="label" for="script-code-textarea">Playwright Script Code</label>
-        {# The placeholder is a multi-line code sample with literal &#10; breaks and an
-           interpolated target, so it is built as a set-block rather than a quoted arg. #}
-        {%- set script_placeholder %}async def run_check(page, target, params):&#10;    steps = []&#10;    try:&#10;        # Navigate to your target URL&#10;        await page.goto(target)&#10;        steps.append('✅ Page loaded')&#10;        &#10;        # Your test logic here...&#10;        &#10;        return {&#10;            'status': 'success',&#10;            'steps': steps&#10;        }&#10;    except Exception as e:&#10;        return {&#10;            'status': 'failure',&#10;            'steps': steps,&#10;            'errors': [str(e)]&#10;        }{% endset -%}
-        {{ textarea(name='script_code', id='script-code-textarea', rows=15,
-                    class='input font-mono text-sm', placeholder=script_placeholder,
-                    value=(check.script_code if check and check.script_code else '')) }}
-        <p class="text-xs text-dark-text-muted mt-1">
-            Python async function using Playwright • Must define <code class="px-1 py-0.5 bg-dark-bg-tertiary rounded text-brand-400">run_check(page, target, params)</code>, or <code class="px-1 py-0.5 bg-dark-bg-tertiary rounded text-brand-400">run_check(page)</code> •
-            Returns dict with <code class="px-1 py-0.5 bg-dark-bg-tertiary rounded text-brand-400">status</code> and <code class="px-1 py-0.5 bg-dark-bg-tertiary rounded text-brand-400">steps</code> •
-            Full Playwright API available
-        </p>
-    </div>
+    {# The placeholder is a code sample with literal &#10; breaks, so it is a set-block: a
+       quoted argument would escape the entities. #}
+    {%- set script_placeholder %}async def run_check(page, target, params):&#10;    steps = []&#10;    try:&#10;        # Navigate to your target URL&#10;        await page.goto(target)&#10;        steps.append('✅ Page loaded')&#10;        &#10;        # Your test logic here...&#10;        &#10;        return {&#10;            'status': 'success',&#10;            'steps': steps&#10;        }&#10;    except Exception as e:&#10;        return {&#10;            'status': 'failure',&#10;            'steps': steps,&#10;            'errors': [str(e)]&#10;        }{% endset -%}
+    {%- set code_help %}Python async function using Playwright • Must define <code class="rounded bg-surface-2 px-1 py-0.5 text-accent-text">run_check(page, target, params)</code>, or <code class="rounded bg-surface-2 px-1 py-0.5 text-accent-text">run_check(page)</code> •
+        Returns dict with <code class="rounded bg-surface-2 px-1 py-0.5 text-accent-text">status</code> and <code class="rounded bg-surface-2 px-1 py-0.5 text-accent-text">steps</code> •
+        Full Playwright API available{% endset %}
+    {{ textarea('script_code', id='script-code-textarea', label='Playwright Script Code', rows=15, class='[&_textarea]:font-mono', placeholder=script_placeholder,
+                value=(check.script_code if check else none), help=code_help) }}
 </fieldset>

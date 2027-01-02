@@ -3,6 +3,7 @@
  */
 
 import { onPanelForm } from './panel-form.js';
+import { tagPill } from './tag-pill.js';
 
 // Store tags in module scope
 let checkFormTags = [];
@@ -183,7 +184,9 @@ function toggleAdvancedSettings() {
 
     if (!content || !toggleText || !toggleIcon) return;
 
-    if (content.classList.contains('hidden')) {
+    const closed = content.classList.contains('hidden');
+    document.getElementById('advanced-settings-toggle')?.setAttribute('aria-expanded', String(closed));
+    if (closed) {
         content.classList.remove('hidden');
         toggleText.textContent = 'Hide';
         toggleIcon.style.transform = 'rotate(180deg)';
@@ -211,24 +214,12 @@ function renderTags() {
 
     container.innerHTML = '';
     checkFormTags.forEach(tag => {
-        const pill = document.createElement('div');
-        pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 bg-green-600/20 text-green-400 rounded-full text-sm font-medium border border-green-600/50';
-
-        const span = document.createElement('span');
-        span.textContent = tag;
-
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'hover:text-green-300 transition-colors';
-        button.dataset.removeTag = tag;
-        button.innerHTML = `
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-        `;
-
-        pill.appendChild(span);
-        pill.appendChild(button);
+        const pill = tagPill(tag, {
+            pillClass: 'inline-flex max-w-full items-center gap-1.5 break-all rounded border border-accent/40 bg-accent/15 px-2 py-1 font-mono text-xs text-accent-text',
+            buttonClass: 'shrink-0 rounded hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+            dataKey: 'removeTag',
+        });
+        pill.lastElementChild.setAttribute('aria-label', `Remove ${tag}`);
         container.appendChild(pill);
     });
 }

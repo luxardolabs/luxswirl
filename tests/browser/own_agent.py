@@ -224,12 +224,12 @@ def new_check(page: Page, agent: OwnAgent, name: str, **fields: str) -> Locator:
     page.get_by_role("button", name="New Check").click()
     panel = page.get_by_role("dialog")
     panel.get_by_label("Check Type").select_option("http")
-    panel.get_by_label("Agent", exact=True).select_option(agent.id)
+    panel.get_by_role("combobox", name="Agent", exact=True).select_option(agent.id)
     panel.get_by_label("Display Name").fill(name)
-    panel.get_by_label("Interval (seconds)", exact=True).fill("3600")
-    panel.get_by_label("Target", exact=True).fill(f"https://{NOWHERE}/")
+    panel.get_by_role("spinbutton", name="Interval (seconds)", exact=True).fill("3600")
+    panel.get_by_role("textbox", name="Target", exact=True).fill(f"https://{NOWHERE}/")
     for label, value in fields.items():
-        panel.get_by_label(label, exact=True).fill(value)
+        panel.get_by_role("textbox", name=label, exact=True).fill(value)
     return panel
 
 

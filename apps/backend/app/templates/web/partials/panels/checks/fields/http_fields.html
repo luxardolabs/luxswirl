@@ -1,36 +1,20 @@
-{% from 'macros/form_fields.html' import input, select, textarea %}
-<!-- HTTP-specific fields -->
+{% from 'macros/library/forms.html' import input, select, textarea %}
 <fieldset id="http-fields" class="space-y-4 min-w-0 {% if not check or (check.check_type not in ['http', 'json']) %}hidden{% endif %}" {% if not check or (check.check_type not in ['http', 'json']) %}disabled{% endif %}>
-    <div class="grid grid-cols-2 gap-4">
-        <div>
-            <label class="label" for="http_method">HTTP Method</label>
-            {% call select(name="http_method", id="http_method", class="input") %}
-                {%- set shown_method = (check.http_method or unset_runs_as.http_method) if check else check_defaults.http_method %}
-                {% for method in http_methods %}
-                <option value="{{ method }}" {% if method == shown_method %}selected{% endif %}>{{ method }}</option>
-                {% endfor %}
-            {% endcall %}
-            <p class="text-xs text-dark-text-muted mt-1">HTTP request method</p>
-        </div>
-        <div>
-            <label class="label" for="expected_status">Expected Status</label>
-            {{ input(id="expected_status", name="expected_status", value=expected_status_text, placeholder="200", class="input") }}
-            <p class="text-xs text-dark-text-muted mt-1">One status, or several: <code>200, 401</code>. <code>2xx</code> is any from 200 to 299</p>
-        </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+        {% call select('http_method', label='HTTP Method', help='HTTP request method') %}
+            {%- set shown_method = (check.http_method or unset_runs_as.http_method) if check else check_defaults.http_method %}
+            {% for method in http_methods %}
+            <option value="{{ method }}"{% if method == shown_method %} selected{% endif %}>{{ method }}</option>
+            {% endfor %}
+        {% endcall %}
+        {%- set status_help %}One status, or several: <code>200, 401</code>. <code>2xx</code> is any from 200 to 299{% endset %}
+        {{ input('expected_status', label='Expected Status', value=expected_status_text, placeholder='200', help=status_help) }}
     </div>
-    <div>
-        <label class="label" for="http-headers">Headers</label>
-        {{ textarea(id="http-headers", name="headers", rows="3", value=headers_text, placeholder="Authorization: Bearer ...", class="input font-mono text-sm") }}
-        <p class="text-xs text-dark-text-muted mt-1">One a line, <code>Name: value</code>. Viewers never see a value, and a redirect to another host does not carry them. A value can be a stored secret: <code>Authorization: Bearer {{ '{{secret:name}}' }}</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</p>
-    </div>
-    <div>
-        <label class="label" for="http-body">Body</label>
-        {{ textarea(id="http-body", name="body", rows="3", value=check.body if check and check.body is not none else '', placeholder='{"query": "status"}', class="input font-mono text-sm") }}
-        <p class="text-xs text-dark-text-muted mt-1">Sent with POST, PUT, PATCH or DELETE. Viewers never see it</p>
-    </div>
-    <div>
-        <label class="label" for="http-connect-to">Connect to</label>
-        {{ input(id="http-connect-to", name="connect_to", value=check.connect_to if check and check.connect_to is not none else '', placeholder="10.0.0.5:443", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">An address and port to connect to in place of the target's name, which TLS and the Host header keep: to test an origin past its CDN, or a site whose public address the agent cannot reach</p>
-    </div>
+    {%- set headers_help %}One a line, <code>Name: value</code>. Viewers never see a value, and a redirect to another host does not carry them. A value can be a stored secret: <code class="break-words">Authorization: Bearer {{ '{{secret:name}}' }}</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}{% endset %}
+    {{ textarea('headers', id='http-headers', label='Headers', rows=3, value=headers_text, placeholder='Authorization: Bearer ...',
+                class='[&_textarea]:font-mono', help=headers_help) }}
+    {{ textarea('body', id='http-body', label='Body', rows=3, value=(check.body if check else none), placeholder='{"query": "status"}',
+                class='[&_textarea]:font-mono', help='Sent with POST, PUT, PATCH or DELETE. Viewers never see it') }}
+    {{ input('connect_to', id='http-connect-to', label='Connect to', value=(check.connect_to if check else none), placeholder='10.0.0.5:443',
+             help="An address and port to connect to in place of the target's name, which TLS and the Host header keep: to test an origin past its CDN, or a site whose public address the agent cannot reach") }}
 </fieldset>

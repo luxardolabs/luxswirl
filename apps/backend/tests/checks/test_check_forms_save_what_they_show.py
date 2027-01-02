@@ -153,7 +153,9 @@ class _Form(HTMLParser):
             self.blocks.pop()
         elif tag == "select":
             self.select = None
-        elif tag == "textarea":
+        elif tag == "textarea" and self.text is not None:
+            # A browser drops a line break right after the tag.
+            self.text[1] = self.text[1].removeprefix("\n")
             self.text = None
         elif tag == "form":
             self.in_form = False

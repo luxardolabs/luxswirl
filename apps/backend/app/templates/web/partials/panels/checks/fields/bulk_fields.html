@@ -1,21 +1,11 @@
-{% from 'macros/form_fields.html' import textarea %}
-<!-- Bulk Import fields -->
+{% from 'macros/library/forms.html' import textarea %}
 <fieldset id="bulk-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'http-bulk' %}hidden{% endif %}" {% if not check or check.check_type != 'http-bulk' %}disabled{% endif %}>
-    <div>
-        <label class="label" for="bulk-urls-textarea">URLs to Import</label>
-        {# The placeholder carries literal &#10; line breaks, so it is built as a
-           set-block: passing it as a quoted argument would escape the entities. #}
-        {%- set bulk_urls_placeholder %}https://example.com&#10;https://api.github.com&#10;https://httpbin.org/status/200{% endset -%}
-        {{ textarea(name='bulk_urls', id='bulk-urls-textarea', rows=8,
-                    class='input font-mono text-sm', placeholder=bulk_urls_placeholder,
-                    hx_post=create_urls.bulk_preview, hx_trigger='input changed delay:500ms',
-                    hx_target='#bulk-preview-container', hx_swap='innerHTML',
-                    hx_include='this', attrs={'hx-sync': 'this:replace'}) }}
-        <p class="text-xs text-dark-text-muted mt-1">
-            One URL per line • Auto-detects HTTP/HTTPS • Preview appears below
-        </p>
-    </div>
-    <div id="bulk-preview-container">
-        <!-- Preview will be loaded here via HTMX -->
-    </div>
+    {# The placeholder carries literal &#10; line breaks, so it is a set-block: a quoted
+       argument would escape the entities. #}
+    {%- set bulk_urls_placeholder %}https://example.com&#10;https://api.github.com&#10;https://httpbin.org/status/200{% endset -%}
+    {{ textarea('bulk_urls', id='bulk-urls-textarea', label='URLs to Import', rows=8, placeholder=bulk_urls_placeholder, class='[&_textarea]:font-mono',
+                help='One URL per line • Auto-detects HTTP/HTTPS • Preview appears below',
+                hx_post=create_urls.bulk_preview, hx_trigger='input changed delay:500ms', hx_target='#bulk-preview-container', hx_swap='innerHTML',
+                attrs={'hx-include': 'this', 'hx-sync': 'this:replace'}) }}
+    <div id="bulk-preview-container"></div>
 </fieldset>

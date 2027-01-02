@@ -1,15 +1,8 @@
-{% from 'macros/form_fields.html' import input, textarea %}
-<!-- MySQL-specific fields -->
+{% from 'macros/library/forms.html' import input, textarea %}
 <fieldset id="mysql-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'mysql' %}hidden{% endif %}" {% if not check or check.check_type != 'mysql' %}disabled{% endif %}>
-    <div>
-        <label class="label" for="mysql-connection-string">Connection String</label>
-        {{ input(id="mysql-connection-string", name="connection_string", value=check.connection_string if check and check.connection_string is not none else '', placeholder="mysql://username:password@host:3306/database", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">MySQL connection string (format: mysql://user:pass@host:port/db). Add ?ssl=true for TLS; no other option is read</p>
-        <p class="text-xs text-dark-text-muted mt-1">The password can be a stored secret: <code>mysql://user:{{ '{{secret:name}}' }}@host/database</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</p>
-    </div>
-    <div>
-        <label class="label" for="mysql-query">Query (optional)</label>
-        {{ textarea(id="mysql-query", name="query", rows="3", value=check.query if check and check.query is not none else '', placeholder="SELECT 1", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">SQL query to execute (default: SELECT 1)</p>
-    </div>
+    {%- set connection_help %}MySQL connection string (format: mysql://user:pass@host:port/db). Add ?ssl=true for TLS; no other option is read<span class="mt-1 block">The password can be a stored secret: <code class="break-words">mysql://user:{{ '{{secret:name}}' }}@host/database</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</span>{% endset %}
+    {{ input('connection_string', id='mysql-connection-string', label='Connection String', value=(check.connection_string if check else none),
+             placeholder='mysql://username:password@host:3306/database', help=connection_help) }}
+    {{ textarea('query', id='mysql-query', label='Query (optional)', rows=3, value=(check.query if check else none), placeholder='SELECT 1',
+                help='SQL query to execute (default: SELECT 1)') }}
 </fieldset>

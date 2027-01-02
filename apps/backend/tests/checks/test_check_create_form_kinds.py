@@ -94,7 +94,7 @@ async def test_a_bulk_import_stores_what_its_form_shows(
             headers={"HX-Request": "true"},
         )
         assert preview.status_code == 200, preview.text[:300]
-        mark = "<!-- Preview will be loaded here via HTMX -->"
+        mark = '<div id="bulk-preview-container"></div>'
         assert mark in page.text
         typed: dict[str, str | None] = {
             "agent_id": str(agent.id),

@@ -1,17 +1,17 @@
-{% from 'macros/buttons.html' import text_btn %}
-<!-- What an HTTP check asserts of the page -->
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{# What an HTTP check asserts of the page. #}
 {%- set shown = check and check.check_type == 'http' %}
 <fieldset id="page-assertions" class="space-y-2 min-w-0 {% if not shown %}hidden{% endif %}" {% if not shown %}disabled{% endif %}>
     <p class="label">Page Assertions</p>
-    <p class="text-xs text-dark-text-muted">What the page must hold, beside its status. Every one must hold, or the check fails. Upper and lower case count</p>
+    <p class="text-xs text-fg-subtle">What the page must hold, beside its status. Every one must hold, or the check fails. Upper and lower case count</p>
     {# Says the form shows them: with no row, the check asserts nothing. #}
     <input type="hidden" name="assertions" value="">
-    <div class="space-y-2" data-assertion-rows>
+    <div class="space-y-4 sm:space-y-2" data-assertion-rows>
         {% for entry in page_assertion_rows %}
-        {% include 'partials/panels/checks/fields/page_assertion_row.html' %}
+        {% with row_id = 'page-assertion-' ~ loop.index %}{% include 'partials/panels/checks/fields/page_assertion_row.html' %}{% endwith %}
         {% endfor %}
     </div>
-    <template>{% with entry = new_assertion_row %}{% include 'partials/panels/checks/fields/page_assertion_row.html' %}{% endwith %}</template>
-    {% set plus_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>{% endset %}
-    {{ text_btn(plus_svg, 'Add assertion', style='secondary', size='sm', type='button', extra_attrs='data-add-assertion') }}
+    <template>{% with entry = new_assertion_row, row_id = 'page-assertion-new' %}{% include 'partials/panels/checks/fields/page_assertion_row.html' %}{% endwith %}</template>
+    {{ button('Add assertion', icon=icon('plus'), variant='secondary', size='sm', attrs={'data-add-assertion': ''}) }}
 </fieldset>

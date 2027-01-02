@@ -1,16 +1,14 @@
-{% from 'macros/buttons.html' import segmented_option, text_btn, tag_pill_button %}
-{% from 'macros/form_fields.html' import input %}
-<!-- Assignment selector for replicate/distribute modes -->
+{% from 'macros/badges.html' import tag as name_tag %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
+{# Which agents run a check that is replicated or distributed. #}
 <div class="space-y-4">
-    <div class="card bg-blue-500/5 border-blue-500/20 p-4">
-        <div class="flex items-start gap-3">
-            <span class="w-5 h-5 text-blue-400 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
-            <div class="flex-1 text-sm">
-                <p class="text-blue-400 font-medium mb-1">{{ mode_title }}</p>
-                <p class="text-dark-text-muted text-xs">{{ mode_description }}</p>
-            </div>
-        </div>
-    </div>
+    {% call notice('info') %}
+        <p class="mb-1 font-medium">{{ mode_title }}</p>
+        <p class="text-xs text-fg-muted">{{ mode_description }}</p>
+    {% endcall %}
 
     {# The agents this check names. check-assignment-selector.js draws the stored tags
        here, and keeps this element when the mode changes. A stored check whose
@@ -21,94 +19,75 @@
     {% if not shows_tags %}
     <div id="selector-kept" class="card p-4 space-y-3">
         {% if selector_names_by == 'names' %}
-        <p class="text-sm text-dark-text-secondary">This check runs on agents chosen by name, not by tag. Saving keeps them.</p>
+        <p class="text-sm text-fg-muted">This check runs on agents chosen by name, not by tag. Saving keeps them.</p>
         <div class="flex flex-wrap gap-2">
             {% for name in stored_selector.agent_ids %}
-            <span class="px-3 py-1 bg-dark-bg-tertiary text-dark-text-primary rounded-full text-sm font-mono border border-dark-border">{{ name }}</span>
+            {{ name_tag(name, 'neutral') }}
             {% else %}
-            <span class="text-sm text-dark-text-muted">No agent is named: nothing runs this check.</span>
+            <span class="text-sm text-fg-subtle">No agent is named: nothing runs this check.</span>
             {% endfor %}
         </div>
         {% elif not stored_selector %}
-        <p class="text-sm text-yellow-400">This check names no agents, so nothing runs it. {% if mode == 'clone' %}A clone needs some.{% else %}Saving leaves it so.{% endif %}</p>
+        <p class="text-sm text-warning">This check names no agents, so nothing runs it. {% if mode == 'clone' %}A clone needs some.{% else %}Saving leaves it so.{% endif %}</p>
         {% else %}
-        <p class="text-sm text-yellow-400">The stored agent selector cannot be read, so it matches no agent. {% if mode == 'clone' %}A clone needs another.{% else %}Saving keeps it as it is.{% endif %}</p>
+        <p class="text-sm text-warning">The stored agent selector cannot be read, so it matches no agent. {% if mode == 'clone' %}A clone needs another.{% else %}Saving keeps it as it is.{% endif %}</p>
         {% endif %}
-        {{ text_btn('', 'Choose agents by tag instead' if stored_selector else 'Choose agents by tag', style='secondary', type='button', extra_attrs='data-replace-selector') }}
+        {{ button('Choose agents by tag instead' if stored_selector else 'Choose agents by tag', variant='secondary', size='sm', attrs={'data-replace-selector': ''}) }}
     </div>
     {% endif %}
 
     <div id="selector-by-tag"{% if not shows_tags %} class="hidden"{% endif %}>
-        <div class="flex items-center justify-between mb-2">
-            <label class="label mb-0">Required Tags</label>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-sm font-medium text-fg">Required Tags</p>
 
-            <!-- Match mode toggle slider -->
-            <div class="relative inline-flex items-center bg-dark-bg-tertiary rounded-lg p-1 border border-dark-border">
-                <!-- Sliding background -->
-                <div id="match-mode-slider" class="absolute left-1 top-1 bottom-1 w-[calc(50%-0.25rem)] bg-brand-600/20 border border-brand-600/50 rounded transition-all duration-200 ease-in-out"></div>
-
-                <!-- Toggle buttons -->
-                {{ segmented_option('ALL (AND)', id='match-mode-all', active=true,
-                                    extra_attrs='data-set-match-mode="all"') }}
-                {{ segmented_option('ANY (OR)', id='match-mode-any',
-                                    extra_attrs='data-set-match-mode="any"') }}
+            {# check-assignment-selector.js marks the one chosen with aria-pressed. #}
+            {%- set mode_button = 'border-transparent text-fg-subtle aria-pressed:border-accent/50 aria-pressed:bg-accent/15 aria-pressed:text-accent-text' %}
+            <div role="group" aria-label="How the tags are matched" class="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-2 p-1">
+                {{ button('ALL (AND)', id='match-mode-all', variant='bare', size='xs', class=mode_button, attrs={'data-set-match-mode': 'all', 'aria-pressed': 'true'}) }}
+                {{ button('ANY (OR)', id='match-mode-any', variant='bare', size='xs', class=mode_button, attrs={'data-set-match-mode': 'any', 'aria-pressed': 'false'}) }}
                 <input type="hidden" id="tag-match-mode" value="all">
             </div>
         </div>
 
-        <!-- Tag pills container -->
-        <div id="selector-tags-container" class="flex flex-wrap gap-2 p-3 border border-dark-border rounded-lg bg-dark-bg-primary min-h-[44px] mb-2">
-            <!-- Tags will be inserted here -->
-        </div>
-        <p id="selector-no-tags" class="hidden text-xs text-yellow-400 mb-2"></p>
-
-        <!-- Tag input with suggestions -->
-        <div class="flex gap-2 mb-2">
-            <div class="relative flex-1">
-                {{ input(placeholder="Type tag name or browse existing tags...", id="selector-tag-input", autocomplete="off", class="input font-mono") }}
-
-                <!-- Tag suggestions dropdown -->
-                <div id="tag-suggestions" class="hidden absolute z-10 w-full mt-1 bg-dark-bg-secondary border border-dark-border rounded-lg shadow-lg max-h-64 overflow-y-auto">
-                    <!-- Suggestions will be populated here -->
-                </div>
+        <div class="flex gap-2">
+            <div class="relative min-w-0 flex-1">
+                {{ input('', id='selector-tag-input', label='Required tag', hide_label=true, placeholder='Type tag name or browse existing tags...', autocomplete='off',
+                         class='[&_input]:font-mono', attrs={'aria-describedby': 'match-mode-help'}) }}
+                {# The tags that match what is typed: check-assignment-selector.js puts them here. #}
+                <div id="tag-suggestions" class="hidden absolute z-10 mt-1 max-h-64 w-full overflow-y-auto scrollbar-thin rounded-lg border border-border bg-surface shadow-lg"></div>
             </div>
-            {% set tag_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/tag.svg" %}</span>{% endset %}
-            {{ text_btn(tag_svg, 'Browse', style='secondary', type='button', extra_attrs='data-toggle-selector-tag-browser title="Browse existing tags"', extra_classes='px-4 whitespace-nowrap') }}
+            {{ button('Browse', icon=icon('tag'), title='Browse existing tags', variant='secondary', class='h-[38px] text-sm',
+                      attrs={'data-toggle-selector-tag-browser': ''}) }}
         </div>
 
-        <!-- Available tags browser (initially hidden) -->
+        {# The tags chosen: check-assignment-selector.js draws them here. #}
+        <div id="selector-tags-container" class="mt-2 flex flex-wrap gap-2 empty:hidden"></div>
+        <p id="selector-no-tags" class="hidden mt-2 text-xs text-warning"></p>
+
         {% if available_tags %}
-        <div id="tag-browser" class="hidden mb-2 p-3 bg-blue-500/5 border border-blue-500/30 rounded-lg">
-            <p class="text-xs text-blue-400 mb-2 font-medium flex items-center gap-2">
-                <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>
-                Agent tags (click to add):
-            </p>
+        <div id="tag-browser" class="hidden mt-3 rounded-lg border border-border bg-canvas/40 p-3">
+            <p class="mb-2 flex items-center gap-2 text-xs font-medium text-fg-muted">{{ icon('server') }} Agent tags (click to add):</p>
             <div class="flex flex-wrap gap-2">
                 {% for tag in available_tags %}
-                {{ tag_pill_button(tag, color='blue', attrs={'data-add-selector-tag-from-suggestion': tag}) }}
+                {{ button(tag, variant='bare', size='xs', class='border-accent/40 bg-accent/10 font-mono text-accent-text', attrs={'data-add-selector-tag-from-suggestion': tag}) }}
                 {% endfor %}
             </div>
         </div>
         {% endif %}
 
-        <p class="text-xs text-dark-text-muted mt-1" id="match-mode-help">
+        <p class="mt-2 text-xs text-fg-subtle" id="match-mode-help">
             <strong>ALL tags:</strong> Agent must have ALL selected tags.
             <br>
-            Simple tags: <code class="bg-dark-bg-tertiary px-1 py-0.5 rounded">production</code> or
-            key:value pairs: <code class="bg-dark-bg-tertiary px-1 py-0.5 rounded">role:monitor</code>
+            Simple tags: <code class="rounded bg-surface-2 px-1 py-0.5">production</code> or
+            key:value pairs: <code class="rounded bg-surface-2 px-1 py-0.5">role:monitor</code>
         </p>
 
-        <!-- Available tags browser at bottom (always visible) -->
         {% if available_tags %}
-        <div class="mt-3 p-3 bg-blue-500/5 border border-blue-500/30 rounded-lg">
-            <p class="text-xs text-blue-400 mb-2 font-medium flex items-center gap-2">
-                <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>
-                Agent tags (click to add):
-            </p>
+        <div class="mt-3 rounded-lg border border-border bg-canvas/40 p-3">
+            <p class="mb-2 flex items-center gap-2 text-xs font-medium text-fg-muted">{{ icon('server') }} Agent tags (click to add):</p>
             <div class="flex flex-wrap gap-2" id="tag-browser-bottom">
                 {% for tag in available_tags %}
-                {{ tag_pill_button(tag, color='blue', extra_classes='tag-browser-btn',
-                                   attrs={'data-add-selector-tag-from-suggestion': tag, 'data-tag': tag}) }}
+                {{ button(tag, variant='bare', size='xs', class='border-accent/40 bg-accent/10 font-mono text-accent-text', attrs={'data-add-selector-tag-from-suggestion': tag, 'data-tag': tag}) }}
                 {% endfor %}
             </div>
         </div>

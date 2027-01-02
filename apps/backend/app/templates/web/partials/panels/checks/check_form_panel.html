@@ -1,7 +1,9 @@
-{% from 'macros/cards.html' import card %}
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/form_fields.html' import checkbox, input, select, textarea %}
-{% from 'macros/buttons.html' import text_btn, btn_create, btn_save, btn_clone, btn_cancel_text, btn_refresh, tag_pill_button, collapse_toggle %}
+{% from 'macros/cards.html' import card %}
+{% from 'macros/choices.html' import choice_card %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {%- set h_title = mode_title if mode == 'clone' else ('Edit Check' if check else 'Create New Check') -%}
@@ -23,125 +25,96 @@
         data-existing-tags='{% if check and check.tags %}{{ check.tags|tojson }}{% else %}[]{% endif %}'
     >
     {% call panel_content() %}
-    <div class="space-y-6">
-        <!-- Agent and Check Name -->
-        <div class="space-y-4">
-            <!-- Agent and Display Name on same line -->
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    {% if mode == 'edit' %}
-                    {# An edit moves no check, so its agent is named, not picked. #}
-                    <p class="label">Agent</p>
-                    <p class="py-2 text-dark-text-primary">
-                        {{ (check.agent.agent_name if check.agent else none) or check.agent_id }}{% if check.agent and check.agent.hostname %} ({{ check.agent.hostname }}){% endif %}{% if check.agent and not owner_takes_checks %} ({{ check.agent.approval_status }}){% endif %}
-
-                    </p>
-                    {% if owner_takes_checks %}
-                    <p class="text-xs text-dark-text-muted mt-1">To move the check, select it in the checks list and use Modify</p>
-                    {% else %}
-                    <p class="text-xs text-yellow-400 mt-1">This check's agent takes no checks, so this check does not run. Saving keeps it there; Modify, in the checks list, moves it.</p>
-                    {% endif %}
-                    {% else %}
-                    <label class="label" for="agent_id">Agent</label>
-                    {% call select(name="agent_id", id="agent_id", required=true, class="input") %}
-                        <option value="">Select an agent...</option>
-                        {% for agent in agents %}
-                        <option value="{{ agent.id }}" {% if check and check.agent_id == agent.id %}selected{% endif %}>
-                            {{ agent.agent_name or agent.id }}{% if agent.hostname %} ({{ agent.hostname }}){% endif %}
-                        </option>
-                        {% endfor %}
-                    {% endcall %}
-                    <p class="text-xs text-dark-text-muted mt-1">Agent to run this check</p>
-                    {% endif %}
-                </div>
-
-                <div id="display-name-field">
-                    <label class="label" for="check-name-input">Display Name</label>
-                    <div class="flex gap-2">
-                        {{ input(name='display_name', id='check-name-input', required=true,
-                                 class='input flex-1', placeholder='ping_gateway',
-                                 value=(suggested_name if mode == 'clone' else (check.display_name if check else ''))) }}
-                        {% if not check or mode == 'clone' %}
-                        {{ btn_refresh(type='button', label='', extra_classes='px-3', extra_attrs='data-generate-check-name title="Auto-generate display name from type and target"') }}
-                        {% endif %}
-                    </div>
-                    <p class="text-xs text-dark-text-muted mt-1">
-                        {% if mode == 'clone' %}
-                            Auto-suggested from source (editable)
-                        {% else %}
-                            Unique name for this check{% if not check %} (auto-generate){% endif %}
-                        {% endif %}
-                    </p>
-                </div>
-            </div>
-        </div>
-
-        <!-- Assignment Mode: a bulk import makes manual checks, so it is disabled there -->
-        <fieldset id="assignment-field" class="space-y-4 min-w-0">
-            <div class="flex items-center justify-between border-b border-dark-border pb-2">
-                <h3 class="text-lg font-semibold text-dark-text-primary">Assignment Strategy</h3>
-            </div>
-
+    {# One column that takes the panel's width: a long address is cut, and never widens it. #}
+    <div class="grid grid-cols-1 gap-6">
+        <div class="grid gap-4 sm:grid-cols-2">
+            {% if mode == 'edit' %}
+            {# An edit moves no check, so its agent is named, not picked. #}
             <div>
-                <label class="label" for="assignment-mode-select">Assignment Mode</label>
-                {% call select(name="assignment_mode", id="assignment-mode-select", hx_get=create_urls.assignment_mode_selector ~ ('?check_id=' ~ check.id if check else ''), hx_target="#assignment-selector-container", hx_trigger="change", hx_include="this", hx_swap="innerHTML", class="input") %}
-                    <option value="manual" {% if check and check.assignment_mode == 'manual' or not check %}selected{% endif %}>
-                        Manual - Assign to specific agent
-                    </option>
-                    <option value="replicate" {% if check and check.assignment_mode == 'replicate' %}selected{% endif %}>
-                        Replicate - Run on ALL matching agents
-                    </option>
-                    <option value="distribute" {% if check and check.assignment_mode == 'distribute' %}selected{% endif %}>
-                        Distribute - Split among matching agents
-                    </option>
-                {% endcall %}
-                <p class="text-xs text-dark-text-muted mt-1">
-                    {% if check and check.assignment_mode == 'replicate' %}
-                        Replicate: Check runs on ALL agents matching selector (multi-region monitoring)
-                    {% elif check and check.assignment_mode == 'distribute' %}
-                        Distribute: Checks split among matching agents via hash (load sharing + HA)
+                <p class="label">Agent</p>
+                <p class="py-2 text-sm text-fg break-words">
+                    {{ (check.agent.agent_name if check.agent else none) or check.agent_id }}{% if check.agent and check.agent.hostname %} ({{ check.agent.hostname }}){% endif %}{% if check.agent and not owner_takes_checks %} ({{ check.agent.approval_status }}){% endif %}
+
+                </p>
+                {% if owner_takes_checks %}
+                <p class="mt-1 text-xs text-fg-subtle">To move the check, select it in the checks list and use Modify</p>
+                {% else %}
+                <p class="mt-1 text-xs text-warning">This check's agent takes no checks, so this check does not run. Saving keeps it there; Modify, in the checks list, moves it.</p>
+                {% endif %}
+            </div>
+            {% else %}
+            {% call select('agent_id', label='Agent', required=true, placeholder='Select an agent...', help='Agent to run this check') %}
+                {% for agent in agents %}
+                <option value="{{ agent.id }}"{% if check and check.agent_id == agent.id %} selected{% endif %}>{{ agent.agent_name or agent.id }}{% if agent.hostname %} ({{ agent.hostname }}){% endif %}</option>
+                {% endfor %}
+            {% endcall %}
+            {% endif %}
+
+            <div id="display-name-field">
+                <div class="flex items-end gap-2">
+                    {{ input('display_name', id='check-name-input', label='Display Name', required=true, class='min-w-0 flex-1', placeholder='ping_gateway',
+                             value=(suggested_name if mode == 'clone' else (check.display_name if check else '')),
+                             attrs={'aria-describedby': 'check-name-note'}) }}
+                    {% if not check or mode == 'clone' %}
+                    {{ button(icon=icon('arrow-path'), title='Auto-generate display name from type and target', variant='secondary', class='h-[38px]',
+                              attrs={'data-generate-check-name': ''}) }}
+                    {% endif %}
+                </div>
+                <p id="check-name-note" class="mt-1 text-xs text-fg-subtle">
+                    {% if mode == 'clone' %}
+                        Auto-suggested from source (editable)
                     {% else %}
-                        Manual: Explicitly assign check to one agent (default)
+                        Unique name for this check{% if not check %} (auto-generate){% endif %}
                     {% endif %}
                 </p>
             </div>
+        </div>
 
-            <!-- HTMX will swap assignment selector UI here based on mode -->
-            <div id="assignment-selector-container">
-                {% if check and check.assignment_mode != 'manual' %}
+        {# A bulk import makes manual checks, so this is disabled there. #}
+        <fieldset id="assignment-field" class="min-w-0 space-y-4">
+            <h3 class="border-b border-border pb-2 text-lg font-semibold text-fg">Assignment Strategy</h3>
+
+            {%- set mode_help -%}
+            {%- if check and check.assignment_mode == 'replicate' -%}
+            Replicate: Check runs on ALL agents matching selector (multi-region monitoring)
+            {%- elif check and check.assignment_mode == 'distribute' -%}
+            Distribute: Checks split among matching agents via hash (load sharing + HA)
+            {%- else -%}
+            Manual: Explicitly assign check to one agent (default)
+            {%- endif -%}
+            {%- endset %}
+            {{ select('assignment_mode', [
+                {'value': 'manual', 'label': 'Manual - Assign to specific agent'},
+                {'value': 'replicate', 'label': 'Replicate - Run on ALL matching agents'},
+                {'value': 'distribute', 'label': 'Distribute - Split among matching agents'},
+            ], id='assignment-mode-select', label='Assignment Mode', value=(check.assignment_mode if check else 'manual'), help=mode_help,
+                      hx_get=create_urls.assignment_mode_selector ~ ('?check_id=' ~ check.id if check else ''),
+                      hx_target='#assignment-selector-container', hx_trigger='change', hx_swap='innerHTML', attrs={'hx-include': 'this'}) }}
+
+            {# The agents field of the mode, swapped in as the mode changes. #}
+            <div id="assignment-selector-container" class="empty:hidden">
+                {%- if check and check.assignment_mode != 'manual' %}
                     {% include 'partials/check_assignment_selector.html' %}
-                {% endif %}
+                {%- endif -%}
             </div>
         </fieldset>
 
-        <!-- Check Type and Interval -->
-        <div class="grid grid-cols-2 gap-4">
-            <div>
-                <label class="label" for="check-type-select">Check Type</label>
-                {% call select(name="check_type", id="check-type-select", required=true, class="input") %}
-                    {% for opt in check_type_options %}
-                    <option value="{{ opt.value }}" {% if check and check.check_type == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-                    {% endfor %}
-                    {# UI-only pseudo-type: switches the create form to bulk-import mode, not a real check_type #}
-                    {% if not check %}<option value="http-bulk">HTTP Bulk Import</option>{% endif %}
-                {% endcall %}
-                <p class="text-xs text-dark-text-muted mt-1">Type of health check to perform</p>
-            </div>
-
-            <div>
-                <label class="label" for="check-interval">Interval (seconds)</label>
-                {{ input(id="check-interval", name="interval", type="number", value=(check.interval_seconds or unset_runs_as.interval_seconds) if check else check_defaults.interval_seconds, min="1", max="86400", required=true, class="input") }}
-                <p class="text-xs text-dark-text-muted mt-1">How often to run this check (1-86400 seconds)</p>
-            </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+            {# http-bulk is no check type: it turns the create form into a bulk import. #}
+            {{ select('check_type', check_type_options + ([] if check else [{'value': 'http-bulk', 'label': 'HTTP Bulk Import'}]),
+                      id='check-type-select', label='Check Type', required=true, value=(check.check_type if check else ''),
+                      help='Type of health check to perform') }}
+            {{ input('interval', id='check-interval', label='Interval (seconds)', type='number', min=1, max=86400, step=1, required=true,
+                     value=(check.interval_seconds or unset_runs_as.interval_seconds) if check else check_defaults.interval_seconds,
+                     help='How often to run this check (1-86400 seconds)') }}
         </div>
 
-        <!-- Target (hidden for bulk) -->
+        {# A bulk import has its own list of targets, so this is hidden there. #}
         <div id="target-field">
-            <label class="label" for="target-input">Target</label>
             {%- set target_placeholder %}{% if check %}{% if check.check_type == 'ping' %}192.168.1.1 or hostname.example.com{% elif check.check_type == 'http' %}https://example.com/api/health{% elif check.check_type == 'tcp' %}hostname.example.com:3306{% elif check.check_type == 'dns' %}example.com{% elif check.check_type == 'json' %}https://api.example.com/status{% elif check.check_type == 'mysql' %}mysql://username:password@host:3306/database{% elif check.check_type == 'postgres' %}postgres://username:password@host:5432/database{% else %}192.168.1.1 or https://example.com{% endif %}{% else %}192.168.1.1 or https://example.com{% endif %}{% endset -%}
-            {{ input(name='target', id='target-input', required=true, class='input',
-                     value=(check.target if check else ''), placeholder=target_placeholder) }}
-            <p class="text-xs text-dark-text-muted mt-1" id="target-hint">
+            {{ input('target', id='target-input', label='Target', required=true, value=(check.target if check else ''), placeholder=target_placeholder,
+                     attrs={'aria-describedby': 'target-hint'}) }}
+            <p class="mt-1 text-xs text-fg-subtle" id="target-hint">
                 {% if check %}
                     {% if check.check_type == 'ping' %}IP address or hostname to ping
                     {% elif check.check_type == 'http' %}Full URL including protocol (http:// or https://)
@@ -158,7 +131,8 @@
             </p>
         </div>
 
-        <!-- Check-type-specific fields. Each type's section is a fieldset, disabled while it is hidden: a browser posts no field of a disabled one, so two sections can share a field name -->
+        {# Each type's section is a fieldset, disabled while it is hidden: a browser posts no
+           field of a disabled one, so two sections can share a field name. #}
         {% include 'partials/panels/checks/fields/http_fields.html' %}
         {% include 'partials/panels/checks/fields/page_assertions.html' %}
         {% include 'partials/panels/checks/fields/json_fields.html' %}
@@ -169,85 +143,56 @@
         {% include 'partials/panels/checks/fields/synthetic_fields.html' %}
         {% include 'partials/panels/checks/fields/bulk_fields.html' %}
 
-        <!-- Advanced Settings -->
         <div class="space-y-4">
-            <div class="flex items-center justify-between border-b border-dark-border pb-2">
-                <h3 class="text-lg font-semibold text-dark-text-primary">Advanced Settings</h3>
-                {{ collapse_toggle('Show',
-                                   chevron_id='advanced-settings-toggle-icon',
-                                   label_id='advanced-settings-toggle-text',
-                                   toggle_attr='data-toggle-advanced-settings',
-                                   extra_classes='text-sm text-brand-500 hover:text-brand-400 flex items-center gap-1',
-                                   label_classes='',
-                                   extra_attrs='id="advanced-settings-toggle"') }}
+            <div class="flex items-center justify-between border-b border-border pb-2">
+                <h3 class="text-lg font-semibold text-fg">Advanced Settings</h3>
+                {%- set chevron -%}<span id="advanced-settings-toggle-icon" class="flex transition-transform">{{ icon('chevron-down') }}</span>{%- endset -%}
+                {%- set toggle_text -%}<span id="advanced-settings-toggle-text">Show</span>{%- endset -%}
+                {{ button(toggle_text, icon=chevron, variant='link', size='sm', class='-mr-3', id='advanced-settings-toggle',
+                          attrs={'data-toggle-advanced-settings': '', 'aria-expanded': 'false', 'aria-controls': 'advanced-settings-content'}) }}
             </div>
 
-            <div id="advanced-settings-content" class="hidden space-y-4">
-                <!-- Description: a bulk import takes none, so it is disabled there -->
+            <div id="advanced-settings-content" class="hidden space-y-6">
+                {# A bulk import takes no description, so it is disabled there. #}
                 <fieldset id="description-field" class="min-w-0">
-                    <label class="label" for="check-description">Description</label>
-                    {{ textarea(id="check-description", name="description", rows="3", placeholder="Human-readable description of what this check monitors...", class="input", value=check.description if check else '') }}
-                    <p class="text-xs text-dark-text-muted mt-1">Optional description for documentation purposes</p>
+                    {{ textarea('description', id='check-description', label='Description', rows=3, value=(check.description if check else ''),
+                                placeholder='Human-readable description of what this check monitors...', help='Optional description for documentation purposes') }}
                 </fieldset>
 
-                <!-- Timeout and SSL Verification -->
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="label" for="check-timeout-seconds">Timeout (seconds)</label>
-                        {{ input(id="check-timeout-seconds", name="timeout_seconds", type="number", value=(check.timeout_seconds or unset_runs_as.timeout_seconds) if check else check_defaults.timeout_seconds, min="1", max="300", class="input") }}
-                        <p class="text-xs text-dark-text-muted mt-1">Maximum time to wait for check response</p>
-                    </div>
+                <div class="grid gap-4 sm:grid-cols-2">
+                    {{ input('timeout_seconds', id='check-timeout-seconds', label='Timeout (seconds)', type='number', min=1, max=300, step=1,
+                             value=(check.timeout_seconds or unset_runs_as.timeout_seconds) if check else check_defaults.timeout_seconds,
+                             help='Maximum time to wait for check response') }}
 
                     <div id="verify-ssl-field" class="{% if not check or check.check_type not in ['http', 'json'] %}hidden{% endif %}">
                         <p class="label">SSL Verification</p>
-                        <div class="card p-4 mt-2">
-                            <div class="flex items-center justify-between">
-                                <div>
-                                    <label for="check-verify-ssl" class="text-sm font-medium text-dark-text-primary">Verify SSL Certificates</label>
-                                    <p class="text-xs text-dark-text-muted mt-1">Disable for self-signed certs</p>
-                                </div>
-                                {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
-                                <input type="hidden" name="verify_ssl" value="false">
-                                {{ checkbox(name='verify_ssl', id='check-verify-ssl', value='true',
-                                            checked=(check.verify_ssl is not sameas false if check else true),
-                                            class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
-                            </div>
-                        </div>
+                        {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                        <input type="hidden" name="verify_ssl" value="false">
+                        {{ choice_card('verify_ssl', 'Verify SSL Certificates', note='Disable for self-signed certs', id='check-verify-ssl',
+                                       checked=(check.verify_ssl is not sameas false if check else true)) }}
                     </div>
                 </div>
 
                 {%- set keeps_answers = check and check.check_type in ['http', 'json'] %}
-                <fieldset id="keep-answer-field" class="card p-4 min-w-0 {% if not keeps_answers %}hidden{% endif %}" {% if not keeps_answers %}disabled{% endif %}>
-                    <div class="flex items-center justify-between gap-4">
-                        <div>
-                            <label class="text-sm font-medium text-dark-text-primary" for="keep_failed_answer">Keep Failed Answers</label>
-                            <p class="text-xs text-dark-text-muted mt-1">Store the first 4 KB of the answer when the check fails, for editors and admins to read. An answer can hold personal data or a credential: it is stored unencrypted, for as long as raw results are</p>
-                        </div>
-                        {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
-                        <input type="hidden" name="keep_failed_answer" value="false">
-                        {{ checkbox(name='keep_failed_answer', id='keep_failed_answer', value='true',
-                                    checked=(check.keep_failed_answer is sameas true if check else false),
-                                    class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
-                    </div>
+                <fieldset id="keep-answer-field" class="min-w-0 {% if not keeps_answers %}hidden{% endif %}" {% if not keeps_answers %}disabled{% endif %}>
+                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
+                    <input type="hidden" name="keep_failed_answer" value="false">
+                    {{ choice_card('keep_failed_answer', 'Keep Failed Answers', checked=(check.keep_failed_answer is sameas true if check else false),
+                                   note='Store the first 4 KB of the answer when the check fails, for editors and admins to read. An answer can hold personal data or a credential: it is stored unencrypted, for as long as raw results are') }}
                 </fieldset>
 
-                <!-- Retry Configuration -->
                 <div class="space-y-4">
-                    <p class="text-sm font-medium text-dark-text-primary">Retry Configuration</p>
-                    <p class="text-xs text-dark-text-muted">Configure how the check retries on failure before marking as down</p>
-
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="label" for="check-retry-attempts">Max Retries</label>
-                            {{ input(id="check-retry-attempts", name="retry_attempts", type="number", value=(check.retry_attempts or unset_runs_as.retry_attempts) if check else check_defaults.retry_attempts, min="0", max="10", class="input") }}
-                            <p class="text-xs text-dark-text-muted mt-1">Retries before marking as down</p>
-                        </div>
-
-                        <div>
-                            <label class="label" for="check-retry-interval-seconds">Retry Interval (seconds)</label>
-                            {{ input(id="check-retry-interval-seconds", name="retry_interval_seconds", type="number", value=check.retry_interval_seconds if check else check_defaults.retry_interval_seconds, min="1", max="300", class="input") }}
-                            <p class="text-xs text-dark-text-muted mt-1">Wait time between retries</p>
-                        </div>
+                    <div>
+                        <h4 class="text-sm font-semibold text-fg">Retry Configuration</h4>
+                        <p class="mt-1 text-xs text-fg-subtle">Configure how the check retries on failure before marking as down</p>
+                    </div>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        {{ input('retry_attempts', id='check-retry-attempts', label='Max Retries', type='number', min=0, max=10, step=1,
+                                 value=(check.retry_attempts or unset_runs_as.retry_attempts) if check else check_defaults.retry_attempts,
+                                 help='Retries before marking as down') }}
+                        {{ input('retry_interval_seconds', id='check-retry-interval-seconds', label='Retry Interval (seconds)', type='number', min=1, max=300, step=1,
+                                 value=(check.retry_interval_seconds if check else check_defaults.retry_interval_seconds),
+                                 help='Wait time between retries') }}
                     </div>
                     <div id="retry-room" aria-live="polite"
                          hx-get="{{ create_urls.retry_room }}"
@@ -258,59 +203,44 @@
                     </div>
                 </div>
 
-                <!-- Latency limits -->
                 <div class="space-y-4">
-                    <p class="text-sm font-medium text-dark-text-primary">Latency Limits</p>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div>
-                            <label class="label" for="check-latency-warn-ms">Degraded Over (ms)</label>
-                            {{ input(id="check-latency-warn-ms", name="latency_warn_ms", type="number", value=check.latency_warn_ms if check and check.latency_warn_ms else '', placeholder="No limit", min="1", max="300000", class="input") }}
-                            <p class="text-xs text-dark-text-muted mt-1">Slower than this, the check stays up and is shown as degraded</p>
-                        </div>
-                        <div>
-                            <label class="label" for="check-latency-fail-ms">Down Over (ms)</label>
-                            {{ input(id="check-latency-fail-ms", name="latency_fail_ms", type="number", value=check.latency_fail_ms if check and check.latency_fail_ms else '', placeholder="No limit", min="1", max="300000", class="input") }}
-                            <p class="text-xs text-dark-text-muted mt-1">Slower than this, the run fails</p>
-                        </div>
+                    <h4 class="text-sm font-semibold text-fg">Latency Limits</h4>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        {{ input('latency_warn_ms', id='check-latency-warn-ms', label='Degraded Over (ms)', type='number', min=1, max=300000, step=1,
+                                 value=(check.latency_warn_ms or '' if check else ''), placeholder='No limit',
+                                 help='Slower than this, the check stays up and is shown as degraded') }}
+                        {{ input('latency_fail_ms', id='check-latency-fail-ms', label='Down Over (ms)', type='number', min=1, max=300000, step=1,
+                                 value=(check.latency_fail_ms or '' if check else ''), placeholder='No limit',
+                                 help='Slower than this, the run fails') }}
                     </div>
                 </div>
 
-                <!-- Notification Resend Configuration -->
-                <div>
-                    <label class="label" for="check-resend-notification-after">Resend Notification After</label>
-                    {{ input(id="check-resend-notification-after", name="resend_notification_after", type="number", value=check.resend_notification_after if check and check.resend_notification_after else '', placeholder="By the alert alone", min="1", max="100", class="input") }}
-                    <p class="text-xs text-dark-text-muted mt-1">Failures in a row since the last notification after which it is sent again, 1 to 100. The alert's Resend Interval goes on beside it: whichever is due first sends it, and its Max Resends counts both</p>
-                </div>
+                {{ input('resend_notification_after', id='check-resend-notification-after', label='Resend Notification After', type='number', min=1, max=100, step=1,
+                         value=(check.resend_notification_after or '' if check else ''), placeholder='By the alert alone',
+                         help="Failures in a row since the last notification after which it is sent again, 1 to 100. The alert's Resend Interval goes on beside it: whichever is due first sends it, and its Max Resends counts both") }}
             </div>
         </div>
 
-        <!-- Tags -->
         <div>
-            <label class="label" for="tag-input">Tags</label>
-            <div id="tags-container" class="flex flex-wrap gap-2 p-3 border border-dark-border rounded-lg bg-dark-bg-primary min-h-[44px]">
-                <!-- Tags will be inserted here -->
-            </div>
-            <div class="flex gap-2 mt-2">
-                {{ input(placeholder="Type a tag or browse existing tags...", id="tag-input", class="input flex-1") }}
-                {% set plus_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>{% endset %}
-                {{ text_btn(plus_svg, 'Add', style='secondary', type='button', extra_attrs='data-add-tag', extra_classes='px-4') }}
-                {% if available_check_tags and available_check_tags|length > 0 %}
-                {% set tag_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/tag.svg" %}</span>{% endset %}
-                {{ text_btn(tag_svg, 'Browse', style='secondary', type='button', extra_attrs='data-toggle-tag-browser title="Browse existing tags"', extra_classes='px-4 whitespace-nowrap') }}
+            <div class="flex flex-wrap items-end gap-2">
+                {{ input('', id='tag-input', label='Tags', placeholder='Type a tag or browse existing tags...', class='min-w-0 basis-full sm:flex-1 sm:basis-0',
+                         attrs={'aria-describedby': 'tags-note'}) }}
+                {{ button('Add', icon=icon('plus'), variant='secondary', class='h-[38px] flex-1 text-sm sm:flex-none', attrs={'data-add-tag': ''}) }}
+                {% if available_check_tags %}
+                {{ button('Browse', icon=icon('tag'), title='Browse existing tags', variant='secondary', class='h-[38px] flex-1 text-sm sm:flex-none',
+                          attrs={'data-toggle-tag-browser': ''}) }}
                 {% endif %}
             </div>
-            <p class="text-xs text-dark-text-muted mt-1">Add tags to organize and filter checks</p>
+            {# check-form.js draws the tags here. #}
+            <div id="tags-container" class="mt-2 flex flex-wrap gap-2 empty:hidden"></div>
+            <p id="tags-note" class="mt-1 text-xs text-fg-subtle">Add tags to organize and filter checks</p>
 
-            <!-- Available tags browser -->
-            {% if available_check_tags and available_check_tags|length > 0 %}
-            <div id="check-tag-browser" class="hidden mt-3 p-3 bg-green-500/5 border border-green-500/30 rounded-lg">
-                <p class="text-xs text-green-400 mb-2 font-medium flex items-center gap-2">
-                    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/tag.svg" %}</span>
-                    Check tags (click to add):
-                </p>
+            {% if available_check_tags %}
+            <div id="check-tag-browser" class="hidden mt-3 rounded-lg border border-border bg-canvas/40 p-3">
+                <p class="mb-2 flex items-center gap-2 text-xs font-medium text-fg-muted">{{ icon('tag') }} Check tags (click to add):</p>
                 <div class="flex flex-wrap gap-2">
                     {% for tag in available_check_tags %}
-                    {{ tag_pill_button(tag, color='green', attrs={'data-add-tag-from-browser': tag}) }}
+                    {{ button(tag, variant='bare', size='xs', class='border-accent/40 bg-accent/10 font-mono text-accent-text', attrs={'data-add-tag-from-browser': tag}) }}
                     {% endfor %}
                 </div>
             </div>
@@ -321,131 +251,93 @@
             <div id="tags-posted"></div>
         </div>
 
-        <!-- Alerts Assignment -->
         <div class="space-y-4">
-            <div class="flex items-center justify-between border-b border-dark-border pb-2">
-                <h3 class="text-lg font-semibold text-dark-text-primary">Alerts</h3>
+            <div class="flex items-center justify-between border-b border-border pb-2">
+                <h3 class="text-lg font-semibold text-fg">Alerts</h3>
                 {# Alerts are made on an admin's page. #}
-                {% if (not alerts or alerts|length == 0) and current_user.role == 'admin' %}
-                <a href="{{ alerts_page_url }}" class="text-xs text-brand-500 hover:text-brand-400">
-                    Create an alert first
-                </a>
+                {% if not alerts and current_user.role == 'admin' %}
+                <a href="{{ alerts_page_url }}" class="text-xs text-accent-text hover:underline">Create an alert first</a>
                 {% endif %}
             </div>
 
-            {% if alerts and alerts|length > 0 %}
-            <p class="text-sm text-dark-text-muted">
+            {% if alerts %}
+            <p class="text-sm text-fg-subtle">
                 Select which alerts should monitor this check. A global alert does unless you untick it here, which switches it off for this check alone
             </p>
 
-            <div class="card p-4 max-h-64 overflow-y-auto space-y-2">
+            <div class="max-h-64 space-y-2 overflow-y-auto scrollbar-thin">
                 {% for alert in alerts %}
-                <label class="flex items-start gap-3 p-3 border border-dark-border rounded-lg hover:border-brand-500/30 transition-colors cursor-pointer">
-                    {{ checkbox(name="alert_ids", value=alert.id, checked=(assigned_alert_ids and alert.id in assigned_alert_ids), class="mt-1 w-4 h-4 text-brand-500 bg-dark-bg-primary border-dark-border rounded") }}
-                    {% if alert.is_global %}
-                    <input type="hidden" name="offered_global_ids" value="{{ alert.id }}">
+                {%- set about_alert -%}
+                <span class="flex flex-wrap items-center gap-2">
+                    <span class="break-words text-sm font-medium text-fg">{{ alert.name }}</span>
+                    {% if alert.is_global %}{{ badge('Global', 'purple') }}{% endif %}
+                    {% if not alert.is_enabled %}{{ badge('Disabled', 'neutral') }}{% endif %}
+                </span>
+                {% if alert.description %}<span class="mt-1 block text-xs text-fg-subtle">{{ alert.description }}</span>{% endif %}
+                {% if alert.is_global %}
+                <span class="mt-1 block text-xs text-fg-muted">
+                    {% if alert.filter_summary %}
+                    Applies when the check matches its filters: {{ alert.filter_summary }}
+                    {% else %}
+                    Applies to every check
                     {% endif %}
-                    <div class="flex-1">
-                        <div class="flex items-center gap-2 mb-1">
-                            <span class="font-medium text-dark-text-primary">{{ alert.name }}</span>
-                            {% if alert.is_global %}
-                            <span class="px-1.5 py-0.5 text-xs font-medium rounded bg-purple-600/20 text-purple-400">
-                                Global
-                            </span>
-                            {% endif %}
-                            {% if not alert.is_enabled %}
-                            <span class="px-1.5 py-0.5 text-xs font-medium rounded bg-dark-surface-muted/20 text-dark-text-muted">
-                                Disabled
-                            </span>
-                            {% endif %}
-                        </div>
-                        {% if alert.description %}
-                        <p class="text-xs text-dark-text-muted">{{ alert.description }}</p>
-                        {% endif %}
-                        {% if alert.is_global %}
-                        <p class="text-xs text-dark-text-secondary">
-                            {% if alert.filter_summary %}
-                            Applies when the check matches its filters: {{ alert.filter_summary }}
-                            {% else %}
-                            Applies to every check
-                            {% endif %}
-                        </p>
-                        {% endif %}
-                        <div class="flex items-center gap-2 mt-1">
-                            {{ badge(alert.trigger_type.replace('_', ' ').title(), 'info') }}
-                            {% if alert.notify_on_recovery %}
-                            <span class="text-xs text-dark-text-muted">
-                                <span class="w-3 h-3 inline mr-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-                                Recovery notifications
-                            </span>
-                            {% endif %}
-                        </div>
-                    </div>
-                </label>
+                </span>
+                {% endif %}
+                <span class="mt-2 flex flex-wrap items-center gap-2">
+                    {{ badge(alert.trigger_type.replace('_', ' ').title(), 'info') }}
+                    {% if alert.notify_on_recovery %}
+                    <span class="flex items-center gap-1 text-xs text-fg-subtle">{{ icon('check-circle', 'h-3.5 w-3.5') }} Recovery notifications</span>
+                    {% endif %}
+                </span>
+                {%- endset -%}
+                {{ checkbox('alert_ids', about_alert, id='check-alert-' ~ alert.id, value=alert.id,
+                            checked=(assigned_alert_ids and alert.id in assigned_alert_ids),
+                            class='choice-cards [&>label>span]:min-w-0 [&>label>span]:flex-1 [&_input]:mt-0.5') }}
+                {% if alert.is_global %}<input type="hidden" name="offered_global_ids" value="{{ alert.id }}">{% endif %}
                 {% endfor %}
             </div>
             {% else %}
             {% call card(extra_classes='text-center') %}
-                <span class="w-12 h-12 mx-auto mb-3 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
-                <p class="text-sm text-dark-text-muted mb-2">No alerts configured yet</p>
+                {{ icon('bell', 'mx-auto mb-3 h-12 w-12 text-fg-subtle opacity-50') }}
+                <p class="mb-2 text-sm text-fg-subtle">No alerts configured yet</p>
                 {% if current_user.role == 'admin' %}
-                <a href="{{ alerts_page_url }}" class="text-brand-500 hover:text-brand-400 text-sm">
-                    Create your first alert
-                </a>
+                <a href="{{ alerts_page_url }}" class="text-sm text-accent-text hover:underline">Create your first alert</a>
                 {% endif %}
             {% endcall %}
             {% endif %}
         </div>
 
-        <!-- Depends On (cascade suppression): a bulk import takes none, so it is disabled there -->
+        {# A bulk import takes no parent, so this is disabled there. #}
         <fieldset id="depends-on-field" class="min-w-0">
-            <label class="label" for="depends_on_check_id">Depends On</label>
-            {% call select(name="depends_on_check_id", id="depends_on_check_id", class="input") %}
-                <option value="">None (no dependency)</option>
+            {% call select('depends_on_check_id', label='Depends On', placeholder='None (no dependency)',
+                           help='Suppress alerts for this check when its parent, or anything that one depends on, is failing — one alert for the root cause instead of one per downstream check. The parent must be monitored well enough to detect its own failure.') %}
                 {% for agent_name, parent_checks in eligible_parent_checks.items() %}
                 <optgroup label="Agent: {{ agent_name }}">
                     {% for p in parent_checks %}
-                    <option value="{{ p.id }}" {% if check and check.depends_on_check_id == p.id %}selected{% endif %}>{{ p.display_name }}</option>
+                    <option value="{{ p.id }}"{% if check and check.depends_on_check_id == p.id %} selected{% endif %}>{{ p.display_name }}</option>
                     {% endfor %}
                 </optgroup>
                 {% endfor %}
             {% endcall %}
-            <p class="text-xs text-dark-text-muted mt-1">Suppress alerts for this check when its parent, or anything that one depends on, is failing — one alert for the root cause instead of one per downstream check. The parent must be monitored well enough to detect its own failure.</p>
         </fieldset>
 
-        <!-- Enabled Toggle -->
-        <div class="card p-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <label for="check-enabled" class="text-sm font-medium text-dark-text-primary">Enable Check</label>
-                    <p class="text-xs text-dark-text-muted mt-1">When disabled, this check will not run</p>
-                </div>
-                {{ checkbox(name='enabled', id='check-enabled',
-                            checked=(check.enabled if check else true),
-                            class='w-5 h-5 rounded border-dark-border bg-dark-bg-tertiary text-brand-600 focus:ring-brand-500 focus:ring-2') }}
-            </div>
-        </div>
-
-
+        {{ choice_card('enabled', 'Enable Check', note='When disabled, this check will not run', id='check-enabled', checked=(check.enabled if check else true)) }}
     </div>
     {% endcall %}
 
     <div id="check-test-result" class="px-6 pb-3 empty:hidden"></div>
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
+    {# On a phone the button that saves has a line of its own. #}
+    <div class="flex w-full flex-wrap gap-3">
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1', attrs={'data-close-panel': ''}) }}
         {# Runs what the form holds, once, on its agent: an edit's is the check's own. #}
-        {% set test_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/beaker.svg" %}</span>{% endset %}
-        {{ text_btn(test_svg, 'Test', style='secondary', type='button',
-                    hx_post=(form_urls.test if mode == 'edit' else create_urls.test ~ ('?source_id=' ~ check.id if check else '')),
-                    hx_target='#check-test-result', hx_swap='innerHTML', extra_classes='flex-1',
-                    attrs={'id': 'test-check-button', 'title': 'Run this check once on its agent. Nothing is saved and nobody is notified'}) }}
-        {% if mode == 'clone' %}
-            {{ btn_clone(label='Clone Check', extra_classes='flex-1') }}
-        {% elif check %}
-            {{ btn_save(label='Update Check', extra_classes='flex-1') }}
-        {% else %}
-            {{ btn_create(label='Create Check', extra_classes='flex-1') }}
-        {% endif %}
+        {{ button('Test', variant='secondary', icon=busy_icon('beaker'), id='test-check-button', class='flex-1',
+                  title='Run this check once on its agent. Nothing is saved and nobody is notified',
+                  hx_post=(form_urls.test if mode == 'edit' else create_urls.test ~ ('?source_id=' ~ check.id if check else '')),
+                  hx_target='#check-test-result', hx_swap='innerHTML', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
+        {%- set saves, saves_icon = ('Clone Check', 'document-duplicate') if mode == 'clone' else (('Update Check', 'check') if check else ('Create Check', 'plus')) %}
+        {{ button(saves, type='submit', icon=busy_icon(saves_icon), class='flex-1 basis-full whitespace-nowrap sm:basis-0') }}
+    </div>
     {% endcall %}
     </form>
 {% endcall %}

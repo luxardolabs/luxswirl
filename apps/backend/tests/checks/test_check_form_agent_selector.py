@@ -126,8 +126,8 @@ async def test_a_selector_tags_cannot_show_is_said_to_be_there(
     assert "data-replace-selector" in page
     assert re.search(r'id="selector-by-tag"\s+class="hidden"', page)
     if name == "names":
-        assert ">edge-1<" in page
-        assert ">edge &lt;2&gt;<" in page
+        assert re.search(r">\s*edge-1\s*<", page)
+        assert re.search(r">\s*edge &lt;2&gt;\s*<", page)
 
 
 @pytest.mark.parametrize("name", NAMES_NONE)

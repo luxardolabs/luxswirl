@@ -1,39 +1,24 @@
-{% from 'macros/form_fields.html' import input, select, textarea %}
-<!-- DNS-specific fields -->
+{% from 'macros/library/forms.html' import input, select, textarea %}
 <fieldset id="dns-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'dns' %}hidden{% endif %}" {% if not check or check.check_type != 'dns' %}disabled{% endif %}>
-    <div class="grid grid-cols-2 gap-4">
-        <div>
-            <label class="label" for="record_type">Record Type</label>
-            {% call select(name="record_type", id="record_type", class="input") %}
-                <option value="A" {% if check and check.record_type == 'A' %}selected{% endif %}>A (IPv4 Address)</option>
-                <option value="AAAA" {% if check and check.record_type == 'AAAA' %}selected{% endif %}>AAAA (IPv6 Address)</option>
-                <option value="CNAME" {% if check and check.record_type == 'CNAME' %}selected{% endif %}>CNAME (Canonical Name)</option>
-                <option value="MX" {% if check and check.record_type == 'MX' %}selected{% endif %}>MX (Mail Exchange)</option>
-                <option value="TXT" {% if check and check.record_type == 'TXT' %}selected{% endif %}>TXT (Text Record)</option>
-                <option value="NS" {% if check and check.record_type == 'NS' %}selected{% endif %}>NS (Name Server)</option>
-                <option value="PTR" {% if check and check.record_type == 'PTR' %}selected{% endif %}>PTR (Pointer)</option>
-                <option value="SOA" {% if check and check.record_type == 'SOA' %}selected{% endif %}>SOA (Start of Authority)</option>
-                <option value="SRV" {% if check and check.record_type == 'SRV' %}selected{% endif %}>SRV (Service)</option>
-                <option value="CAA" {% if check and check.record_type == 'CAA' %}selected{% endif %}>CAA (Certificate Authority)</option>
-            {% endcall %}
-            <p class="text-xs text-dark-text-muted mt-1">DNS record type to query</p>
-        </div>
-        <div>
-            <label class="label" for="dns-nameserver">DNS Server</label>
-            {{ input(id="dns-nameserver", name="nameserver", value=check.nameserver if check and check.nameserver is not none else unset_runs_as.nameserver, placeholder="1.1.1.1", class="input") }}
-            <p class="text-xs text-dark-text-muted mt-1">IP address of the DNS server to query (default: Cloudflare)</p>
-        </div>
-    </div>
-    <div class="grid grid-cols-2 gap-4">
-        <div>
-            <label class="label" for="dns-port">DNS Port</label>
-            {{ input(id="dns-port", name="port", type="number", value=check.port if check and check.port is not none else unset_runs_as.port, placeholder="53", min="1", max="65535", class="input") }}
-            <p class="text-xs text-dark-text-muted mt-1">DNS server port (default: 53)</p>
-        </div>
-        <div>
-            <label class="label" for="dns-expect-value">Expected Value (optional)</label>
-            {{ textarea(id="dns-expect-value", name="expect_value", rows="1", value=check.expect_value if check and check.expect_value is not none else '', placeholder="192.168.1.1", class="input") }}
-            <p class="text-xs text-dark-text-muted mt-1">Expected record value (leave empty to skip)</p>
-        </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+        {{ select('record_type', [
+            {'value': 'A', 'label': 'A (IPv4 Address)'},
+            {'value': 'AAAA', 'label': 'AAAA (IPv6 Address)'},
+            {'value': 'CNAME', 'label': 'CNAME (Canonical Name)'},
+            {'value': 'MX', 'label': 'MX (Mail Exchange)'},
+            {'value': 'TXT', 'label': 'TXT (Text Record)'},
+            {'value': 'NS', 'label': 'NS (Name Server)'},
+            {'value': 'PTR', 'label': 'PTR (Pointer)'},
+            {'value': 'SOA', 'label': 'SOA (Start of Authority)'},
+            {'value': 'SRV', 'label': 'SRV (Service)'},
+            {'value': 'CAA', 'label': 'CAA (Certificate Authority)'},
+        ], label='Record Type', value=(check.record_type if check else ''), help='DNS record type to query') }}
+        {{ input('nameserver', id='dns-nameserver', label='DNS Server', placeholder='1.1.1.1',
+                 value=(check.nameserver if check and check.nameserver is not none else unset_runs_as.nameserver),
+                 help='IP address of the DNS server to query (default: Cloudflare)') }}
+        {{ input('port', id='dns-port', label='DNS Port', type='number', min=1, max=65535, step=1, placeholder='53',
+                 value=(check.port if check and check.port is not none else unset_runs_as.port), help='DNS server port (default: 53)') }}
+        {{ textarea('expect_value', id='dns-expect-value', label='Expected Value (optional)', rows=1, value=(check.expect_value if check else none),
+                    placeholder='192.168.1.1', class='[&_textarea]:!min-h-[38px]', help='Expected record value (leave empty to skip)') }}
     </div>
 </fieldset>

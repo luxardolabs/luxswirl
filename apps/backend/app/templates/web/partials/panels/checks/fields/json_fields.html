@@ -1,29 +1,22 @@
-{% from 'macros/form_fields.html' import textarea %}
-{% from 'macros/buttons.html' import text_btn %}
-<!-- JSON-specific fields -->
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import textarea %}
 <fieldset id="json-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'json' %}hidden{% endif %}" {% if not check or check.check_type != 'json' %}disabled{% endif %}>
-    <div>
-        <label class="label" for="json-json-path">JSON Path</label>
-        {{ textarea(id="json-json-path", name="json_path", rows="2", value=check.json_path if check and check.json_path is not none else '', placeholder="$.data.status", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">JSONata query whose result must equal the expected value. Leave both blank to use assertions alone</p>
-    </div>
-    <div>
-        <label class="label" for="json-expected-value">Expected Value</label>
-        {{ textarea(id="json-expected-value", name="expected_value", rows="1", value=check.expected_value if check and check.expected_value is not none else '', placeholder="ok", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">Expected value at JSON path</p>
-    </div>
+    {{ textarea('json_path', id='json-json-path', label='JSON Path', rows=2, value=(check.json_path if check else none), placeholder='$.data.status',
+                help='JSONata query whose result must equal the expected value. Leave both blank to use assertions alone') }}
+    {{ textarea('expected_value', id='json-expected-value', label='Expected Value', rows=1, value=(check.expected_value if check else none), placeholder='ok',
+                class='[&_textarea]:!min-h-[38px]', help='Expected value at JSON path') }}
     <div class="space-y-2">
         <p class="label">Assertions</p>
-        <p class="text-xs text-dark-text-muted">What each JSONata query must find. Every one must hold, or the check fails. "Is newer than" reads a time in ISO 8601 or a Unix time, and takes <code>90s</code>, <code>10m</code>, <code>2h</code> or <code>1d</code>; "is between" takes two numbers: <code>1, 10</code></p>
+        <p class="text-xs text-fg-subtle">What each JSONata query must find. Every one must hold, or the check fails. "Is newer than" reads a time in ISO 8601 or a Unix time, and takes <code>90s</code>, <code>10m</code>, <code>2h</code> or <code>1d</code>; "is between" takes two numbers: <code>1, 10</code></p>
         {# Says the form shows them: with no row, the check asserts nothing. #}
         <input type="hidden" name="assertions" value="">
-        <div class="space-y-2" data-assertion-rows>
+        <div class="space-y-4 sm:space-y-2" data-assertion-rows>
             {% for entry in query_assertion_rows %}
-            {% include 'partials/panels/checks/fields/query_assertion_row.html' %}
+            {% with row_id = 'query-assertion-' ~ loop.index %}{% include 'partials/panels/checks/fields/query_assertion_row.html' %}{% endwith %}
             {% endfor %}
         </div>
-        <template>{% with entry = new_assertion_row %}{% include 'partials/panels/checks/fields/query_assertion_row.html' %}{% endwith %}</template>
-        {% set plus_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>{% endset %}
-        {{ text_btn(plus_svg, 'Add assertion', style='secondary', size='sm', type='button', extra_attrs='data-add-assertion') }}
+        <template>{% with entry = new_assertion_row, row_id = 'query-assertion-new' %}{% include 'partials/panels/checks/fields/query_assertion_row.html' %}{% endwith %}</template>
+        {{ button('Add assertion', icon=icon('plus'), variant='secondary', size='sm', attrs={'data-add-assertion': ''}) }}
     </div>
 </fieldset>

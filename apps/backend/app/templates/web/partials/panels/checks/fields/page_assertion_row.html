@@ -1,18 +1,18 @@
-{% from 'macros/form_fields.html' import select, textarea %}
-{% from 'macros/buttons.html' import icon_btn %}
-{# One assertion on the page: `entry`, an AssertionRow. #}
-{%- set trash %}<span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
-<div class="flex items-start gap-2" data-assertion>
-    {% call select(name="assertion_on", id=false, class="input w-28", attrs={'aria-label': 'What the assertion is about'}) %}
-        {% for value, label in [('title', 'Title'), ('body', 'Body')] %}
-        <option value="{{ value }}" {% if entry.on == value %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-    {% endcall %}
-    {% call select(name="assertion_op", id=false, class="input w-44", attrs={'aria-label': 'How it is compared'}) %}
-        {% for value, label in [('contains', 'contains'), ('not_contains', 'does not contain'), ('matches', 'matches regex')] %}
-        <option value="{{ value }}" {% if entry.op == value %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-    {% endcall %}
-    {{ textarea(name="assertion_value", id=false, rows="1", value=entry.value, placeholder="Welcome", class="input flex-1", required=true, attrs={'aria-label': 'Text or pattern', 'maxlength': '500'}) }}
-    {{ icon_btn(trash, color='red', title='Remove assertion', attrs={'data-remove-assertion': true}) }}
+{% from 'macros/actions.html' import tones %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import select, textarea %}
+{# One assertion on the page: `entry`, an AssertionRow. Its fields' ids begin with `row_id`,
+   which is ...-new in the row the script copies. On a phone the value has a line of its own. #}
+<div class="flex flex-wrap items-start gap-2 sm:flex-nowrap" data-assertion>
+    {{ select('assertion_on', [{'value': 'title', 'label': 'Title'}, {'value': 'body', 'label': 'Body'}], id=row_id ~ '-on',
+              label='What the assertion is about', hide_label=true, value=entry.on, class='w-24 shrink-0 sm:w-28 [&_select]:!pl-3 [&_select]:!pr-9') }}
+    {{ select('assertion_op', [
+        {'value': 'contains', 'label': 'contains'},
+        {'value': 'not_contains', 'label': 'does not contain'},
+        {'value': 'matches', 'label': 'matches regex'},
+    ], id=row_id ~ '-op', label='How it is compared', hide_label=true, value=entry.op, class='min-w-0 flex-1 sm:w-44 sm:flex-none [&_select]:!pl-3 [&_select]:!pr-9') }}
+    {{ textarea('assertion_value', id=row_id ~ '-value', label='Text or pattern', hide_label=true, rows=1, value=entry.value, placeholder='Welcome', required=true,
+                class='order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0 [&_textarea]:!min-h-[38px]', attrs={'maxlength': 500}) }}
+    {{ button(icon=icon('trash'), title='Remove assertion', variant='bare', size='icon', class='mt-[5px] shrink-0 ' ~ tones.danger.rest, attrs={'data-remove-assertion': ''}) }}
 </div>

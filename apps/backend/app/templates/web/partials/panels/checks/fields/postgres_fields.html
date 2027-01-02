@@ -1,15 +1,8 @@
-{% from 'macros/form_fields.html' import input, textarea %}
-<!-- PostgreSQL-specific fields -->
+{% from 'macros/library/forms.html' import input, textarea %}
 <fieldset id="postgres-fields" class="space-y-4 min-w-0 {% if not check or check.check_type != 'postgres' %}hidden{% endif %}" {% if not check or check.check_type != 'postgres' %}disabled{% endif %}>
-    <div>
-        <label class="label" for="postgres-connection-string">Connection String</label>
-        {{ input(id="postgres-connection-string", name="connection_string", value=check.connection_string if check and check.connection_string is not none else '', placeholder="postgres://username:password@host:5432/database", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">PostgreSQL connection string (format: postgres://user:pass@host:port/db)</p>
-        <p class="text-xs text-dark-text-muted mt-1">The password can be a stored secret: <code>postgresql://user:{{ '{{secret:name}}' }}@host/database</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</p>
-    </div>
-    <div>
-        <label class="label" for="postgres-query">Query (optional)</label>
-        {{ textarea(id="postgres-query", name="query", rows="3", value=check.query if check and check.query is not none else '', placeholder="SELECT 1", class="input") }}
-        <p class="text-xs text-dark-text-muted mt-1">SQL query to execute (default: SELECT 1)</p>
-    </div>
+    {%- set connection_help %}PostgreSQL connection string (format: postgres://user:pass@host:port/db)<span class="mt-1 block">The password can be a stored secret: <code class="break-words">postgresql://user:{{ '{{secret:name}}' }}@host/database</code>{% if secret_names %}. Secrets you may use: {{ secret_names | join(', ') }}{% endif %}</span>{% endset %}
+    {{ input('connection_string', id='postgres-connection-string', label='Connection String', value=(check.connection_string if check else none),
+             placeholder='postgres://username:password@host:5432/database', help=connection_help) }}
+    {{ textarea('query', id='postgres-query', label='Query (optional)', rows=3, value=(check.query if check else none), placeholder='SELECT 1',
+                help='SQL query to execute (default: SELECT 1)') }}
 </fieldset>

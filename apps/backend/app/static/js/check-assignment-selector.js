@@ -3,6 +3,7 @@
  */
 
 import { onPanelForm } from './panel-form.js';
+import { tagPill } from './tag-pill.js';
 
 // The selector as stored, with what was changed here: its other keys are kept
 let selector = {};
@@ -20,24 +21,12 @@ function renderTags() {
 
     tagsContainer.innerHTML = '';
     selectorTags.forEach(tag => {
-        const pill = document.createElement('div');
-        pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 bg-blue-600/20 text-blue-400 rounded-full text-sm font-medium border border-blue-600/50';
-
-        const span = document.createElement('span');
-        span.textContent = tag;
-
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'hover:text-blue-300 transition-colors';
-        button.dataset.removeSelectorTag = tag;
-        button.innerHTML = `
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-            </svg>
-        `;
-
-        pill.appendChild(span);
-        pill.appendChild(button);
+        const pill = tagPill(tag, {
+            pillClass: 'inline-flex max-w-full items-center gap-1.5 break-all rounded border border-accent/40 bg-accent/15 px-2 py-1 font-mono text-xs text-accent-text',
+            buttonClass: 'shrink-0 rounded hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
+            dataKey: 'removeSelectorTag',
+        });
+        pill.lastElementChild.setAttribute('aria-label', `Remove ${tag}`);
         tagsContainer.appendChild(pill);
     });
 
@@ -81,13 +70,7 @@ function updateBrowserButtons() {
         const buttons = browser.querySelectorAll('[data-add-selector-tag-from-suggestion]');
         buttons.forEach(button => {
             const tag = button.dataset.addSelectorTagFromSuggestion;
-            if (selectorTags.includes(tag)) {
-                button.classList.add('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
-                button.classList.remove('hover:bg-brand-600/20', 'hover:text-brand-400', 'hover:border-brand-600/30');
-            } else {
-                button.classList.remove('opacity-50', 'cursor-not-allowed', 'pointer-events-none');
-                button.classList.add('hover:bg-brand-600/20', 'hover:text-brand-400', 'hover:border-brand-600/30');
-            }
+            button.disabled = selectorTags.includes(tag);
         });
     });
 }
@@ -114,51 +97,27 @@ function drawMatchMode(mode) {
     const hiddenInput = document.getElementById('tag-match-mode');
     const allButton = document.getElementById('match-mode-all');
     const anyButton = document.getElementById('match-mode-any');
-    const slider = document.getElementById('match-mode-slider');
     const helpText = document.getElementById('match-mode-help');
 
-    if (!hiddenInput || !allButton || !anyButton || !slider) return;
+    if (!hiddenInput || !allButton || !anyButton) return;
 
     // Update hidden input
     hiddenInput.value = mode;
     sayWhatNoTagsMatch();
 
-    // Update slider position and button colors
-    if (mode === 'all') {
-        // Move slider to left (ALL position)
-        slider.style.left = '0.25rem';
-        slider.style.right = 'auto';
+    allButton.setAttribute('aria-pressed', String(mode === 'all'));
+    anyButton.setAttribute('aria-pressed', String(mode !== 'all'));
 
-        // Update text colors
-        allButton.className = 'relative z-10 px-3 py-1.5 text-xs font-medium transition-colors duration-200 text-brand-400';
-        anyButton.className = 'relative z-10 px-3 py-1.5 text-xs font-medium transition-colors duration-200 text-dark-text-muted';
-
-        if (helpText) {
-            helpText.innerHTML = `
-                <strong>ALL tags (AND):</strong> Agent must have ALL selected tags.
-                <br>
-                Simple tags: <code class="bg-dark-bg-tertiary px-1 py-0.5 rounded">production</code> or
-                key:value pairs: <code class="bg-dark-bg-tertiary px-1 py-0.5 rounded">role:monitor</code>
-            `;
-        }
-    } else {
-        // Move slider to right (ANY position)
-        slider.style.left = 'auto';
-        slider.style.right = '0.25rem';
-
-        // Update text colors
-        allButton.className = 'relative z-10 px-3 py-1.5 text-xs font-medium transition-colors duration-200 text-dark-text-muted';
-        anyButton.className = 'relative z-10 px-3 py-1.5 text-xs font-medium transition-colors duration-200 text-brand-400';
-
-        if (helpText) {
-            helpText.innerHTML = `
-                <strong>ANY tag (OR):</strong> Agent needs at least ONE of the selected tags.
-                <br>
-                Simple tags: <code class="bg-dark-bg-tertiary px-1 py-0.5 rounded">production</code> or
-                key:value pairs: <code class="bg-dark-bg-tertiary px-1 py-0.5 rounded">role:monitor</code>
-            `;
-        }
-    }
+    if (!helpText) return;
+    const rule = mode === 'all'
+        ? '<strong>ALL tags (AND):</strong> Agent must have ALL selected tags.'
+        : '<strong>ANY tag (OR):</strong> Agent needs at least ONE of the selected tags.';
+    helpText.innerHTML = `
+        ${rule}
+        <br>
+        Simple tags: <code class="rounded bg-surface-2 px-1 py-0.5">production</code> or
+        key:value pairs: <code class="rounded bg-surface-2 px-1 py-0.5">role:monitor</code>
+    `;
 }
 
 /**
@@ -180,7 +139,7 @@ function showSuggestions(filter) {
 
     suggestionsDiv.replaceChildren(...filtered.slice(0, 10).map(tag => {
         const suggestion = document.createElement('div');
-        suggestion.className = 'px-4 py-2 hover:bg-dark-bg-tertiary cursor-pointer text-sm font-mono text-dark-text-primary transition-colors';
+        suggestion.className = 'px-4 py-2 hover:bg-surface-2 cursor-pointer text-sm font-mono text-fg transition-colors';
         suggestion.dataset.addSelectorTagFromSuggestion = tag;
         suggestion.textContent = tag;
         return suggestion;
