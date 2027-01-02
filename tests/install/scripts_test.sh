@@ -218,7 +218,7 @@ PY
 echo "== setup.sh says what a failed migration left, and that it waits for another run"
 # Its own functions, and the exit status and the lines of the runs they read.
 part() { sed -n "/^$1() {\$/,/^}\$/p" "$clone/setup.sh"; }
-functions="moves() { [ -n \"\${MOVED:-}\" ]; }; say() { printf '%s\n' \"\$*\"; }; $(part tell_of_a_wait); $(part left_by)"
+functions="moves() { [ -n \"\${MOVED:-}\" ]; }; say() { printf '%s\n' \"\$*\"; }; $(part tell_of_a_wait); $(part left_by); $(part needs_a_start)"
 env_py="$clone/apps/backend/alembic/env.py"
 did_none=$(sed -n 's/^_EXIT_NO_MIGRATION_DONE = //p' "$env_py")
 [ -n "$did_none" ] || fail "alembic/env.py names no exit status for a run that did no migration"
@@ -246,6 +246,14 @@ for status in "$did_none" "$did_some" "$not_known" 137; do
   left=$(MOVED=1 bash -c "$functions; left_by $status")
   [[ "$left" == *"goes back to the PostgreSQL it was on"* && "$left" != *"steps that were done"* && "$left" != *"cannot be told"* ]] || fail "setup.sh says of a database that it moved, and that goes back ($status): $left"
 done
+converts=$(sed -n 's/^ *f"\(Converting {of.name} for TimescaleDB, .*\) "$/\1/p' "$clone/apps/backend/app/services/core/hypertable_core_service.py")
+[ -n "$converts" ] || fail "a run of the migrations no longer says which table it converts, or in another form"
+printf '  %s\n' "${converts/\{of.name\}/check_results}" | bash -c "$functions; tell_of_a_wait" 3> "$work/shown" > /dev/null
+grep -q "^Converting the table check_results for TimescaleDB, .*the agents keep theirs" "$work/shown" || fail "setup.sh does not show that a table is converted: $(cat "$work/shown")"
+starts=$(sed -n '/^_START = (/,/^)/s/^ *"\(.*\)"$/\1/p' "$env_py" | tr -d '\n')
+[ -n "$starts" ] || fail "alembic/env.py no longer says that the server is to be restarted, or in another form"
+bash -c "$functions; needs_a_start '$starts'" || fail "setup.sh does not start the server again after a conversion"
+if bash -c "$functions; needs_a_start 'Running upgrade a -> b'"; then fail "setup.sh starts the server again after every migration"; fi
 waits=$(sed -n 's/^_WAITS = "\(.*\)"$/\1/p' "$env_py")
 waits_later=$(sed -n 's/.*logger\.warning("\(another migration of this database.*\)")$/\1/p' "$clone/apps/backend/app/db/migration_locks.py")
 for line in "$waits" "$waits_later"; do

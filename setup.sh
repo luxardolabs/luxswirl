@@ -726,8 +726,9 @@ migrate() {
   FRONT_SERVER_ADDRESS='' DATABASE__SUPERUSER_URL=$(value DATABASE__URL) DATABASE__APP_URL=$app_url docker compose run "${once[@]}" \
     -e DATABASE__SUPERUSER_URL -e DATABASE__APP_URL luxswirl_server alembic -c /app/alembic.ini upgrade head 2>&1
 }
-# Hands on what it reads, and shows of it, as file 3, that the run waits: up to 5 minutes, with
-# nothing else to see. The two lines are of alembic/env.py and app/db/migration_locks.py.
+# Hands on what it reads, and shows of it, as file 3, what takes minutes with nothing else to see:
+# that the run waits, and each table of results that it converts. The lines are of alembic/env.py,
+# app/db/migration_locks.py and app/services/core/hypertable_core_service.py.
 tell_of_a_wait() {
   local line
   while IFS= read -r line || [ -n "$line" ]; do
@@ -735,8 +736,17 @@ tell_of_a_wait() {
     case "$line" in
       *"Another run migrates this database"*|*"another migration of this database is running"*)
         say "Another run migrates the database. Waiting for its end, 5 minutes at most" >&3;;
+      *"Converting "*" for TimescaleDB"*)
+        line=${line#*Converting }
+        say "Converting the table ${line%% for TimescaleDB*} for TimescaleDB, a minute for a million results or longer. No result is stored meanwhile: the agents keep theirs, and send them afterwards" >&3;;
     esac
   done
+}
+# Whether the server has to start again though it is the same one: it makes the figures that the pages
+# read as it starts, and the tables they are of were converted beside it (alembic/env.py).
+needs_a_start() {
+  case "$1" in *"The server makes the figures of the converted tables"*) return 0;; esac
+  return 1
 }
 # What a run that failed left. Where the database was moved first, that goes with the new one, which
 # go_back takes away. Else by its exit status: 3 is of one that did no migration, 4 of one that did
@@ -803,7 +813,9 @@ trap ended EXIT
 keep_role
 put TAG "$version"
 say "Starting LuxSwirl $version"
-docker compose up -d --wait --wait-timeout 180 luxswirl_server
+again=
+! needs_a_start "$message" || again=1
+docker compose up -d --wait --wait-timeout 180 ${again:+--force-recreate} luxswirl_server
 if ! message=$(start_front); then
   if [ -z "$before" ]; then
     die "nginx could not start. Correct this, then run setup again with the right options:

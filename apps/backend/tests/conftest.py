@@ -58,6 +58,7 @@ pytest_plugins = [
     "fixtures.logs",
     "fixtures.notification_providers",
     "fixtures.server_start",
+    "fixtures.small_schema",
 ]
 
 

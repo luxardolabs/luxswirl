@@ -2,9 +2,9 @@
 
 A step the database refuses (a feature its license leaves out, a lock not free in time)
 undoes itself alone: the steps before it stay done, as the log says, and the steps after
-it are still tried. A table that took rows before its step was done (a first start that
-met a lock, a database that got the extension late) is converted with them, however long
-that takes, and gets the aggregates the pages read."""
+it are still tried. A table that took rows before its step was done is left to the
+migrations (`test_filled_tables_are_converted.py`), since nobody is answered while it is
+converted: the log says how to have that done."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
+from app.db import database
 from app.db.database import init_timescale
 from fixtures._db_url import WORKER_DATABASE_URL
 from sqlalchemy import text
@@ -88,76 +89,69 @@ async def test_a_refused_step_leaves_the_others_done(
     assert "TimescaleDB setup step failed" in said
 
 
-_DAYS = 200
-# A row a day of each table, so a chunk for each is made as it is converted.
-_ROWS = (
-    "INSERT INTO check_results (timestamp) "
-    "SELECT now() - day * interval '1 day' FROM generate_series(1, :days) AS day",
-    "INSERT INTO agent_metrics (timestamp) "
-    "SELECT now() - day * interval '1 day' FROM generate_series(1, :days) AS day",
-    "INSERT INTO check_artifacts (created_at) "
-    "SELECT now() - day * interval '1 day' FROM generate_series(1, :days) AS day",
-)
-# Far less than the conversion takes, and far more than any other step.
-_LIMIT_MS = 100
-
-
-@pytest_asyncio.fixture
-async def impatient(new_tables: AsyncEngine) -> AsyncIterator[AsyncEngine]:
-    """An engine whose statements are cut off, as the server's are after 5 seconds."""
-    own = create_async_engine(
-        WORKER_DATABASE_URL,
-        connect_args={
-            "server_settings": {
-                "search_path": f"{_SCHEMA}, public",
-                "statement_timeout": str(_LIMIT_MS),
-            }
-        },
-    )
-    yield own
-    await own.dispose()
-
-
-async def test_tables_that_hold_rows_are_converted_with_them(
-    new_tables: AsyncEngine,
-    impatient: AsyncEngine,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    async with new_tables.begin() as conn:
-        for rows in _ROWS:
-            await conn.execute(text(rows), {"days": _DAYS})
-
-    with caplog.at_level(logging.WARNING, logger="luxswirl.database"):
-        await init_timescale(impatient)
-
-    assert [
-        getattr(r, "step", r.getMessage())
-        for r in caplog.records
-        if r.levelno >= logging.WARNING
-    ] == []
+async def _hypertables(new_tables: AsyncEngine) -> set[str]:
     async with new_tables.connect() as conn:
-        assert (
-            await conn.scalar(
+        return set(
+            await conn.scalars(
                 text(
-                    "SELECT count(*) FROM timescaledb_information.hypertables "
+                    "SELECT hypertable_name FROM timescaledb_information.hypertables "
                     "WHERE hypertable_schema = :schema"
                 ),
                 {"schema": _SCHEMA},
             )
-        ) == 3
-        assert await conn.scalar(text("SELECT count(*) FROM check_results")) == _DAYS
-        assert await conn.scalar(text("SELECT count(*) FROM agent_metrics")) == _DAYS
-        assert await conn.scalar(text("SELECT count(*) FROM check_artifacts")) == _DAYS
-        made = set(
-            await conn.scalars(
-                text(
-                    "SELECT view_name FROM timescaledb_information.continuous_aggregates "
-                    "WHERE view_schema = :schema"
-                ),
-                {"schema": _SCHEMA},
-            )
         )
-    assert made == {"check_results_5min", "check_results_hourly", "check_results_daily"}
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+
+
+async def test_a_start_converts_empty_tables_alone(
+    new_tables: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with new_tables.begin() as conn:
+        await conn.execute(text("INSERT INTO check_results (timestamp) VALUES (now())"))
+
+    with caplog.at_level(logging.WARNING, logger="luxswirl.database"):
+        await init_timescale(new_tables)
+
+    assert await _hypertables(new_tables) == {"agent_metrics", "check_artifacts"}
+    (said,) = _errors(caplog)
+    assert "check_results_hourly is missing" in said
+    assert "./setup.sh" in said
+    assert "python -m alembic upgrade head" in said
+
+
+async def test_a_start_names_a_filled_table_that_no_page_needs(
+    new_tables: AsyncEngine, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with new_tables.begin() as conn:
+        await conn.execute(text("INSERT INTO agent_metrics VALUES (now())"))
+
+    with caplog.at_level(logging.WARNING, logger="luxswirl.database"):
+        await init_timescale(new_tables)
+
+    assert await _hypertables(new_tables) == {"check_results", "check_artifacts"}
+    (said,) = _errors(caplog)
+    assert said.startswith("agent_metrics took rows before TimescaleDB was set up")
+    assert "./setup.sh" in said
+
+
+async def test_a_start_goes_on_beside_a_table_that_is_held(
+    new_tables: AsyncEngine,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As its conversion holds it, for minutes."""
+    monkeypatch.setattr(database, "SETUP_LOCK_WAIT", "100ms")
+    async with new_tables.begin() as holder:
+        await holder.execute(text("LOCK TABLE agent_metrics"))
+        with caplog.at_level(logging.WARNING, logger="luxswirl.database"):
+            await init_timescale(new_tables)
+
+    assert await _hypertables(new_tables) == {"check_results", "check_artifacts"}
+    (said,) = _errors(caplog)
+    assert said.startswith("agent_metrics took rows")
 
 
 async def test_a_database_without_the_aggregate_the_pages_read_says_so(

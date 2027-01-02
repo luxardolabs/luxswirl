@@ -298,6 +298,10 @@ docker compose run --rm luxswirl_migrate
 docker compose up -d luxswirl_server
 ```
 
+#### 7. The dashboard fails, and the log says "check_results_hourly is missing"
+
+The database has no TimescaleDB, or got it after results were stored. Create the extension if it is missing ([A database on another machine](../deployment/server.md#a-database-on-another-machine)), then run `./setup.sh`: it [converts the results stored so far](../deployment/server.md#results-stored-before-timescaledb) and starts the server again.
+
 ______________________________________________________________________
 
 ### Server refuses to start: encrypted values do not decrypt

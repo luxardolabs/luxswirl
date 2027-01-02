@@ -9,6 +9,7 @@ from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager, suppress
 
 from alembic import context
+from alembic.runtime.migration import MigrationContext
 from alembic.util import CommandError, messaging
 from app.core.config import settings
 from app.core.logging_config import configure_logging
@@ -36,6 +37,10 @@ from app.services.core.database_role_core_service import (
 from app.services.core.field_encryption_core_service import (
     FieldEncryptionCoreService,
     KeyNotJudgedError,
+)
+from app.services.core.hypertable_core_service import (
+    HypertableCoreService,
+    NotConvertedError,
 )
 from app.services.core.schema_revision_core_service import (
     PostgresNotMovedError,
@@ -102,6 +107,19 @@ _EXIT_NOT_KNOWN = 5
 _EXIT_AHEAD = 6
 
 _WAITS = "Another run migrates this database: waiting for its end"
+# Of a run that waited in vain, before its migrations and after them.
+_NOT_MIGRATED = (
+    "the database was not migrated: another run still migrates it. Nothing was changed"
+)
+_NOT_CONVERTED = (
+    "the tables of results were not converted for TimescaleDB: another run still "
+    "migrates the database"
+)
+# What setup.sh starts the server again for (tell_of_a_wait, needs_a_start there).
+_START = (
+    "The server makes the figures of the converted tables as it starts: restart one that "
+    "runs"
+)
 # PostgreSQL's words for a password it refuses, and for a role that may not sign in.
 _NOBODY_THERE = frozenset({"28P01", "28000"})
 
@@ -307,12 +325,13 @@ async def prepare_database() -> None:
 
 
 @asynccontextmanager
-async def _turn(url: str) -> AsyncGenerator[int]:
+async def _turn(url: str, in_vain: str = _NOT_MIGRATED) -> AsyncGenerator[int]:
     """This run's turn, by the lock that `upgrade_with_short_locks` holds through the
     revisions, and waited for as long: so no run's update ends the session of another at
     its revisions. Asked in a session of its own each time, since one that waited through
     another run's update has the version before it loaded, and gets nothing but errors.
-    The process id of the session that holds it."""
+    The process id of the session that holds it. `in_vain` is what the error says of a
+    run that got none."""
     give_up_at = time.monotonic() + PATIENCE_SECONDS
     is_told = False
     while True:
@@ -329,15 +348,40 @@ async def _turn(url: str) -> AsyncGenerator[int]:
                 yield pid
                 return
         if time.monotonic() >= give_up_at:
-            raise CommandError(
-                "the database was not migrated: another run still migrates it. Nothing "
-                "was changed. Once that one has ended, run this again"
-            )
+            raise CommandError(f"{in_vain}. Once that one has ended, run this again")
         if not is_told:
             # Not logged: setup.sh shows it, at whatever level the server logs.
             messaging.msg(_WAITS, flush=True)
             is_told = True
         await asyncio.sleep(PAUSE_SECONDS)
+
+
+def _is_at_head(connection: Connection) -> bool:
+    """Whether the run left the database at the newest revision, whose tables are the
+    ones the server converts."""
+    stands_at = MigrationContext.configure(connection).get_current_heads()
+    return set(stands_at) == set(context.script.get_heads())
+
+
+async def convert_tables() -> None:
+    """Convert the tables of results that hold rows and are not TimescaleDB's yet, in a
+    turn of this run's: an update of another run's would end it. As the server's own role
+    where there is one, whose tables they are."""
+    url = get_url()
+
+    def tell(said: str) -> None:
+        # Not logged: setup.sh shows it, at whatever level the server logs.
+        messaging.msg(said, flush=True)
+
+    converted = 0
+    if await HypertableCoreService.to_convert(url):
+        async with _turn(url, _NOT_CONVERTED):
+            try:
+                converted = await HypertableCoreService.convert(url, tell)
+            except NotConvertedError as refused:
+                raise CommandError(str(refused)) from refused
+    if converted or await HypertableCoreService.needs_a_start(url):
+        tell(_START)
 
 
 def run_migrations_offline() -> None:
@@ -474,6 +518,16 @@ async def run_async_migrations() -> None:
                     _progress.ahead = await SchemaRevisionCoreService.is_ahead(session)
             if not only_reads():
                 exc.add_note(_what_to_do())
+            raise
+        # Alembic run by code names no command, and is taken for an upgrade.
+        converts = _typed() in (None, "upgrade") and await connection.run_sync(
+            _is_at_head
+        )
+    if converts:
+        try:
+            await convert_tables()
+        except Exception as exc:
+            exc.add_note(_what_to_do())
             raise
 
     await connectable.dispose()

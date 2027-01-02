@@ -101,7 +101,8 @@ NOTES_WHAT_WAS_SENT = {
     "services/core/alive_call_core_service.py": {"_call_and_note", "call_now"},
     "services/core/notification_core_service.py": {"test_provider"},
 }
-# The migration step, which no request reaches: as the database's superuser.
+# The migration step, which no request reaches: as the database's superuser, or, to convert
+# the tables of results, as the role that migrates.
 MIGRATES = {
     "services/core/database_role_core_service.py": {
         "_as_superuser",
@@ -110,6 +111,11 @@ MIGRATES = {
     },
     "services/core/field_encryption_core_service.py": {
         "require_readable_before_preparing"
+    },
+    "services/core/hypertable_core_service.py": {
+        "_try",
+        "needs_a_start",
+        "to_convert",
     },
     "services/core/timescale_update_core_service.py": {
         "bring_up_to_date",

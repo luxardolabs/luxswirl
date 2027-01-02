@@ -5,133 +5,35 @@ is cut off is finished by the next."""
 from __future__ import annotations
 
 import asyncio
-import os
-import sys
-import time
-from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-import pytest_asyncio
 from alembic import command
-from alembic.config import CommandLine, Config
+from alembic.config import CommandLine
 from app.db.database import engine
 from cryptography.fernet import Fernet
 from fixtures._db_url import WORKER_DATABASE_URL
 from fixtures.another_run import another_run
-from sqlalchemy import make_url, text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from fixtures.small_schema import (
+    LIMIT,
+    PLAIN,
+    admin,
+    chain,
+    env_in,
+    run_alembic,
+    scalar,
+    stands_at,
+    until,
+)
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 pytestmark = pytest.mark.integration
 
-ENV = Path("alembic/env.py")
-URL = make_url(WORKER_DATABASE_URL)
-# As the server's own role may be: no superuser, and the owner of its tables.
-PLAIN = f"plain_{URL.database}"
-LIMIT = 60
 # Longer than a migration waits for a lock, and shorter than its next try.
 HELD = 2.5
 TRIED_AGAIN = "gave up waiting for a lock"
-
-
-async def _admin(*statements: str) -> None:
-    async with engine.connect() as c:
-        c = await c.execution_options(isolation_level="AUTOCOMMIT")
-        for statement in statements:
-            await c.execute(text(statement))
-
-
-@pytest_asyncio.fixture
-async def small(real_commits: None) -> AsyncIterator[AsyncEngine]:
-    """A schema of its own in this worker's database, as the plain role that owns it."""
-    where = f'ALTER ROLE {PLAIN} IN DATABASE "{URL.database}"'
-    await _admin(
-        "DROP SCHEMA IF EXISTS small CASCADE",
-        f"CREATE ROLE {PLAIN} LOGIN PASSWORD 'plain'",
-        f"CREATE SCHEMA small AUTHORIZATION {PLAIN}",
-        # What the encryption key is judged on before a migration.
-        f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {PLAIN}",
-        f"{where} SET search_path = small, public",
-        # A version table of its own, or alembic reads the one in public.
-        "CREATE TABLE small.alembic_version (version_num varchar(32) PRIMARY KEY)",
-        f"ALTER TABLE small.alembic_version OWNER TO {PLAIN}",
-    )
-    plain = create_async_engine(URL.set(username=PLAIN, password="plain"))
-    try:
-        yield plain
-    finally:
-        await plain.dispose()
-        await _admin(
-            "DROP SCHEMA small CASCADE", f"DROP OWNED BY {PLAIN}", f"DROP ROLE {PLAIN}"
-        )
-
-
-def _env(tmp: Path, patience: float | None, url: str) -> None:
-    """This repo's own env.py in `tmp`, with no revision, for the database at `url`: ""
-    is the one of the settings."""
-    source = ENV.read_text()
-    if patience is not None:
-        source = (
-            "from app.db import migration_locks\n"
-            f"migration_locks.PATIENCE_SECONDS = {patience}\n{source}"
-        )
-    (tmp / "versions").mkdir()
-    (tmp / "env.py").write_text(source)
-    (tmp / "alembic.ini").write_text(
-        f"[alembic]\nscript_location = {tmp}\nprepend_sys_path = .\n"
-        f"path_separator = os\n{url and f'sqlalchemy.url = {url}'}\n"
-    )
-
-
-def _chain(
-    small: AsyncEngine, tmp: Path, bodies: list[str], patience: float | None = None
-) -> Config:
-    """This repo's own env.py over revisions r1, r2, ... that each run one of `bodies`.
-    With `patience`, for a run in a process of its own, a revision is tried so many
-    seconds."""
-    _env(tmp, patience, small.url.render_as_string(hide_password=False))
-    for n, body in enumerate(bodies, 1):
-        down = f"'r{n - 1}'" if n > 1 else "None"
-        (tmp / "versions" / f"r{n}.py").write_text(
-            f"from alembic import op\nrevision = 'r{n}'\ndown_revision = {down}\n"
-            f"def upgrade():\n    op.execute({body!r})\n"
-        )
-    return Config(str(tmp / "alembic.ini"))
-
-
-async def _run(tmp: Path, *typed: str) -> tuple[int, str]:
-    """`alembic upgrade head`, or what is `typed`, as a deploy runs it, in a process of
-    its own."""
-    process = await asyncio.create_subprocess_exec(
-        *(sys.executable, "-m", "alembic", "-c", str(tmp / "alembic.ini")),
-        *(typed or ("upgrade", "head")),
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        env=dict(os.environ),
-    )
-    said, _ = await asyncio.wait_for(process.communicate(), LIMIT)
-    return process.returncode or 0, said.decode()
-
-
-async def _scalar(small: AsyncEngine, statement: str) -> Any:
-    async with small.connect() as c:
-        return await c.scalar(text(statement))
-
-
-async def _at(small: AsyncEngine) -> str | None:
-    version: str | None = await _scalar(
-        small, "SELECT version_num FROM small.alembic_version"
-    )
-    return version
-
-
-async def _until(found: Callable[[], Awaitable[Any]]) -> Any:
-    give_up_at = time.monotonic() + LIMIT
-    while not (value := await found()):
-        assert time.monotonic() < give_up_at, "it never came"
-        await asyncio.sleep(0.05)
-    return value
 
 
 async def test_each_revision_has_its_own_time_to_be_tried(
@@ -141,7 +43,7 @@ async def test_each_revision_has_its_own_time_to_be_tried(
     async with small.begin() as c:
         await c.execute(text("CREATE TABLE a (i int)"))
         await c.execute(text("CREATE TABLE b (i int)"))
-    _chain(
+    chain(
         small,
         tmp_path,
         [
@@ -157,18 +59,18 @@ async def test_each_revision_has_its_own_time_to_be_tried(
             await c.execute(text(f"LOCK TABLE {table} IN ROW EXCLUSIVE MODE"))
 
             async def waited_for() -> Any:
-                return await _scalar(
+                return await scalar(
                     small,
                     "SELECT 1 FROM pg_locks WHERE NOT granted"
                     f" AND relation = 'small.{table}'::regclass",
                 )
 
-            await _until(waited_for)
+            await until(waited_for)
             await asyncio.sleep(HELD)
 
     holders = [asyncio.create_task(hold(table)) for table in ("a", "b")]
     try:
-        code, said = await _run(tmp_path)
+        code, said = await run_alembic(tmp_path)
     finally:
         for holder in holders:
             holder.cancel()
@@ -176,7 +78,7 @@ async def test_each_revision_has_its_own_time_to_be_tried(
 
     assert code == 0, said
     assert said.count(TRIED_AGAIN) == 2
-    assert await _at(small) == "r3"
+    assert await stands_at(small) == "r3"
 
 
 async def test_a_table_never_free_ends_the_run_with_what_to_do(
@@ -184,7 +86,7 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
 ) -> None:
     async with small.begin() as c:
         await c.execute(text("CREATE TABLE a (i int)"))
-    _chain(
+    chain(
         small,
         tmp_path,
         ["CREATE TABLE made (i int)", "ALTER TABLE a ADD COLUMN x int"],
@@ -193,9 +95,9 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
 
     async with small.begin() as c:
         await c.execute(text("LOCK TABLE a IN ROW EXCLUSIVE MODE"))
-        code, said = await _run(tmp_path)
-    kept = await _at(small)
-    again, _ = await _run(tmp_path)
+        code, said = await run_alembic(tmp_path)
+    kept = await stands_at(small)
+    again, _ = await run_alembic(tmp_path)
 
     assert code == 4
     assert said.count(TRIED_AGAIN) >= 2
@@ -205,7 +107,7 @@ async def test_a_table_never_free_ends_the_run_with_what_to_do(
     assert "not wholly migrated" in last
     assert kept == "r1"
     assert again == 0
-    assert await _at(small) == "r2"
+    assert await stands_at(small) == "r2"
 
 
 BLOCK = "    with op.get_context().autocommit_block():\n"
@@ -252,7 +154,7 @@ async def test_a_run_that_did_nothing_says_so_and_ends_with_a_status_of_its_own(
 ) -> None:
     """setup.sh knows it by that. One step is not tried again, and is told so in words
     that are true of it."""
-    _chain(small, tmp_path, ["SELECT 1"] * 2, patience=1.0)
+    chain(small, tmp_path, ["SELECT 1"] * 2, patience=1.0)
     body = revision or "    op.execute('ALTER TABLE a ADD COLUMN x int')\n"
     (tmp_path / "versions" / "r2.py").write_text(
         "from alembic import op\nrevision = 'r2'\ndown_revision = 'r1'\n"
@@ -265,9 +167,9 @@ async def test_a_run_that_did_nothing_says_so_and_ends_with_a_status_of_its_own(
 
     async with small.begin() as c:
         await c.execute(text("LOCK TABLE a IN ROW EXCLUSIVE MODE"))
-        code, said = await _run(tmp_path, *typed)
+        code, said = await run_alembic(tmp_path, *typed)
 
-    assert (code, await _at(small)) == (ends_with, start), said
+    assert (code, await stands_at(small)) == (ends_with, start), said
     ended = "\n".join(said.splitlines()[-3:])
     assert last in ended
     assert "run the same command again" in ended
@@ -326,16 +228,16 @@ async def test_a_migration_is_done_only_once_its_commit_has_returned(
     ends_at: str,
     last: str,
 ) -> None:
-    _chain(small, tmp_path, ["SELECT 1"] * 4, patience=1.0)
+    chain(small, tmp_path, ["SELECT 1"] * 4, patience=1.0)
     for revision in (tmp_path / "versions").iterdir():
         revision.write_text(revision.read_text() + "def downgrade():\n    pass\n")
     async with small.begin() as c:
         await c.execute(text("INSERT INTO alembic_version VALUES ('r2')"))
     await _at_the_commit(small, act, of)
 
-    code, said = await _run(tmp_path, *typed)
+    code, said = await run_alembic(tmp_path, *typed)
 
-    assert (code, await _at(small)) == (ends_with, ends_at), said
+    assert (code, await stands_at(small)) == (ends_with, ends_at), said
     ended = "\n".join(said.splitlines()[-3:])
     assert last in ended
     assert (NOTHING_DONE in ended) is (ends_with == 3)
@@ -345,23 +247,23 @@ async def test_a_migration_is_done_only_once_its_commit_has_returned(
 async def test_a_statement_lost_where_each_commits_itself_leaves_it_open(
     small: AsyncEngine, tmp_path: Path
 ) -> None:
-    config = _chain(small, tmp_path, ["SELECT 1"] * 2)
+    config = chain(small, tmp_path, ["SELECT 1"] * 2)
     await asyncio.to_thread(command.upgrade, config, "r1")
     (tmp_path / "versions" / "r2.py").write_text(
         "from alembic import op\nrevision = 'r2'\ndown_revision = 'r1'\n"
         f"def upgrade():\n{BLOCK}"
         f"        op.execute({f'DO $$ BEGIN {LOST} END $$'!r})\n"
     )
-    code, said = await _run(tmp_path)
-    assert (code, await _at(small)) == (5, "r1"), said
+    code, said = await run_alembic(tmp_path)
+    assert (code, await stands_at(small)) == (5, "r1"), said
     assert NOT_KNOWN in "\n".join(said.splitlines()[-3:])
 
 
 async def test_a_revision_that_is_not_there_is_said_to_change_nothing(
     small: AsyncEngine, tmp_path: Path
 ) -> None:
-    _chain(small, tmp_path, ["SELECT 1"])
-    code, said = await _run(tmp_path, "upgrade", "nosuch")
+    chain(small, tmp_path, ["SELECT 1"])
+    code, said = await run_alembic(tmp_path, "upgrade", "nosuch")
     assert code == 3
     assert "Can't locate revision" in said.splitlines()[-1]
     assert "No migration was done" in said.splitlines()[-1]
@@ -371,14 +273,14 @@ async def test_a_database_a_newer_release_migrated_ends_with_a_status_of_its_own
     small: AsyncEngine, tmp_path: Path
 ) -> None:
     """The server starts on it, so backup.sh goes on from a restore of one."""
-    _chain(small, tmp_path, ["SELECT 1"])
+    chain(small, tmp_path, ["SELECT 1"])
     async with small.begin() as c:
         await c.execute(text("INSERT INTO alembic_version VALUES ('of_a_newer_one')"))
-    code, said = await _run(tmp_path)
-    assert (code, await _at(small)) == (6, "of_a_newer_one"), said
+    code, said = await run_alembic(tmp_path)
+    assert (code, await stands_at(small)) == (6, "of_a_newer_one"), said
     assert "Can't locate revision" in said.splitlines()[-1]
     # A downgrade fails there too, and nothing goes on from it.
-    code, said = await _run(tmp_path, "downgrade", "r1")
+    code, said = await run_alembic(tmp_path, "downgrade", "r1")
     assert code == 3, said
 
 
@@ -386,12 +288,12 @@ async def test_an_upgrade_that_fails_otherwise_is_never_said_to_be_of_a_newer_on
     small: AsyncEngine, tmp_path: Path
 ) -> None:
     """A revision nobody has, asked for by name, where the database is this build's."""
-    _chain(small, tmp_path, ["SELECT 1"])
+    chain(small, tmp_path, ["SELECT 1"])
     async with engine.connect() as c:
         own = await c.scalar(text("SELECT version_num FROM public.alembic_version"))
     async with small.begin() as c:
         await c.execute(text(f"INSERT INTO alembic_version VALUES ('{own}')"))
-    code, said = await _run(tmp_path, "upgrade", "nosuch")
+    code, said = await run_alembic(tmp_path, "upgrade", "nosuch")
     assert code == 3, said
 
 
@@ -412,23 +314,23 @@ async def test_a_setting_that_is_refused_ends_with_neither_status(
 ) -> None:
     """env.py is not read by then, so nothing says what the run did: setup.sh takes any
     status but its two for that."""
-    _chain(small, tmp_path, ["SELECT 1"])
+    chain(small, tmp_path, ["SELECT 1"])
     monkeypatch.setenv(setting, value)
-    code, said = await _run(tmp_path)
+    code, said = await run_alembic(tmp_path)
     assert code not in (0, 3, 4)
     assert value not in said
-    assert await _at(small) is None
+    assert await stands_at(small) is None
 
 
 async def test_a_run_that_gives_up_on_another_says_that_it_waits(
     real_commits: None, tmp_path: Path
 ) -> None:
     """At whatever level the server logs: setup.sh shows that line."""
-    _env(tmp_path, patience=2.0, url="")
+    env_in(tmp_path, patience=2.0, url="")
     with another_run(), pytest.MonkeyPatch.context() as patched:
         patched.setenv("DATABASE__URL", WORKER_DATABASE_URL)
         patched.setenv("LOG__LEVEL", "ERROR")
-        code, said = await _run(tmp_path)
+        code, said = await run_alembic(tmp_path)
     assert code == 3
     assert "Another run migrates this database" in said
     assert "Nothing was changed" in said.splitlines()[-1]
@@ -437,7 +339,7 @@ async def test_a_run_that_gives_up_on_another_says_that_it_waits(
 async def test_an_autovacuum_gives_way_to_a_migration(
     small: AsyncEngine, tmp_path: Path
 ) -> None:
-    config = _chain(small, tmp_path, ["ALTER TABLE big ADD COLUMN x int"])
+    config = chain(small, tmp_path, ["ALTER TABLE big ADD COLUMN x int"])
     async with small.begin() as c:
         await c.execute(
             text(
@@ -454,9 +356,7 @@ async def test_an_autovacuum_gives_way_to_a_migration(
         )
     async with small.begin() as c:
         await c.execute(text("DELETE FROM big WHERE i % 2 = 0"))
-    await _admin(
-        "ALTER SYSTEM SET autovacuum_naptime = '1s'", "SELECT pg_reload_conf()"
-    )
+    await admin("ALTER SYSTEM SET autovacuum_naptime = '1s'", "SELECT pg_reload_conf()")
 
     async def worker() -> Any:
         async with engine.connect() as c:
@@ -471,22 +371,22 @@ async def test_an_autovacuum_gives_way_to_a_migration(
 
     run = None
     try:
-        await _until(worker)
+        await until(worker)
         run = asyncio.create_task(asyncio.to_thread(command.upgrade, config, "head"))
         done, _ = await asyncio.wait({run}, timeout=25)
         assert done, "the autovacuum is still at work, and the migration waits"
         await run
     finally:
-        await _admin("ALTER SYSTEM RESET autovacuum_naptime", "SELECT pg_reload_conf()")
+        await admin("ALTER SYSTEM RESET autovacuum_naptime", "SELECT pg_reload_conf()")
         if run is not None and not run.done():
             if pid := await worker():
-                await _admin(f"SELECT pg_terminate_backend({pid})")
+                await admin(f"SELECT pg_terminate_backend({pid})")
             await asyncio.wait({run}, timeout=LIMIT)
-    assert await _at(small) == "r1"
+    assert await stands_at(small) == "r1"
 
 
 async def test_two_runs_at_once_take_turns(small: AsyncEngine, tmp_path: Path) -> None:
-    _chain(
+    chain(
         small,
         tmp_path,
         [
@@ -496,17 +396,17 @@ async def test_two_runs_at_once_take_turns(small: AsyncEngine, tmp_path: Path) -
         ],
     )
 
-    runs = await asyncio.gather(_run(tmp_path), _run(tmp_path))
+    runs = await asyncio.gather(run_alembic(tmp_path), run_alembic(tmp_path))
 
     assert [code for code, _ in runs] == [0, 0], runs
     assert sum("is running, waiting" in said for _, said in runs) == 1
-    assert await _at(small) == "r3"
+    assert await stands_at(small) == "r3"
 
 
 async def test_a_run_whose_database_goes_away_is_finished_by_the_next(
     small: AsyncEngine, tmp_path: Path
 ) -> None:
-    _chain(
+    chain(
         small,
         tmp_path,
         [
@@ -525,19 +425,19 @@ async def test_a_run_whose_database_goes_away_is_finished_by_the_next(
                 )
             )
 
-    run = asyncio.create_task(_run(tmp_path))
-    pid = await _until(sleeping)
+    run = asyncio.create_task(run_alembic(tmp_path))
+    pid = await until(sleeping)
     # What a restart of the database does to each connection.
-    await _admin(f"SELECT pg_terminate_backend({pid})")
+    await admin(f"SELECT pg_terminate_backend({pid})")
     code, said = await run
-    kept = await _at(small)
-    again, said_again = await _run(tmp_path)
+    kept = await stands_at(small)
+    again, said_again = await run_alembic(tmp_path)
 
     assert code != 0
     assert "run the same command again" in "\n".join(said.splitlines()[-3:])
     assert kept == "r1"
     assert again == 0, said_again
-    assert await _at(small) == "r3"
+    assert await stands_at(small) == "r3"
 
 
 @pytest.mark.parametrize(
@@ -558,7 +458,7 @@ async def test_several_steps_from_here_are_refused(
     ends_at: str | None,
 ) -> None:
     """A run that missed a lock after the first of them counts them again from there."""
-    config = _chain(small, tmp_path, ["SELECT 1"] * 4)
+    config = chain(small, tmp_path, ["SELECT 1"] * 4)
     for revision in (tmp_path / "versions").iterdir():
         revision.write_text(revision.read_text() + "def downgrade():\n    pass\n")
     await asyncio.to_thread(command.upgrade, config, start)
@@ -570,4 +470,4 @@ async def test_several_steps_from_here_are_refused(
             await run
     else:
         await run
-    assert await _at(small) == (ends_at or start)
+    assert await stands_at(small) == (ends_at or start)

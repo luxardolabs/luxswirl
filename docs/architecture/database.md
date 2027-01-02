@@ -190,7 +190,14 @@ Two small tables hold the results awaiting their alert decisions (migration 022)
 
 ## TimescaleDB Features
 
-All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`; an aggregate's refresh policy is added only where it has none). Each step runs in a savepoint of its own: one the database refuses (a lock not free within 5 seconds; TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, the others stay, and the next start tries it again. A table that took rows before it was converted is converted with them (`migrate_data`), without a limit to the time, so a first start on such a database can take as long as its rows need. The server starts without the extension too and stores results, but the pages that show uptime, the dashboard among them, read `check_results_hourly` and fail without it: the log then says `check_results_hourly is missing` at each start.
+All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`; an aggregate's refresh policy is added only where it has none). Each step runs in a savepoint of its own: one the database refuses (a lock not free within 5 seconds; TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, the others stay, and the next start tries it again. The server starts without the extension too and stores results, but the pages that show uptime, the dashboard among them, read `check_results_hourly` and fail without it: the log then says `check_results_hourly is missing` at each start.
+
+A start converts empty tables alone. One that took rows before (the database got the extension late, or the first start met a lock) is refused there, since nobody is answered while it is converted, and the start logs an ERROR that names what does it. That is `alembic upgrade head`, once the revisions are done and also where there are none to do (`HypertableCoreService`, called by `convert_tables` in `alembic/env.py`):
+
+- **Who and when:** as the role that migrates, in the run's turn, so that no other run's update of TimescaleDB ends it. Only an upgrade that leaves the database at the newest revision converts, and a database without the extension, or with every table converted or empty, is left alone.
+- **Locks:** it takes all it needs before it begins, the referenced tables first (`checks`, `agents`), each wait 0.5 to 1.5 s, and tries again for up to 5 minutes. Then the run fails and names the table, which is as it was.
+- **Time:** a statement has no limit there (`migrate_data`). Each table is one transaction, and `client_connection_check_interval` has PostgreSQL end it within seconds of its client, so one that is cut off leaves a plain table with all its rows, in which the running server goes on storing.
+- **After it:** the server makes the aggregates and policies as it starts. The run says that one which runs has to be restarted, and `setup.sh` does that.
 
 ### Hypertables
 
@@ -205,7 +212,6 @@ SELECT create_hypertable(
     'check_results',
     'timestamp',
     if_not_exists => TRUE,
-    migrate_data => TRUE,
     chunk_time_interval => INTERVAL '1 day'
 );
 ```

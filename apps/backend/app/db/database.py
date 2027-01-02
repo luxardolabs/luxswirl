@@ -22,6 +22,14 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import QueuePool
 
 from app.core.config import settings
+from app.crud.hypertable_crud import (
+    AGENT_METRICS,
+    CHECK_ARTIFACTS,
+    CHECK_RESULTS,
+    HypertableCRUD,
+    TimeTable,
+    conversion,
+)
 from app.crud.pending_write_crud import PendingWriteCRUD
 from app.db.commit_conditions import Conditions, hold_to, judge
 from app.db.soft_delete import install_soft_delete
@@ -367,8 +375,10 @@ _WITHOUT_REFRESH_POLICY = """
                            a.materialization_hypertable_name)
                       )
                     WHERE j.proc_name = 'policy_refresh_continuous_aggregate'
-                      AND to_regclass(format('%I.%I', a.view_schema, a.view_name))
-                          = CAST(CAST(:aggregate AS text) AS regclass)
+                      AND (a.view_schema, a.view_name) = (
+                          SELECT n.nspname, c.relname FROM pg_class c
+                          JOIN pg_namespace n ON n.oid = c.relnamespace
+                          WHERE c.oid = CAST(CAST(:aggregate AS text) AS regclass))
                 )
 """
 
@@ -376,8 +386,8 @@ _WITHOUT_REFRESH_POLICY = """
 def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
     """The TimescaleDB setup, in order: what the log says of each step, and its
     statement. Each is safe to run again, as every start does. A table that holds rows
-    already is converted with them (`migrate_data`): an earlier start could not, where a
-    lock was held or the database did not have the extension yet.
+    before it is converted is refused here: `alembic upgrade` converts it with them
+    (`HypertableCoreService`).
 
     Args:
         keep: How long check results are kept where no policy says so yet.
@@ -386,32 +396,12 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
         # Convert check_results to hypertable if not already
         (
             "Created TimescaleDB hypertable for check_results",
-            text(
-                """
-                SELECT create_hypertable(
-                    'check_results',
-                    'timestamp',
-                    if_not_exists => TRUE,
-                    migrate_data => TRUE,
-                    chunk_time_interval => INTERVAL '1 day'
-                )
-                """
-            ),
+            conversion(CHECK_RESULTS, with_rows=False),
         ),
         # Convert agent_metrics to hypertable
         (
             "Created TimescaleDB hypertable for agent_metrics",
-            text(
-                """
-                SELECT create_hypertable(
-                    'agent_metrics',
-                    'timestamp',
-                    if_not_exists => TRUE,
-                    migrate_data => TRUE,
-                    chunk_time_interval => INTERVAL '1 day'
-                )
-                """
-            ),
+            conversion(AGENT_METRICS, with_rows=False),
         ),
         # Add retention policy for agent_metrics (30 days)
         (
@@ -431,17 +421,7 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
         # Note: No FK to check_results - both are hypertables with matching retention
         (
             "Created TimescaleDB hypertable for check_artifacts",
-            text(
-                """
-                SELECT create_hypertable(
-                    'check_artifacts',
-                    'created_at',
-                    if_not_exists => TRUE,
-                    migrate_data => TRUE,
-                    chunk_time_interval => INTERVAL '1 day'
-                )
-                """
-            ),
+            conversion(CHECK_ARTIFACTS, with_rows=False),
         ),
         # Enable compression on check_artifacts
         (
@@ -679,22 +659,49 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
     )
 
 
-async def _has_hourly_aggregate(conn: AsyncConnection) -> bool:
-    """Whether `check_results` has the aggregate that uptime is read from."""
-    found = await conn.scalar(
-        text(
-            """
-            SELECT EXISTS (
-                SELECT 1 FROM timescaledb_information.continuous_aggregates
-                WHERE view_name = 'check_results_hourly'
-                  AND to_regclass(
-                          format('%I.%I', hypertable_schema, hypertable_name)
-                      ) = to_regclass('check_results')
-            )
-            """
+# Where the log sends whoever runs a server whose tables wait for their conversion.
+_CONVERT = (
+    "run ./setup.sh, or, without Docker, `python -m alembic upgrade head` in "
+    "apps/backend, and then restart the server"
+)
+
+
+async def _holds_rows(conn: AsyncConnection, of: TimeTable) -> bool:
+    """Whether a table that is not converted holds rows. One that cannot be read in time
+    does: what keeps it is most likely its conversion."""
+    try:
+        async with conn.begin_nested():
+            return await HypertableCRUD.has_rows(conn, of)
+    # swallowed-exceptions: the answer goes in the log alone, and ends no start.
+    except DBAPIError:
+        return True
+
+
+async def _say_what_is_missing(conn: AsyncConnection, *, has_timescale: bool) -> None:
+    """An ERROR for what this start could not set up and the pages or the disk need."""
+    waiting = []
+    if has_timescale:
+        for of in await HypertableCRUD.not_converted(conn):
+            if await _holds_rows(conn, of):
+                waiting.append(of.name)
+    if not (has_timescale and await HypertableCRUD.has_hourly_aggregate(conn)):
+        logger.error(
+            "check_results_hourly is missing: the dashboard, the status pages and "
+            "every uptime figure fail without it. It needs the TimescaleDB "
+            "extension in this database, in the Community edition, and the results "
+            "stored so far converted for it. Once the extension is there, %s: results "
+            "stored meanwhile are taken along",
+            _CONVERT,
+            extra={"has_timescaledb": has_timescale, "not_converted": waiting},
         )
-    )
-    return bool(found)
+    elif waiting:
+        logger.error(
+            "%s took rows before TimescaleDB was set up, so nothing old is deleted "
+            "there: %s",
+            " and ".join(waiting),
+            _CONVERT,
+            extra={"has_timescaledb": has_timescale, "not_converted": waiting},
+        )
 
 
 async def init_timescale(engine: AsyncEngine) -> None:
@@ -724,8 +731,8 @@ async def init_timescale(engine: AsyncEngine) -> None:
 
         if has_timescale:
             logger.info("TimescaleDB extension detected")
-            # A table that holds rows takes as long as they need; a lock, no longer
-            # than any statement of the server's.
+            # An aggregate over many chunks takes as long as they need; a lock, no
+            # longer than any statement of the server's.
             await conn.execute(
                 select(
                     func.set_config("statement_timeout", "0", True),
@@ -741,9 +748,9 @@ async def init_timescale(engine: AsyncEngine) -> None:
                     async with conn.begin_nested():
                         await conn.execute(statement)
                 # swallowed-exceptions: one step refused (a lock not free in time, a
-                # TimescaleDB edition without compression, retention or continuous
-                # aggregates) stops no other, and the next start tries it again. The
-                # one step the pages cannot do without is asked for below.
+                # table that holds rows, a TimescaleDB edition without compression,
+                # retention or continuous aggregates) stops no other, and the next
+                # start tries it again. What cannot be done without is asked for below.
                 except Exception:
                     logger.warning(
                         "TimescaleDB setup step failed",
@@ -752,14 +759,7 @@ async def init_timescale(engine: AsyncEngine) -> None:
                     )
                 else:
                     logger.info(done)
-        if not (has_timescale and await _has_hourly_aggregate(conn)):
-            logger.error(
-                "check_results_hourly is missing: the dashboard, the status pages and "
-                "every uptime figure fail without it. It needs the TimescaleDB "
-                "extension in this database, in the Community edition. Put that right "
-                "and restart the server: results stored meanwhile are taken along",
-                extra={"has_timescaledb": has_timescale},
-            )
+        await _say_what_is_missing(conn, has_timescale=has_timescale)
 
     logger.info("Database initialization complete")
 
