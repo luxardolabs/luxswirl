@@ -1,3 +1,6 @@
+{% from 'macros/cards.html' import card, info_note %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,63 +8,45 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Trace Viewer - {{ filename }}</title>
     <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
-    {% from 'macros/buttons.html' import btn_external, btn_download, btn_copy %}
 </head>
-<body class="bg-dark-bg-primary">
-    <div id="container" class="flex items-center justify-center min-h-screen p-8">
+<body class="bg-canvas">
+    <div id="container" class="flex items-center justify-center min-h-screen p-4 sm:p-8">
         <div class="max-w-2xl w-full">
-            <div class="card p-8 text-center">
-                <!-- Header -->
-                <div class="mb-6">
-                    <span class="w-20 h-20 mx-auto text-blue-400 mb-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span>
-                    <h1 class="text-2xl font-bold text-dark-text-primary mb-2">Playwright Trace Viewer</h1>
-                    <p class="text-dark-text-muted font-mono text-sm">{{ filename }} ({{ size_kb }} KB)</p>
+            {% call card(extra_classes='space-y-6 sm:!p-8') %}
+                <div class="text-center">
+                    {{ icon('chart-bar', 'mx-auto mb-4 h-16 w-16 text-accent-text') }}
+                    <h1 class="text-2xl font-bold text-fg mb-2">Playwright Trace Viewer</h1>
+                    <p class="break-all text-fg-subtle font-mono text-sm">{{ filename }} <span class="whitespace-nowrap">({{ size_kb }} KB)</span></p>
                 </div>
 
-                <!-- Instructions -->
-                <div class="bg-blue-500/10 border border-blue-500/30 rounded-lg p-6 mb-6 text-left">
-                    <h2 class="text-lg font-semibold text-blue-400 mb-3">📊 Interactive Trace Analysis</h2>
-                    <p class="text-sm text-dark-text-muted mb-4">
-                        View complete execution timeline, network waterfall, console logs, DOM snapshots, and screenshots.
-                    </p>
-                    <div class="space-y-2 text-sm text-dark-text-muted">
-                        <div class="flex items-start gap-2">
-                            <span class="text-green-400">✓</span>
-                            <span>Timeline of all actions with exact timing</span>
-                        </div>
-                        <div class="flex items-start gap-2">
-                            <span class="text-green-400">✓</span>
-                            <span>Network requests/responses with headers and payloads</span>
-                        </div>
-                        <div class="flex items-start gap-2">
-                            <span class="text-green-400">✓</span>
-                            <span>Console output (logs, warnings, errors)</span>
-                        </div>
-                        <div class="flex items-start gap-2">
-                            <span class="text-green-400">✓</span>
-                            <span>DOM snapshots at each step (inspect any moment)</span>
-                        </div>
-                        <div class="flex items-start gap-2">
-                            <span class="text-green-400">✓</span>
-                            <span>Screenshots showing visual state</span>
-                        </div>
+                {% call info_note('Interactive Trace Analysis') %}
+                <p class="mb-4 text-fg-muted">
+                    View complete execution timeline, network waterfall, console logs, DOM snapshots, and screenshots.
+                </p>
+                <ul class="space-y-2 text-fg-muted">
+                    {% for shows in (
+                        'Timeline of all actions with exact timing',
+                        'Network requests/responses with headers and payloads',
+                        'Console output (logs, warnings, errors)',
+                        'DOM snapshots at each step (inspect any moment)',
+                        'Screenshots showing visual state',
+                    ) %}
+                    <li class="flex items-start gap-2">{{ icon('check', 'mt-0.5 h-4 w-4 shrink-0 text-accent-text') }}<span>{{ shows }}</span></li>
+                    {% endfor %}
+                </ul>
+                {% endcall %}
+
+                {{ button('Open in Playwright Trace Viewer', size='lg', id='open-viewer-btn', icon=icon('arrow-top-right-on-square', 'h-5 w-5'), full_width=true, attrs={'data-open-trace-viewer': ''}) }}
+
+                <div>
+                    <p class="text-xs text-fg-subtle mb-2">Or download and view locally:</p>
+                    <div class="flex flex-col gap-2 sm:flex-row">
+                        {{ button('Download Trace', variant='secondary', size='sm', icon=icon('arrow-down-tray'), href=download_url, class='flex-1', attrs={'download': filename}) }}
+                        {{ button('Copy CLI Command', variant='secondary', size='sm', icon=icon('document-duplicate'), title='Copy CLI command', class='flex-1', attrs={'data-copy-trace-command': ''}) }}
                     </div>
+                    <p id="copied-message" role="status" class="hidden mt-2 break-all text-xs text-success">✓ Copied: {{ cli_command }}</p>
                 </div>
-
-                <!-- Action Button -->
-                {{ btn_external(label='Open in Playwright Trace Viewer', extra_classes='w-full py-4 text-lg mb-4', extra_attrs='id="open-viewer-btn" data-open-trace-viewer', size='') }}
-
-                <!-- Alternative: Download -->
-                <p class="text-xs text-dark-text-muted mb-2">Or download and view locally:</p>
-                <div class="flex gap-2">
-                    {{ btn_download(label='Download Trace', href=download_url, style='secondary', extra_classes='flex-1 py-2 text-sm', attrs={'download': filename}) }}
-                    {{ btn_copy(label='Copy CLI Command', extra_classes='flex-1 py-2 text-sm', extra_attrs='data-copy-trace-command title="Copy CLI command"') }}
-                </div>
-
-                <div id="copied-message" class="hidden mt-2 text-xs text-green-400">
-                    ✓ Copied: {{ cli_command }}
-                </div>
-            </div>
+            {% endcall %}
         </div>
     </div>
 
@@ -70,16 +55,16 @@
        and download href stay server-rendered. #}
     <div id="trace-config" hidden data-cli-command="{{ cli_command }}"></div>
 
-    <div id="trace-opened-panel" hidden class="flex items-center justify-center min-h-screen p-8">
-        <div class="max-w-2xl w-full mx-auto card p-8 text-center">
-            <span class="w-16 h-16 mx-auto text-green-400 mb-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-            <h2 class="text-xl font-bold text-dark-text-primary mb-3">Trace Viewer Opened</h2>
-            <p class="text-dark-text-muted mb-6">
-                Drag and drop <code class="px-2 py-1 bg-dark-bg-tertiary rounded text-brand-400">{{ filename }}</code> into the trace viewer window.
+    <div id="trace-opened-panel" hidden class="flex items-center justify-center min-h-screen p-4 sm:p-8">
+        <div class="max-w-2xl w-full mx-auto">
+            {% call card(extra_classes='text-center sm:!p-8') %}
+            {{ icon('check-circle', 'mx-auto mb-4 h-16 w-16 text-success') }}
+            <h2 class="text-xl font-bold text-fg mb-3">Trace Viewer Opened</h2>
+            <p class="text-fg-subtle mb-6">
+                Drag and drop <code class="break-all rounded bg-surface-2 px-2 py-1 text-accent-text">{{ filename }}</code> into the trace viewer window.
             </p>
-            <a href="{{ download_url }}" download="{{ filename }}" class="btn-primary">
-                Download Trace File
-            </a>
+            {{ button('Download Trace File', icon=icon('arrow-down-tray'), href=download_url, attrs={'download': filename}) }}
+            {% endcall %}
         </div>
     </div>
 

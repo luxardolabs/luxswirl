@@ -1,117 +1,72 @@
 {% from 'macros/badges.html' import role_badge %}
-{% from 'macros/form_fields.html' import input %}
-{% from 'macros/buttons.html' import btn_save, btn_password, btn_cancel_text %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
 {% call panel_wrapper() %}
     {{ panel_header('My Account', subtitle='Manage your profile and account settings') }}
     {% call panel_content() %}
     <div class="space-y-6">
-        <!-- User Info Card -->
-        <div class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
-            <div class="space-y-1 text-xs">
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">User ID:</span>
-                    <span class="font-mono text-dark-text-secondary">{{ current_user.id }}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">Username:</span>
-                    <span class="font-mono text-dark-text-secondary">{{ current_user.username }}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">Role:</span>
-                    {{ role_badge(current_user.role) }}
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">Created:</span>
-                    <span class="text-dark-text-secondary">{{ current_user.created_at|format_datetime("%b %d, %Y %I:%M%p") }}</span>
-                </div>
-                {% if current_user.last_login_at %}
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">Last Login:</span>
-                    <span class="text-dark-text-secondary">{{ current_user.last_login_at|format_datetime("%b %d, %Y %I:%M%p") }}</span>
-                </div>
-                {% endif %}
-            </div>
-        </div>
+        <!-- Who is signed in -->
+        <dl class="space-y-2 rounded-lg border border-border bg-surface-2 p-3 text-xs [&>div]:flex [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&_dd]:min-w-0 [&_dd]:break-all [&_dd]:text-right [&_dd]:text-fg-muted [&_dt]:shrink-0 [&_dt]:text-fg-subtle">
+            <div><dt>User ID:</dt><dd class="font-mono max-sm:tracking-tighter">{{ current_user.id }}</dd></div>
+            <div><dt>Username:</dt><dd class="font-mono">{{ current_user.username }}</dd></div>
+            <div><dt>Role:</dt><dd>{{ role_badge(current_user.role) }}</dd></div>
+            <div><dt>Created:</dt><dd>{{ current_user.created_at|format_datetime("%b %d, %Y %I:%M%p") }}</dd></div>
+            {% if current_user.last_login_at %}
+            <div><dt>Last Login:</dt><dd>{{ current_user.last_login_at|format_datetime("%b %d, %Y %I:%M%p") }}</dd></div>
+            {% endif %}
+        </dl>
 
-        <!-- Update Profile Form -->
         <form
             hx-post="{{ update_url }}"
             hx-target="#profile-update-result"
             hx-swap="innerHTML"
             class="space-y-4">
-
-            <!-- Result Message -->
-            <div id="profile-update-result"></div>
-
-            <!-- Full Name -->
-            <div>
-                <label class="label text-sm" for="full_name">Full Name</label>
-                {{ input(name="full_name", value=current_user.full_name or '', placeholder="John Doe", id="full_name", class="input w-full") }}
-            </div>
-
-            <!-- Submit Button -->
-            <div class="flex items-center gap-2 pt-2 border-t border-dark-border">
-                {{ btn_save(extra_classes='flex-1') }}
-                {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
+            <div id="profile-update-result" class="empty:hidden"></div>
+            {{ input('full_name', label='Full Name', value=current_user.full_name or '', placeholder='John Doe') }}
+            <div class="flex items-center gap-3">
+                {{ button('Save Changes', type='submit', icon=busy_icon('check'), class='flex-1 whitespace-nowrap max-sm:flex-auto') }}
+                {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1 whitespace-nowrap max-sm:flex-auto', attrs={'data-close-panel': ''}) }}
             </div>
         </form>
 
-        <!-- Change Password Section -->
-        <div class="pt-4 border-t border-dark-border">
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">Change Password</h3>
-
+        <section class="border-t border-border pt-6">
+            <h3 class="mb-3 text-base font-semibold text-fg">Change Password</h3>
             <form
                 hx-post="{{ change_password_url }}"
                 hx-target="#password-change-result"
                 hx-swap="innerHTML"
                 hx-on::after-request="if(event.detail.successful) this.reset()"
                 class="space-y-4">
-
-                <!-- Result Message -->
-                <div id="password-change-result"></div>
-
-                <!-- Current Password -->
+                <div id="password-change-result" class="empty:hidden"></div>
+                {{ input('current_password', label='Current Password', type='password', placeholder='••••••••', required=true) }}
                 <div>
-                    <label class="label text-sm" for="current_password">Current Password <span class="text-red-400">*</span></label>
-                    {{ input(name="current_password", type="password", placeholder="••••••••", id="current_password", required=true, class="input font-mono") }}
-                </div>
-
-                <!-- New Password & Confirm - Two columns -->
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="label text-sm" for="new_password">New Password <span class="text-red-400">*</span></label>
-                        {{ input(name="new_password", type="password", placeholder="••••••••", id="new_password", required=true, class="input font-mono") }}
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        {{ input('new_password', label='New Password', type='password', placeholder='••••••••', required=true, attrs={'aria-describedby': 'profile-password-rules'}) }}
+                        {{ input('confirm_password', label='Confirm', type='password', placeholder='••••••••', required=true) }}
                     </div>
-                    <div>
-                        <label class="label text-sm" for="confirm_password">Confirm <span class="text-red-400">*</span></label>
-                        {{ input(name="confirm_password", type="password", placeholder="••••••••", id="confirm_password", required=true, class="input font-mono") }}
-                    </div>
+                    <p id="profile-password-rules" class="mt-2 text-xs text-fg-subtle">{{ password_requirements | join("; ") }}</p>
                 </div>
-                <p class="text-xs text-dark-text-muted -mt-2">{{ password_requirements | join("; ") }}</p>
-
-
-                <!-- Submit Button -->
-                {{ btn_password(extra_classes='w-full') }}
+                {{ button('Change Password', type='submit', icon=busy_icon('key'), full_width=true) }}
             </form>
-        </div>
+        </section>
 
-        <!-- API Tokens Section -->
-        <div class="pt-4 border-t border-dark-border">
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-1">API Tokens</h3>
-            <p class="text-xs text-dark-text-muted mb-3">For scripts and tools calling the admin API. A token acts as you, with your role.</p>
+        <section class="border-t border-border pt-6">
+            <h3 class="mb-1 text-base font-semibold text-fg">API Tokens</h3>
+            <p class="mb-3 text-xs text-fg-subtle">For scripts and tools calling the admin API. A token acts as you, with your role.</p>
             {% include "partials/profile/api_tokens.html" %}
-        </div>
+        </section>
 
         <!-- API Activity: the user's own tokens' calls, loaded with the panel -->
-        <div class="pt-4 border-t border-dark-border">
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-1">API Activity</h3>
-            <p class="text-xs text-dark-text-muted mb-3">What your API tokens did, over MCP and the admin API.</p>
+        <section class="border-t border-border pt-6">
+            <h3 class="mb-1 text-base font-semibold text-fg">API Activity</h3>
+            <p class="mb-3 text-xs text-fg-subtle">What your API tokens did, over MCP and the admin API.</p>
             <div id="api-activity" hx-get="{{ activity_url }}" hx-trigger="load" hx-swap="outerHTML">
-                <p class="text-xs text-dark-text-muted">Loading…</p>
+                <p class="text-xs text-fg-subtle">Loading…</p>
             </div>
-        </div>
+        </section>
     </div>
     {% endcall %}
 {% endcall %}

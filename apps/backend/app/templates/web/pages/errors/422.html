@@ -2,6 +2,7 @@
     a 422 request that failed validation. Standalone: it renders with only what the handler passes
     (request_id, errors), so it needs no signed-in user or layout context. #}
 {% from 'macros/cards.html' import card %}
+{% from 'macros/icons.html' import icon %}
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
@@ -10,21 +11,21 @@
     <title>That request was not valid — LuxSwirl</title>
     <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
 </head>
-<body class="bg-dark-bg-primary text-dark-text-primary min-h-screen">
+<body class="bg-canvas text-fg min-h-screen">
     <div class="max-w-xl mx-auto px-4 py-24">
         {% call card(extra_classes='text-center') %}
-            <span class="w-16 h-16 mx-auto text-red-400 mb-6 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-            <h1 class="text-2xl font-bold text-dark-text-primary mb-3">That request was not valid</h1>
-            <p class="text-dark-text-secondary mb-6">These fields were refused:</p>
+            {{ icon('exclamation-triangle', 'mx-auto mb-6 h-16 w-16 text-danger-text') }}
+            <h1 class="text-2xl font-bold text-fg mb-3">That request was not valid</h1>
+            <p class="text-fg-muted mb-6">These fields were refused:</p>
             {% if errors %}
-            <ul class="text-left text-sm text-dark-text-secondary mb-6 space-y-1">
+            <ul class="text-left text-sm text-fg-muted mb-6 space-y-1">
                 {% for e in errors %}
-                <li class="font-mono">{{ e.loc }}: {{ e.type }}</li>
+                <li class="break-all font-mono">{{ e.loc }}: {{ e.type }}</li>
                 {% endfor %}
             </ul>
             {% endif %}
             {% if request_id %}
-            <p class="text-xs text-dark-text-muted font-mono">Reference: {{ request_id }}</p>
+            <p class="text-xs text-fg-subtle font-mono">Reference: {{ request_id }}</p>
             {% endif %}
         {% endcall %}
     </div>

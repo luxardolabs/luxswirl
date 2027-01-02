@@ -188,7 +188,14 @@ def test_a_tab_url_adds_no_attribute_to_its_tab(value: str) -> None:
     )
 
     button = _one(html, "button")
-    assert set(button) == {"type", "class", "hx-get", "hx-target", "hx-swap"}
+    assert set(button) == {
+        "type",
+        "class",
+        "hx-get",
+        "hx-target",
+        "hx-swap",
+        "aria-pressed",
+    }
     assert button["hx-get"] == value
 
 

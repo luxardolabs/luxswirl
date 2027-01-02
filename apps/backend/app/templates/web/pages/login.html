@@ -1,5 +1,7 @@
-{% from 'macros/buttons.html' import btn_signin %}
-{% from 'macros/form_fields.html' import input %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
@@ -11,7 +13,7 @@
     <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
 
 </head>
-<body class="font-sans antialiased bg-dark-bg-primary logo-backdrop-page">
+<body class="font-sans antialiased bg-canvas logo-backdrop-page">
     <!-- Full-screen animated logo background -->
     <div id="logo-background">
         <div id="canvas-container"></div>
@@ -21,50 +23,27 @@
     <div id="login-content" class="min-h-screen flex flex-col items-center justify-center px-4">
         <!-- Branding -->
         <div class="mb-4 text-center">
-            <h1 class="text-2xl font-bold text-dark-text-primary">LuxSwirl Monitoring</h1>
+            <h1 class="text-2xl font-bold text-fg">LuxSwirl Monitoring</h1>
         </div>
 
         <!-- Login Card -->
         <div class="w-full max-w-md">
             <div class="glass-card">
-                <!-- Error Message -->
                 {% if error %}
-                <div class="mb-6 p-4 rounded-lg bg-red-500/10 border border-red-500/30">
-                    <div class="flex items-start gap-3">
-                        <span class="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-                        <p class="text-sm text-red-400">{{ error }}</p>
-                    </div>
-                </div>
+                {% call notice('danger', role='alert', class='mb-6') %}{{ error }}{% endcall %}
                 {% endif %}
 
-                <!-- Login Form -->
+                {# Both fields are needed, which a sign-in form need not say with a star. #}
                 <form method="POST" action="{{ nav.login }}" class="space-y-6">
-                    <!-- Username -->
-                    <div>
-                        <label for="username" class="block text-sm font-medium text-dark-text-primary mb-2">
-                            Username
-                        </label>
-                        {{ input('username', type='text', value=(username or ''), placeholder='Enter your username', required=true, autofocus=true, autocomplete='username', class='w-full px-4 py-2 rounded-lg border text-dark-text-primary glass-input') }}
-                    </div>
-
-                    <!-- Password -->
-                    <div>
-                        <label for="password" class="block text-sm font-medium text-dark-text-primary mb-2">
-                            Password
-                        </label>
-                        {{ input('password', type='password', placeholder='Enter your password', required=true, autocomplete='current-password', class='w-full px-4 py-2 rounded-lg border text-dark-text-primary glass-input') }}
-                    </div>
-
-                    <!-- Hidden redirect field -->
+                    {{ input('username', label='Username', value=username or '', placeholder='Enter your username', autofocus=true, autocomplete='username', attrs={'required': ''}) }}
+                    {{ input('password', label='Password', type='password', placeholder='Enter your password', autocomplete='current-password', attrs={'required': ''}) }}
                     <input type="hidden" name="redirect" value="{{ redirect }}">
-
-                    <!-- Submit Button -->
-                    {{ btn_signin(extra_classes='w-full') }}
+                    {{ button('Sign In', type='submit', icon=icon('arrow-left-on-rectangle'), full_width=true) }}
                 </form>
             </div>
 
             <!-- Footer -->
-            <div class="mt-6 text-center text-xs text-dark-text-muted">
+            <div class="mt-6 text-center text-xs text-fg-subtle">
                 <p>LuxSwirl Monitoring &copy; 2026 Luxardo Labs</p>
                 <p class="mt-1">High-performance monitoring platform</p>
             </div>
