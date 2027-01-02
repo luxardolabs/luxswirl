@@ -86,6 +86,43 @@ def _alone(check: Check) -> dict[str, Any]:
     return {"type": "check", "order": 0, "check_id": str(check.id)}
 
 
+@pytest.mark.parametrize(
+    ("ok", "latency", "shown"),
+    [(None, None, "—"), (False, None, "—"), (True, 0.4, "0ms"), (True, 84.0, "84ms")],
+)
+async def test_a_card_says_a_latency_only_where_one_was_measured(
+    visitor: AsyncClient,
+    db: AsyncSession,
+    ok: bool | None,
+    latency: float | None,
+    shown: str,
+) -> None:
+    agent = await _agent(db)
+    check = await _check(db, agent, None, check_type="ping")
+    if ok is not None:
+        db.add(
+            make_check_result(
+                check_id=check.id,
+                agent_id=agent.id,
+                success=ok,
+                timestamp=utc_now(),
+                latency_ms=latency,
+            )
+        )
+        await db.flush()
+    page = await _page(db, [_alone(check)])
+
+    body = (await visitor.get(f"/status/{page.slug}")).text
+
+    beside_the_type = re.search(
+        r'title="ping">.*?<span class="text-xs font-medium"[^>]*>(.*?)</span>',
+        body,
+        re.DOTALL,
+    )
+    assert beside_the_type is not None
+    assert beside_the_type[1].strip() == shown
+
+
 async def test_the_refresh_carries_the_overall_status(
     visitor: AsyncClient, db: AsyncSession
 ) -> None:

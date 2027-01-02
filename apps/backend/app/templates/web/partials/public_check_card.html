@@ -22,7 +22,7 @@
         <div class="flex items-center gap-2">
             <span class="flex items-center gap-1.5 rounded border border-border bg-surface-2 p-1.5 text-fg-muted" title="{{ check.check_type }}">
                 {{ check_type_icon(check.check_type|lower) }}
-                <span class="text-xs font-medium">{{ check.latency_ms|int }}ms</span>
+                <span class="text-xs font-medium"{% if check.latency_ms is none %} title="No response time"{% endif %}>{{ check.latency_ms|int ~ 'ms' if check.latency_ms is not none else '—' }}</span>
             </span>
             {{ state_mark(state) }}
         </div>
