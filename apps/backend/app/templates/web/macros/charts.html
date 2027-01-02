@@ -1,156 +1,94 @@
+{# A check's response times, or its job's run times, as a line: `chart_data` is line_chart's
+   (services/views/_line_chart.py). The drawing is stretched to its box, so every word, the
+   point under the pointer and its note are HTML over it, moved by static/js/latency-chart.js. #}
 {% macro latency_chart(chart_data) %}
 {% if chart_data.has_data %}
-<div class="relative rounded-lg p-4 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner h-64">
-    <svg class="w-full h-full" viewBox="0 0 {{ chart_data.width }} {{ chart_data.height }}" preserveAspectRatio="none">
-        {# Gradient definition #}
-        <defs>
-            <linearGradient id="latency-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" class="[stop-color:rgb(var(--color-accent))]" stop-opacity="0.3" />
-                <stop offset="100%" class="[stop-color:rgb(var(--color-accent))]" stop-opacity="0.05" />
-            </linearGradient>
-        </defs>
+{%- set axis = chart_data.labels.y_axis -%}
+<div class="flex gap-3">
+    <div class="min-w-0 flex-1">
+        <div class="relative h-52" data-latency-chart>
+            <svg class="h-full w-full" viewBox="0 0 {{ chart_data.width }} {{ chart_data.height }}" preserveAspectRatio="none"
+                 role="img" aria-label="A line over time, from {{ axis.min.text }} to {{ axis.max.text }}">
+                <defs>
+                    <linearGradient id="latency-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
+                        <stop offset="0%" class="[stop-color:rgb(var(--color-accent))]" stop-opacity="0.3" />
+                        <stop offset="100%" class="[stop-color:rgb(var(--color-accent))]" stop-opacity="0.05" />
+                    </linearGradient>
+                </defs>
 
-        {# Wrap all animated elements in a group #}
-        <g class="latency-chart-reveal">
-            {# Filled area under curve #}
-            <path
-                d="{{ chart_data.curve_path }} L {{ chart_data.width }},{{ chart_data.height }} L 0,{{ chart_data.height }} Z"
-                fill="url(#latency-gradient)"
-            />
+                {# The heights the labels beside the chart stand at: line_chart draws between 20 and 180. #}
+                {% for y in (20, 100, 180) %}
+                <line x1="0" y1="{{ y }}" x2="{{ chart_data.width }}" y2="{{ y }}" class="stroke-border/60" stroke-width="1" vector-effect="non-scaling-stroke" />
+                {% endfor %}
 
-            {# Smooth curved line - draws in from left to right #}
-            <path
-                class="latency-line-path stroke-accent"
-                d="{{ chart_data.curve_path }}"
-                fill="none"
-                stroke-width="2.5"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                vector-effect="non-scaling-stroke"
-                stroke-dasharray="{{ chart_data.path_length }}"
-                stroke-dashoffset="{{ chart_data.path_length }}"
-            />
+                <g class="latency-chart-reveal">
+                    <path
+                        d="{{ chart_data.curve_path }} L {{ chart_data.points[-1].x }},{{ chart_data.height }} L {{ chart_data.points[0].x }},{{ chart_data.height }} Z"
+                        fill="url(#latency-gradient)"
+                    />
+                    <path
+                        class="latency-line-path stroke-accent"
+                        d="{{ chart_data.curve_path }}"
+                        fill="none"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        vector-effect="non-scaling-stroke"
+                        stroke-dasharray="{{ chart_data.path_length }}"
+                        stroke-dashoffset="{{ chart_data.path_length }}"
+                    />
 
-            {# Data points with hover #}
-            {% for point in chart_data.points %}
-                {% set prev_x = chart_data.points[loop.index0 - 1].x if loop.index0 > 0 else 0 %}
-                {% set next_x = chart_data.points[loop.index0 + 1].x if loop.index0 < chart_data.points|length - 1 else chart_data.width %}
-                {% set rect_x = (prev_x + point.x) / 2 %}
-                {% set rect_width = (next_x + point.x) / 2 - rect_x %}
+                    {# One value makes no line, so it is a dot. #}
+                    {% if chart_data.points|length == 1 %}
+                    <path d="M {{ chart_data.points[0].x }},{{ chart_data.points[0].y }} h 0.01" class="stroke-accent" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+                    {% endif %}
 
-                {# Vertical rectangle hover zone - spans full height, no overlap #}
-                <rect
-                    x="{{ rect_x }}"
-                    y="0"
-                    width="{{ rect_width }}"
-                    height="{{ chart_data.height }}"
-                    fill="transparent"
-                    class="latency-chart-hover-zone"
-                    data-latency="{{ point.latency }}"
-                    {% if point.shown %}data-shown="{{ point.shown }}"{% endif %}
-                    data-timestamp="{{ point.timestamp }}"
-                    data-success="{{ 'true' if point.success else 'false' }}"
-                    data-point-x="{{ point.x }}"
-                    data-point-y="{{ point.y }}"
-                />
-                {# Visible dot (hidden by default, shown on hover) #}
-                <circle
-                    cx="{{ point.x }}"
-                    cy="{{ point.y }}"
-                    r="0"
-                    stroke="white"
-                    stroke-width="2"
-                    class="latency-chart-dot {{ 'fill-state-up' if point.success else 'fill-state-down' }}"
-                    data-chart-dot="true"
-                />
+                    {% for point in chart_data.points %}
+                    {% set prev_x = chart_data.points[loop.index0 - 1].x if loop.index0 > 0 else 0 %}
+                    {% set next_x = chart_data.points[loop.index0 + 1].x if loop.index0 < chart_data.points|length - 1 else chart_data.width %}
+                    {% set rect_x = (prev_x + point.x) / 2 %}
+                    {# The strip whose point the pointer shows: the full height, none over another. #}
+                    <rect
+                        x="{{ rect_x }}"
+                        y="0"
+                        width="{{ (next_x + point.x) / 2 - rect_x }}"
+                        height="{{ chart_data.height }}"
+                        fill="transparent"
+                        class="latency-chart-hover-zone"
+                        data-latency="{{ point.latency }}"
+                        {% if point.shown %}data-shown="{{ point.shown }}"{% endif %}
+                        data-timestamp="{{ point.timestamp }}"
+                        data-success="{{ 'true' if point.success else 'false' }}"
+                        data-point-x="{{ point.x }}"
+                        data-point-y="{{ point.y }}"
+                    />
+                    {% endfor %}
+                </g>
+            </svg>
+
+            <span data-chart-dot class="pointer-events-none absolute hidden h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-fg"></span>
+            <div id="latency-tooltip" class="latency-tooltip absolute left-0 top-0 z-10 whitespace-nowrap rounded-lg border border-border border-l-2 border-l-accent bg-canvas px-3 py-2">
+                <p id="latency-tooltip-time" class="text-xs text-fg-subtle"></p>
+                <p id="latency-tooltip-latency" class="text-lg font-bold text-fg"></p>
+                <p id="latency-tooltip-status" class="text-xs font-semibold"></p>
+            </div>
+        </div>
+        <div class="mt-2 flex justify-between gap-2 text-xs text-fg-subtle">
+            {% for end in (chart_data.labels.x_axis.start, chart_data.labels.x_axis.middle, chart_data.labels.x_axis.end) %}
+            <span>{{ end.time | format_datetime(chart_data.time_format) }}</span>
             {% endfor %}
-
-            {# Minimal grid lines - very subtle #}
-            {% for i in range(1, 5) %}
-                {% set y = i * 40 %}
-                <line
-                    x1="0"
-                    y1="{{ y }}"
-                    x2="{{ chart_data.width }}"
-                    y2="{{ y }}"
-                    stroke="rgba(255, 255, 255, 0.03)"
-                    stroke-width="1"
-                />
-            {% endfor %}
-        </g>
-
-        {# Beautiful Y-axis labels - right side, only show max and middle #}
-        <text x="790" y="{{ chart_data.labels.y_axis.max.y }}" text-anchor="end" class="fill-fg-subtle" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.max.text }}</text>
-        <text x="790" y="{{ chart_data.labels.y_axis.middle.y }}" text-anchor="end" class="fill-fg-subtle" font-size="12" font-family="system-ui">{{ chart_data.labels.y_axis.middle.text }}</text>
-
-        {# Beautiful X-axis time labels - bottom, show first, middle, last #}
-        <text x="{{ chart_data.labels.x_axis.start.x }}" y="195" class="fill-fg-subtle" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.start.time | format_datetime(chart_data.time_format) }}</text>
-        <text x="{{ chart_data.labels.x_axis.middle.x }}" y="195" text-anchor="middle" class="fill-fg-subtle" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.middle.time | format_datetime(chart_data.time_format) }}</text>
-        <text x="{{ chart_data.labels.x_axis.end.x }}" y="195" text-anchor="end" class="fill-fg-subtle" font-size="11" font-family="system-ui">{{ chart_data.labels.x_axis.end.time | format_datetime(chart_data.time_format) }}</text>
-
-        {# Beautiful floating tooltip (hidden by default, positioned by JS) #}
-        <g id="latency-tooltip" class="latency-tooltip">
-            {# Background with gradient and glow #}
-            <defs>
-                <linearGradient id="tooltip-bg" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" class="[stop-color:rgb(var(--color-surface))]" stop-opacity="0.98" />
-                    <stop offset="100%" class="[stop-color:rgb(var(--color-canvas))]" stop-opacity="0.98" />
-                </linearGradient>
-            </defs>
-            <rect
-                x="0"
-                y="0"
-                width="160"
-                height="80"
-                fill="url(#tooltip-bg)"
-                class="stroke-accent/30"
-                stroke-width="1.5"
-                rx="8"
-            />
-            {# Accent line on left edge #}
-            <rect
-                x="0"
-                y="0"
-                width="3"
-                height="80"
-                class="fill-accent"
-                rx="8"
-            />
-            {# Time label #}
-            <text
-                id="latency-tooltip-time"
-                x="15"
-                y="24"
-                class="fill-fg-subtle"
-                font-size="11"
-                font-family="system-ui, -apple-system, sans-serif"
-            ></text>
-            {# Latency value - large and prominent #}
-            <text
-                id="latency-tooltip-latency"
-                x="15"
-                y="50"
-                class="fill-accent-text"
-                font-size="20"
-                font-family="system-ui, -apple-system, sans-serif"
-                font-weight="700"
-            ></text>
-            {# Status badge #}
-            <text
-                id="latency-tooltip-status"
-                x="15"
-                y="68"
-                class="fill-state-up-text"
-                font-size="12"
-                font-family="system-ui, -apple-system, sans-serif"
-                font-weight="600"
-            ></text>
-        </g>
-    </svg>
+        </div>
+    </div>
+    {# Each label is centered on its line: 10%, 50% and 90% of the chart's height. #}
+    <div class="flex h-52 shrink-0 flex-col justify-between py-[0.8rem] text-right text-xs leading-4 text-fg-subtle" aria-hidden="true">
+        <span>{{ axis.max.text }}</span>
+        <span>{{ axis.middle.text }}</span>
+        <span>{{ axis.min.text }}</span>
+    </div>
 </div>
 {% else %}
-<div class="relative rounded-lg p-4 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner h-64 flex items-center justify-center">
-    <span class="text-sm text-dark-text-muted">No history data available</span>
+<div class="flex h-52 items-center justify-center rounded-lg border border-dashed border-border">
+    <span class="text-sm text-fg-subtle">No history data available</span>
 </div>
 {% endif %}
 {% endmacro %}
