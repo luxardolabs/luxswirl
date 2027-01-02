@@ -186,8 +186,7 @@ ______________________________________________________________________
 ```
 forms/
 └── alerts/
-    ├── alert_form.html           # Alert create/edit form
-    └── trigger_fields.html       # The fields of one alert trigger type
+    └── alert_form.html           # Alert create/edit form
 ```
 
 **Best Practices:**
@@ -229,10 +228,12 @@ ______________________________________________________________________
 macros/
 ├── actions.html             # A row's small buttons, and the two-click ones
 ├── agents.html              # Agent-specific components
+├── alerts.html              # What the alert forms share: one trigger type's fields, a thing to tick
 ├── badges.html              # Base badge + role/category badges, tags
 ├── cards.html               # Card components
 ├── charts.html              # Chart/sparkline components
 ├── choices.html             # Radio buttons and a checkbox drawn as cards
+├── facts.html               # The facts of a card, each a label and its value
 ├── icons.html               # The icons
 ├── jobs.html                # Job-specific components
 ├── library/                 # Fields, buttons, links, page parts: emitted, edited in their EDIT THIS regions alone

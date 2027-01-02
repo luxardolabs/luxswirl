@@ -2,7 +2,7 @@
 {% from 'macros/library/buttons.html' import button %}
 {% from 'macros/library/forms.html' import checkbox, input %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
-{% from 'partials/panels/alerting/tick.html' import tick %}
+{% from 'macros/alerts.html' import tick %}
 
 {% call panel_wrapper() %}
     {{ panel_header('Edit Alert' if alert else 'New Alert About LuxSwirl', subtitle='One notification when a problem of LuxSwirl itself begins, and one when it is over') }}

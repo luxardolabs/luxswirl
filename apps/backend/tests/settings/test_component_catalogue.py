@@ -44,6 +44,10 @@ async def client(db: AsyncSession) -> AsyncIterator[AsyncClient]:
         "choice_cards",  # choice_cards
         'id="showcase-copy-value"',  # copy_box
         "Go to page 3",  # pagination_controls
+        "One heartbeat",  # steps, step
+        "Monitor All Web (2)",  # scan_action
+        "Drag to reorder",  # drag_handle
+        "Missed Intervals",  # trigger_fields
         "New Registration Key",  # panel_header
         "api-health",  # status_row_compressed
         "No history data available",  # latency_chart, empty state

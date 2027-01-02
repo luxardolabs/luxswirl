@@ -2,8 +2,7 @@
 {% from 'macros/library/forms.html' import checkbox, textarea %}
 {% set held = form.of_calls %}
 <div class="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
-    {% with span = {'name': 'max_run', 'label': 'One run may take', 'value': held.max_run, 'unit': held.max_run_unit, 'required': false,
-                    'placeholder': 'No limit', 'help': 'Past it the check is down. For a job that calls /start'} %}
+    {% with span = held.max_run %}
     {% include 'partials/panels/heartbeats/heartbeat_span.html' %}
     {% endwith %}
     {# Beside a field with its label above it, the box stands level with the field. #}

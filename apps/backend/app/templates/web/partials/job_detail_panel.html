@@ -1,5 +1,6 @@
 {% from 'macros/actions.html' import confirm_action %}
 {% from 'macros/cards.html' import notice %}
+{% from 'macros/facts.html' import fact, facts %}
 {% from 'macros/icons.html' import icon %}
 {% from 'macros/jobs.html' import job_status_badge, job_type_icon, priority_indicator %}
 {% from 'macros/library/layout.html' import empty_state %}
@@ -9,7 +10,6 @@
 {%- set h_extra = job_status_badge(job.status) -%}
 {%- set moment = '%Y-%m-%d %I:%M:%S%p' -%}
 
-{# min-w-0: on a phone a long title or a wide table never makes the panel wider than the screen. #}
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header(job.job_type|replace('_', ' ')|title, extra_pre=h_pre, extra_left=h_extra) }}
     {% call panel_content() %}
@@ -17,17 +17,16 @@
         <!-- Job Metadata -->
         <div class="card p-4 sm:p-5">
             <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Job Details</h3>
-            {% set facts = [
-                ('Job ID', job.id, 'break-all font-mono'),
-                ('Agent', agent.agent_name or agent.id if agent else 'server', ''),
-                ('Priority', priority_indicator(job.priority), ''),
-                ('Created', job.created_at | format_datetime(moment), ''),
-            ] %}
-            {% if job.assigned_at %}{% set facts = facts + [('Assigned', job.assigned_at | format_datetime(moment), '')] %}{% endif %}
-            {% if job.started_at %}{% set facts = facts + [('Started', job.started_at | format_datetime(moment), '')] %}{% endif %}
-            {% if job.completed_at %}{% set facts = facts + [('Completed', job.completed_at | format_datetime(moment), '')] %}{% endif %}
-            {% if job.duration_seconds %}{% set facts = facts + [('Duration', '%.2f'|format(job.duration_seconds) ~ 's', 'font-mono')] %}{% endif %}
-            {% include 'partials/jobs/facts.html' %}
+            {% call facts() %}
+            {{ fact('Job ID', job.id, 'break-all font-mono') }}
+            {{ fact('Agent', agent.agent_name or agent.id if agent else 'server') }}
+            {{ fact('Priority', priority_indicator(job.priority)) }}
+            {{ fact('Created', job.created_at | format_datetime(moment)) }}
+            {% if job.assigned_at %}{{ fact('Assigned', job.assigned_at | format_datetime(moment)) }}{% endif %}
+            {% if job.started_at %}{{ fact('Started', job.started_at | format_datetime(moment)) }}{% endif %}
+            {% if job.completed_at %}{{ fact('Completed', job.completed_at | format_datetime(moment)) }}{% endif %}
+            {% if job.duration_seconds %}{{ fact('Duration', '%.2f'|format(job.duration_seconds) ~ 's', 'font-mono') }}{% endif %}
+            {% endcall %}
         </div>
 
         <!-- Parameters -->
@@ -35,19 +34,17 @@
         <div class="card p-4 sm:p-5">
             <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Parameters</h3>
             {% if job.job_type == 'network_scan' %}
-            {% set facts = [
-                ('Subnet', job.params.subnet, 'font-mono'),
-                ('Timeout', job.params.timeout ~ 's/host', 'font-mono'),
-                ('Max Concurrent', job.params.max_concurrent, 'font-mono'),
-                ('Ports', job.params.ports|join(', ') if job.params.ports else 'None', 'font-mono'),
-            ] %}
-            {% include 'partials/jobs/facts.html' %}
+            {% call facts() %}
+            {{ fact('Subnet', job.params.subnet, 'font-mono') }}
+            {{ fact('Timeout', job.params.timeout ~ 's/host', 'font-mono') }}
+            {{ fact('Max Concurrent', job.params.max_concurrent, 'font-mono') }}
+            {{ fact('Ports', job.params.ports|join(', ') if job.params.ports else 'None', 'font-mono') }}
+            {% endcall %}
             {% elif job.job_type == 'network_discover' %}
-            {% set facts = [
-                ('Timeout', job.params.timeout ~ 's', 'font-mono'),
-                ('Max Retries', job.params.retries, 'font-mono'),
-            ] %}
-            {% include 'partials/jobs/facts.html' %}
+            {% call facts() %}
+            {{ fact('Timeout', job.params.timeout ~ 's', 'font-mono') }}
+            {{ fact('Max Retries', job.params.retries, 'font-mono') }}
+            {% endcall %}
             {% else %}
             {# It scrolls, so the keyboard reaches it. #}
             <pre tabindex="0" role="region" aria-label="Parameters" class="scrollbar-thin overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted">{{ job.params|tojson(indent=2) }}</pre>

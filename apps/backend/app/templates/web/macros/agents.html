@@ -1,11 +1,11 @@
 {# An agent's card on /agents, and what the agents' and the registration keys' panels share.
 
-       {% from 'macros/agents.html' import agent_number, approval_badge, points, reload_action, shown_once, sparkline, steps %}
+       {% from 'macros/agents.html' import agent_number, approval_badge, points, reload_action, shown_once, sparkline, step, steps %}
        {{ approval_badge(agent.approval_status) }}
        {{ reload_action('Pause', icon='pause', tone='caution', hx_post=url, title='Pause agent') }}
        {{ agent_number(agent, 'report_interval', 'Report Interval (s)', default='10s', placeholder='10', min=1, max=300) }}
        {{ shown_once('Registration Key', plaintext_key, 'registration-key-value') }}
-       {{ steps([{'title': 'Wait', 'text': 'One heartbeat'}]) }}
+       {% call steps() %}{{ step(1, 'Wait', 'One heartbeat') }}{% endcall %}
        {{ points(['Never commit it to version control']) }}
 #}
 {% from 'macros/actions.html' import confirm_action %}
@@ -48,19 +48,21 @@
 {% endcall %}
 {%- endmacro %}
 
-{# What to do, in order: each a `title` and its `text`. #}
-{% macro steps(items) -%}
+{# What to do, in order: the call's body is a `step` for each. #}
+{% macro steps() -%}
 <ol class="space-y-3">
-    {%- for item in items %}
-    <li class="flex items-start gap-3 rounded-lg bg-surface-2 p-3">
-        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-fg" aria-hidden="true">{{ loop.index }}</span>
-        <div class="min-w-0 flex-1">
-            <p class="mb-1 text-sm font-semibold text-fg">{{ item.title }}</p>
-            <div class="text-xs text-fg-subtle">{{ item.text }}</div>
-        </div>
-    </li>
-    {%- endfor %}
+    {{ caller() }}
 </ol>
+{%- endmacro %}
+
+{% macro step(number, title, text) -%}
+<li class="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-3 rounded-lg bg-surface-2 p-3">
+    <span class="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-fg" aria-hidden="true">{{ number }}</span>
+    <div>
+        <p class="mb-1 text-sm font-semibold text-fg">{{ title }}</p>
+        <div class="text-xs text-fg-subtle">{{ text }}</div>
+    </div>
+</li>
 {%- endmacro %}
 
 {# What to keep to, each with a tick. #}

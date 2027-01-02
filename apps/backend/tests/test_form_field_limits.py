@@ -42,9 +42,7 @@ pytestmark = pytest.mark.unit
 
 _TEMPLATES = BACKEND_ROOT / "templates"
 # A field, and an agent's own figure (macros/agents.html), which is one with its name second.
-_INPUT = re.compile(
-    r"\{\{\s*(?:input\(|agent_number\(agent,)(.*?)\)\s*\}\}", re.DOTALL
-)
+_INPUT = re.compile(r"\{\{\s*(?:input\(|agent_number\(agent,)(.*?)\)\s*\}\}", re.DOTALL)
 # A form a script draws holds its fields as HTML.
 _SCRIPTS = BACKEND_ROOT / "static/js"
 _DRAWN = re.compile(r"<input\b[^>]*>")
@@ -140,8 +138,12 @@ def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
             limits = dict(_LIMIT.findall(call))
             named = re.search(r"(?:^\s*|name=)['\"]([\w-]+)['\"]", call)
             limits = {k: v for k, v in limits.items() if "_value" not in v}
-            if limits and named and "field." not in call:
-                yield path.relative_to(_TEMPLATES), named[1], limits
+            if "type='number'" in call:  # the library's own step, where none is given
+                limits.setdefault("step", "any")
+            # A length of time has one shape, whose shortest is the longest run's.
+            name = "max_run" if "span.name" in call else named and named[1]
+            if limits and name and "field." not in call:
+                yield path.relative_to(_TEMPLATES), name, limits
     for path in sorted(_SCRIPTS.glob("*.js")):
         for tag in _DRAWN.findall(path.read_text()):
             # A number field with no limit written has the browser's own step, 1.
@@ -153,8 +155,8 @@ def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
 
 def _pattern(template: str) -> str:
     source = (_TEMPLATES / "web/partials" / template).read_text()
-    (found,) = re.findall(r'pattern="([^"]*)"', source)
-    found = found.replace(r"\\", "\\")  # as Jinja reads the string it is written in
+    (found,) = re.findall(r"""'pattern': (['"])(.*?)\1""", source)
+    found = found[1].replace(r"\\", "\\")  # as Jinja reads the string it is written in
     # Python's `re` has no \p classes: `\w` is those letters and digits, and `_`.
     return (
         found.replace(r"[\p{L}\p{N}]", r"[^\W_]").replace(r"[\p{L}\p{N}_\-]", r"[\w\-]")

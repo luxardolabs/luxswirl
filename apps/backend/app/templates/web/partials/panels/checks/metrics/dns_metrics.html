@@ -1,5 +1,10 @@
 {% from 'macros/badges.html' import badge %}
+{% from 'macros/facts.html' import measure, measures %}
 {% from 'macros/icons.html' import icon %}
+{# Whether one thing is as hoped; `wary` for one that is a warning when it is not. #}
+{% macro _flag(good, label, wary=false) -%}
+<li class="flex items-center gap-1.5">{% if good %}<span class="text-success">✓</span>{% elif wary %}<span class="text-warning">⚠</span>{% else %}<span class="text-fg-subtle">✗</span>{% endif %}{{ label }}</li>
+{%- endmacro %}
 {# undefined-guards: additional_data is always a dict; the per-check-type metric keys inside it are genuinely optional #}
 {% if check.check_type == 'dns' and latest and latest.additional_data and latest.additional_data.get('dns') %}
 {% set dns = latest.additional_data.dns %}
@@ -12,13 +17,13 @@
         {{ badge('AUTHORITATIVE' if dns.authoritative else 'NON-AUTHORITATIVE', 'brand' if dns.authoritative else 'neutral') }}
     </div>
 
-    {% set facts = [
-        ('Record Type', dns.record_type),
-        ('Nameserver', dns.nameserver ~ (':' ~ dns.port if dns.port is not none else '') if dns.nameserver is not none else none),
-        ('TTL (Time to Live)', dns.ttl ~ 's' if dns.ttl is not none else none),
-        ('Record Count', dns.record_count),
-    ] + ([('Canonical Name (CNAME)', dns.canonical_name)] if dns.canonical_name else []) %}
-    {% include 'partials/panels/checks/metrics/facts.html' %}
+    {% call measures() %}
+    {{ measure('Record Type', dns.record_type) }}
+    {{ measure('Nameserver', dns.nameserver ~ (':' ~ dns.port if dns.port is not none else '') if dns.nameserver is not none else none) }}
+    {{ measure('TTL (Time to Live)', dns.ttl ~ 's' if dns.ttl is not none else none) }}
+    {{ measure('Record Count', dns.record_count) }}
+    {% if dns.canonical_name %}{{ measure('Canonical Name (CNAME)', dns.canonical_name) }}{% endif %}
+    {% endcall %}
 
     {% if dns.records %}
     <div>
@@ -34,23 +39,10 @@
 
     <!-- What the answer said of itself -->
     <ul class="flex flex-wrap gap-x-6 gap-y-2 text-xs text-fg-muted">
-        {% for said, holds, label in [
-            (dns.recursion_desired, true, 'Recursion Desired'),
-            (dns.recursion_available, true, 'Recursion Available'),
-            (dns.truncated, false, 'Truncated' if dns.truncated else 'Not Truncated'),
-            (dns.authoritative, true, 'Authoritative Answer'),
-        ] %}
-        <li class="flex items-center gap-1.5">
-            {% if holds and said or not holds and not said %}
-            <span class="text-success">✓</span>
-            {% elif holds %}
-            <span class="text-fg-subtle">✗</span>
-            {% else %}
-            <span class="text-warning">⚠</span>
-            {% endif %}
-            {{ label }}
-        </li>
-        {% endfor %}
+        {{ _flag(dns.recursion_desired, 'Recursion Desired') }}
+        {{ _flag(dns.recursion_available, 'Recursion Available') }}
+        {{ _flag(not dns.truncated, 'Truncated' if dns.truncated else 'Not Truncated', wary=true) }}
+        {{ _flag(dns.authoritative, 'Authoritative Answer') }}
     </ul>
 </div>
 {% endif %}

@@ -10,7 +10,11 @@
 {% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/settings.html' import section_header, settings_category_card %}
 {% from 'macros/charts.html' import latency_chart %}
-{% from 'macros/agents.html' import agent_row, sparkline %}
+{% from 'macros/agents.html' import agent_number, agent_row, approval_badge, points, reload_action, shown_once, sparkline, step, steps %}
+{% from 'macros/alerts.html' import tick, trigger_fields %}
+{% from 'macros/facts.html' import fact, facts, measure, measures %}
+{% from 'macros/jobs.html' import host_filter, quick_check, scan_action %}
+{% from 'macros/status_pages.html' import check_line, check_now, drag_handle, remove_item, sort_button %}
 {% from 'macros/status.html' import status_row_compressed, maintenance_badge %}
 
 {# ═══════════════════════════════════════════════════════════════════════
@@ -191,6 +195,57 @@
         <div class="max-w-xs">
             <h3 class="text-sm font-medium text-fg-muted mb-3">sparkline</h3>
             {{ sparkline(sample_sparkline, type='cpu', color='brand') }}
+        </div>
+    {% endcall %}
+</section>
+
+{# ═══════════════════════════════════════════════════════════════════════
+   PARTS OF ONE PAGE — macros/facts.html, agents.html, jobs.html, status_pages.html, alerts.html
+   ═══════════════════════════════════════════════════════════════════════ #}
+<section>
+    <h2 class="text-lg font-semibold text-fg mb-1">Parts of a Page</h2>
+    <p class="text-sm text-fg-subtle mb-4">What the pages of one feature share, each drawn with the library: facts, an agent's panels, a network scan, a status page's editor and the alert forms.</p>
+
+    {% call card(extra_classes='space-y-8') %}
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">facts(), fact(label, value, look) · measures(), measure(label, value)</h3>
+            <div class="space-y-4">
+                {% call facts() %}{{ fact('Agent', 'rack-2') }}{{ fact('Subnet', '192.0.2.0/24', 'font-mono') }}{% endcall %}
+                {% call measures() %}{{ measure('Record Type', 'MX') }}{{ measure('Rows Returned', none) }}{% endcall %}
+            </div>
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">approval_badge(status), reload_action(label, icon, …), agent_number(agent, name, …)</h3>
+            <div class="flex flex-wrap items-center gap-3">
+                {{ approval_badge('pending') }}{{ approval_badge('active') }}{{ approval_badge('paused') }}{{ approval_badge('rejected') }}
+                {{ reload_action('Pause', icon='pause', tone='caution', hx_post='#', title='The second click sends it') }}
+            </div>
+            <div class="mt-4 max-w-xs">{{ agent_number(sample_agent, 'report_interval', 'Report Interval (s)', default='10s', placeholder='10', min=1, max=300) }}</div>
+        </div>
+        <div class="space-y-4">
+            <h3 class="text-sm font-medium text-fg-muted">shown_once(label, value, value_id), steps(), step(number, title, text), points(items)</h3>
+            {{ shown_once('Registration Key', 'lsw_showcase_example_key', 'showcase-key-value', button_id='showcase-copy-key') }}
+            {% call steps() %}{{ step(1, 'Set the Variable', "In the agent's environment") }}{{ step(2, 'Wait', 'One heartbeat') }}{% endcall %}
+            {{ points(['Never commit it to version control', 'Revoke it if it was seen']) }}
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">scan_action, host_filter, quick_check (macros/jobs.html)</h3>
+            <div class="flex flex-wrap items-center gap-2">
+                {{ scan_action('web', 'Monitor All Web', sample_tags, '#', 'this') }}
+                {{ host_filter('all', 'All', 6, 'border-accent/40 bg-accent/15 text-accent-text') }}
+                {{ quick_check(sample_quick_check, '#', 'this') }}
+            </div>
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">drag_handle(), check_line(check, user), check_now(check), sort_button(…), remove_item(url)</h3>
+            <div class="flex items-center gap-3 rounded-lg border border-border bg-surface-2 p-2.5">
+                {{ drag_handle() }}{{ check_line(sample_page_check, current_user) }}{{ check_now(sample_page_check) }}{{ sort_button('name', 'asc', 'Sort by Name (A-Z)', 'A', group=0, active=true) }}{{ remove_item('#') }}
+            </div>
+        </div>
+        <div>
+            <h3 class="text-sm font-medium text-fg-muted mb-3">tick(name, label, value, id), trigger_fields(trigger_type, config, …)</h3>
+            {{ tick('showcase-tick', 'A job fails', value='job_failing', id='showcase-tick', checked=true, note='Three times in a row') }}
+            <div class="mt-3 max-w-md">{{ trigger_fields('no_data', {}, is_new=true, failures=3, latency_ms=1000, days=[], days_ticked=[]) }}</div>
         </div>
     {% endcall %}
 </section>

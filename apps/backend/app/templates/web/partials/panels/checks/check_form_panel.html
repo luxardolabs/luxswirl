@@ -101,9 +101,10 @@
 
         <div class="grid gap-4 sm:grid-cols-2">
             {# http-bulk is no check type: it turns the create form into a bulk import. #}
-            {{ select('check_type', check_type_options + ([] if check else [{'value': 'http-bulk', 'label': 'HTTP Bulk Import'}]),
-                      id='check-type-select', label='Check Type', required=true, value=(check.check_type if check else ''),
-                      help='Type of health check to perform') }}
+            {% call select('check_type', check_type_options, id='check-type-select', label='Check Type', required=true, value=(check.check_type if check else ''),
+                           help='Type of health check to perform') %}
+                {% if not check %}<option value="http-bulk">HTTP Bulk Import</option>{% endif %}
+            {% endcall %}
             {{ input('interval', id='check-interval', label='Interval (seconds)', type='number', min=1, max=86400, step=1, required=true,
                      value=(check.interval_seconds or unset_runs_as.interval_seconds) if check else check_defaults.interval_seconds,
                      help='How often to run this check (1-86400 seconds)') }}
@@ -335,8 +336,8 @@
                   title='Run this check once on its agent. Nothing is saved and nobody is notified',
                   hx_post=(form_urls.test if mode == 'edit' else create_urls.test ~ ('?source_id=' ~ check.id if check else '')),
                   hx_target='#check-test-result', hx_swap='innerHTML', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
-        {%- set saves, saves_icon = ('Clone Check', 'document-duplicate') if mode == 'clone' else (('Update Check', 'check') if check else ('Create Check', 'plus')) %}
-        {{ button(saves, type='submit', icon=busy_icon(saves_icon), class='flex-1 basis-full whitespace-nowrap sm:basis-0') }}
+        {{ button('Clone Check' if mode == 'clone' else 'Update Check' if check else 'Create Check', type='submit',
+                  icon=busy_icon('document-duplicate' if mode == 'clone' else 'check' if check else 'plus'), class='flex-1 basis-full whitespace-nowrap sm:basis-0') }}
     </div>
     {% endcall %}
     </form>

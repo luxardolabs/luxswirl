@@ -1,4 +1,4 @@
-{% from 'macros/agents.html' import points, shown_once, steps %}
+{% from 'macros/agents.html' import points, shown_once, step, steps %}
 {% from 'macros/cards.html' import notice %}
 {% from 'macros/icons.html' import icon, icon_tile %}
 {% from 'macros/library/buttons.html' import button %}
@@ -47,7 +47,11 @@
         {{ shown_once('Agent-Specific API Key (Not a Registration Key)', plaintext_key, 'agent-key-value') }}
 
         {% call section('How to Use This Key') %}
-        {{ steps([{'title': "Leave the Agent's Configuration As It Is", 'text': leave_it}, {'title': then_title, 'text': then}, {'title': 'Key Recovery', 'text': recovery}]) }}
+        {% call steps() %}
+        {{ step(1, "Leave the Agent's Configuration As It Is", leave_it) }}
+        {{ step(2, then_title, then) }}
+        {{ step(3, 'Key Recovery', recovery) }}
+        {% endcall %}
         {% endcall %}
 
         {% call section('Security Best Practices') %}

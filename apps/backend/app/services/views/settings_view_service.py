@@ -452,6 +452,23 @@ class SettingsViewService:
             },
             "sample_chart_empty": {"has_data": False},
             "sample_sparkline": [12.0, 18.5, 15.2, 22.8, 19.1, 25.4, 21.0],
+            "sample_agent": {"report_interval": None},
+            "sample_tags": ["web-01", "web-02"],
+            "sample_quick_check": {
+                "kind": "web",
+                "title": "Make a web check",
+                "exists": False,
+                "vals": {},
+            },
+            "sample_page_check": {
+                "display_name": "api-health",
+                "check_type": "http",
+                "agent": {"agent_name": "rack-2", "tags": ["core"]},
+                "tags": ["prod"],
+                "target": "https://api.example.com/health",
+                "latency_ms": 142,
+                "shown_status": "up",
+            },
         }
 
     @staticmethod

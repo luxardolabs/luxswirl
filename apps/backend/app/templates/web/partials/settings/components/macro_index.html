@@ -60,7 +60,7 @@
                 <tr>
                     <td class="font-mono text-xs text-accent-text">macros/cards.html</td>
                     <td class="text-xs text-fg-muted">card, copy_box, stat_card, error_card, info_note, notice</td>
-                    <td class="text-xs text-fg-subtle">card is the content box every page section sits in (a call block); copy_box is a key shown once with its Copy button; stat_card is a figure; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it); info_note says at a page's top what it is about; notice is a line that asks for attention (warning, danger, success, info)</td>
+                    <td class="text-xs text-fg-subtle">card is the content box every page section sits in (a call block); copy_box is a key shown once with its Copy button; stat_card is one figure of a row of them; error_card is the dismissible error swap target (partials/error_message.html and its admin twin call it); info_note says at a page's top what it is about; notice is a line that asks for attention (warning, danger, success, info)</td>
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-accent-text">macros/status.html</td>
@@ -69,8 +69,8 @@
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-accent-text">macros/jobs.html</td>
-                    <td class="text-xs text-fg-muted">job_status_badge, job_type_icon, priority_indicator</td>
-                    <td class="text-xs text-fg-subtle">Job queue badges and icons</td>
+                    <td class="text-xs text-fg-muted">job_status_badge, job_type_icon, priority_indicator, scan_action, host_filter, quick_check</td>
+                    <td class="text-xs text-fg-subtle">A job's badges and icons, and what a network scan's panel offers: the buttons that make checks of what it found</td>
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-accent-text">macros/charts.html</td>
@@ -79,8 +79,23 @@
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-accent-text">macros/agents.html</td>
-                    <td class="text-xs text-fg-muted">agent_number, agent_row, approval_badge, points, reload_action, shown_once, sparkline, steps</td>
+                    <td class="text-xs text-fg-muted">agent_number, agent_row, approval_badge, points, reload_action, shown_once, sparkline, step, steps</td>
                     <td class="text-xs text-fg-subtle">Agent cards with sparkline charts, and what the agents' and registration keys' panels share: reload_action is a two-click action that loads the page again, shown_once the section of a key shown once, steps and points what to do and what to keep to.</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-accent-text">macros/status_pages.html</td>
+                    <td class="text-xs text-fg-muted">check_line, check_now, drag_handle, remove_item, sort_button</td>
+                    <td class="text-xs text-fg-subtle">What a status page's editor draws of the checks and groups on a page</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-accent-text">macros/alerts.html</td>
+                    <td class="text-xs text-fg-muted">tick, trigger_fields</td>
+                    <td class="text-xs text-fg-subtle">What the alert forms share: a thing to tick with a line of explanation, and what one trigger type asks for</td>
+                </tr>
+                <tr>
+                    <td class="font-mono text-xs text-accent-text">macros/facts.html</td>
+                    <td class="text-xs text-fg-muted">facts, fact, measures, measure</td>
+                    <td class="text-xs text-fg-subtle">The facts of a card, each a label and its value: facts() side by side on a phone, measures() as many columns as fit</td>
                 </tr>
                 <tr>
                     <td class="font-mono text-xs text-accent-text">macros/settings.html</td>

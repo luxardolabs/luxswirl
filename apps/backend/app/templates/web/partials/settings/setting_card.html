@@ -11,14 +11,12 @@
 {# The form shows the value in effect: a stored value the server ignores
    (setting.applied false) is named below it, never shown as the setting's value. #}
 {% set shown_value = current_value if setting.applied else setting.in_effect %}
-{% set tile = {
-    'check': ('check-circle', 'blue'),
-    'alert': ('bell', 'orange'),
-    'job': ('briefcase', 'purple'),
-}.get(setting.category, ('cog-6-tooth', 'cyan')) %}
 <div id="{{ card_id }}" class="card flex flex-col p-4">
     <div class="mb-4 flex flex-1 items-start gap-3">
-        {{ icon_tile(tile[0], tile[1], outlined=true) }}
+        {% if setting.category == 'check' %}{{ icon_tile('check-circle', 'blue', outlined=true) }}
+        {% elif setting.category == 'alert' %}{{ icon_tile('bell', 'orange', outlined=true) }}
+        {% elif setting.category == 'job' %}{{ icon_tile('briefcase', 'purple', outlined=true) }}
+        {% else %}{{ icon_tile('cog-6-tooth', 'cyan', outlined=true) }}{% endif %}
         <div class="min-w-0 flex-1">
             <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <h3 class="text-sm font-semibold text-fg">{{ setting.display_name }}</h3>

@@ -1,5 +1,7 @@
+{% from 'macros/actions.html' import icon_action as _icon_action %}
 {% from 'macros/badges.html' import badge as _badge %}
-{% from 'macros/icons.html' import icon as _icon %}
+{% from 'macros/icons.html' import busy_icon as _busy_icon, icon as _icon %}
+{% from 'macros/library/buttons.html' import button as _button %}
 {# How far a job is. Only its end is an outcome, so only that has an outcome's color. #}
 {% macro job_status_badge(status) %}
 {% set status_map = {'pending': 'neutral', 'assigned': 'info', 'running': 'brand', 'completed': 'success', 'failed': 'danger', 'cancelled': 'neutral'} %}
@@ -20,3 +22,26 @@
     {{ _badge('Low', 'neutral') }}
 {% endif %}
 {% endmacro %}
+
+{#- What a scan finds on a host, by the icon of its kind. -#}
+{%- set _service_icons = {'web': 'globe-alt', 'ssh': 'command-line', 'database': 'circle-stack', 'other': 'server', 'ping': 'chart-bar'} -%}
+
+{# Make a check of every host a scan found of one kind; with none there is no button. `fields`
+   names what it posts. #}
+{% macro scan_action(kind, label, hosts, url, fields) -%}
+{%- if hosts %}{{ _button('Ping All ' ~ hosts|length ~ ' Hosts' if kind == 'ping' else label ~ ' (' ~ hosts|length ~ ')', variant='primary' if kind == 'ping' else 'secondary', size='sm',
+    icon=_busy_icon(_service_icons[kind]), hx_post=url, hx_target='#quick-actions-feedback', hx_swap='innerHTML', attrs={'hx-include': fields, 'hx-indicator': 'find .btn-busy-only'}) }}{% endif %}
+{%- endmacro %}
+
+{# Show the hosts of one sort (network-scan-detail.js). #}
+{% macro host_filter(which, label, count, class) -%}
+{%- set says %}{{ label }} <span class="ml-1 tabular-nums">{{ count }}</span>{% endset -%}
+{{ _button(says, variant='bare', size='xs', class='host-filter-pill !rounded-full ' ~ class, attrs={'data-host-filter': which, 'aria-pressed': 'true' if which == 'all' else 'false'}) }}
+{%- endmacro %}
+
+{# Make the one check `quick` describes (app/core/scan_panel.py). Once it is made it is off. #}
+{% macro quick_check(quick, url, fields) -%}
+{#- tojson gives markup in which nothing is left to escape; an attribute takes the plain text -#}
+{{ _icon_action(_service_icons.get(quick.kind, 'chart-bar'), 'Check already exists' if quick.exists else quick.title, disabled=quick.exists, hx_post=url, hx_swap='none',
+                attrs={'data-quick-check': '', 'hx-include': fields, 'hx-vals': (quick.vals | tojson).unescape()}) }}
+{%- endmacro %}

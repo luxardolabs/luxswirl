@@ -5,15 +5,18 @@
          surface_tabs, day_tabs. #}
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/library/buttons.html' import button %}
+{# Buttons of which one is chosen; each asks for the activity again. #}
+{% macro _choices(label, tabs) -%}
+<div role="group" aria-label="{{ label }}" class="flex gap-1 rounded-lg border border-border p-1">
+    {% for tab in tabs %}
+    {{ button(tab.label, variant='secondary' if tab.active else 'ghost', size='xs', hx_get=tab.url, hx_target='#api-activity', hx_swap='outerHTML', attrs={'aria-pressed': 'true' if tab.active else 'false'}) }}
+    {% endfor %}
+</div>
+{%- endmacro %}
 <div id="api-activity" class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-        {% for label, choices in (('Calls over', surface_tabs), ('Days shown', day_tabs)) %}
-        <div role="group" aria-label="{{ label }}" class="flex gap-1 rounded-lg border border-border p-1">
-            {% for tab in choices %}
-            {{ button(tab.label, variant='secondary' if tab.active else 'ghost', size='xs', hx_get=tab.url, hx_target='#api-activity', hx_swap='outerHTML', attrs={'aria-pressed': 'true' if tab.active else 'false'}) }}
-            {% endfor %}
-        </div>
-        {% endfor %}
+        {{ _choices('Calls over', surface_tabs) }}
+        {{ _choices('Days shown', day_tabs) }}
     </div>
 
     {% if rows %}

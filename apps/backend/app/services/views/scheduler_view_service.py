@@ -28,6 +28,7 @@ STATUS_BADGE_VARIANTS = {
 
 # Category badge color mapping
 
+
 def format_duration(seconds: float | None) -> str:
     """Format duration in human-readable form."""
     if seconds is None:

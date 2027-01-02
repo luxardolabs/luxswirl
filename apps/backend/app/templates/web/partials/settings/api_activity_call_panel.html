@@ -9,7 +9,7 @@
     {{ panel_header(call.tool_name, subtitle='Called ' ~ (call.created_at|format_datetime('%b %d, %Y %I:%M:%S%p'))) }}
     {% call panel_content() %}
     <div class="space-y-6" data-call-id="{{ call.id }}">
-        {% call notice({'success': 'success', 'denied': 'warning'}.get(call.outcome.value, 'danger')) %}
+        {% call notice('success' if call.outcome.value == 'success' else 'warning' if call.outcome.value == 'denied' else 'danger') %}
             <p class="font-medium">
                 {{ outcome_label }}{% if call.duration_ms is not none %} in {{ call.duration_ms }} ms{% endif %}
                 {% if call.denial_code %}· <span class="font-mono">{{ call.denial_code.value }}</span>{% endif %}

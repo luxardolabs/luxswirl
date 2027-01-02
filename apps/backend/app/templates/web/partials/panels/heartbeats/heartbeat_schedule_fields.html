@@ -3,9 +3,7 @@
 {% from 'macros/choices.html' import choice_cards %}
 {% from 'macros/library/forms.html' import input, textarea %}
 {% set schedule = form.schedule %}
-{% set choices = namespace(cards=[]) %}
-{% for choice in schedule.choices %}{% set choices.cards = choices.cards + [{'value': choice.value, 'label': choice.label, 'note': choice.help}] %}{% endfor %}
-{{ choice_cards('runs', choices.cards, label='When the job runs', value=schedule.runs, id='heartbeat-runs', class='grid-cols-1 sm:grid-cols-3') }}
+{{ choice_cards('runs', schedule.choices, label='When the job runs', value=schedule.runs, id='heartbeat-runs', class='grid-cols-1 sm:grid-cols-3') }}
 
 <fieldset data-heartbeat-runs="every"{% if schedule.runs != 'every' %} class="hidden" disabled{% endif %}>
     <legend class="sr-only">Every so often</legend>

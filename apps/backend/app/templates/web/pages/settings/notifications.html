@@ -29,7 +29,7 @@
         <div id="provider-{{ provider.id }}" class="card flex flex-col p-4">
             <div class="mb-3 flex items-start justify-between gap-3">
                 <div class="flex min-w-0 flex-1 items-start gap-3">
-                    {{ icon_tile({'email': 'envelope', 'webhook': 'bolt', 'homeassistant': 'home'}.get(provider.provider_type, 'bell'), 'blue') }}
+                    {{ icon_tile('envelope' if provider.provider_type == 'email' else 'bolt' if provider.provider_type == 'webhook' else 'home' if provider.provider_type == 'homeassistant' else 'bell', 'blue') }}
                     <div class="min-w-0 flex-1">
                         <h3 class="break-words font-semibold text-fg sm:truncate"title="{{ provider.friendly_name }}">{{ provider.friendly_name }}</h3>
                         <p class="text-xs capitalize text-fg-subtle">{{ provider.provider_type.replace('_', ' ') }}</p>

@@ -2,11 +2,6 @@
 {% from 'macros/icons.html' import icon %}
 {% from 'macros/library/forms.html' import input %}
 {% if previews %}
-{%- set outcomes = {
-    'success': {'icon': 'check-circle', 'text': 'text-success', 'badge': 'success'},
-    'warning': {'icon': 'exclamation-triangle', 'text': 'text-warning', 'badge': 'warning'},
-    'error': {'icon': 'x-circle', 'text': 'text-danger-text', 'badge': 'danger'},
-} %}
 <div class="card p-4">
     <p class="mb-1 flex items-center gap-2 text-sm font-medium text-fg">{{ icon('clipboard', 'h-5 w-5 text-fg-subtle') }} Preview: {{ previews|length }} Check{{ 's' if previews|length != 1 else '' }}</p>
     <p class="mb-4 text-xs text-fg-subtle">
@@ -15,11 +10,14 @@
 
     <div class="max-h-96 space-y-2 overflow-y-auto scrollbar-thin">
         {% for preview in previews %}
-        {%- set outcome = outcomes.get(preview.validation_status, {'icon': 'question-mark-circle', 'text': 'text-fg-subtle', 'badge': 'neutral'}) %}
+        {%- set status = preview.validation_status %}
         <div class="space-y-2 rounded border border-border bg-surface-2/50 p-3">
             <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <div class="flex min-w-0 items-center gap-2 sm:flex-1">
-                    {{ icon(outcome.icon, 'h-4 w-4 shrink-0 ' ~ outcome.text) }}
+                    {% if status == 'success' %}{{ icon('check-circle', 'h-4 w-4 shrink-0 text-success') }}
+                    {% elif status == 'warning' %}{{ icon('exclamation-triangle', 'h-4 w-4 shrink-0 text-warning') }}
+                    {% elif status == 'error' %}{{ icon('x-circle', 'h-4 w-4 shrink-0 text-danger-text') }}
+                    {% else %}{{ icon('question-mark-circle', 'h-4 w-4 shrink-0 text-fg-subtle') }}{% endif %}
                     <span class="min-w-0 truncate font-mono text-xs text-fg-subtle" title="{{ preview.url }}">{{ preview.url }}</span>
                     {{ icon('arrow-right', 'h-3 w-3 shrink-0 text-fg-subtle') }}
                 </div>
@@ -30,7 +28,7 @@
 
             {% if preview.validation_message %}
             <div class="flex items-start gap-2 text-xs text-fg-subtle sm:ml-6">
-                {{ badge(preview.check_type, outcome.badge) }}
+                {{ badge(preview.check_type, 'danger' if status == 'error' else status if status in ('success', 'warning') else 'neutral') }}
                 <span class="min-w-0 break-words">{{ preview.validation_message }}</span>
             </div>
             {% endif %}

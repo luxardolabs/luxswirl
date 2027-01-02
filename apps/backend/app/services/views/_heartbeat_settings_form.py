@@ -66,8 +66,15 @@ async def settings_fields(
             "Longer than the time the job takes varies by",
         ),
         "of_calls": {
-            "max_run": max_run,
-            "max_run_unit": max_run_unit,
+            "max_run": {
+                "name": "max_run",
+                "label": "One run may take",
+                "help": "Past it the check is down. For a job that calls /start",
+                "value": max_run,
+                "unit": max_run_unit,
+                "required": False,
+                "placeholder": "No limit",
+            },
             "tell_unusual_runs": beat.tell_unusual_runs if beat else False,
             "must_contain": "\n".join((beat.must_contain if beat else None) or []),
             "must_not_contain": "\n".join(

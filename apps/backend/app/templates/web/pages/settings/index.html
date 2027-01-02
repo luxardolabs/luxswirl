@@ -4,6 +4,17 @@
 {% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/settings.html' import settings_category_card %}
 
+{# One figure of the row, in a <dl>: what it counts, under it. #}
+{% macro _figure(label, count, icon_name, tone) -%}
+<div class="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+    {{ icon_tile(icon_name, tone) }}
+    <div class="flex flex-col-reverse">
+        <dt class="text-xs text-fg-subtle">{{ label }}</dt>
+        <dd class="text-2xl font-bold text-fg">{{ count }}</dd>
+    </div>
+</div>
+{%- endmacro %}
+
 {% block content %}
 {{ page_header('Settings', description="Configure LuxSwirl's behavior, notifications, security, and system defaults") }}
 
@@ -81,20 +92,10 @@
 <div class="mt-12">
     <h2 class="text-lg font-semibold text-fg mb-4">Overview</h2>
     <dl class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {% for label, count, icon_name, tone in (
-            ('Notification Providers', stats.providers, 'bell', 'blue'),
-            ('Alert Rules', stats.alerts, 'exclamation-triangle', 'orange'),
-            ('Registration Keys', stats['keys'], 'key', 'purple'),
-            ('Active Users', stats.users, 'user-group', 'cyan'),
-        ) %}
-        <div class="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-            {{ icon_tile(icon_name, tone) }}
-            <div class="flex flex-col-reverse">
-                <dt class="text-xs text-fg-subtle">{{ label }}</dt>
-                <dd class="text-2xl font-bold text-fg">{{ count }}</dd>
-            </div>
-        </div>
-        {% endfor %}
+        {{ _figure('Notification Providers', stats.providers, 'bell', 'blue') }}
+        {{ _figure('Alert Rules', stats.alerts, 'exclamation-triangle', 'orange') }}
+        {{ _figure('Registration Keys', stats['keys'], 'key', 'purple') }}
+        {{ _figure('Active Users', stats.users, 'user-group', 'cyan') }}
     </dl>
 </div>
 {% endif %}

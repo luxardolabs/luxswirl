@@ -1,13 +1,15 @@
 {% from 'macros/agents.html' import agent_number %}
 {% from 'macros/library/layout.html' import collapsible %}
 {% from 'macros/library/forms.html' import select %}
-{% set log_levels = [] %}
-{% for level in ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL') %}{% set _ = log_levels.append({'value': level, 'label': level}) %}{% endfor %}
             {% call collapsible('Performance Tuning', class='!bg-surface-2/40 [&>summary]:mb-0 [&>summary]:text-sm') %}
                 <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {{ agent_number(agent, 'max_concurrent_checks', 'Max Concurrent Checks', default='200', placeholder='200', min=1, max=1000) }}
                     {% set log_level_label %}Log Level <span class="text-xs font-normal text-fg-subtle">(default: INFO)</span>{% endset %}
-                    {{ select('log_level', log_levels, label=log_level_label, value=agent.log_level or '', placeholder='-- Use Default --') }}
+                    {% call select('log_level', label=log_level_label, placeholder='-- Use Default --') %}
+                        {% for level in ('DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL') %}
+                        <option value="{{ level }}"{% if level == agent.log_level %} selected{% endif %}>{{ level }}</option>
+                        {% endfor %}
+                    {% endcall %}
                     {{ agent_number(agent, 'watchdog_interval', 'Watchdog Interval (s)', default='30s', placeholder='30', min=5, max=300) }}
                     {{ agent_number(agent, 'watchdog_stall_threshold', 'Watchdog Stall Threshold', default='3', placeholder='3', min=1, max=10) }}
                 </div>

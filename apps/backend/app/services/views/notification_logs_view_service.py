@@ -262,6 +262,15 @@ class NotificationLogsViewService:
             "request": request,
             "current_user": current_user,
             "status_counts": status_counts,
+            # Decided, and not delivered yet.
+            "awaiting_delivery": sum(
+                status_counts[status.value]
+                for status in (
+                    NotificationStatus.PENDING,
+                    NotificationStatus.SENDING,
+                    NotificationStatus.RETRYING,
+                )
+            ),
             "status_options": status_options,
             "log_rows": log_rows,
             "filters": filters,

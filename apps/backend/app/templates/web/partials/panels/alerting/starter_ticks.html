@@ -1,5 +1,5 @@
 {# The alerts an install has none of, to tick. Takes `starters` and `field`. #}
-{% from 'partials/panels/alerting/tick.html' import tick %}
+{% from 'macros/alerts.html' import tick %}
 <div class="space-y-1">
     {% for starter in starters %}
     {{ tick(field, starter.name, value=starter.value, id='starter-alert-' ~ loop.index, checked=(starters_ticked and not starter.accepted),

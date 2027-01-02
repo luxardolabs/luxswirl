@@ -4,25 +4,26 @@
 {% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/tables.html' import pagination_controls, data_table %}
 
+{# How many notifications there are of a kind. #}
+{% macro _figure(label, count, look, symbol, tone) -%}
+<div class="card flex items-center justify-between gap-3 p-4">
+    <div>
+        <p class="text-sm text-fg-muted">{{ label }}</p>
+        <p class="mt-1 text-2xl font-bold {{ look }}">{{ count }}</p>
+    </div>
+    <div class="hidden sm:block">{{ icon_tile(symbol, tone) }}</div>
+</div>
+{%- endmacro %}
+
 {% block content %}
 {{ page_header('Notification Logs', description='Every notification an alert decided, and how its delivery went') }}
 
 <!-- Summary Stats. Awaiting delivery: decided, not yet delivered (pending, sending, retrying) -->
 <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
-    {% for label, count, color, symbol, tone in [
-        ('Total Notifications', status_counts.total, 'text-fg', 'bell', 'blue'),
-        ('Sent Successfully', status_counts.sent, 'text-success', 'check-circle', 'green'),
-        ('Awaiting Delivery', status_counts.pending + status_counts.sending + status_counts.retrying, 'text-warning', 'clock', 'orange'),
-        ('Failed', status_counts.failed, 'text-danger-text', 'exclamation-circle', 'red'),
-    ] %}
-    <div class="card flex items-center justify-between gap-3 p-4">
-        <div>
-            <p class="text-sm text-fg-muted">{{ label }}</p>
-            <p class="mt-1 text-2xl font-bold {{ color }}">{{ count }}</p>
-        </div>
-        <div class="hidden sm:block">{{ icon_tile(symbol, tone) }}</div>
-    </div>
-    {% endfor %}
+    {{ _figure('Total Notifications', status_counts.total, 'text-fg', 'bell', 'blue') }}
+    {{ _figure('Sent Successfully', status_counts.sent, 'text-success', 'check-circle', 'green') }}
+    {{ _figure('Awaiting Delivery', awaiting_delivery, 'text-warning', 'clock', 'orange') }}
+    {{ _figure('Failed', status_counts.failed, 'text-danger-text', 'exclamation-circle', 'red') }}
 </div>
 
 <!-- Filters -->

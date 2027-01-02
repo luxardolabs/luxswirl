@@ -3,6 +3,17 @@
 {% from 'macros/library/forms.html' import checkbox, input, select %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
+{# One thing to know of the kind of job chosen. #}
+{% macro _about(icon_name, label, value) -%}
+<div class="flex items-center gap-3">
+    <span class="shrink-0 text-accent-text">{{ icon(icon_name, 'h-5 w-5') }}</span>
+    <div>
+        <dt class="text-xs text-fg-subtle">{{ label }}</dt>
+        <dd class="text-sm text-fg">{{ value }}</dd>
+    </div>
+</div>
+{%- endmacro %}
+
 {% call panel_wrapper() %}
     {{ panel_header('Create Job', title_size='lg') }}
     {% call panel_content() %}
@@ -57,18 +68,8 @@
                     </div>
                     <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {% set count = selected_job_type.properties | length %}
-                        {% for name, label, value in [
-                            ('clock', 'Job Timeout', selected_job_type.timeout_seconds ~ 's max runtime'),
-                            ('adjustments-vertical', 'Parameters', count ~ ' field' ~ ('s' if count != 1 else '') if count else 'Auto-configured'),
-                        ] %}
-                        <div class="flex items-center gap-3">
-                            <span class="shrink-0 text-accent-text">{{ icon(name, 'h-5 w-5') }}</span>
-                            <div>
-                                <dt class="text-xs text-fg-subtle">{{ label }}</dt>
-                                <dd class="text-sm text-fg">{{ value }}</dd>
-                            </div>
-                        </div>
-                        {% endfor %}
+                        {{ _about('clock', 'Job Timeout', selected_job_type.timeout_seconds ~ 's max runtime') }}
+                        {{ _about('adjustments-vertical', 'Parameters', count ~ ' field' ~ ('s' if count != 1 else '') if count else 'Auto-configured') }}
                     </dl>
                     <p class="text-xs text-fg-muted"><strong class="font-semibold text-warning">Note:</strong> Job timeout kills the entire job if exceeded. Individual operation timeouts are configured below.</p>
                 </div>
@@ -93,9 +94,9 @@
                     {% elif kind == 'integer' %}
                     {{ input(name, label=label, type='number', value=value, min=schema.get('minimum'), max=schema.get('maximum'), step=1, required=required, help=help) }}
                     {% elif kind == 'array' %}
-                    {{ input(name, label=label, value=(value or []) | join(','), placeholder='e.g., 22,80,443' if schema.get('items', {}).get('type') == 'integer' else '', required=required, help=help, class='[&_input]:font-mono', attrs={'data-type': 'array'}) }}
+                    {{ input(name, label=label, value=(value | join(',')) if value else '', placeholder='e.g., 22,80,443' if schema.get('items', {}).get('type') == 'integer' else '', required=required, help=help, class='[&_input]:font-mono', attrs={'data-type': 'array'}) }}
                     {% else %}
-                    {{ input(name, label=label, value=value or '', placeholder=(schema.get('examples') or [''])[0], required=required, help=help, class='[&_input]:font-mono') }}
+                    {{ input(name, label=label, value=value or '', placeholder=(schema.get('examples') | first) if schema.get('examples') else '', required=required, help=help, class='[&_input]:font-mono') }}
                     {% endif %}
                     {% endfor %}
                     {% endif %}

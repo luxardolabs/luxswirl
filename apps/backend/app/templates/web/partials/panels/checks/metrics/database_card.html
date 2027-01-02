@@ -1,6 +1,7 @@
 {# What a database check's query did: `db_query` is the section its agent reported, completed
    (DATABASE_PANEL_DEFAULTS), and `db_title` names the database. #}
 {% from 'macros/badges.html' import badge, tag %}
+{% from 'macros/facts.html' import measure, measures %}
 {% from 'macros/icons.html' import icon %}
 <div class="card space-y-4 p-4 sm:p-5">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -11,14 +12,13 @@
         {{ badge(db_query.error_type|upper|replace('_', ' ') if db_query.error_type else 'SUCCESS', 'danger' if db_query.error_type else 'success') }}
     </div>
 
-    {% set facts = [
-        ('Host', db_query.host ~ (':' ~ db_query.port if db_query.port is not none else '') if db_query.host is not none else none),
-        ('Database', db_query.database),
-        ('Connection Time', db_query.connection_latency_ms ~ 'ms' if db_query.connection_latency_ms is not none else none),
-        ('Query Time', db_query.query_latency_ms ~ 'ms' if db_query.query_latency_ms is not none else none),
-        ('Rows Returned', db_query.row_count),
-    ] %}
-    {% include 'partials/panels/checks/metrics/facts.html' %}
+    {% call measures() %}
+    {{ measure('Host', db_query.host ~ (':' ~ db_query.port if db_query.port is not none else '') if db_query.host is not none else none) }}
+    {{ measure('Database', db_query.database) }}
+    {{ measure('Connection Time', db_query.connection_latency_ms ~ 'ms' if db_query.connection_latency_ms is not none else none) }}
+    {{ measure('Query Time', db_query.query_latency_ms ~ 'ms' if db_query.query_latency_ms is not none else none) }}
+    {{ measure('Rows Returned', db_query.row_count) }}
+    {% endcall %}
 
     <div>
         <p class="mb-1 text-xs text-fg-subtle">Query</p>

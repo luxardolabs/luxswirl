@@ -67,7 +67,7 @@ def schedule_fields(
     return {
         **typed,
         "choices": [
-            {"value": value, "label": label, "help": text}
+            {"value": value, "label": label, "note": text}
             for value, label, text in _CHOICES
         ],
         "time_zones": time_zone_names(),

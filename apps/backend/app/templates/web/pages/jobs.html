@@ -5,6 +5,17 @@
 {% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/tables.html' import pagination_controls %}
 
+{# How many jobs there are of a kind: `look` is its figure's color, `tile` its icon's. #}
+{% macro _figure(label, count, icon_name, look, tile, class='') -%}
+<div class="card flex items-center justify-between gap-3 p-4 {{ class }}">
+    <div class="min-w-0">
+        <p class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">{{ label }}</p>
+        <p class="text-2xl font-bold {{ look }}">{{ count }}</p>
+    </div>
+    <span class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg sm:flex xl:hidden 2xl:flex {{ tile }}">{{ icon(icon_name, 'h-6 w-6') }}</span>
+</div>
+{%- endmacro %}
+
 {% block content %}
 {% call page_header('Jobs', description='Status and history of all background jobs and scheduled tasks') -%}
     {# Creating a job is an EditorUserWeb endpoint on a CurrentUserWeb page. #}
@@ -15,23 +26,13 @@
 
 <!-- Summary Stats: the total is two wide until all seven fit in a row, so no row has a hole -->
 <div class="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-4 xl:grid-cols-7">
-    {% for label, count, icon_name, figure, tile in [
-        ('Total', summary.total, 'bars-4', 'text-fg', 'bg-accent/10 text-accent-text'),
-        ('Active', summary.active, 'bolt', 'text-accent-text', 'bg-accent/10 text-accent-text'),
-        ('Pending', summary.pending, 'clock', 'text-fg-subtle', 'bg-surface-muted/20 text-fg-subtle'),
-        ('Running', summary.running, 'play-circle', 'text-accent-text', 'bg-accent/10 text-accent-text'),
-        ('Completed', summary.completed, 'check-circle', 'text-success', 'bg-success/10 text-success'),
-        ('Failed', summary.failed, 'x-circle', 'text-danger-text', 'bg-danger-text/10 text-danger-text'),
-        ('Cancelled', summary.cancelled, 'no-symbol', 'text-fg-subtle', 'bg-surface-muted/20 text-fg-subtle'),
-    ] %}
-    <div class="card flex items-center justify-between gap-3 p-4{% if loop.first %} col-span-2 xl:col-span-1{% endif %}">
-        <div class="min-w-0">
-            <p class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">{{ label }}</p>
-            <p class="text-2xl font-bold {{ figure }}">{{ count }}</p>
-        </div>
-        <span class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg sm:flex xl:hidden 2xl:flex {{ tile }}">{{ icon(icon_name, 'h-6 w-6') }}</span>
-    </div>
-    {% endfor %}
+    {{ _figure('Total', summary.total, 'bars-4', 'text-fg', 'bg-accent/10 text-accent-text', 'col-span-2 xl:col-span-1') }}
+    {{ _figure('Active', summary.active, 'bolt', 'text-accent-text', 'bg-accent/10 text-accent-text') }}
+    {{ _figure('Pending', summary.pending, 'clock', 'text-fg-subtle', 'bg-surface-muted/20 text-fg-subtle') }}
+    {{ _figure('Running', summary.running, 'play-circle', 'text-accent-text', 'bg-accent/10 text-accent-text') }}
+    {{ _figure('Completed', summary.completed, 'check-circle', 'text-success', 'bg-success/10 text-success') }}
+    {{ _figure('Failed', summary.failed, 'x-circle', 'text-danger-text', 'bg-danger-text/10 text-danger-text') }}
+    {{ _figure('Cancelled', summary.cancelled, 'no-symbol', 'text-fg-subtle', 'bg-surface-muted/20 text-fg-subtle') }}
 </div>
 
 <div id="jobs-content">
@@ -58,7 +59,7 @@
         <option value="{{ agent.id }}" {% if filters.agent_id == agent.id|string %}selected{% endif %}>{{ agent.agent_name or agent.id }}</option>
         {% endfor %}
     {% endcall %}
-    {{ select('status', [{'value': '', 'label': 'All'}] + status_options, id='filter-status', label='Status', value=filters.status or '') }}
+    {{ select('status', status_options, id='filter-status', label='Status', placeholder='All', value=filters.status or '') }}
     {{ select('priority', [
         {'value': '', 'label': 'All'},
         {'value': 'high', 'label': 'High (75+)'},

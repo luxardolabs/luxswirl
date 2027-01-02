@@ -99,7 +99,8 @@ def test_a_panel_form_is_set_up_once_its_swap_has_settled() -> None:
 def test_every_field_s_pattern_is_one_a_browser_reads() -> None:
     """A browser compiles `pattern` with the `v` flag, under which a bare `-` ending
     a class is an error, and ignores a pattern it cannot compile."""
-    patterns = re.findall(r'\bpattern="([^"]*)"', _markup())
+    found = re.findall(r"""'pattern': (['"])(.*?)\1""", _markup())
+    patterns = [pattern.replace("\\\\", "\\") for _, pattern in found]
 
     assert patterns
     assert [p for p in patterns if re.search(r"(?<!\\)-\]", p)] == []

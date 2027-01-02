@@ -106,9 +106,9 @@
             {% for step in synthetic_steps %}
             <tr>
                 <td>{{ step.name }}</td>
-                {% for ms in (step.dom_load_ms, step.dom_complete_ms, step.full_load_ms) %}
-                <td class="text-right font-mono">{{ ms ~ 'ms' if ms is not none else '—' }}</td>
-                {% endfor %}
+                <td class="text-right font-mono">{{ step.dom_load_ms ~ 'ms' if step.dom_load_ms is not none else '—' }}</td>
+                <td class="text-right font-mono">{{ step.dom_complete_ms ~ 'ms' if step.dom_complete_ms is not none else '—' }}</td>
+                <td class="text-right font-mono">{{ step.full_load_ms ~ 'ms' if step.full_load_ms is not none else '—' }}</td>
                 <td class="text-right font-mono font-semibold">{{ step.total_ms }}ms</td>
             </tr>
             {% endfor %}

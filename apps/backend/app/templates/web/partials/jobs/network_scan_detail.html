@@ -1,14 +1,22 @@
 {# What a network scan found, and the checks to make of it. network-scan-detail.js filters and
    sorts the hosts, tags-picker.js keeps the tags. #}
-{% from 'macros/actions.html' import icon_action %}
 {% from 'macros/cards.html' import notice %}
-{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/jobs.html' import host_filter, quick_check, scan_action %}
 {% from 'macros/library/buttons.html' import button %}
 {% from 'macros/library/forms.html' import input, select %}
 {% from 'macros/states.html' import state_badge %}
 {% from 'macros/tables.html' import data_table %}
+{# One figure of a scan, in a <dl>, and its share in percent where it is one of a whole. #}
+{% macro _figure(label, figure, share=none) -%}
+<div class="card p-4">
+    <dt class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">{{ label }}</dt>
+    <dd class="text-2xl font-bold text-fg">{{ figure }}</dd>
+    {% if share is not none %}<dd class="mt-1 text-xs text-fg-subtle">{{ share }}%</dd>{% endif %}
+</div>
+{%- endmacro %}
+
 {% set result = job_result %}
-{% set service_icons = {'web': 'globe-alt', 'ssh': 'command-line', 'database': 'circle-stack', 'other': 'server', 'ping': 'chart-bar'} %}
 {% set chunk_columns = [
     {'label': 'Subnet'},
     {'label': 'Duration', 'align': 'right'},
@@ -20,18 +28,10 @@
 <!-- Scan Summary Stats -->
 {% set took = result.scan_duration_seconds or job.duration_seconds %}
 <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-    {% for label, figure, note in [
-        ('IPs Scanned', result.hosts_scanned or 0, none),
-        ('Responding', result.hosts_responding or 0, scan_response_pct),
-        ('Duration', '%.1f'|format(took) ~ 's' if took else '-', none),
-        ('Chunks', result.chunks_scanned or 1, none),
-    ] %}
-    <div class="card p-4">
-        <dt class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">{{ label }}</dt>
-        <dd class="text-2xl font-bold text-fg">{{ figure }}</dd>
-        {% if note is not none %}<dd class="mt-1 text-xs text-fg-subtle">{{ note }}%</dd>{% endif %}
-    </div>
-    {% endfor %}
+    {{ _figure('IPs Scanned', result.hosts_scanned or 0) }}
+    {{ _figure('Responding', result.hosts_responding or 0, scan_response_pct) }}
+    {{ _figure('Duration', '%.1f'|format(took) ~ 's' if took else '-') }}
+    {{ _figure('Chunks', result.chunks_scanned or 1) }}
 </dl>
 
 {% if result.hosts_not_tried or result.hosts_with_ports_not_tried %}
@@ -109,16 +109,11 @@
     <!-- Bulk Action Buttons -->
     <div class="flex flex-wrap gap-2 border-t border-border pt-4">
         {% set found = result.categorized_hosts %}
-        {% for kind, count, label, url, fields in [
-            ('ping', result.discovered_hosts|length, 'Ping All ' ~ result.discovered_hosts|length ~ ' Hosts', scan_action_urls.bulk_ping, check_fields),
-            ('web', (found.web or [])|length, 'Monitor All Web (' ~ (found.web or [])|length ~ ')', scan_action_urls.bulk_web, web_fields),
-            ('ssh', (found.ssh or [])|length, 'Monitor All SSH (' ~ (found.ssh or [])|length ~ ')', scan_action_urls.bulk_ssh, check_fields),
-            ('database', (found.database or [])|length, 'Monitor All Database (' ~ (found.database or [])|length ~ ')', scan_action_urls.bulk_database, check_fields),
-            ('other', (found.other or [])|length, 'Monitor All Other Ports (' ~ (found.other or [])|length ~ ')', scan_action_urls.bulk_tcp, check_fields),
-        ] if count %}
-        {{ button(label, variant='primary' if kind == 'ping' else 'secondary', size='sm', icon=busy_icon(service_icons[kind]), hx_post=url, hx_target='#quick-actions-feedback', hx_swap='innerHTML',
-                  attrs={'hx-include': fields, 'hx-indicator': 'find .btn-busy-only'}) }}
-        {% endfor %}
+        {{ scan_action('ping', 'Ping All', result.discovered_hosts, scan_action_urls.bulk_ping, check_fields) }}
+        {{ scan_action('web', 'Monitor All Web', found.web, scan_action_urls.bulk_web, web_fields) }}
+        {{ scan_action('ssh', 'Monitor All SSH', found.ssh, scan_action_urls.bulk_ssh, check_fields) }}
+        {{ scan_action('database', 'Monitor All Database', found.database, scan_action_urls.bulk_database, check_fields) }}
+        {{ scan_action('other', 'Monitor All Other Ports', found.other, scan_action_urls.bulk_tcp, check_fields) }}
     </div>
 
     <!-- Feedback area -->
@@ -140,10 +135,9 @@
                 {% endfor %}
             </div>
             <div class="flex items-center gap-1" id="host-filter-pills" role="group" aria-label="Show">
-                {% for which, says, count in [('all', 'All', result.discovered_hosts|length), ('new', 'New', scan_new_count), ('monitored', 'Monitored', scan_monitored_count)] %}
-                {% set label %}{{ says }} <span class="ml-1 tabular-nums">{{ count }}</span>{% endset %}
-                {{ button(label, variant='bare', size='xs', class='host-filter-pill !rounded-full ' ~ chosen, attrs={'data-host-filter': which, 'aria-pressed': 'true' if which == 'all' else 'false'}) }}
-                {% endfor %}
+                {{ host_filter('all', 'All', result.discovered_hosts|length, chosen) }}
+                {{ host_filter('new', 'New', scan_new_count, chosen) }}
+                {{ host_filter('monitored', 'Monitored', scan_monitored_count, chosen) }}
             </div>
         </div>
     </div>
@@ -177,9 +171,7 @@
             <div class="relative flex flex-wrap items-center gap-1.5 sm:shrink-0">
                 {% for quick in host.quick_checks %}
                 {# tojson gives markup in which nothing is left to escape; an attribute takes the plain text #}
-                {{ icon_action(service_icons.get(quick.kind, 'chart-bar'), 'Check already exists' if quick.exists else quick.title, disabled=quick.exists,
-                               hx_post=scan_action_urls.quick_create, hx_swap='none',
-                               attrs={'data-quick-check': '', 'hx-include': web_fields, 'hx-vals': (quick.vals | tojson).unescape()}) }}
+                {{ quick_check(quick, scan_action_urls.quick_create, web_fields) }}
                 {% endfor %}
             </div>
             {% endif %}

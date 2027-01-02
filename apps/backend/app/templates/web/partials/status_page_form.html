@@ -25,7 +25,7 @@
         {# One stored before it had to be ASCII is saved back as it is, so its form states no pattern. #}
         {{ input('slug', label='Slug', placeholder='production', required=true, icon=slug_prefix, class='[&_input]:pl-[4.25rem]',
                  value=status_page.slug if status_page else '', help='Letters a-z, digits, hyphens and underscores; saved in lower case',
-                 attrs=dict(pattern="[_\\-]*[A-Za-z0-9][A-Za-z0-9_\\-]*") if not status_page or status_page.slug.isascii() else {}) }}
+                 attrs={'pattern': "[_\\-]*[A-Za-z0-9][A-Za-z0-9_\\-]*" if not status_page or status_page.slug.isascii() else none}) }}
 
         {{ textarea('description', label='Description (Optional)', rows=3, placeholder='Status page for all production services',
                     value=status_page.description if status_page else '', help='Brief description of what this status page shows') }}

@@ -11,6 +11,14 @@
 {# What one check is and how it does: the right half of the dashboard, or a panel of its own
    (check_detail_slide_over.html). It is as wide as where it stands, so what sits side by side
    wraps by its own width, never by the window's. #}
+{# One figure of the chosen hours; a dash where there is none. #}
+{% macro _figure(label, value, unit='', look='text-fg') -%}
+<div class="card p-3">
+    <dt class="mb-1 whitespace-nowrap text-xs text-fg-subtle">{{ label }}</dt>
+    <dd class="whitespace-nowrap text-lg font-bold {{ look }}">{% if value is none %}-{% else %}{{ value }}{% if unit %}<span class="ml-0.5 text-xs font-normal">{{ unit }}</span>{% endif %}{% endif %}</dd>
+</div>
+{%- endmacro %}
+
 <div class="w-full" id="check-detail-v2-content">
     <div class="space-y-4 p-4 sm:space-y-6 sm:p-6">
         <div class="space-y-3">
@@ -67,7 +75,7 @@
                     {% set above_is = 'unknown' if above.success is none else ('up' if above.success else 'down') %}
                     <span class="inline-flex min-w-0 items-center gap-1.5">
                         {{ button(above_says, variant='secondary', size='xs', title='Alerts for this check are suppressed while ' ~ above.name ~ ' is down.', hx_get=above.url, hx_target='#check-detail-panel', hx_swap='innerHTML', class='min-w-0 break-words text-left') }}
-                        {{ state_mark(above_is, title=above.name ~ {'unknown': ' has no current result: disabled, or not reporting', 'up': ' is up', 'down': ' is down — alerts suppressed'}[above_is]) }}
+                        {{ state_mark(above_is, title=above.name ~ (' is up' if above_is == 'up' else ' is down — alerts suppressed' if above_is == 'down' else ' has no current result: disabled, or not reporting')) }}
                     </span>
                     {% endfor %}
                     {% if dependent_count and dependent_count > 0 %}
@@ -148,19 +156,12 @@
 
         {% set uptime_tone = 'text-fg-subtle' if stats.uptime_pct is none else ('text-state-up-text' if stats.uptime_pct >= 99 else ('text-state-degraded-text' if stats.uptime_pct >= 95 else 'text-state-down-text')) %}
         <dl class="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-3">
-            {% for label, value, unit, tone in [
-                ('Current', history[-1].latency_ms|int if history and history[-1].latency_ms else none, 'ms', 'text-fg'),
-                ('Avg (' ~ hours ~ 'h)', stats.avg_latency_ms|int if stats.avg_latency_ms else none, 'ms', 'text-fg'),
-                ('Min (' ~ hours ~ 'h)', stats.min_latency_ms|int if stats.min_latency_ms else none, 'ms', 'text-fg'),
-                ('Max (' ~ hours ~ 'h)', stats.max_latency_ms|int if stats.max_latency_ms else none, 'ms', 'text-fg'),
-                ('Uptime', stats.uptime_pct, '%', uptime_tone),
-                ('Checks', stats.total_checks, '', 'text-fg'),
-            ] %}
-            <div class="card p-3">
-                <dt class="mb-1 whitespace-nowrap text-xs text-fg-subtle">{{ label }}</dt>
-                <dd class="whitespace-nowrap text-lg font-bold {{ tone }}">{% if value is none %}-{% else %}{{ value }}{% if unit %}<span class="ml-0.5 text-xs font-normal">{{ unit }}</span>{% endif %}{% endif %}</dd>
-            </div>
-            {% endfor %}
+            {{ _figure('Current', history[-1].latency_ms|int if history and history[-1].latency_ms else none, 'ms') }}
+            {{ _figure('Avg (' ~ hours ~ 'h)', stats.avg_latency_ms|int if stats.avg_latency_ms else none, 'ms') }}
+            {{ _figure('Min (' ~ hours ~ 'h)', stats.min_latency_ms|int if stats.min_latency_ms else none, 'ms') }}
+            {{ _figure('Max (' ~ hours ~ 'h)', stats.max_latency_ms|int if stats.max_latency_ms else none, 'ms') }}
+            {{ _figure('Uptime', stats.uptime_pct, '%', uptime_tone) }}
+            {{ _figure('Checks', stats.total_checks) }}
         </dl>
 
         <div class="card p-4 sm:p-5">

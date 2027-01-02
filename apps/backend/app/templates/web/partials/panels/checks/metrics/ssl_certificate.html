@@ -1,6 +1,7 @@
 {# The certificate card: ssl_cert carries ssl_expiry_fields' flags, its `tone` (the badge's
    variant and word for its state), expiration_display, subject and issuer. #}
 {% from 'macros/badges.html' import badge %}
+{% from 'macros/facts.html' import measure, measures %}
 {% from 'macros/icons.html' import icon %}
 <div class="card space-y-4 p-4 sm:p-5">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -11,11 +12,10 @@
         {{ badge(ssl_cert.tone.label, ssl_cert.tone.name) }}
     </div>
     {% set left = ssl_cert.days_until_expiration %}
-    {% set facts = [
-        ('Days Until Expiration', 'Unknown' if left is none else ('Expired ' ~ left|abs ~ ' days ago' if left < 0 else left ~ ' days')),
-        ('Expiration Date', ssl_cert.expiration_display),
-        ('Subject', ssl_cert.subject or 'Unknown'),
-        ('Issuer', ssl_cert.issuer or 'Unknown'),
-    ] %}
-    {% include 'partials/panels/checks/metrics/facts.html' %}
+    {% call measures() %}
+    {{ measure('Days Until Expiration', 'Unknown' if left is none else ('Expired ' ~ left|abs ~ ' days ago' if left < 0 else left ~ ' days')) }}
+    {{ measure('Expiration Date', ssl_cert.expiration_display) }}
+    {{ measure('Subject', ssl_cert.subject or 'Unknown') }}
+    {{ measure('Issuer', ssl_cert.issuer or 'Unknown') }}
+    {% endcall %}
 </div>

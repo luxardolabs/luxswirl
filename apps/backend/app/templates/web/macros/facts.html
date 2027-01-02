@@ -1,0 +1,36 @@
+{# The facts of a card, each a label and its value. A card's facts sit in one of the two lists:
+
+       {% from 'macros/facts.html' import fact, facts, measure, measures %}
+       {% call facts() %}{{ fact('Agent', agent.agent_name) }}{{ fact('Job ID', job.id, 'font-mono') }}{% endcall %}
+       {% call measures() %}{{ measure('Rows Returned', query.row_count) }}{% endcall %}
+#}
+
+{# Side by side on a phone, the label over the value on a wider screen. #}
+{% macro facts() -%}
+<dl class="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 sm:gap-y-3">
+    {{ caller() }}
+</dl>
+{%- endmacro %}
+
+{# `look`: the value's classes. #}
+{% macro fact(label, value, look='') -%}
+<div class="flex min-w-0 items-baseline justify-between gap-4 sm:block">
+    <dt class="shrink-0 text-xs text-fg-subtle sm:mb-1">{{ label }}</dt>
+    <dd class="min-w-0 break-words text-right text-sm text-fg sm:text-left {{ look }}">{{ value }}</dd>
+</div>
+{%- endmacro %}
+
+{# What a check measured: the label over the value, as many columns as fit. #}
+{% macro measures() -%}
+<dl class="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-x-4 gap-y-3">
+    {{ caller() }}
+</dl>
+{%- endmacro %}
+
+{# One with no value reads N/A. #}
+{% macro measure(label, value) -%}
+<div class="min-w-0">
+    <dt class="mb-1 text-xs text-fg-subtle">{{ label }}</dt>
+    <dd class="break-words font-mono text-sm text-fg">{{ value if value is not none else 'N/A' }}</dd>
+</div>
+{%- endmacro %}

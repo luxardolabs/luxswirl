@@ -19,21 +19,20 @@
 {% endcall %}
 {% endfor %}
 <!-- Overall Status Hero -->
-{% set shown = {
-    'operational': ('up', 'All Systems Operational'),
-    'no_known_issues': ('unknown', 'No Known Issues'),
-    'degraded': ('degraded', 'Partial Service Disruption'),
-    'slow': ('degraded', 'Degraded Performance'),
-    'unknown': ('unknown', 'Status Unknown'),
-}.get(overall_status, ('down', 'Service Outage')) %}
-{% call card(extra_classes='mb-6 sm:mb-8 ' ~ state_frame(shown[0])) %}
+{% if overall_status == 'operational' %}{% set state = 'up' %}{% set says = 'All Systems Operational' %}
+{% elif overall_status == 'no_known_issues' %}{% set state = 'unknown' %}{% set says = 'No Known Issues' %}
+{% elif overall_status == 'degraded' %}{% set state = 'degraded' %}{% set says = 'Partial Service Disruption' %}
+{% elif overall_status == 'slow' %}{% set state = 'degraded' %}{% set says = 'Degraded Performance' %}
+{% elif overall_status == 'unknown' %}{% set state = 'unknown' %}{% set says = 'Status Unknown' %}
+{% else %}{% set state = 'down' %}{% set says = 'Service Outage' %}{% endif %}
+{% call card(extra_classes='mb-6 sm:mb-8 ' ~ state_frame(state)) %}
     <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-5">
         <div class="flex min-w-0 items-center gap-4">
             <!-- Status Indicator -->
             <div class="flex min-w-0 items-start gap-3">
-                {{ state_mark(shown[0], size='h-6 w-6', class='mt-1') }}
+                {{ state_mark(state, size='h-6 w-6', class='mt-1') }}
                 <div class="min-w-0">
-                    <div class="text-xl font-bold text-fg sm:text-2xl">{{ shown[1] }}</div>
+                    <div class="text-xl font-bold text-fg sm:text-2xl">{{ says }}</div>
                     <div class="text-sm text-fg-subtle">
                         {% if overall_status == 'operational' %}{{ checks_up }} of {{ total_checks }} services running smoothly{% if checks_unknown %}, {{ checks_unknown }} with no recent results{% endif %}
                         {% elif overall_status == 'no_known_issues' %}{{ checks_up }} of {{ total_checks }} services running smoothly{% if checks_unknown %}, {{ checks_unknown }} with no recent results{% endif %}{% if left_out %}; some checks are not shown{% endif %}
