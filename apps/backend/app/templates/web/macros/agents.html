@@ -1,6 +1,114 @@
-{% from 'macros/badges.html' import badge %}
-{% from 'macros/states.html' import state_mark %}
-{% from 'macros/buttons.html' import btn_refresh, btn_edit_text, text_btn, link_btn, confirm_action_btn %}
+{# An agent's card on /agents, and what the agents' and the registration keys' panels share.
+
+       {% from 'macros/agents.html' import agent_number, approval_badge, points, reload_action, shown_once, sparkline, steps %}
+       {{ approval_badge(agent.approval_status) }}
+       {{ reload_action('Pause', icon='pause', tone='caution', hx_post=url, title='Pause agent') }}
+       {{ agent_number(agent, 'report_interval', 'Report Interval (s)', default='10s', placeholder='10', min=1, max=300) }}
+       {{ shown_once('Registration Key', plaintext_key, 'registration-key-value') }}
+       {{ steps([{'title': 'Wait', 'text': 'One heartbeat'}]) }}
+       {{ points(['Never commit it to version control']) }}
+#}
+{% from 'macros/actions.html' import confirm_action %}
+{% from 'macros/badges.html' import badge, tag %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
+{% from 'macros/library/layout.html' import section %}
+{% from 'macros/states.html' import state_badge, state_frame, state_mark %}
+
+{#- A badge as long as a sentence wraps inside its own border on a phone. -#}
+{%- set _note = 'inline-block max-sm:!rounded-lg' -%}
+
+{# Where an agent stands with the server. Paused and disabled are states, switched by a person;
+   the others say what was decided about it. #}
+{% macro approval_badge(status) -%}
+{%- if status == 'paused' %}{{ state_badge('paused') }}
+{%- elif status == 'disabled' %}{{ state_badge('paused', 'Disabled') }}
+{%- elif status %}{{ badge(status|title, status|approval_status_variant) }}
+{%- endif %}
+{%- endmacro %}
+
+{# confirm_action, and the page is loaded again once the server has answered. #}
+{% macro reload_action(label, icon, hx_post=none, hx_delete=none, tone='brand', title='Confirm', class='') -%}
+<span class="contents" hx-on::after-request="if (event.detail.xhr.status) document.body.dispatchEvent(new CustomEvent('refreshPage'))">{{ confirm_action(label, icon=icon, tone=tone, title=title, hx_post=hx_post, hx_delete=hx_delete, class=class) }}</span>
+{%- endmacro %}
+
+{# One of the agent's own figures: blank when it has none, and then `default` is what it uses. #}
+{% macro agent_number(agent, name, label, default, placeholder, min, max, step=1) -%}
+{%- set says %}{{ label }} <span class="text-xs font-normal text-fg-subtle">(default: {{ default }})</span>{% endset -%}
+{{ input(name, label=says, type='number', value=agent[name], placeholder=placeholder, min=min, max=max, step=step, attrs={'inputmode': 'decimal' if step == 'any' else 'numeric'}) }}
+{%- endmacro %}
+
+{# A key shown once: selected whole by a click, with a Copy button (registration-keys.js). #}
+{% macro shown_once(label, value, value_id, button_id='copy-key-button') -%}
+{% call section(label) %}
+    <div class="flex flex-col gap-3 rounded-lg border border-accent bg-canvas p-3 sm:flex-row sm:items-center">
+        <code id="{{ value_id }}" class="min-w-0 flex-1 select-all break-all font-mono text-sm text-fg">{{ value }}</code>
+        {{ button('Copy', id=button_id, size='sm', icon=icon('clipboard-document'), class='shrink-0', attrs={'data-copy-source': value_id}) }}
+    </div>
+    <p class="mt-2 text-xs text-fg-subtle">Click to select, or use the Copy button</p>
+{% endcall %}
+{%- endmacro %}
+
+{# What to do, in order: each a `title` and its `text`. #}
+{% macro steps(items) -%}
+<ol class="space-y-3">
+    {%- for item in items %}
+    <li class="flex items-start gap-3 rounded-lg bg-surface-2 p-3">
+        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-fg" aria-hidden="true">{{ loop.index }}</span>
+        <div class="min-w-0 flex-1">
+            <p class="mb-1 text-sm font-semibold text-fg">{{ item.title }}</p>
+            <div class="text-xs text-fg-subtle">{{ item.text }}</div>
+        </div>
+    </li>
+    {%- endfor %}
+</ol>
+{%- endmacro %}
+
+{# What to keep to, each with a tick. #}
+{% macro points(items) -%}
+<ul class="space-y-2 text-xs text-fg-subtle">
+    {%- for item in items %}
+    <li class="flex items-start gap-2">{{ icon('check', 'mt-0.5 h-3 w-3 shrink-0 text-accent-text') }}<span class="min-w-0">{{ item }}</span></li>
+    {%- endfor %}
+</ul>
+{%- endmacro %}
+
+{# One figure of a card: its name, and the call's body under it. #}
+{%- macro _tile(label, icon_name, class='border-border bg-surface-2/50', label_class='text-fg-subtle') -%}
+<div class="flex flex-col rounded-lg border p-3 {{ class }}">
+    <p class="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-wide {{ label_class }}">{{ icon(icon_name, 'h-3.5 w-3.5 shrink-0') }}{{ label }}</p>
+    {{ caller() }}
+</div>
+{%- endmacro %}
+
+{%- macro _says(value, decimals, large) -%}
+{{ '%.1f'|format(value) if decimals else (value|humanize_number if large else value|int) }}
+{%- endmacro -%}
+
+{# A figure over the chosen hours: its newest value, the chart, and its least, most and mean.
+   Past `warning` or `danger` the value and its line take that color. `large` shortens
+   thousands, `decimals` is for one that is no whole number. #}
+{%- macro _metric(title, icon_name, values, type, unit='', decimals=false, large=false, warning=none, danger=none) -%}
+{%- set seen = values|reject('none')|list -%}
+{%- set newest = seen[-1] if seen else none -%}
+{%- set tone = 'danger' if danger is not none and newest is not none and newest > danger else ('warning' if warning is not none and newest is not none and newest > warning else 'brand') -%}
+<div class="min-w-0">
+    <div class="mb-2 flex items-center justify-between gap-2">
+        <p class="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-fg-muted">{{ icon(icon_name, 'h-4 w-4 shrink-0 text-fg-subtle') }}{{ title }}</p>
+        {%- if seen %}
+        <p class="font-mono text-sm font-bold {{ {'brand': 'text-fg', 'warning': 'text-warning', 'danger': 'text-danger-text'}[tone] }}">{{ _says(newest, decimals, large) }}{{ unit }}</p>
+        {%- else %}
+        <p class="text-sm text-fg-subtle">-</p>
+        {%- endif %}
+    </div>
+    {{ sparkline(values, type, tone) }}
+    <p class="mt-1 text-right font-mono text-xs text-fg-subtle">
+        {%- if seen %}min {{ _says(seen|min, decimals, large) }} max {{ _says(seen|max, decimals, large) }} avg {{ _says(seen|sum / seen|length, decimals, large) }}{% else %}min - max - avg -{% endif -%}
+    </p>
+</div>
+{%- endmacro %}
+
 {# `user`: who reads the row. Reload, Edit and the key actions are EditorUserWeb endpoints,
    Import / Export an AdminUserWeb one: a role is offered only what it may use. #}
 {% macro agent_row(item, now_timestamp, user) %}
@@ -11,425 +119,147 @@
 {% set stopped_at = item.agent.stopped_at %}
 {% set is_online = item.agent.is_online and not stopped_at %}
 {% set is_stale = not item.agent.is_online and not stopped_at %}
-<div class="card p-6 {% if is_stale %}border-yellow-500/30 bg-yellow-500/5{% endif %}">
+{# One switched off by a person is refused, so it is silent by design and no trouble. #}
+{% set is_off = item.agent.approval_status in ('paused', 'disabled') %}
+{% set backlog = item.agent.stored_reports_count or 0 %}
+<div class="card p-6 max-sm:p-4 {% if is_stale and item.agent.approval_status == 'active' %}{{ state_frame('down') }}{% endif %}">
     <!-- Header -->
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-6">
-        <div class="flex items-center gap-3">
-            {{ state_mark('up' if is_online else ('paused' if stopped_at else 'down'), title='Online' if is_online else ('Stopped' if stopped_at else 'Silent'), size='h-3.5 w-3.5') }}
-            <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h2 class="text-xl font-bold text-dark-text-primary">
+    <div class="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div class="flex min-w-0 items-start gap-3">
+            {{ state_mark('up' if is_online else ('paused' if stopped_at or is_off else 'down'), title='Online' if is_online else ('Stopped' if stopped_at else 'Silent'), size='h-3.5 w-3.5', class='mt-2') }}
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="min-w-0 break-words text-xl font-bold text-fg">
                         {{ item.agent.agent_name or item.agent.hostname or item.agent.id }}
                     </h2>
-                    {% set approval_variant_map = {'pending': 'warning', 'active': 'success', 'paused': 'info', 'disabled': 'neutral', 'archived': 'neutral', 'rejected': 'danger'} %}
-                    {% if item.agent.approval_status %}
-                    {{ badge(item.agent.approval_status|title, approval_variant_map.get(item.agent.approval_status, 'neutral')) }}
-                    {% endif %}
+                    {{ approval_badge(item.agent.approval_status) }}
                     {% if stopped_at %}
-                    <span title="The agent said it was stopping {{ stopped_at|timeago }}, and has not been heard from since: it was stopped, not cut off">{{ badge('stopped cleanly ' ~ (stopped_at|format_datetime(include_date=True)), 'neutral') }}</span>
+                    <span title="The agent said it was stopping {{ stopped_at|timeago }}, and has not been heard from since: it was stopped, not cut off">{{ badge('stopped cleanly ' ~ (stopped_at|format_datetime(include_date=True)), 'neutral', _note) }}</span>
                     {% elif is_stale and item.agent.approval_status == 'active' and item.agent.has_api_key %}
-                    <span title="No heartbeat since then, and no word that the agent was stopping: it was killed, or its host or its network went down">{{ badge('went silent ' ~ (item.agent.last_seen|format_datetime(include_date=True)), 'danger') }}</span>
+                    <span title="No heartbeat since then, and no word that the agent was stopping: it was killed, or its host or its network went down">{{ badge('went silent ' ~ (item.agent.last_seen|format_datetime(include_date=True)), 'danger', _note) }}</span>
                     {% endif %}
                     {% if item.agent.server_watch and item.agent.approval_status == 'active' %}
                     {% set watch = item.agent.server_watch %}
-                    <span title="It tells its owner itself when it cannot reach LuxSwirl for 5 minutes, or when LuxSwirl cannot send alerts.{% for way in watch.ways %} By {{ way.way }}: {% if way.error %}the last message was not sent, {{ way.error }}{% elif way.last_sent_at %}last sent {{ way.last_sent_at|format_datetime(include_date=True) }}{% else %}nothing sent yet{% endif %}.{% endfor %}">{{ badge('watches LuxSwirl', 'success') if watch.state == 'works' else badge('watches LuxSwirl: ' ~ watch.state, 'danger' if watch.state == 'message not sent' else 'neutral') }}</span>
+                    <span title="It tells its owner itself when it cannot reach LuxSwirl for 5 minutes, or when LuxSwirl cannot send alerts.{% for way in watch.ways %} By {{ way.way }}: {% if way.error %}the last message was not sent, {{ way.error }}{% elif way.last_sent_at %}last sent {{ way.last_sent_at|format_datetime(include_date=True) }}{% else %}nothing sent yet{% endif %}.{% endfor %}">{{ badge('watches LuxSwirl', 'success', _note) if watch.state == 'works' else badge('watches LuxSwirl: ' ~ watch.state, 'danger' if watch.state == 'message not sent' else 'neutral', _note) }}</span>
                     {% endif %}
                     {% if item.agent.dead_letter_count and item.agent.dead_letter_count > 0 %}
-                    <span title="Report batches the server refused for good (400/413/422), kept in the agent's dead-letter table">{{ badge(item.agent.dead_letter_count ~ ' dead-lettered', 'warning') }}</span>
+                    <span title="Report batches the server refused for good (400/413/422), kept in the agent's dead-letter table">{{ badge(item.agent.dead_letter_count ~ ' dead-lettered', 'warning', _note) }}</span>
                     {% endif %}
                     {% if item.agent.subprocess_count|processes_far_over %}
-                    <span title="As its last heartbeat said. An agent's checks need about a hundred at most: it is not clearing the processes they leave behind, and at its container's limit no check can start one. Restart it, and update it when its release is 2026.12.5 or older">{{ badge(item.agent.subprocess_count ~ ' processes held: far too many, its checks will fail', 'danger') }}</span>
+                    <span title="As its last heartbeat said. An agent's checks need about a hundred at most: it is not clearing the processes they leave behind, and at its container's limit no check can start one. Restart it, and update it when its release is 2026.12.5 or older">{{ badge(item.agent.subprocess_count ~ ' processes held: far too many, its checks will fail', 'danger', _note) }}</span>
                     {% endif %}
                     {% if item.agent.future_refused_count and item.agent.last_future_refusal_at|future_refusal_recent %}
-                    <span title="{{ item.agent.future_refused_count }} results from this agent were refused and not stored, each counted once, because they were stamped more than 5 minutes ahead of the server's clock: every loss since {{ item.agent.future_refused_since|format_datetime(include_date=True) }}, the first after a day with none, the last {{ item.agent.last_future_refusal_at|timeago }}. Shown for a day after the last one">{{ badge(item.agent.future_refused_count ~ ' results lost (stamped ahead) since ' ~ (item.agent.future_refused_since|format_datetime(include_date=True)), 'danger') }}</span>
+                    <span title="{{ item.agent.future_refused_count }} results from this agent were refused and not stored, each counted once, because they were stamped more than 5 minutes ahead of the server's clock: every loss since {{ item.agent.future_refused_since|format_datetime(include_date=True) }}, the first after a day with none, the last {{ item.agent.last_future_refusal_at|timeago }}. Shown for a day after the last one">{{ badge(item.agent.future_refused_count ~ ' results lost (stamped ahead) since ' ~ (item.agent.future_refused_since|format_datetime(include_date=True)), 'danger', _note) }}</span>
                     {% endif %}
                     {% if item.agent.clock_ahead_seconds is not none %}
                     {% set clock_refused = item.agent.clock_ahead_seconds|clock_refusing %}
                     {% if clock_refused %}
-                    <span title="Results stamped more than 5 minutes ahead of the server's clock are refused and not stored. This clock passed that line: it was {{ item.agent.clock_ahead_seconds }} s ahead when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast: results may be lost', 'danger') }}</span>
+                    <span title="Results stamped more than 5 minutes ahead of the server's clock are refused and not stored. This clock passed that line: it was {{ item.agent.clock_ahead_seconds }} s ahead when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast: results may be lost', 'danger', _note) }}</span>
                     {% else %}
-                    <span title="The agent's clock was {{ item.agent.clock_ahead_seconds }} s ahead of the server's when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then. Results stamped more than 5 minutes ahead are refused and not stored">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast', 'warning') }}</span>
+                    <span title="The agent's clock was {{ item.agent.clock_ahead_seconds }} s ahead of the server's when this was recorded {{ item.agent.clock_ahead_at|timeago }}; the figure is as of then. Results stamped more than 5 minutes ahead are refused and not stored">{{ badge('clock ' ~ (item.agent.clock_ahead_seconds|clock_minutes) ~ ' min fast', 'warning', _note) }}</span>
                     {% endif %}
                     {% endif %}
-                    {% if item.agent.tags %}
-                        {% for tag in item.agent.tags %}
-                        <span class="px-2 py-0.5 bg-brand-500/10 text-brand-400 rounded text-xs font-medium">{{ tag.strip() }}</span>
-                        {% endfor %}
-                    {% endif %}
+                    {% for name in item.agent.tags or [] %}{{ tag(name.strip()) }}{% endfor %}
                 </div>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-dark-text-muted mt-0.5">
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-subtle">
                     {% if item.agent.hostname %}
-                    <span class="font-mono">{{ item.agent.hostname }}</span>
+                    <span class="break-all font-mono">{{ item.agent.hostname }}</span>
                     {% endif %}
-                    <span class="flex items-center gap-1">
-                        <span class="w-3 h-3 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/heart.svg" %}</span>
-                        <span class="font-mono">{{ item.agent.heartbeat_interval or item.default_heartbeat }}s</span>
-                    </span>
-                    <span class="flex items-center gap-1">
-                        <span class="w-3 h-3 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
-                        Sync: <span class="font-mono">{{ item.agent.check_sync_interval or item.default_check_sync }}s</span>
-                    </span>
+                    <span class="flex items-center gap-1" title="Heartbeat interval">{{ icon('heart', 'h-3 w-3') }}<span class="font-mono">{{ item.agent.heartbeat_interval or item.default_heartbeat }}s</span></span>
+                    <span class="flex items-center gap-1">{{ icon('arrow-path', 'h-3 w-3') }}Sync: <span class="font-mono">{{ item.agent.check_sync_interval or item.default_check_sync }}s</span></span>
                     {% if item.agent.version %}
-                    <span class="font-mono text-dark-text-primary">v{{ item.agent.version }}</span>
+                    <span class="font-mono text-fg">v{{ item.agent.version }}</span>
                     {% endif %}
-                    <span>Executed: <span class="font-mono text-dark-text-primary">{{ item.agent.checks_executed_total or 0 }}</span></span>
-                    <span class="flex items-center gap-1 {% if is_stale %}text-yellow-400{% endif %}">
-                        {% if is_stale %}<span class="w-3 h-3 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>{% endif %}
+                    <span>Executed: <span class="font-mono text-fg">{{ item.agent.checks_executed_total or 0 }}</span></span>
+                    <span class="flex items-center gap-1 {% if is_stale %}text-warning{% endif %}">
+                        {% if is_stale %}{{ icon('exclamation-triangle', 'h-3 w-3 shrink-0') }}{% endif %}
                         Last seen: <span class="font-mono">{{ item.agent.last_seen | format_datetime('%Y-%m-%d %I:%M%p') }}</span>
                     </span>
                 </div>
             </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            {% set runs_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>{% endset %}
-            {{ text_btn(runs_svg, 'Runs', style='secondary', size='sm', hx_get=item.urls.runs, hx_target='#panel-container', hx_swap='innerHTML', extra_attrs='title="When it ran, and how each run ended"') }}
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+            {{ button('Runs', variant='secondary', size='sm', icon=icon('clock'), title='When it ran, and how each run ended', hx_get=item.urls.runs, hx_target='#panel-container', hx_swap='innerHTML') }}
             {% if can_edit %}
-            {{ btn_refresh(label='Reload', size='sm', hx_post=item.urls.force_reload, extra_attrs='hx-swap="none" hx-on::after-request="if(event.detail.successful) { htmx.trigger(\'#main-content\', \'refresh\'); showToast(\'Config reload triggered\', \'success\'); }" title="Force agent to reload checks"') }}
-            {{ btn_edit_text(hx_get=item.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+            {{ button('Reload', variant='secondary', size='sm', icon=busy_icon('arrow-path'), title='Force agent to reload checks', hx_post=item.urls.force_reload, hx_swap='none', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
+            {{ button('Edit', variant='secondary', size='sm', icon=icon('pencil-square'), hx_get=item.urls.edit_form, hx_target='#panel-container', hx_swap='innerHTML') }}
             {% endif %}
             {% if user.role == 'admin' %}
-            {% set import_export_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-up-tray.svg" %}</span>{% endset %}
-            {{ text_btn(import_export_svg, 'Import / Export', style='secondary', size='sm', hx_get=item.urls.import_export_form, hx_target='#panel-container', hx_swap='innerHTML') }}
+            {{ button('Import / Export', variant='secondary', size='sm', icon=icon('arrow-up-tray'), hx_get=item.urls.import_export_form, hx_target='#panel-container', hx_swap='innerHTML') }}
             {% endif %}
-            {% set view_checks_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard.svg" %}</span>{% endset %}
-            {{ text_btn(view_checks_svg, 'View Checks', style='primary', size='sm', href=item.urls.view_checks) }}
+            {{ button('View Checks', size='sm', icon=icon('clipboard'), href=item.urls.view_checks) }}
         </div>
     </div>
 
-    <!-- Stats Grid - 6 cards, API Key double width (seven columns from lg) -->
-    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 mb-6">
-        <!-- Success Rate -->
-        <div class="bg-dark-bg-tertiary/50 rounded-lg p-2 border border-dark-border flex flex-col justify-center">
-            <div class="flex items-center gap-1.5 mb-1">
-                <span class="w-3.5 h-3.5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-                <span class="text-xs text-dark-text-muted uppercase tracking-wide">Success</span>
-            </div>
+    <!-- Figures: five, and the key's, twice as wide from lg -->
+    <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        {% call _tile('Success', 'check-circle') %}
             {% if item.agent.checks_executed_total %}
-                <p class="text-xl font-bold {% if item.agent.success_rate >= 99 %}text-green-400{% elif item.agent.success_rate >= 95 %}text-amber-400{% else %}text-red-400{% endif %}">
-                    {{ "%.1f"|format(item.agent.success_rate|shown_percent(1)) }}%
-                </p>
+            <p class="text-xl font-bold {% if item.agent.success_rate >= 99 %}text-success{% elif item.agent.success_rate >= 95 %}text-warning{% else %}text-danger-text{% endif %}">{{ "%.1f"|format(item.agent.success_rate|shown_percent(1)) }}%</p>
             {% else %}
-                <p class="text-xl font-bold text-dark-text-muted">-</p>
+            <p class="text-xl font-bold text-fg-subtle">-</p>
             {% endif %}
-        </div>
-
-        <!-- Checks -->
-        <div class="bg-dark-bg-tertiary/50 rounded-lg p-2 border border-dark-border flex flex-col justify-center">
-            <div class="flex items-center gap-1.5 mb-1">
-                <span class="w-3.5 h-3.5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard-document-check.svg" %}</span>
-                <span class="text-xs text-dark-text-muted uppercase tracking-wide">Checks</span>
-            </div>
-            <p class="text-xl font-bold text-dark-text-primary">{{ item.enabled_checks }}<span class="text-sm text-dark-text-muted">/{{ item.total_checks }}</span></p>
-        </div>
-
-        <!-- Uptime -->
-        <div class="bg-dark-bg-tertiary/50 rounded-lg p-2 border border-dark-border flex flex-col justify-center">
-            <div class="flex items-center gap-1.5 mb-1">
-                <span class="w-3.5 h-3.5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
-                <span class="text-xs text-dark-text-muted uppercase tracking-wide">Uptime</span>
-            </div>
-            <p class="text-xl font-bold text-dark-text-primary">{{ item.agent.uptime_seconds|humanize_seconds }}</p>
-        </div>
-
-        <!-- Queue -->
-        <div class="bg-dark-bg-tertiary/50 rounded-lg p-2 border border-dark-border flex flex-col justify-center">
-            <div class="flex items-center gap-1.5 mb-1">
-                <span class="w-3.5 h-3.5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-3.svg" %}</span>
-                <span class="text-xs text-dark-text-muted uppercase tracking-wide">Queue</span>
-            </div>
-            <p class="text-xl font-bold text-dark-text-primary">{{ item.agent.queue_depth or 0 }}</p>
-        </div>
-
-        <!-- Reporter Backlog -->
-        <div class="bg-dark-bg-tertiary/50 rounded-lg p-2 border {% if item.agent.stored_reports_count and item.agent.stored_reports_count > 0 %}border-yellow-500/50 bg-yellow-500/5{% else %}border-dark-border{% endif %} flex flex-col justify-center">
-            <div class="flex items-center gap-1.5 mb-1">
-                <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/archive-box.svg" %}</span>
-                <span class="text-xs {% if item.agent.stored_reports_count and item.agent.stored_reports_count > 0 %}text-yellow-300{% else %}text-dark-text-muted{% endif %} uppercase tracking-wide">Backlog</span>
-            </div>
-            {% if item.agent.stored_reports_count and item.agent.stored_reports_count > 0 %}
-                <p class="text-xl font-bold text-yellow-300">{{ item.agent.stored_reports_count }}</p>
-                {% if item.agent.stored_reports_oldest_timestamp %}
-                <p class="text-xs text-yellow-400 mt-0.5">{{ ((now_timestamp - item.agent.stored_reports_oldest_timestamp) / 60)|int }}m ago</p>
-                {% endif %}
-            {% else %}
-                <p class="text-xl font-bold text-green-400">0</p>
+        {% endcall %}
+        {% call _tile('Checks', 'clipboard-document-check') %}
+            <p class="text-xl font-bold text-fg">{{ item.enabled_checks }}<span class="text-sm text-fg-subtle">/{{ item.total_checks }}</span></p>
+        {% endcall %}
+        {% call _tile('Uptime', 'clock') %}
+            <p class="text-xl font-bold text-fg">{{ item.agent.uptime_seconds|humanize_seconds }}</p>
+        {% endcall %}
+        {% call _tile('Queue', 'bars-3') %}
+            <p class="text-xl font-bold text-fg">{{ item.agent.queue_depth or 0 }}</p>
+        {% endcall %}
+        {% call _tile('Backlog', 'archive-box', class='border-warning/50 bg-warning/5' if backlog else 'border-border bg-surface-2/50', label_class='text-warning' if backlog else 'text-fg-subtle') %}
+            <p class="text-xl font-bold {{ 'text-warning' if backlog else 'text-fg' }}">{{ backlog }}</p>
+            {% if backlog and item.agent.stored_reports_oldest_timestamp %}
+            <p class="mt-0.5 text-xs text-warning">{{ ((now_timestamp - item.agent.stored_reports_oldest_timestamp) / 60)|int }}m ago</p>
             {% endif %}
-        </div>
-
-        <!-- API Key - Double Width, Two Columns -->
-        <div class="col-span-2 sm:col-span-3 lg:col-span-2 bg-dark-bg-tertiary/50 rounded-lg p-2 border border-dark-border flex flex-col justify-center">
+        {% endcall %}
+        {% call _tile('API Key', 'key', class='col-span-2 border-border bg-surface-2/50 max-sm:col-span-1 sm:max-lg:col-span-1') %}
             {% if item.agent.has_api_key %}
-                <div class="grid grid-cols-2 gap-x-4 gap-y-1">
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3.5 h-3.5 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>
-                        <span class="text-xs text-dark-text-muted uppercase tracking-wide">API Key</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        {{ state_mark('up', title='Key active', size='h-2 w-2') }}
-                        <span class="text-xs font-bold text-green-400">Active</span>
-                    </div>
-                    {% if item.agent.api_key_created_at %}
-                    <div class="text-xs text-dark-text-muted">Created: <span class="font-mono">{{ item.agent.api_key_created_at | format_datetime('%m/%d %I:%M%p') }}</span></div>
-                    {% endif %}
-                    {% if item.agent.api_key_last_used %}
-                    <div class="text-xs text-dark-text-muted">Used: <span class="font-mono">{{ item.agent.api_key_last_used | format_datetime('%m/%d %I:%M%p') }}</span></div>
-                    {% else %}
-                    <div class="text-xs text-orange-400">Never Used</div>
-                    {% endif %}
-                    {% if can_edit %}
-                    {{ link_btn('Manage', color='brand',
-                                hx_get=item.urls.key_management_panel,
-                                hx_target='#panel-container', hx_swap='innerHTML') }}
-                    {% endif %}
-                </div>
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p class="flex items-center gap-1.5 text-sm font-bold text-state-up-text">{{ state_mark('up', title='Key active', size='h-2 w-2') }}Active</p>
+                {% if can_edit %}
+                {{ button('Manage', variant='link', size='inline', hx_get=item.urls.key_management_panel, hx_target='#panel-container', hx_swap='innerHTML') }}
+                {% endif %}
+            </div>
+            <div class="mt-0.5 flex flex-wrap gap-x-4 text-xs text-fg-subtle">
+                {% if item.agent.api_key_created_at %}
+                <p>Created: <span class="font-mono">{{ item.agent.api_key_created_at | format_datetime('%m/%d %I:%M%p') }}</span></p>
+                {% endif %}
+                {% if item.agent.api_key_last_used %}
+                <p>Used: <span class="font-mono">{{ item.agent.api_key_last_used | format_datetime('%m/%d %I:%M%p') }}</span></p>
+                {% else %}
+                <p class="text-warning">Never Used</p>
+                {% endif %}
+            </div>
             {% else %}
-                <div class="grid grid-cols-2 gap-x-4 gap-y-1">
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-3.5 h-3.5 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>
-                        <span class="text-xs text-dark-text-muted uppercase tracking-wide">API Key</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-dark-text-muted"></span>
-                        <span class="text-xs font-bold text-dark-text-muted">None</span>
-                    </div>
-                    {% if can_edit and item.agent.approval_status != 'rejected' %}
-                    {%- set ICO_KEY %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>{% endset %}
-                    {{ confirm_action_btn(icon_svg=ICO_KEY, label='Generate Agent Key', color='brand',
-                                          hx_post=item.urls.generate_key,
-                                          hx_target='#panel-container', hx_swap='innerHTML',
-                                          extra_classes='col-span-2',
-                                          title='Generate agent-specific API key') }}
-                    {% endif %}
-                </div>
+            <p class="flex items-center gap-1.5 text-sm font-bold text-fg-subtle">{{ state_mark('unknown', title='No key', size='h-2 w-2') }}None</p>
+            {% if can_edit and item.agent.approval_status != 'rejected' %}
+            {{ confirm_action('Generate Agent Key', icon='key', title='Generate agent-specific API key', hx_post=item.urls.generate_key, hx_target='#panel-container', hx_swap='innerHTML', class='mt-2') }}
             {% endif %}
-        </div>
+            {% endif %}
+        {% endcall %}
     </div>
 
-    <!-- Metrics with Sparklines - 3x2 Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <!-- CPU Usage -->
-        <div>
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cpu-chip.svg" %}</span>
-                    <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">CPU Usage</span>
-                </div>
-                <div class="text-right">
-                    {% set valid_vals = [] %}
-                    {% for v in item.cpu_sparkline %}{% if v is not none %}{% set _ = valid_vals.append(v) %}{% endif %}{% endfor %}
-                    {% if valid_vals|length > 0 %}
-                        {% set last_val = valid_vals[-1] %}
-                        <div class="text-sm font-bold font-mono {% if last_val > 80 %}text-red-400{% elif last_val > 60 %}text-amber-400{% else %}text-brand-400{% endif %}">
-                            {{ "%.1f"|format(last_val) }}%
-                        </div>
-                    {% else %}
-                        <div class="text-sm text-dark-text-muted">-</div>
-                    {% endif %}
-                    <div class="text-xs text-dark-text-muted font-mono">
-                        {% if valid_vals|length > 0 %}
-                            min {{ "%.1f"|format(valid_vals|min) }} max {{ "%.1f"|format(valid_vals|max) }} avg {{ "%.1f"|format(valid_vals|sum / valid_vals|length) }}
-                        {% else %}
-                            min - max - avg -
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {{ sparkline(item.cpu_sparkline, 'cpu', 'brand') }}
-        </div>
-
-        <!-- Memory Usage -->
-        <div>
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 text-purple-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/lock-closed.svg" %}</span>
-                    <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Memory</span>
-                </div>
-                <div class="text-right">
-                    {% set valid_vals = [] %}
-                    {% for v in item.memory_sparkline %}{% if v is not none %}{% set _ = valid_vals.append(v) %}{% endif %}{% endfor %}
-                    {% if valid_vals|length > 0 %}
-                        <div class="text-sm font-bold font-mono text-purple-400">{{ valid_vals[-1]|int }} MB</div>
-                    {% else %}
-                        <div class="text-sm text-dark-text-muted">-</div>
-                    {% endif %}
-                    <div class="text-xs text-dark-text-muted font-mono">
-                        {% if valid_vals|length > 0 %}
-                            min {{ valid_vals|min|int }} max {{ valid_vals|max|int }} avg {{ ((valid_vals|sum / valid_vals|length)|int) }}
-                        {% else %}
-                            min - max - avg -
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {{ sparkline(item.memory_sparkline, 'memory', 'purple') }}
-        </div>
-
-        <!-- Queue Depth -->
-        <div>
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 text-yellow-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bars-3.svg" %}</span>
-                    <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Queue Depth</span>
-                </div>
-                <div class="text-right">
-                    {% set valid_vals = [] %}
-                    {% for v in item.queue_sparkline %}{% if v is not none %}{% set _ = valid_vals.append(v) %}{% endif %}{% endfor %}
-                    {% if valid_vals|length > 0 %}
-                        {% set last_val = valid_vals[-1]|int %}
-                        <div class="text-sm font-bold font-mono {% if last_val > 100 %}text-red-400{% elif last_val > 50 %}text-amber-400{% else %}text-yellow-400{% endif %}">
-                            {{ last_val }}
-                        </div>
-                    {% else %}
-                        <div class="text-sm text-dark-text-muted">-</div>
-                    {% endif %}
-                    <div class="text-xs text-dark-text-muted font-mono">
-                        {% if valid_vals|length > 0 %}
-                            min {{ valid_vals|min|int }} max {{ valid_vals|max|int }} avg {{ ((valid_vals|sum / valid_vals|length)|int) }}
-                        {% else %}
-                            min - max - avg -
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {{ sparkline(item.queue_sparkline, 'queue', 'yellow') }}
-        </div>
-
-        <!-- Checks Executed -->
-        <div>
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clipboard-document-check.svg" %}</span>
-                    <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Checks Executed</span>
-                </div>
-                <div class="text-right">
-                    {% set valid_vals = [] %}
-                    {% for v in item.checks_executed_sparkline %}{% if v is not none %}{% set _ = valid_vals.append(v) %}{% endif %}{% endfor %}
-                    {% if valid_vals|length > 0 %}
-                        <div class="text-sm font-bold font-mono text-green-400">{{ valid_vals[-1]|humanize_number }}</div>
-                    {% else %}
-                        <div class="text-sm text-dark-text-muted">-</div>
-                    {% endif %}
-                    <div class="text-xs text-dark-text-muted font-mono">
-                        {% if valid_vals|length > 0 %}
-                            min {{ valid_vals|min|humanize_number }} max {{ valid_vals|max|humanize_number }} avg {{ ((valid_vals|sum / valid_vals|length)|humanize_number) }}
-                        {% else %}
-                            min - max - avg -
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {{ sparkline(item.checks_executed_sparkline, 'checks', 'green') }}
-        </div>
-
-        <!-- File Descriptors -->
-        <div>
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 text-orange-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document.svg" %}</span>
-                    <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">File Descriptors</span>
-                </div>
-                <div class="text-right">
-                    {% set valid_vals = [] %}
-                    {% for v in item.fd_sparkline %}{% if v is not none %}{% set _ = valid_vals.append(v) %}{% endif %}{% endfor %}
-                    {% if valid_vals|length > 0 %}
-                        {% set last_val = valid_vals[-1]|int %}
-                        {% set max_val = valid_vals|max|int %}
-                        {% set fd_pct = (last_val / max_val * 100) if max_val > 0 else 0 %}
-                        <div class="text-sm font-bold font-mono {% if fd_pct > 80 %}text-red-400{% elif fd_pct > 60 %}text-amber-400{% else %}text-orange-400{% endif %}">
-                            {{ last_val }}
-                        </div>
-                    {% else %}
-                        <div class="text-sm text-dark-text-muted">-</div>
-                    {% endif %}
-                    <div class="text-xs text-dark-text-muted font-mono">
-                        {% if valid_vals|length > 0 %}
-                            min {{ valid_vals|min|int }} max {{ valid_vals|max|int }} avg {{ ((valid_vals|sum / valid_vals|length)|int) }}
-                        {% else %}
-                            min - max - avg -
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {{ sparkline(item.fd_sparkline, 'fd', 'orange') }}
-        </div>
-
-        <!-- Subprocesses -->
-        <div>
-            <div class="flex items-center justify-between mb-2">
-                <div class="flex items-center gap-2">
-                    <span class="w-4 h-4 text-cyan-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-duplicate.svg" %}</span>
-                    <span class="text-xs font-medium text-dark-text-secondary uppercase tracking-wider">Subprocesses</span>
-                </div>
-                <div class="text-right">
-                    {% set valid_vals = [] %}
-                    {% for v in item.subprocess_sparkline %}{% if v is not none %}{% set _ = valid_vals.append(v) %}{% endif %}{% endfor %}
-                    {% if valid_vals|length > 0 %}
-                        {% set last_val = valid_vals[-1]|int %}
-                        <div class="text-sm font-bold font-mono {% if last_val > 50 %}text-amber-400{% else %}text-cyan-400{% endif %}">
-                            {{ last_val }}
-                        </div>
-                    {% else %}
-                        <div class="text-sm text-dark-text-muted">-</div>
-                    {% endif %}
-                    <div class="text-xs text-dark-text-muted font-mono">
-                        {% if valid_vals|length > 0 %}
-                            min {{ valid_vals|min|int }} max {{ valid_vals|max|int }} avg {{ ((valid_vals|sum / valid_vals|length)|int) }}
-                        {% else %}
-                            min - max - avg -
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            {{ sparkline(item.subprocess_sparkline, 'subprocess', 'cyan') }}
-        </div>
+    <!-- What it used over the chosen hours -->
+    <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        {{ _metric('CPU Usage', 'cpu-chip', item.cpu_sparkline, 'cpu', unit='%', decimals=true, warning=60, danger=80) }}
+        {{ _metric('Memory', 'circle-stack', item.memory_sparkline, 'memory', unit=' MB') }}
+        {{ _metric('Queue Depth', 'bars-3', item.queue_sparkline, 'queue', warning=50, danger=100) }}
+        {{ _metric('Checks Executed', 'clipboard-document-check', item.checks_executed_sparkline, 'checks', large=true) }}
+        {{ _metric('File Descriptors', 'document', item.fd_sparkline, 'fd') }}
+        {{ _metric('Subprocesses', 'document-duplicate', item.subprocess_sparkline, 'subprocess', warning=50) }}
     </div>
-
 </div>
 {% endmacro %}
 
+{# One figure a sample, oldest first; a sample with none is not drawn. `color` is what the
+   newest figure says: brand, or warning or danger for one that is too high. #}
 {% macro sparkline(values, type='cpu', color='brand') %}
-{# One figure a sample, oldest first; a sample with none is not drawn. #}
 {% set numeric_vals = values|reject('none')|list if values else [] %}
 {% if numeric_vals %}
-    <!-- Set colors based on color theme -->
-    {% if color == 'brand' %}
-        {% set gradient_start = 'rgb(59, 130, 246)' %}
-        {% set gradient_end = 'rgb(59, 130, 246)' %}
-        {% set stroke_color = 'rgb(59, 130, 246)' %}
-        {% set dot_color = 'rgb(96, 165, 250)' %}
-    {% elif color == 'purple' %}
-        {% set gradient_start = 'rgb(168, 85, 247)' %}
-        {% set gradient_end = 'rgb(168, 85, 247)' %}
-        {% set stroke_color = 'rgb(168, 85, 247)' %}
-        {% set dot_color = 'rgb(192, 132, 252)' %}
-    {% elif color == 'yellow' %}
-        {% set gradient_start = 'rgb(251, 191, 36)' %}
-        {% set gradient_end = 'rgb(251, 191, 36)' %}
-        {% set stroke_color = 'rgb(251, 191, 36)' %}
-        {% set dot_color = 'rgb(252, 211, 77)' %}
-    {% elif color == 'green' %}
-        {% set gradient_start = 'rgb(74, 222, 128)' %}
-        {% set gradient_end = 'rgb(74, 222, 128)' %}
-        {% set stroke_color = 'rgb(74, 222, 128)' %}
-        {% set dot_color = 'rgb(134, 239, 172)' %}
-    {% elif color == 'orange' %}
-        {% set gradient_start = 'rgb(251, 146, 60)' %}
-        {% set gradient_end = 'rgb(251, 146, 60)' %}
-        {% set stroke_color = 'rgb(251, 146, 60)' %}
-        {% set dot_color = 'rgb(253, 186, 116)' %}
-    {% elif color == 'cyan' %}
-        {% set gradient_start = 'rgb(34, 211, 238)' %}
-        {% set gradient_end = 'rgb(34, 211, 238)' %}
-        {% set stroke_color = 'rgb(34, 211, 238)' %}
-        {% set dot_color = 'rgb(103, 232, 249)' %}
-    {% else %}
-        {% set gradient_start = 'rgb(59, 130, 246)' %}
-        {% set gradient_end = 'rgb(59, 130, 246)' %}
-        {% set stroke_color = 'rgb(59, 130, 246)' %}
-        {% set dot_color = 'rgb(96, 165, 250)' %}
-    {% endif %}
-
-    <div class="relative rounded-lg p-3 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner">
+    <div class="relative rounded-lg bg-canvas p-3 shadow-inner {{ {'brand': 'text-accent', 'warning': 'text-warning', 'danger': 'text-danger-text'}[color] }}">
         <svg class="w-full h-16" viewBox="0 0 300 60" preserveAspectRatio="none">
             {% set max_val = numeric_vals|max %}
             {% set min_val = 0 %}
@@ -446,8 +276,8 @@
             <!-- Filled area under line -->
             <defs>
                 <linearGradient id="gradient-{{ type }}-{{ color }}" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="{{ gradient_start }}" stop-opacity="0.3" />
-                    <stop offset="100%" stop-color="{{ gradient_end }}" stop-opacity="0.05" />
+                    <stop offset="0%" stop-color="currentColor" stop-opacity="0.3" />
+                    <stop offset="100%" stop-color="currentColor" stop-opacity="0.05" />
                 </linearGradient>
             </defs>
 
@@ -475,7 +305,7 @@
             <path
                 d="{{ curve_points|join(' ') }}"
                 fill="none"
-                stroke="{{ stroke_color }}"
+                stroke="currentColor"
                 stroke-width="2.5"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -499,8 +329,8 @@
                     cx="{{ x }}"
                     cy="{{ y }}"
                     r="0"
-                    fill="{{ dot_color }}"
-                    stroke="white"
+                    fill="currentColor"
+                    stroke="rgb(var(--color-fg))"
                     stroke-width="2"
                     class="sparkline-dot"
                     data-dot="true"
@@ -511,8 +341,8 @@
         </svg>
     </div>
 {% else %}
-    <div class="relative rounded-lg p-3 bg-gradient-to-b from-dark-bg-primary to-dark-bg-tertiary shadow-inner h-16 flex items-center justify-center">
-        <span class="text-xs text-dark-text-muted">No data available</span>
+    <div class="relative h-[88px] rounded-lg bg-canvas p-3 shadow-inner flex items-center justify-center">
+        <span class="text-xs text-fg-subtle">No data available</span>
     </div>
 {% endif %}
 {% endmacro %}

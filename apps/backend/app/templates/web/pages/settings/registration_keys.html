@@ -1,15 +1,17 @@
 {% extends "layouts/base.html" %}
+{% from 'macros/actions.html' import confirm_delete %}
+{% from 'macros/agents.html' import reload_action %}
+{% from 'macros/badges.html' import badge %}
 {% from 'macros/cards.html' import info_note %}
+{% from 'macros/icons.html' import icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import empty_state, page_header %}
 {% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/settings.html' import section_header %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import btn_create, text_btn, delete_icon_button, confirm_action_btn %}
-{%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
-{% from 'macros/badges.html' import badge %}
 
 {% block content %}
 {{ page_header(
-    title='Settings',
+    'Settings',
     description='Manage the keys monitoring agents join with, and Prometheus metrics authentication'
 ) }}
 
@@ -27,42 +29,40 @@
     </div>
 
     <!-- Registration Keys Section -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
             {{ section_header('Registration Keys', 'Shared tokens for monitoring agents to register and recover with • ' ~ total_keys ~ ' total keys') }}
         </div>
-        {{ btn_create(label='New Registration Key', hx_get=create_key_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+        {{ button('New Registration Key', icon=icon('plus'), class='shrink-0', hx_get=create_key_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
     </div>
 
     <!-- Info box -->
     {% call info_note('About Registration Keys') %}
-                <p class="text-dark-text-muted">
-                    A registration key lets a monitoring agent, the program that runs your checks, join LuxSwirl and recover its own key.
-                    Create one key per environment (production, staging, etc.) or per deployment location.
-                    Keys are only shown once at creation.
-                </p>
-                <p class="text-dark-text-muted mt-2">
-                    To connect an AI agent (MCP) or a script (admin API), you need an API token instead:
-                    create one under <strong>My Account</strong> → <strong>API Tokens</strong>.
-                </p>
+        <p class="text-fg-muted">
+            A registration key lets a monitoring agent, the program that runs your checks, join LuxSwirl and recover its own key.
+            Create one key per environment (production, staging, etc.) or per deployment location.
+            Keys are only shown once at creation.
+        </p>
+        <p class="text-fg-muted mt-2">
+            To connect an AI agent (MCP) or a script (admin API), you need an API token instead:
+            create one under <strong>My Account</strong> → <strong>API Tokens</strong>.
+        </p>
     {% endcall %}
 
     <!-- Key List -->
     {% if registration_keys %}
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {% for key in registration_keys %}
-        <div id="key-{{ key.id }}" class="card p-4 hover:border-brand-500/30 transition-all">
-            <div class="flex items-start justify-between mb-3">
-                <div class="flex items-start gap-3 flex-1">
+        <div id="key-{{ key.id }}" class="card p-4 flex flex-col">
+            <div class="mb-3 flex items-start justify-between gap-3">
+                <div class="flex min-w-0 flex-1 items-start gap-3">
                     <!-- Key Icon -->
-                    <div class="w-10 h-10 rounded-lg bg-brand-500/10 flex items-center justify-center flex-shrink-0">
-                        <span class="w-6 h-6 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>
-                    </div>
+                    {{ icon_tile('key', 'blue') }}
 
                     <div class="flex-1 min-w-0">
-                        <h3 class="font-semibold text-dark-text-primary truncate">{{ key.name }}</h3>
+                        <h3 class="truncate font-semibold text-fg" title="{{ key.name }}">{{ key.name }}</h3>
                         {% if key.description %}
-                        <p class="text-xs text-dark-text-muted mt-1 line-clamp-2">{{ key.description }}</p>
+                        <p class="text-xs text-fg-subtle mt-1 line-clamp-2">{{ key.description }}</p>
                         {% endif %}
                     </div>
                 </div>
@@ -72,17 +72,17 @@
             </div>
 
             <!-- Key Details -->
-            <div class="space-y-2 mb-4 text-sm">
+            <div class="mb-4 flex-1 space-y-2 text-sm">
                 <!-- Created -->
                 <div class="flex items-center justify-between">
-                    <span class="text-dark-text-muted">Created:</span>
-                    <span class="text-sm text-dark-text-primary">{{ key.created_at | format_datetime(date_only=True) if key.created_at else 'N/A' }}</span>
+                    <span class="text-fg-subtle">Created:</span>
+                    <span class="text-sm text-fg">{{ key.created_at | format_datetime(date_only=True) if key.created_at else 'N/A' }}</span>
                 </div>
 
                 <!-- Last Used -->
                 <div class="flex items-center justify-between">
-                    <span class="text-dark-text-muted">Last Used:</span>
-                    <span class="text-sm text-dark-text-primary">
+                    <span class="text-fg-subtle">Last Used:</span>
+                    <span class="text-sm text-fg">
                         {% if key.last_used_at %}
                             {{ key.last_used_at | format_datetime(include_date=True) }}
                         {% else %}
@@ -93,18 +93,18 @@
 
                 <!-- Usage Count -->
                 <div class="flex items-center justify-between">
-                    <span class="text-dark-text-muted">Usage:</span>
-                    <span class="text-sm text-dark-text-primary">{{ key.usage_count }} times</span>
+                    <span class="text-fg-subtle">Usage:</span>
+                    <span class="text-sm text-fg">{{ key.usage_count }} times</span>
                 </div>
 
                 {% if key.revoked_at %}
                 <!-- Revocation Info -->
-                <div class="pt-2 border-t border-dark-border">
+                <div class="pt-2 border-t border-border">
                     <p class="text-xs text-danger-text">
                         Revoked: {{ key.revoked_at | format_datetime(date_only=True) }}
                     </p>
                     {% if key.revoked_reason %}
-                    <p class="text-xs text-dark-text-muted mt-1">{{ key.revoked_reason }}</p>
+                    <p class="text-xs text-fg-subtle mt-1">{{ key.revoked_reason }}</p>
                     {% endif %}
                 </div>
                 {% endif %}
@@ -112,17 +112,15 @@
 
             <!-- Actions -->
             {% if not key.revoked_at %}
-            <div class="flex items-center gap-2 pt-3 border-t border-dark-border">
-                {{ confirm_action_btn(icon_svg=ICO_BAN, label='Revoke', color='red',
-                    hx_post=key.urls.revoke,
-                    after='reload', extra_classes='flex-1', title='Revoke key') }}
+            <div class="flex items-center gap-2 pt-3 border-t border-border">
+                {{ reload_action('Revoke', icon='no-symbol', tone='danger', title='Revoke key', hx_post=key.urls.revoke, class='flex-1') }}
                 {% if current_user.role == 'admin' %}
-                {{ delete_icon_button(delete_url=key.urls.delete, target_id='key-' ~ key.id, title='Revoke key and remove it from this list; its record is kept') }}
+                {{ confirm_delete(key.urls.delete, target_id='key-' ~ key.id, title='Revoke key and remove it from this list; its record is kept') }}
                 {% endif %}
             </div>
             {% else %}
-            <div class="pt-3 border-t border-dark-border">
-                <p class="text-xs text-dark-text-muted">No agent can register or recover with this key. Its usage and revocation are kept on record.</p>
+            <div class="pt-3 border-t border-border">
+                <p class="text-xs text-fg-subtle">No agent can register or recover with this key. Its usage and revocation are kept on record.</p>
             </div>
             {% endif %}
         </div>
@@ -131,15 +129,9 @@
 
     {% else %}
     <!-- Empty State -->
-    <div class="card p-12 text-center">
-        <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>
-        <h3 class="text-lg font-semibold mb-2">No registration keys yet</h3>
-        <p class="text-dark-text-muted mb-4">
-            Create your first registration key to allow agents to register and authenticate
-        </p>
-        {% set key_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>{% endset %}
-        {{ text_btn(key_svg, 'Create Your First Key', style='primary', hx_get=create_key_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
-    </div>
+    {% call empty_state('No registration keys yet', description='Create your first registration key to allow agents to register and authenticate', icon=icon('key', 'mb-4 h-16 w-16 text-fg-subtle opacity-50'), class='card') %}
+        {{ button('Create Your First Key', icon=icon('key'), hx_get=create_key_form_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+    {% endcall %}
     {% endif %}
 </div>
 {% endblock %}

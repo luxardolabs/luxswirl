@@ -1,15 +1,14 @@
-{% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import btn_save, btn_cancel_text %}
+{% from 'macros/agents.html' import approval_badge %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
-{%- set extra_left -%}
-    {% if agent.approval_status %}{{ badge(agent.approval_status|title, agent.approval_status|approval_status_variant) }}{% endif %}
-{%- endset -%}
+{%- set extra_left -%}{{ approval_badge(agent.approval_status) }}{%- endset -%}
 
 {% call panel_wrapper() %}
     {{ panel_header(agent.agent_name or agent.id, title_size='lg', extra_left=extra_left) }}
     {% call panel_content() %}
-        <!-- Actions Section (extracted to partial for maintainability) -->
+        <!-- Actions Section -->
         {% include 'partials/panels/agents/fields/actions.html' %}
 
         <!-- Agent Edit Form - agent name, hostname, tags, intervals -->
@@ -23,25 +22,24 @@
             <!-- Result Message (at top for visibility) -->
             <div id="agent-edit-result"></div>
 
-            <!-- Basic fields (extracted to partial for maintainability) -->
+            <!-- Basic fields -->
             {% include 'partials/panels/agents/fields/basic_fields.html' %}
 
             {% include 'partials/panels/agents/fields/depends_on.html' %}
 
-            <!-- Reporter Configuration (extracted to partial for maintainability) -->
+            <!-- Reporter Configuration -->
             {% include 'partials/panels/agents/fields/reporter_config.html' %}
 
-            <!-- Performance Configuration (extracted to partial for maintainability) -->
+            <!-- Performance Configuration -->
             {% include 'partials/panels/agents/fields/performance_config.html' %}
 
-            <!-- Tags Section (extracted to partial for maintainability) -->
+            <!-- Tags Section -->
             {% include 'partials/panels/agents/fields/tags.html' %}
 
-
             <!-- Action Buttons -->
-            <div class="flex items-center gap-2 pt-2 border-t border-dark-border">
-                {{ btn_save(extra_classes='flex-1') }}
-                {{ btn_cancel_text(label='Cancel', extra_classes='flex-1', extra_attrs='data-close-panel') }}
+            <div class="flex items-center gap-3 border-t border-border pt-4">
+                {{ button('Save Changes', type='submit', icon=busy_icon('check'), class='flex-1 whitespace-nowrap') }}
+                {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='sm:flex-1', attrs={'data-close-panel': ''}) }}
             </div>
         </form>
     {% endcall %}

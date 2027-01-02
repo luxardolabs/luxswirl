@@ -1,8 +1,6 @@
 /**
- * Agents page — pure client-side UI state only. Reject/delete confirmations
- * use HTMX `hx-confirm` (browser dialog); the click-twice CSS state machine
- * was removed. Server roundtrips happen through the form-wrapper +
- * hx-post/hx-delete pattern in the templates.
+ * Agents page: the count of agents that wait for approval, and the edit form's tags.
+ * What writes goes through htmx and the confirmed buttons of the templates.
  */
 
 import { showToast } from './app.js';
@@ -44,8 +42,8 @@ function renderAgentTags() {
     tagsContainer.innerHTML = '';
     agentTags.forEach(tag => {
         tagsContainer.appendChild(tagPill(tag, {
-            pillClass: 'inline-flex items-center gap-1 px-2 py-0.5 bg-blue-600/20 text-blue-400 rounded text-xs font-mono font-medium border border-blue-600/50',
-            buttonClass: 'hover:text-blue-300 transition-colors',
+            pillClass: 'inline-flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent-text rounded text-xs font-mono font-medium border border-accent/30 [&>span]:break-all',
+            buttonClass: 'rounded hover:text-fg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
             dataKey: 'removeAgentTag',
         }));
     });
@@ -87,10 +85,11 @@ function removeAgentTag(tag) {
     renderAgentTags();
 }
 
-function toggleAgentTagBrowser() {
+function toggleAgentTagBrowser(button) {
     const browser = document.getElementById('agent-tag-browser');
     if (browser) {
-        browser.classList.toggle('hidden');
+        const hidden = browser.classList.toggle('hidden');
+        button.setAttribute('aria-expanded', String(!hidden));
     }
 }
 
@@ -116,7 +115,7 @@ function initializeAgentTags() {
         // once the message has been seen
         const resultEl = document.getElementById('agent-edit-result');
         new MutationObserver(() => {
-            if (resultEl.querySelector('.bg-green-500\\/10')) {
+            if (resultEl.querySelector('[data-status="success"]')) {
                 setTimeout(() => {
                     document.body.dispatchEvent(new CustomEvent('refreshPage'));
                 }, 1000);
@@ -132,7 +131,7 @@ function initializeAgentTags() {
         // Toggle tag browser
         if (target.hasAttribute('data-toggle-agent-tags')) {
             e.preventDefault();
-            toggleAgentTagBrowser();
+            toggleAgentTagBrowser(target);
         }
 
         // Add tag from browser
@@ -161,20 +160,4 @@ function initializeAgentTags() {
 export function init() {
     initializePendingCountUpdates();
     initializeAgentTags();
-
-    // Event delegation for accordion toggles
-    document.addEventListener('click', (e) => {
-        const target = e.target.closest('button[data-accordion-toggle]');
-        if (!target) return;
-
-        const content = target.nextElementSibling;
-        const icon = target.querySelector('svg');
-
-        if (content) {
-            content.classList.toggle('hidden');
-        }
-        if (icon) {
-            icon.classList.toggle('rotate-180');
-        }
-    });
 }

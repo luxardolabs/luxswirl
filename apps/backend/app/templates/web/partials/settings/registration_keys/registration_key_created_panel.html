@@ -1,125 +1,42 @@
-{% from 'macros/form_fields.html' import copy_value %}
-{% from 'macros/buttons.html' import btn_save %}
+{% from 'macros/agents.html' import points, shown_once, steps %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import section %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
-{%- set h_pre -%}
-<div class="w-10 h-10 rounded-lg bg-green-500/20 border border-green-500 flex items-center justify-center">
-    <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-</div>
-{%- endset -%}
+{% set set_it %}<code class="block overflow-x-auto whitespace-nowrap rounded bg-canvas px-2 py-1 text-fg">LUXSWIRL_AUTH_KEY={{ plaintext_key }}</code>{% endset %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
-    {{ panel_header('Key Created Successfully!', subtitle=key.name, extra_pre=h_pre) }}
+    {{ panel_header('Key Created Successfully!', subtitle=key.name, extra_pre=icon_tile('check-circle', 'green')) }}
     {% call panel_content() %}
     <div class="space-y-6">
-        <!-- Critical Warning -->
-        <div class="p-4 bg-orange-500/10 border-2 border-orange-500 rounded-lg">
-            <div class="flex items-start gap-3">
-                <span class="w-6 h-6 text-orange-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-                <div class="flex-1">
-                    <p class="font-semibold text-orange-400 mb-2">IMPORTANT - Save This Key Now!</p>
-                    <p class="text-sm text-dark-text-muted leading-relaxed">
-                        This is the <strong>only time</strong> you will see this key.
-                        It cannot be retrieved later. Copy it now and store it securely.
-                    </p>
-                </div>
-            </div>
-        </div>
+        {% call notice('warning') %}
+        <p class="mb-1 font-semibold">IMPORTANT - Save This Key Now!</p>
+        <p class="text-fg-muted">
+            This is the <strong>only time</strong> you will see this key.
+            It cannot be retrieved later. Copy it now and store it securely.
+        </p>
+        {% endcall %}
 
-        <!-- Registration Key Display -->
-        <div class="card p-5">
-            <label class="label mb-3">Registration Key</label>
-            {{ copy_value(plaintext_key, 'registration-key-value', button_id='copy-key-button') }}
-            <p class="mt-2 text-xs text-dark-text-muted">
-                Click to select, or use the Copy button
-            </p>
-        </div>
+        {{ shown_once('Registration Key', plaintext_key, 'registration-key-value') }}
 
-        <!-- Usage Instructions -->
-        <div class="card p-5">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">How to Use This Key</h3>
+        {% call section('How to Use This Key') %}
+        {{ steps([
+            {'title': 'Set Environment Variable', 'text': set_it},
+            {'title': 'Agent Registration', 'text': 'Agent uses this key to register and will receive a unique agent-specific key'},
+            {'title': 'Key Recovery', 'text': 'If agent loses its key (container restart), it can recover using this registration key'},
+        ]) }}
+        {% endcall %}
 
-            <div class="space-y-3">
-                <!-- Step 1 -->
-                <div class="flex items-start gap-3 p-3 bg-dark-bg-tertiary rounded-lg">
-                    {# color-mode: white on the fixed bg-brand-500 step marker — the brand surface does not flip #}
-                    <div class="w-6 h-6 rounded-full bg-brand-500 text-white flex items-center justify-center flex-shrink-0 text-sm font-bold">
-                        1
-                    </div>
-                    <div class="flex-1">
-                        <p class="font-semibold text-sm mb-1">Set Environment Variable</p>
-                        <code class="text-xs bg-dark-bg-primary px-2 py-1 rounded block overflow-x-auto">
-                            LUXSWIRL_AUTH_KEY={{ plaintext_key }}
-                        </code>
-                    </div>
-                </div>
-
-                <!-- Step 2 -->
-                <div class="flex items-start gap-3 p-3 bg-dark-bg-tertiary rounded-lg">
-                    {# color-mode: white on the fixed bg-brand-500 step marker — the brand surface does not flip #}
-                    <div class="w-6 h-6 rounded-full bg-brand-500 text-white flex items-center justify-center flex-shrink-0 text-sm font-bold">
-                        2
-                    </div>
-                    <div class="flex-1">
-                        <p class="font-semibold text-sm mb-1">Agent Registration</p>
-                        <p class="text-xs text-dark-text-muted">
-                            Agent uses this key to register and will receive a unique agent-specific key
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Step 3 -->
-                <div class="flex items-start gap-3 p-3 bg-dark-bg-tertiary rounded-lg">
-                    {# color-mode: white on the fixed bg-brand-500 step marker — the brand surface does not flip #}
-                    <div class="w-6 h-6 rounded-full bg-brand-500 text-white flex items-center justify-center flex-shrink-0 text-sm font-bold">
-                        3
-                    </div>
-                    <div class="flex-1">
-                        <p class="font-semibold text-sm mb-1">Key Recovery</p>
-                        <p class="text-xs text-dark-text-muted">
-                            If agent loses its key (container restart), it can recover using this registration key
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Security Reminders -->
-        <div class="card p-5">
-            <h4 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3 flex items-center gap-2">
-                <span class="w-4 h-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/shield-check.svg" %}</span>
-                Security Best Practices
-            </h4>
-            <ul class="text-xs text-dark-text-muted space-y-2">
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Store in a secure password manager or secrets vault</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Never commit to version control</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Use separate keys for different environments</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Revoke immediately if compromised</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Monitor usage count and last used timestamp</span>
-                </li>
-            </ul>
-        </div>
+        {% call section('Security Best Practices') %}
+        {{ points(['Store in a secure password manager or secrets vault', 'Never commit to version control', 'Use separate keys for different environments', 'Revoke immediately if compromised', 'Monitor usage count and last used timestamp']) }}
+        {% endcall %}
     </div>
     {% endcall %}
 
     {% call panel_footer() %}
-        {# Close panel + refresh page via the existing app.js event listeners.
-           No JS module needed — `closeSidePanel` and `refreshPage` are already
-           wired up in app.js and consumed by the rest of the codebase. #}
-        {{ btn_save(type='button', label="I've Saved The Key - Close", extra_classes='flex-1', extra_attrs='hx-on::click="document.body.dispatchEvent(new CustomEvent(\'closeSidePanel\'));setTimeout(()=>document.body.dispatchEvent(new CustomEvent(\'refreshPage\')),300)"') }}
+        {# Closes the panel and loads the page again, by app.js's own events. #}
+        {{ button("I've Saved The Key - Close", icon=icon('check'), class='flex-1', attrs={'hx-on:click': "document.body.dispatchEvent(new CustomEvent('closeSidePanel'));setTimeout(()=>document.body.dispatchEvent(new CustomEvent('refreshPage')),300)"}) }}
     {% endcall %}
 {% endcall %}

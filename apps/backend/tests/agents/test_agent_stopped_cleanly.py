@@ -41,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 pytestmark = pytest.mark.integration
 
 ONLINE_DOT = "Status: Online"
-STALE = "border-yellow-500/30"
+STALE = "border-state-down/40"
 RUN = uuid4()
 
 

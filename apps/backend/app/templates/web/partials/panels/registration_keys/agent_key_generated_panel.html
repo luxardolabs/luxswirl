@@ -1,148 +1,63 @@
-{% from 'macros/form_fields.html' import copy_value %}
-{% from 'macros/buttons.html' import btn_save %}
+{% from 'macros/agents.html' import points, shown_once, steps %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import section %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
-{%- set h_pre -%}
-<div class="w-10 h-10 rounded-lg bg-green-500/20 border border-green-500 flex items-center justify-center">
-    <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-</div>
-{%- endset -%}
+{% set leave_it %}Do not put this key in <code class="break-all text-accent-text">LUXSWIRL_AUTH_KEY</code>: that variable holds the
+            agent's registration key, which it needs to fetch its own key. The agent keeps its key in its
+            encrypted credentials file (<code class="break-all text-accent-text">/app/data/agent_credentials.json</code>).{% endset %}
+{% if recoverable %}
+{% set then_title %}Wait One Heartbeat{% endset %}
+{% set then %}The old key is now invalid. No restart is needed: within a few heartbeats the agent logs
+            "Agent-specific key saved and activated". Its registration key must still be active.{% endset %}
+{% else %}
+{% set then_title %}Activate, or Approve the Agent That Registers Again{% endset %}
+{% set then %}A revoked agent logs "registering again; approve the new agent" and appears as a new
+            pending agent; one with no secret at all logs "holds no recovery secret". Its registration
+            key must still be active.{% endset %}
+{% endif %}
+{% set recovery %}The agent fetches its key from <code class="break-all text-accent-text">/api/v1/agent/{{ agent.id }}/recover-key</code>
+            with its registration key and the recovery secret in its credentials file. An agent that lost its
+            credentials file registers again.{% endset %}
+{% set never_set %}Never set it as <code class="break-all text-accent-text">LUXSWIRL_AUTH_KEY</code>: that is the registration key{% endset %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
-    {{ panel_header('Agent-Specific Key Generated!', subtitle=(agent.agent_name or agent.hostname or agent.id|string) ~ ' - Unique key for this agent only', extra_pre=h_pre) }}
+    {{ panel_header('Agent-Specific Key Generated!', subtitle=(agent.agent_name or agent.hostname or agent.id|string) ~ ' - Unique key for this agent only', extra_pre=icon_tile('check-circle', 'green')) }}
     {% call panel_content() %}
     <div class="space-y-6">
-        <!-- Critical Warning -->
-        <div class="p-4 bg-orange-500/10 border-2 border-orange-500 rounded-lg">
-            <div class="flex items-start gap-3">
-                <span class="w-6 h-6 text-orange-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-                <div class="flex-1">
-                    <p class="font-semibold text-orange-400 mb-2">Shown Once - Nothing to Configure</p>
-                    {% if recoverable %}
-                    <p class="text-sm text-dark-text-muted leading-relaxed">
-                        This is the <strong>only time</strong> you will see this key, and the agent does not need it:
-                        at its next heartbeat the agent finds its old key refused and fetches a key of its own,
-                        which replaces this one.
-                    </p>
-                    {% else %}
-                    <p class="text-sm text-dark-text-muted leading-relaxed">
-                        This is the <strong>only time</strong> you will see this key, and the agent cannot fetch it
-                        now: an agent fetches its key only while it is active and holds a recovery secret the server
-                        accepts. A pending, paused or disabled agent fetches one once it is active. A revoked agent has
-                        no secret: it registers again as a new pending agent, which you approve. One registered before
-                        recovery secrets existed has none either: delete its credentials file and restart it.
-                    </p>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
+        {% call notice('warning') %}
+        <p class="mb-1 font-semibold">Shown Once - Nothing to Configure</p>
+        <p class="text-fg-muted">
+            {% if recoverable %}
+            This is the <strong>only time</strong> you will see this key, and the agent does not need it:
+            at its next heartbeat the agent finds its old key refused and fetches a key of its own,
+            which replaces this one.
+            {% else %}
+            This is the <strong>only time</strong> you will see this key, and the agent cannot fetch it
+            now: an agent fetches its key only while it is active and holds a recovery secret the server
+            accepts. A pending, paused or disabled agent fetches one once it is active. A revoked agent has
+            no secret: it registers again as a new pending agent, which you approve. One registered before
+            recovery secrets existed has none either: delete its credentials file and restart it.
+            {% endif %}
+        </p>
+        {% endcall %}
 
-        <!-- Agent Key Display -->
-        <div class="card p-5">
-            <label class="label mb-3">Agent-Specific API Key (Not a Registration Key)</label>
-            {{ copy_value(plaintext_key, 'agent-key-value', button_id='copy-key-button') }}
-            <p class="mt-2 text-xs text-dark-text-muted">
-                Click to select, or use the Copy button
-            </p>
-        </div>
+        {{ shown_once('Agent-Specific API Key (Not a Registration Key)', plaintext_key, 'agent-key-value') }}
 
-        <!-- Usage Instructions -->
-        <div class="card p-5">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">How to Use This Key</h3>
+        {% call section('How to Use This Key') %}
+        {{ steps([{'title': "Leave the Agent's Configuration As It Is", 'text': leave_it}, {'title': then_title, 'text': then}, {'title': 'Key Recovery', 'text': recovery}]) }}
+        {% endcall %}
 
-            <div class="space-y-3">
-                <!-- Step 1 -->
-                <div class="flex items-start gap-3 p-3 bg-dark-bg-tertiary rounded-lg">
-                    {# color-mode: white on the fixed bg-brand-500 step marker — the brand surface does not flip #}
-                    <div class="w-6 h-6 rounded-full bg-brand-500 text-white flex items-center justify-center flex-shrink-0 text-sm font-bold">
-                        1
-                    </div>
-                    <div class="flex-1">
-                        <p class="font-semibold text-sm mb-1">Leave the Agent's Configuration As It Is</p>
-                        <p class="text-xs text-dark-text-muted">
-                            Do not put this key in <code class="text-brand-400">LUXSWIRL_AUTH_KEY</code>: that variable holds the
-                            agent's registration key, which it needs to fetch its own key. The agent keeps its key in its
-                            encrypted credentials file (<code class="text-brand-400">/app/data/agent_credentials.json</code>).
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Step 2 -->
-                <div class="flex items-start gap-3 p-3 bg-dark-bg-tertiary rounded-lg">
-                    {# color-mode: white on the fixed bg-brand-500 step marker — the brand surface does not flip #}
-                    <div class="w-6 h-6 rounded-full bg-brand-500 text-white flex items-center justify-center flex-shrink-0 text-sm font-bold">
-                        2
-                    </div>
-                    <div class="flex-1">
-                        {% if recoverable %}
-                        <p class="font-semibold text-sm mb-1">Wait One Heartbeat</p>
-                        <p class="text-xs text-dark-text-muted">
-                            The old key is now invalid. No restart is needed: within a few heartbeats the agent logs
-                            "Agent-specific key saved and activated". Its registration key must still be active.
-                        </p>
-                        {% else %}
-                        <p class="font-semibold text-sm mb-1">Activate, or Approve the Agent That Registers Again</p>
-                        <p class="text-xs text-dark-text-muted">
-                            A revoked agent logs "registering again; approve the new agent" and appears as a new
-                            pending agent; one with no secret at all logs "holds no recovery secret". Its registration
-                            key must still be active.
-                        </p>
-                        {% endif %}
-                    </div>
-                </div>
-
-                <!-- Step 3 -->
-                <div class="flex items-start gap-3 p-3 bg-dark-bg-tertiary rounded-lg">
-                    {# color-mode: white on the fixed bg-brand-500 step marker — the brand surface does not flip #}
-                    <div class="w-6 h-6 rounded-full bg-brand-500 text-white flex items-center justify-center flex-shrink-0 text-sm font-bold">
-                        3
-                    </div>
-                    <div class="flex-1">
-                        <p class="font-semibold text-sm mb-1">Key Recovery</p>
-                        <p class="text-xs text-dark-text-muted">
-                            The agent fetches its key from <code class="text-brand-400">/api/v1/agent/{{ agent.id }}/recover-key</code>
-                            with its registration key and the recovery secret in its credentials file. An agent that lost its
-                            credentials file registers again.
-                        </p>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Security Reminders -->
-        <div class="card p-5">
-            <h4 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3 flex items-center gap-2">
-                <span class="w-4 h-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/shield-check.svg" %}</span>
-                Security Best Practices
-            </h4>
-            <ul class="text-xs text-dark-text-muted space-y-2">
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Never set it as <code class="text-brand-400">LUXSWIRL_AUTH_KEY</code>: that is the registration key</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Never commit to version control</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Each agent should have its own unique key</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Regenerate immediately if compromised</span>
-                </li>
-                <li class="flex items-start gap-2">
-                    <span class="w-3 h-3 text-brand-500 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>
-                    <span>Monitor last used timestamp for unusual activity</span>
-                </li>
-            </ul>
-        </div>
+        {% call section('Security Best Practices') %}
+        {{ points([never_set, 'Never commit to version control', 'Each agent should have its own unique key', 'Regenerate immediately if compromised', 'Monitor last used timestamp for unusual activity']) }}
+        {% endcall %}
     </div>
     {% endcall %}
 
     {% call panel_footer() %}
-        {# Close panel + refresh page via the existing app.js event listeners. #}
-        {{ btn_save(type='button', label="I've Saved The Key - Close", extra_classes='flex-1', extra_attrs='hx-on::click="document.body.dispatchEvent(new CustomEvent(\'closeSidePanel\'));setTimeout(()=>document.body.dispatchEvent(new CustomEvent(\'refreshPage\')),300)"') }}
+        {# Closes the panel and loads the page again, by app.js's own events. #}
+        {{ button("I've Saved The Key - Close", icon=icon('check'), class='flex-1', attrs={'hx-on:click': "document.body.dispatchEvent(new CustomEvent('closeSidePanel'));setTimeout(()=>document.body.dispatchEvent(new CustomEvent('refreshPage')),300)"}) }}
     {% endcall %}
 {% endcall %}

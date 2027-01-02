@@ -1,58 +1,49 @@
-{% from 'macros/buttons.html' import confirm_action_btn, btn_delete_text, text_btn %}
-{% from 'macros/form_fields.html' import input %}
-
-{# Action button icons — inline so the page doesn't pull from a sprite #}
-{%- set ICO_CHECK %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>{% endset %}
-{%- set ICO_X %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
-{%- set ICO_PAUSE %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/pause.svg" %}</span>{% endset %}
-{%- set ICO_PLAY %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/play-circle.svg" %}</span>{% endset %}
-{%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
-{%- set ICO_ARCHIVE %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/archive-box.svg" %}</span>{% endset %}
-{%- set ICO_RESTORE %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-uturn-left.svg" %}</span>{% endset %}
-{%- set ICO_TRASH %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
-        <!-- Actions Section -->
+{% from 'macros/agents.html' import reload_action %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
         <div class="mb-6 space-y-3">
             <!-- Status Actions -->
             {% if agent.approval_status == 'pending' %}
-            <div class="flex items-center gap-2">
-                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve ~ '?tags_shown=' ~ (agent.tags | tags_digest), after='reload', title='Approve agent') }}
-                {{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=agent_urls.reject, after='reload', title='Reject agent') }}
+            <div class="flex flex-wrap items-center gap-2">
+                {{ reload_action('Approve', icon='check', tone='success', hx_post=agent_urls.approve ~ '?tags_shown=' ~ (agent.tags | tags_digest), title='Approve agent') }}
+                {{ reload_action('Reject', icon='x-mark', tone='danger', hx_post=agent_urls.reject, title='Reject agent') }}
             </div>
             {% elif agent.approval_status == 'active' %}
-            <div class="flex items-center gap-2">
-                {{ confirm_action_btn(icon_svg=ICO_PAUSE, label='Pause', color='orange', hx_post=agent_urls.pause, after='reload', title='Pause agent') }}
-                {{ confirm_action_btn(icon_svg=ICO_BAN, label='Disable', color='gray', hx_post=agent_urls.disable, after='reload', title='Disable agent') }}
-                {{ confirm_action_btn(icon_svg=ICO_ARCHIVE, label='Archive', color='gray', hx_post=agent_urls.archive, after='reload', title='Archive agent: no checks, hidden from lists, history kept') }}
+            <div class="flex flex-wrap items-center gap-2">
+                {{ reload_action('Pause', icon='pause', tone='caution', hx_post=agent_urls.pause, title='Pause agent') }}
+                {{ reload_action('Disable', icon='no-symbol', tone='caution', hx_post=agent_urls.disable, title='Disable agent') }}
+                {{ reload_action('Archive', icon='archive-box', tone='caution', hx_post=agent_urls.archive, title='Archive agent: no checks, hidden from lists, history kept') }}
             </div>
             {% elif agent.approval_status == 'paused' %}
-            <div>
-                {{ confirm_action_btn(icon_svg=ICO_PLAY, label='Resume', color='green', hx_post=agent_urls.resume, after='reload', title='Resume agent') }}
-                {{ confirm_action_btn(icon_svg=ICO_ARCHIVE, label='Archive', color='gray', hx_post=agent_urls.archive, after='reload', title='Archive agent: no checks, hidden from lists, history kept') }}
-                {% if agent.status_reason %}
-                <p class="text-xs text-dark-text-muted mt-2">Reason: {{ agent.status_reason }}</p>
-                {% endif %}
+            <div class="flex flex-wrap items-center gap-2">
+                {{ reload_action('Resume', icon='play-circle', tone='success', hx_post=agent_urls.resume, title='Resume agent') }}
+                {{ reload_action('Archive', icon='archive-box', tone='caution', hx_post=agent_urls.archive, title='Archive agent: no checks, hidden from lists, history kept') }}
             </div>
+            {% if agent.status_reason %}
+            <p class="text-xs text-fg-subtle">Reason: {{ agent.status_reason }}</p>
+            {% endif %}
             {% elif agent.approval_status == 'disabled' %}
-            <div>
-                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Enable', color='green', hx_post=agent_urls.enable, after='reload', title='Enable agent') }}
-                {{ confirm_action_btn(icon_svg=ICO_ARCHIVE, label='Archive', color='gray', hx_post=agent_urls.archive, after='reload', title='Archive agent: no checks, hidden from lists, history kept') }}
-                {% if agent.status_reason %}
-                <p class="text-xs text-dark-text-muted mt-2">Reason: {{ agent.status_reason }}</p>
-                {% endif %}
+            <div class="flex flex-wrap items-center gap-2">
+                {{ reload_action('Enable', icon='check', tone='success', hx_post=agent_urls.enable, title='Enable agent') }}
+                {{ reload_action('Archive', icon='archive-box', tone='caution', hx_post=agent_urls.archive, title='Archive agent: no checks, hidden from lists, history kept') }}
             </div>
+            {% if agent.status_reason %}
+            <p class="text-xs text-fg-subtle">Reason: {{ agent.status_reason }}</p>
+            {% endif %}
             {% elif agent.approval_status == 'rejected' %}
-            <div>
-                {{ confirm_action_btn(icon_svg=ICO_CHECK, label='Approve', color='green', hx_post=agent_urls.approve ~ '?tags_shown=' ~ (agent.tags | tags_digest), after='reload', title='Approve agent') }}
-                {% if agent.status_reason %}
-                <p class="text-xs text-dark-text-muted mt-2">Reason: {{ agent.status_reason }}</p>
-                {% endif %}
-                <p class="text-xs text-dark-text-muted mt-2">Rejected: the server refuses it, so it stays out. Approving it lets it connect and run the checks its name or tags select.</p>
+            <div class="flex flex-wrap items-center gap-2">
+                {{ reload_action('Approve', icon='check', tone='success', hx_post=agent_urls.approve ~ '?tags_shown=' ~ (agent.tags | tags_digest), title='Approve agent') }}
             </div>
+            {% if agent.status_reason %}
+            <p class="text-xs text-fg-subtle">Reason: {{ agent.status_reason }}</p>
+            {% endif %}
+            <p class="text-xs text-fg-subtle">Rejected: the server refuses it, so it stays out. Approving it lets it connect and run the checks its name or tags select.</p>
             {% elif agent.approval_status == 'archived' %}
-            <div>
-                {{ confirm_action_btn(icon_svg=ICO_RESTORE, label='Restore', color='green', hx_post=agent_urls.restore, after='reload', title='Restore agent as disabled') }}
-                <p class="text-xs text-dark-text-muted mt-2">Archived: it gets no checks and is hidden from lists. Restoring it makes it disabled; enable it to run its checks again.</p>
+            <div class="flex flex-wrap items-center gap-2">
+                {{ reload_action('Restore', icon='arrow-uturn-left', tone='success', hx_post=agent_urls.restore, title='Restore agent as disabled') }}
             </div>
+            <p class="text-xs text-fg-subtle">Archived: it gets no checks and is hidden from lists. Restoring it makes it disabled; enable it to run its checks again.</p>
             {% endif %}
 
             {# Delete action. Opening it fetches what the delete removes; the
@@ -61,46 +52,39 @@
                while the job is in flight, and the page reloads on
                `maintenanceJobDone`. Offered to the roles the endpoint accepts. #}
             {% if current_user.role in ('admin', 'editor') %}
+            {% set type_name %}Type <code class="break-all font-mono text-danger-text">{{ delete_confirm_name }}</code> to confirm{% endset %}
             <div id="agent-delete-action-{{ agent.id }}"
-                 class="card bg-red-500/5 border-red-500/20 p-3"
+                 class="rounded-lg border border-danger-text/30 bg-danger-text/5 p-3"
                  x-data="{ open: false }">
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span class="w-4 h-4 text-red-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-                        <span class="text-sm text-dark-text-muted">
+                <div class="flex items-center justify-between gap-3">
+                    <p class="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
+                        {{ icon('exclamation-triangle', 'h-4 w-4 shrink-0 text-danger-text') }}
+                        <span>
                             {% if check_count > 0 %}
                             Delete agent + {{ check_count }} check{{ 's' if check_count != 1 }} + history
                             {% else %}
                             Delete agent and all data
                             {% endif %}
                         </span>
-                    </div>
-                    {{ btn_delete_text(label='Delete', size='sm',
-                        extra_attrs='x-show="!open" @click="open = true" hx-swap="innerHTML"',
-                        attrs={'hx-get': agent_urls.delete_impact, 'hx-target': '#agent-delete-impact-' ~ agent.id}) }}
+                    </p>
+                    {{ button('Delete', variant='danger', size='sm', icon=icon('trash'), hx_get=agent_urls.delete_impact, hx_target='#agent-delete-impact-' ~ agent.id, hx_swap='innerHTML', attrs={'x-show': '!open', '@click': 'open = true'}) }}
                 </div>
-                <form x-show="open" x-cloak class="mt-3 space-y-2"
+                <form x-show="open" x-cloak class="mt-3 space-y-3"
                       hx-delete="{{ agent_urls.delete }}"
                       hx-target="#agent-delete-action-{{ agent.id }}"
                       hx-swap="innerHTML">
                     <div id="agent-delete-impact-{{ agent.id }}">
-                        <p class="text-sm text-dark-text-muted">Counting what this removes…</p>
+                        <p class="text-sm text-fg-subtle">Counting what this removes…</p>
                     </div>
-                    <label for="agent-delete-confirm-{{ agent.id }}" class="block text-sm text-dark-text-muted">
-                        Type <code class="font-mono text-red-300">{{ delete_confirm_name }}</code> to confirm
-                    </label>
-                    {{ input(name='confirm_name', id='agent-delete-confirm-' ~ agent.id|string, required=true,
-                        autocomplete='off', class='input input-sm font-mono text-sm w-full',
-                        extra_attrs='spellcheck="false"') }}
+                    {{ input('confirm_name', label=type_name, id='agent-delete-confirm-' ~ agent.id, required=true, autocomplete='off', attrs={'spellcheck': 'false'}) }}
                     <div id="agent-delete-error-{{ agent.id }}"></div>
-                    <div class="flex items-center justify-end gap-2">
-                        {{ text_btn(ICO_X, 'Cancel', style='secondary', size='sm', type='button',
-                            extra_attrs='@click="open = false"') }}
+                    <div class="flex flex-wrap items-center justify-end gap-2">
+                        {{ button('Cancel', variant='secondary', size='sm', icon=icon('x-mark'), attrs={'@click': 'open = false'}) }}
                         {# Slots the confirmation of a live agent fills
                            (delete_impact.html, out of band): Reject, and
                            "Delete anyway" in place of "Delete agent". #}
                         <span id="agent-delete-reject-{{ agent.id }}"></span>
-                        <span id="agent-delete-submit-{{ agent.id }}">{{ btn_delete_text(label='Delete agent', size='sm') }}</span>
+                        <span id="agent-delete-submit-{{ agent.id }}">{{ button('Delete agent', type='submit', variant='danger', size='sm', icon=busy_icon('trash')) }}</span>
                     </div>
                 </form>
             </div>

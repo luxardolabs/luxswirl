@@ -1,4 +1,6 @@
-{% from 'macros/buttons.html' import confirm_action_btn, btn_delete_text %}
+{% from 'macros/agents.html' import reload_action %}
+{% from 'macros/icons.html' import busy_icon %}
+{% from 'macros/library/buttons.html' import button %}
 {# What deleting the agent removes. Vars: agent_id, check_count, result_count
    (None: too many to count in time),
    shared_check_count (its checks other agents run now), on_delete (what
@@ -12,10 +14,8 @@
    form's button slots (actions.html) out of band with what keeps it out
    instead, where that action applies (Reject for a pending agent, Disable
    for an active one), and "Delete anyway". #}
-{%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
-{%- set ICO_X %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
 {% if live %}
-<p class="text-sm text-amber-300 mb-2">
+<p class="text-sm text-warning mb-2">
     This agent is still running (last seen {{ last_seen | timeago('long') }}).
     Deleting it removes its row and checks, but the agent will register again as pending.
     {% if reject_url %}
@@ -27,12 +27,12 @@
     {% endif %}
 </p>
 {% elif held %}
-<p class="text-sm text-amber-300 mb-2">
+<p class="text-sm text-warning mb-2">
     If its process still runs, deleting it lets it register again as pending.
     To keep it out, leave it disabled (or rejected), or stop its container.
 </p>
 {% endif %}
-<p class="text-sm text-red-300">
+<p class="text-sm text-danger-text">
     This deletes the agent,
     <strong>{{ check_count or 0 }} check{{ 's' if (check_count or 0) != 1 }}</strong>
     and {% if result_count is none %}<strong>all their stored results</strong>, too many to count here{% else %}<strong>{{ "{:,}".format(result_count) }} stored result{{ 's' if result_count != 1 }}</strong>{% endif %}.
@@ -43,8 +43,8 @@
     {% if on_delete %}Other agents' checks depend on some of these. {{ on_delete }}{% endif %}
 </p>
 {% if live %}
-<span id="agent-delete-reject-{{ agent_id }}" hx-swap-oob="true">{% if reject_url %}{{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red', hx_post=reject_url, after='reload', title='Reject agent: it stays out') }}{% elif disable_url %}{{ confirm_action_btn(icon_svg=ICO_BAN, label='Disable', color='gray', hx_post=disable_url, after='reload', title='Disable agent: it stays out, its row kept') }}{% endif %}</span>
+<span id="agent-delete-reject-{{ agent_id }}" hx-swap-oob="true">{% if reject_url %}{{ reload_action('Reject', icon='x-mark', tone='danger', hx_post=reject_url, title='Reject agent: it stays out') }}{% elif disable_url %}{{ reload_action('Disable', icon='no-symbol', tone='caution', hx_post=disable_url, title='Disable agent: it stays out, its row kept') }}{% endif %}</span>
 {% if current_user.role in ('admin', 'editor') %}
-<span id="agent-delete-submit-{{ agent_id }}" hx-swap-oob="true">{{ btn_delete_text(label='Delete anyway', size='sm') }}</span>
+<span id="agent-delete-submit-{{ agent_id }}" hx-swap-oob="true">{{ button('Delete anyway', type='submit', variant='danger', size='sm', icon=busy_icon('trash')) }}</span>
 {% endif %}
 {% endif %}

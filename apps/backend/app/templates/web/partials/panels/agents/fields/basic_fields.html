@@ -1,33 +1,9 @@
-{% from 'macros/form_fields.html' import input %}
-{# A name, once given, can be changed but not cleared. #}
-{% set name_required = agent.approval_status == 'pending' or agent.agent_name is not none %}
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="label text-sm" for="agent_name">Agent Name{% if name_required %} <span class="text-red-400">*</span>{% endif %}</label>
-                    {{ input(name='agent_name', class='input font-mono', placeholder='my-agent',
-                             value=(agent.agent_name or ''),
-                             required=name_required) }}
-                </div>
-                <div>
-                    <label class="label text-sm" for="hostname">Hostname</label>
-                    {{ input(name="hostname", value=agent.hostname or '', placeholder="agent-hostname", id="hostname", class="input") }}
-                </div>
-            </div>
-
-            <!-- Intervals - Two columns -->
-            <div class="grid grid-cols-2 gap-3">
-                <div>
-                    <label class="label text-sm" for="heartbeat_interval">
-                        Heartbeat
-                        <span class="text-xs text-dark-text-muted font-normal">(default: {{ default_heartbeat }}s)</span>
-                    </label>
-                    {{ input(name="heartbeat_interval", type="number", value=agent.heartbeat_interval if agent.heartbeat_interval is not none else '', placeholder=default_heartbeat, id="heartbeat_interval", min="1", max="600", class="input font-mono") }}
-                </div>
-                <div>
-                    <label class="label text-sm" for="check_sync_interval">
-                        Check Sync
-                        <span class="text-xs text-dark-text-muted font-normal">(default: {{ default_check_sync }}s)</span>
-                    </label>
-                    {{ input(name="check_sync_interval", type="number", value=agent.check_sync_interval if agent.check_sync_interval is not none else '', placeholder=default_check_sync, id="check_sync_interval", min="1", max="600", class="input font-mono") }}
-                </div>
+{% from 'macros/agents.html' import agent_number %}
+{% from 'macros/library/forms.html' import input %}
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {# A name, once given, can be changed but not cleared. #}
+                {{ input('agent_name', label='Agent Name', value=agent.agent_name or '', placeholder='my-agent', required=agent.approval_status == 'pending' or agent.agent_name is not none) }}
+                {{ input('hostname', label='Hostname', value=agent.hostname or '', placeholder='agent-hostname') }}
+                {{ agent_number(agent, 'heartbeat_interval', 'Heartbeat', default=default_heartbeat ~ 's', placeholder=default_heartbeat, min=1, max=600) }}
+                {{ agent_number(agent, 'check_sync_interval', 'Check Sync', default=default_check_sync ~ 's', placeholder=default_check_sync, min=1, max=600) }}
             </div>

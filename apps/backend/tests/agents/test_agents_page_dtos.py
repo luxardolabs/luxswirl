@@ -103,10 +103,7 @@ async def test_a_page_of_several_agents_renders_each_ones_check_counts(
     assert resp.status_code == 200, resp.text[:500]
     for n in range(3):
         assert f"fleet-{n}" in resp.text
-        assert (
-            f'{n}<span class="text-sm text-dark-text-muted">/{n + 2}</span>'
-            in resp.text
-        )
+        assert f'{n}<span class="text-sm text-fg-subtle">/{n + 2}</span>' in resp.text
 
 
 async def test_an_agent_with_no_heartbeat_stats_yet_renders(
@@ -355,6 +352,6 @@ async def test_a_cards_version_executed_count_and_last_seen_sit_in_its_header(
 
     assert resp.status_code == 200, resp.text[:500]
     card = resp.text[resp.text.index("edge-version") :]
-    stats = card.index("Success Rate")
+    stats = card.index("Success</p>")
     for shown in ("v2026.11.0", "Executed:", "4321", "Last seen:"):
         assert shown in card[:stats], shown

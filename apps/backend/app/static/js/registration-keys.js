@@ -23,11 +23,11 @@ function copyToClipboard(button) {
             </svg>
             Copied!
         `;
-        button.classList.add('bg-green-600', 'hover:bg-green-700');
+        button.classList.add('!bg-success', '!text-accent-fg');
 
         setTimeout(() => {
             button.innerHTML = originalHTML;
-            button.classList.remove('bg-green-600', 'hover:bg-green-700');
+            button.classList.remove('!bg-success', '!text-accent-fg');
         }, 2000);
     }).catch(() => {
         if (window.showToast) {

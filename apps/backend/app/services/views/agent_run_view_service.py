@@ -38,8 +38,8 @@ BADGES = {
     AgentRunState.UNKNOWN: ("Not known", "warning"),
 }
 FILLS = {
-    AgentRunState.RUNNING: "#10b981",
-    AgentRunState.STOPPED: "#0f172a",
+    AgentRunState.RUNNING: "rgb(var(--color-state-up))",
+    AgentRunState.STOPPED: "rgb(var(--color-canvas))",
     AgentRunState.SILENT: "url(#runs-silent)",
     AgentRunState.UNKNOWN: "url(#runs-unknown)",
 }

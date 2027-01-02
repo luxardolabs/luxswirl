@@ -53,6 +53,10 @@ async def _page(admin: AsyncClient, **params: str | int) -> str:
     return resp.text
 
 
+def _tight(html: str) -> str:
+    return re.sub(r">\s+|\s+<", lambda found: found[0].strip(), html)
+
+
 def _card(page: str, agent: Agent) -> str:
     card = page.split(f'id="pending-agent-{agent.id}"', 1)[1]
     return card.split("Active Agents Section", 1)[0]
@@ -88,8 +92,8 @@ async def test_a_pending_card_shows_its_tags_and_the_checks_they_select(
 
     card = _card(await _page(admin), pending)
 
-    assert ">prod-db</span>" in card
-    assert ">eu</span>" in card
+    assert ">prod-db</span>" in _tight(card)
+    assert ">eu</span>" in _tight(card)
     assert "Approving lets it run 2 checks" in card
     approved = await admin.post(f"/agents/{pending.id}/approve-web", headers=HX)
     assert approved.status_code == 200, approved.text
@@ -105,7 +109,7 @@ async def test_a_pending_card_that_selects_no_check_says_nothing_of_any(
 
     card = _card(await _page(admin), pending)
 
-    assert ">x</span>" in card
+    assert ">x</span>" in _tight(card)
     assert "Approving lets it run" not in card
 
 
@@ -119,8 +123,8 @@ async def test_a_pending_agents_tags_are_escaped_and_none_is_cut(
 
     assert "<img src=x" not in card
     assert "&lt;img src=x" in card
-    assert ">last</span>" in card
-    assert "max-h-24 overflow-y-auto" in card
+    assert ">last</span>" in _tight(card)
+    assert re.search(r"max-h-24 [^\"]*overflow-y-auto", card)
 
 
 @pytest.mark.parametrize("hostname", ["edge-7", None])

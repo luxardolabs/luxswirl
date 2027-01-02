@@ -6,6 +6,7 @@ never a sum of totals; and a series goes when the agent or check it names does.
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
@@ -250,8 +251,9 @@ async def test_the_sparkline_ends_at_the_newest_beat(
         for n in range(samples)
     )
     await db.flush()
-    text = (await page.get("/agents")).text.split("Checks Executed</span>")[1]
-    figures = " ".join(text.split())[:900]
+    text = (await page.get("/agents")).text.split("Checks Executed</p>")[1]
+    figures = " ".join(re.sub(r"<svg.*?</svg>", "", text, flags=re.DOTALL).split())
+    figures = figures[:900]
     # Bucketed, the last beat is a bucket of its own.
-    assert ">7</div>" in figures, figures
+    assert ">7</p>" in figures, figures
     assert "max 7 " in figures, figures

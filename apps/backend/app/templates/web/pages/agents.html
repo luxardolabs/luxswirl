@@ -1,129 +1,106 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/badges.html' import badge %}
+{% from 'macros/actions.html' import confirm_action %}
 {% from 'macros/agents.html' import agent_row %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import btn_approve, btn_reject, confirm_action_btn %}
-{%- set ICO_X %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
+{% from 'macros/badges.html' import badge, tag %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
+{% from 'macros/library/layout.html' import empty_state, page_header %}
 {% from 'macros/tables.html' import pagination_controls %}
-{% from 'macros/form_fields.html' import input, checkbox, select %}
 
 {% block content %}
 <div id="agents-content">
 
-{% set actions_html %}
-{{ input('search', type='text', value=(search or ''), placeholder='Search agents...', class='input text-sm py-1 px-2 w-48', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='keyup changed delay:500ms', hx_include="[name='hours'], [name='active_only'], [name='archived'], [name='rejected']") }}
-<label for="agents-hours" class="text-xs text-dark-text-secondary uppercase tracking-wider">Time Range:</label>
-{% call select('hours', id='agents-hours', class='text-sm py-1 px-2 bg-dark-bg-secondary border border-dark-border rounded text-dark-text-primary focus:outline-none focus:ring-2 focus:ring-brand-500', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='active_only'], [name='archived'], [name='rejected'], [name='search']") %}
-    <option value="1" {% if hours == 1 %}selected{% endif %}>1 Hour</option>
-    <option value="4" {% if hours == 4 %}selected{% endif %}>4 Hours</option>
-    <option value="8" {% if hours == 8 %}selected{% endif %}>8 Hours</option>
-    <option value="24" {% if hours == 24 %}selected{% endif %}>24 Hours</option>
-{% endcall %}
-<label class="flex items-center gap-2 text-sm text-dark-text-secondary">
-    {{ checkbox('active_only', checked=active_only, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='archived'], [name='rejected']") }}
-    Active only
-</label>
-<label class="flex items-center gap-2 text-sm text-dark-text-secondary">
-    {{ checkbox('archived', checked=archived, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='active_only'], [name='rejected']") }}
-    Archived
-</label>
-<label class="flex items-center gap-2 text-sm text-dark-text-secondary">
-    {{ checkbox('rejected', checked=rejected, class='rounded', hx_get=list_url, hx_target='#agents-content', hx_select='#agents-content', hx_trigger='change', hx_include="[name='hours'], [name='search'], [name='active_only'], [name='archived']") }}
-    Rejected
-</label>
-{% endset %}
+{{ page_header('Monitoring Agents', description=total|string + (' archived and rejected agents' if archived and rejected else ' archived agents' if archived else ' rejected agents' if rejected else ' total agents'), class='!mb-4') }}
 
-{{ page_header(
-    title='Monitoring Agents',
-    description=total|string + (' archived and rejected agents' if archived and rejected else ' archived agents' if archived else ' rejected agents' if rejected else ' total agents'),
-    actions=actions_html
-) }}
+{# Each filter asks for the list again, with what the others say. #}
+{% set filtering = {'hx-select': '#agents-content', 'hx-include': "[name='search'], [name='hours'], [name='active_only'], [name='archived'], [name='rejected']"} %}
+<div class="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" role="search" aria-label="Filter agents">
+    {{ input('search', label='Search', value=search or '', placeholder='Search agents...', class='w-full sm:w-64', hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='keyup changed delay:500ms', attrs=filtering) }}
+    {{ select('hours', [{'value': 1, 'label': '1 Hour'}, {'value': 4, 'label': '4 Hours'}, {'value': 8, 'label': '8 Hours'}, {'value': 24, 'label': '24 Hours'}], label='Time Range', value=hours, id='agents-hours', class='w-full sm:w-40', hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 sm:h-10">
+        {{ checkbox('active_only', 'Active only', checked=active_only, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
+        {{ checkbox('archived', 'Archived', checked=archived, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
+        {{ checkbox('rejected', 'Rejected', checked=rejected, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
+    </div>
+</div>
 
 <!-- Pending Agents Section -->
 {% if pending_agents %}
-<div id="pending-section" class="mb-6">
-    <div class="flex items-center justify-between mb-4">
-        <h2 class="text-lg font-semibold text-yellow-400 flex items-center gap-2">
-            <span class="w-5 h-5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-            Pending Approval (<span id="pending-count">{{ pending_agents|length }}</span>)
-        </h2>
-    </div>
+<section id="pending-section" class="mb-6">
+    <h2 class="mb-4 flex items-center gap-2 text-lg font-semibold text-warning">
+        {{ icon('exclamation-triangle', 'h-5 w-5 shrink-0') }}
+        <span>Pending Approval (<span id="pending-count">{{ pending_agents|length }}</span>)</span>
+    </h2>
     <div class="space-y-3">
         {% for agent in pending_agents %}
-        <div id="pending-agent-{{ agent.id }}" class="card bg-yellow-500/5 border-yellow-500/30 p-4">
-            <div class="flex items-center justify-between">
-                <div class="flex-1">
-                    <div class="flex items-center gap-3 mb-2">
-                        <h3 class="text-base font-semibold text-dark-text-primary font-mono break-all">
+        <div id="pending-agent-{{ agent.id }}" class="rounded-lg border border-warning/30 bg-warning/5 p-4">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div class="min-w-0 flex-1">
+                    <div class="mb-2 flex items-center gap-3">
+                        <h3 class="min-w-0 break-all font-mono text-base font-semibold text-fg">
                             {{ agent.agent_name or agent.hostname or agent.id }}
                         </h3>
                         {{ badge("Pending", "warning") }}
                     </div>
-                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                    <dl class="flex flex-col gap-x-6 gap-y-1 text-sm sm:flex-row sm:flex-wrap">
                         <div>
-                            <span class="text-dark-text-muted">First Seen:</span>
-                            <span class="text-dark-text-primary ml-1">{{ agent.first_seen | format_datetime('%Y-%m-%d %I:%M%p') }}</span>
+                            <dt class="inline text-fg-subtle">First Seen:</dt>
+                            <dd class="ml-1 inline text-fg">{{ agent.first_seen | format_datetime('%Y-%m-%d %I:%M%p') }}</dd>
                         </div>
                         {% if agent.hostname %}
                         <div>
-                            <span class="text-dark-text-muted">Hostname:</span>
-                            <span class="text-dark-text-primary ml-1 font-mono">{{ agent.hostname }}</span>
+                            <dt class="inline text-fg-subtle">Hostname:</dt>
+                            <dd class="ml-1 inline break-all font-mono text-fg">{{ agent.hostname }}</dd>
                         </div>
                         {% endif %}
                         {% if agent.ip_address %}
                         <div>
-                            <span class="text-dark-text-muted">IP:</span>
-                            <span class="text-dark-text-primary ml-1 font-mono">{{ agent.ip_address }}</span>
+                            <dt class="inline text-fg-subtle">IP:</dt>
+                            <dd class="ml-1 inline break-all font-mono text-fg">{{ agent.ip_address }}</dd>
                         </div>
                         {% endif %}
                         {% if agent.version %}
                         <div>
-                            <span class="text-dark-text-muted">Version:</span>
-                            <span class="text-dark-text-primary ml-1">{{ agent.version }}</span>
+                            <dt class="inline text-fg-subtle">Version:</dt>
+                            <dd class="ml-1 inline break-all text-fg">{{ agent.version }}</dd>
                         </div>
                         {% endif %}
-                    </div>
+                    </dl>
                     {# The agent chose these at registration; approval starts the
                        checks they select. Every one is shown, in a box that
                        scrolls, so none can hide past a cut. #}
                     {% if agent.tags %}
-                    <div class="flex items-start gap-2 text-sm mt-2">
-                        <span class="text-dark-text-muted">Tags:</span>
-                        <div class="flex flex-wrap gap-1 max-h-24 overflow-y-auto scrollbar-thin">
-                            {% for tag in agent.tags %}
-                            <span class="px-2 py-0.5 bg-brand-500/10 text-brand-400 rounded text-xs font-medium break-all">{{ tag }}</span>
-                            {% endfor %}
+                    <div class="mt-2 flex items-start gap-2 text-sm">
+                        <span class="text-fg-subtle">Tags:</span>
+                        <div class="flex max-h-24 min-w-0 flex-wrap gap-1 overflow-y-auto scrollbar-thin [&>span]:shrink [&>span]:break-all">
+                            {% for name in agent.tags %}{{ tag(name) }}{% endfor %}
                         </div>
                     </div>
                     {% endif %}
                     {% if agent.selected_checks %}
-                    <p class="text-sm text-yellow-300 mt-2">Approving lets it run {{ agent.selected_checks }} check{{ 's' if agent.selected_checks != 1 }} that its name or tags select.</p>
+                    <p class="mt-2 text-sm text-warning">Approving lets it run {{ agent.selected_checks }} check{{ 's' if agent.selected_checks != 1 }} that its name or tags select.</p>
                     {% endif %}
                 </div>
                 {# Approving and rejecting are EditorUserWeb endpoints. #}
                 {% if current_user.role in ('admin', 'editor') %}
-                <div class="flex items-center gap-2 ml-4">
-                    <!-- Approve -->
+                <div class="flex shrink-0 items-center gap-2">
                     <form
                         hx-post="{{ agent.urls.approve }}?tags_shown={{ agent.tags | tags_digest }}"
                         hx-target="#pending-agent-{{ agent.id }}"
                         hx-swap="outerHTML swap:0.5s"
                         class="inline"
                     >
-                        {{ btn_approve(extra_attrs='title="Approve agent"') }}
+                        {{ button('Approve', type='submit', size='sm', icon=busy_icon('check'), title='Approve agent') }}
                     </form>
-                    {{ confirm_action_btn(icon_svg=ICO_X, label='Reject', color='red',
-                        hx_post=agent.urls.reject,
-                        hx_target='#pending-agent-' ~ agent.id|string,
-                        hx_swap='outerHTML swap:0.5s',
-                        title='Reject agent') }}
+                    {{ confirm_action('Reject', icon='x-mark', tone='danger', title='Reject agent', hx_post=agent.urls.reject, hx_target='#pending-agent-' ~ agent.id, hx_swap='outerHTML swap:0.5s') }}
                 </div>
                 {% endif %}
             </div>
         </div>
         {% endfor %}
     </div>
-</div>
+</section>
 {% endif %}
 
 {{ pagination_controls(pagination, list_url) }}
@@ -136,11 +113,7 @@
     {% endfor %}
 </div>
 {% else %}
-<div class="card p-12 text-center">
-    <span class="w-16 h-16 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>
-    <p class="text-lg font-medium text-dark-text-primary mb-2">No agents found</p>
-    <p class="text-sm text-dark-text-muted">Start an agent to begin monitoring</p>
-</div>
+{{ empty_state('No agents found', description='Start an agent to begin monitoring', icon=icon('server', 'mb-4 h-16 w-16 text-fg-subtle opacity-50'), class='card') }}
 {% endif %}
 
 <!-- Pagination -->

@@ -3,6 +3,14 @@
  */
 
 /**
+ * A design token of input.css as a color a canvas can draw with.
+ */
+function token(name, alpha = 1) {
+    const channels = getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim();
+    return `rgb(${channels} / ${alpha})`;
+}
+
+/**
  * Get common chart options
  */
 function getChartOptions(yAxisLabel, minY = undefined, maxY = undefined) {
@@ -17,17 +25,17 @@ function getChartOptions(yAxisLabel, minY = undefined, maxY = undefined) {
             legend: {
                 display: true,
                 labels: {
-                    color: '#94a3b8',
+                    color: token('fg-subtle'),
                     font: {
                         size: 11
                     }
                 }
             },
             tooltip: {
-                backgroundColor: 'rgba(15, 23, 42, 0.9)',
-                titleColor: '#f1f5f9',
-                bodyColor: '#cbd5e1',
-                borderColor: 'rgba(148, 163, 184, 0.2)',
+                backgroundColor: token('canvas', 0.9),
+                titleColor: token('fg'),
+                bodyColor: token('fg-muted'),
+                borderColor: token('border'),
                 borderWidth: 1,
                 padding: 10,
                 displayColors: true,
@@ -41,16 +49,16 @@ function getChartOptions(yAxisLabel, minY = undefined, maxY = undefined) {
                 title: {
                     display: true,
                     text: yAxisLabel,
-                    color: '#94a3b8',
+                    color: token('fg-subtle'),
                     font: {
                         size: 11
                     }
                 },
                 grid: {
-                    color: 'rgba(255, 255, 255, 0.05)'
+                    color: token('border', 0.5)
                 },
                 ticks: {
-                    color: '#94a3b8',
+                    color: token('fg-subtle'),
                     font: {
                         size: 10
                     }
@@ -65,10 +73,10 @@ function getChartOptions(yAxisLabel, minY = undefined, maxY = undefined) {
                     }
                 },
                 grid: {
-                    color: 'rgba(255, 255, 255, 0.05)'
+                    color: token('border', 0.5)
                 },
                 ticks: {
-                    color: '#94a3b8',
+                    color: token('fg-subtle'),
                     maxRotation: 0,
                     autoSkipPadding: 20,
                     font: {
@@ -94,8 +102,8 @@ function initCPUChart(timestamps, cpuData) {
             datasets: [{
                 label: 'CPU %',
                 data: cpuData,
-                borderColor: 'rgba(59, 130, 246, 1)',  // blue-500
-                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                borderColor: token('accent'),
+                backgroundColor: token('accent', 0.1),
                 tension: 0.4,
                 fill: true,
                 pointRadius: 2,
@@ -120,8 +128,8 @@ function initMemoryChart(timestamps, memoryData) {
             datasets: [{
                 label: 'Memory (MB)',
                 data: memoryData,
-                borderColor: 'rgba(168, 85, 247, 1)',  // purple-500
-                backgroundColor: 'rgba(168, 85, 247, 0.1)',
+                borderColor: token('accent'),
+                backgroundColor: token('accent', 0.1),
                 tension: 0.4,
                 fill: true,
                 pointRadius: 2,
@@ -146,8 +154,8 @@ function initQueueChart(timestamps, queueData) {
             datasets: [{
                 label: 'Queue Depth',
                 data: queueData,
-                borderColor: 'rgba(245, 158, 11, 1)',  // amber-500
-                backgroundColor: 'rgba(245, 158, 11, 0.2)',
+                borderColor: token('accent'),
+                backgroundColor: token('accent', 0.2),
                 tension: 0.4,
                 fill: true,
                 pointRadius: 2,
@@ -173,8 +181,8 @@ function initChecksChart(timestamps, executedData, succeededData) {
                 {
                     label: 'Executed',
                     data: executedData,
-                    borderColor: 'rgba(100, 116, 139, 1)',  // slate-500
-                    backgroundColor: 'rgba(100, 116, 139, 0.1)',
+                    borderColor: token('fg-subtle'),
+                    backgroundColor: token('fg-subtle', 0.1),
                     tension: 0.4,
                     fill: false,
                     pointRadius: 2,
@@ -183,8 +191,8 @@ function initChecksChart(timestamps, executedData, succeededData) {
                 {
                     label: 'Succeeded',
                     data: succeededData,
-                    borderColor: 'rgba(16, 185, 129, 1)',  // emerald-500
-                    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                    borderColor: token('accent'),
+                    backgroundColor: token('accent', 0.1),
                     tension: 0.4,
                     fill: true,
                     pointRadius: 2,
@@ -210,8 +218,8 @@ function initFDChart(timestamps, fdData) {
             datasets: [{
                 label: 'Open FDs',
                 data: fdData,
-                borderColor: 'rgba(234, 179, 8, 1)',  // yellow-500
-                backgroundColor: 'rgba(234, 179, 8, 0.1)',
+                borderColor: token('accent'),
+                backgroundColor: token('accent', 0.1),
                 tension: 0.4,
                 fill: true,
                 pointRadius: 2,
@@ -236,8 +244,8 @@ function initSubprocessChart(timestamps, subprocessData) {
             datasets: [{
                 label: 'Subprocesses',
                 data: subprocessData,
-                borderColor: 'rgba(239, 68, 68, 1)',  // red-500
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                borderColor: token('accent'),
+                backgroundColor: token('accent', 0.1),
                 tension: 0.4,
                 fill: true,
                 pointRadius: 2,

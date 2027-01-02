@@ -10,54 +10,54 @@
     <div class="space-y-6">
         {% if newest %}
         <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div class="bg-dark-bg-tertiary/50 rounded-lg p-3 border border-dark-border">
-                <dt class="text-xs text-dark-text-muted uppercase tracking-wide">{{ 'Running for' if newest.state == 'running' else 'Last run' }}</dt>
-                <dd class="text-xl font-bold text-dark-text-primary">{{ newest.uptime_seconds|humanize_seconds }}</dd>
+            <div class="rounded-lg border border-border bg-surface-2/50 p-3">
+                <dt class="text-xs text-fg-subtle uppercase tracking-wide">{{ 'Running for' if newest.state == 'running' else 'Last run' }}</dt>
+                <dd class="text-xl font-bold text-fg">{{ newest.uptime_seconds|humanize_seconds }}</dd>
             </div>
-            <div class="bg-dark-bg-tertiary/50 rounded-lg p-3 border border-dark-border">
-                <dt class="text-xs text-dark-text-muted uppercase tracking-wide">Average uptime</dt>
-                <dd class="text-xl font-bold text-dark-text-primary">{{ history.average_uptime_seconds|humanize_seconds }}</dd>
+            <div class="rounded-lg border border-border bg-surface-2/50 p-3">
+                <dt class="text-xs text-fg-subtle uppercase tracking-wide">Average uptime</dt>
+                <dd class="text-xl font-bold text-fg">{{ history.average_uptime_seconds|humanize_seconds }}</dd>
             </div>
-            <div class="bg-dark-bg-tertiary/50 rounded-lg p-3 border border-dark-border">
-                <dt class="text-xs text-dark-text-muted uppercase tracking-wide">Clean stops</dt>
+            <div class="rounded-lg border border-border bg-surface-2/50 p-3">
+                <dt class="text-xs text-fg-subtle uppercase tracking-wide">Clean stops</dt>
                 {% if history.clean_stop_percent is not none %}
-                <dd class="text-xl font-bold text-dark-text-primary">{{ "%.0f"|format(history.clean_stop_percent|shown_percent(0)) }}%
-                    <span class="text-sm font-normal text-dark-text-muted">{{ history.stopped_cleanly }} of {{ history.stopped_cleanly + history.went_silent }}</span></dd>
+                <dd class="text-xl font-bold text-fg">{{ "%.0f"|format(history.clean_stop_percent|shown_percent(0)) }}%
+                    <span class="text-sm font-normal text-fg-subtle">{{ history.stopped_cleanly }} of {{ history.stopped_cleanly + history.went_silent }}</span></dd>
                 {% else %}
-                <dd class="text-xl font-bold text-dark-text-muted">-</dd>
+                <dd class="text-xl font-bold text-fg-subtle">-</dd>
                 {% endif %}
             </div>
         </dl>
 
         {% if stretches %}
         <figure>
-            <figcaption class="text-sm font-medium text-dark-text-secondary mb-2">Timeline</figcaption>
+            <figcaption class="text-sm font-medium text-fg-muted mb-2">Timeline</figcaption>
             <svg class="w-full h-10 rounded-lg" viewBox="0 0 {{ width }} 40" preserveAspectRatio="none" role="img" aria-label="When the agent ran since {{ since|format_datetime(include_date=True) }}. The runs are listed below.">
                 <defs>
                     <pattern id="runs-silent" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                        <rect width="6" height="6" fill="#450a0a" />
-                        <rect width="3" height="6" fill="#ef4444" />
+                        <rect width="6" height="6" class="fill-state-down/25" />
+                        <rect width="3" height="6" class="fill-state-down" />
                     </pattern>
                     <pattern id="runs-unknown" width="6" height="6" patternUnits="userSpaceOnUse">
-                        <rect width="6" height="6" fill="#1e293b" />
-                        <rect x="2" y="2" width="2" height="2" fill="#cbd5e1" />
+                        <rect width="6" height="6" class="fill-state-unknown/40" />
+                        <rect x="2" y="2" width="2" height="2" class="fill-state-unknown-text" />
                     </pattern>
                 </defs>
-                <rect width="{{ width }}" height="40" fill="#0f172a" />
+                <rect width="{{ width }}" height="40" class="fill-canvas" />
                 {% for part in stretches %}
                 <rect data-stretch="{{ part.kind }}" x="{{ part.x }}" y="4" width="{{ part.width }}" height="32" fill="{{ part.fill }}">
                     <title>{{ part.label }}: {{ part.begins_at|format_datetime(include_date=True) }} to {{ part.ends_at|format_datetime(include_date=True) }}</title>
                 </rect>
                 {% endfor %}
             </svg>
-            <div class="flex justify-between text-xs text-dark-text-muted mt-1">
+            <div class="flex justify-between text-xs text-fg-subtle mt-1">
                 <span>{{ since|format_datetime(include_date=True) }}</span>
                 <span>Now</span>
             </div>
-            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-dark-text-secondary mt-2">
+            <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted mt-2">
                 {% for fill, words in legend %}
                 <li class="flex items-center gap-1.5">
-                    <svg class="w-5 h-3 shrink-0" viewBox="0 0 20 12" aria-hidden="true"><rect x="0.5" y="0.5" width="19" height="11" rx="2" fill="{{ fill }}" stroke="#64748b" /></svg>
+                    <svg class="w-5 h-3 shrink-0" viewBox="0 0 20 12" aria-hidden="true"><rect x="0.5" y="0.5" width="19" height="11" rx="2" fill="{{ fill }}" class="stroke-state-unknown" /></svg>
                     {{ words }}
                 </li>
                 {% endfor %}
@@ -65,17 +65,17 @@
         </figure>
         {% endif %}
 
-        <div class="pt-4 border-t border-dark-border">
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-3">{% if history.runs_kept > run_rows|length %}Newest {{ run_rows|length }} of {{ history.runs_kept }} runs{% else %}Runs ({{ run_rows|length }}){% endif %}</h3>
+        <div class="pt-4 border-t border-border">
+            <h3 class="text-sm font-medium text-fg-muted mb-3">{% if history.runs_kept > run_rows|length %}Newest {{ run_rows|length }} of {{ history.runs_kept }} runs{% else %}Runs ({{ run_rows|length }}){% endif %}</h3>
             <ul class="space-y-2">
                 {% for row in run_rows %}
                 {% set run = row.run %}
-                <li class="p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
+                <li class="p-3 bg-surface-2 rounded-lg border border-border">
                     <div class="flex items-center justify-between gap-2 mb-1">
                         {{ badge(*row.badge) }}
-                        <span class="text-xs text-dark-text-secondary font-mono">{{ run.uptime_seconds|humanize_seconds }}</span>
+                        <span class="text-xs text-fg-muted font-mono">{{ run.uptime_seconds|humanize_seconds }}</span>
                     </div>
-                    <p class="text-xs text-dark-text-muted">
+                    <p class="text-xs text-fg-subtle">
                         {{ run.started_at|format_datetime(include_date=True) }}
                         {%- if run.state == 'stopped' %} to {{ run.ended_at|format_datetime(include_date=True) }}
                         {%- elif run.ended_at %}, last heard from {{ run.ended_at|format_datetime(include_date=True) }}
@@ -85,9 +85,9 @@
                 {% endfor %}
             </ul>
         </div>
-        <p class="text-xs text-dark-text-muted">The newest {{ runs_kept_at_most }} runs are kept. The average and the clean stops count the runs that ended, but not those nobody knows the end of.</p>
+        <p class="text-xs text-fg-subtle">The newest {{ runs_kept_at_most }} runs are kept. The average and the clean stops count the runs that ended, but not those nobody knows the end of.</p>
         {% else %}
-        <p class="text-sm text-dark-text-muted">No run is recorded yet: the first is at the agent's next heartbeat.</p>
+        <p class="text-sm text-fg-subtle">No run is recorded yet: the first is at the agent's next heartbeat.</p>
         {% endif %}
     </div>
     {% endcall %}

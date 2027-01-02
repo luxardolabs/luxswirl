@@ -1,8 +1,10 @@
-{% from 'macros/states.html' import state_badge %}
-{% from 'macros/buttons.html' import btn_cancel_text, confirm_action_btn %}
-{%- set ICO_KEY %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>{% endset %}
-{%- set ICO_BAN %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/no-symbol.svg" %}</span>{% endset %}
+{% from 'macros/actions.html' import confirm_action %}
+{% from 'macros/agents.html' import reload_action %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import section %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
+{% from 'macros/states.html' import state_badge %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header('Manage Agent-Specific API Key', subtitle="Unique key for this agent's operations (not a registration key)") }}
@@ -10,17 +12,16 @@
     <div class="space-y-6">
 
         <!-- Agent Info -->
-        <div class="card p-5">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3">Agent Information</h3>
-            <div class="flex items-center gap-3 mb-3">
-                <span class="w-5 h-5 text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>
+        {% call section('Agent Information') %}
+            <div class="mb-3 flex items-center gap-3">
+                {{ icon('server', 'w-5 h-5 text-accent-text') }}
                 <div>
-                    <h3 class="font-semibold text-dark-text-primary">{{ agent.agent_name or agent.hostname or agent.id }}</h3>
-                    <p class="text-xs text-dark-text-muted font-mono">{{ agent.id }}</p>
+                    <h3 class="break-words font-semibold text-fg">{{ agent.agent_name or agent.hostname or agent.id }}</h3>
+                    <p class="break-all text-xs text-fg-subtle font-mono">{{ agent.id }}</p>
                 </div>
             </div>
             {% if agent.hostname %}
-            <div class="text-sm text-dark-text-muted">
+            <div class="text-sm text-fg-subtle">
                 <span class="font-mono">{{ agent.hostname }}</span>
                 {% if agent.ip_address %}
                 <span class="mx-2">•</span>
@@ -28,121 +29,107 @@
                 {% endif %}
             </div>
             {% endif %}
-        </div>
+        {% endcall %}
 
         <!-- Current Key Status -->
-        <div class="card p-5">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">Agent-Specific Key Status</h3>
+        {% call section('Agent-Specific Key Status') %}
             <div class="space-y-3">
                 <div class="flex items-center justify-between">
-                    <span class="text-sm text-dark-text-muted">Status:</span>
+                    <span class="text-sm text-fg-subtle">Status:</span>
                     <span class="flex items-center gap-2">
                         {% if agent.has_api_key %}
                         {{ state_badge('up', 'Active') }}
                         {% else %}
-                        <span class="w-2 h-2 rounded-full bg-dark-text-muted"></span>
-                        <span class="text-sm font-medium text-dark-text-muted">None</span>
+                        {{ state_badge('unknown', 'None') }}
                         {% endif %}
                     </span>
                 </div>
                 {% if agent.api_key_created_at %}
                 <div class="flex items-center justify-between">
-                    <span class="text-sm text-dark-text-muted">Created:</span>
-                    <span class="text-sm font-mono text-dark-text-primary">{{ agent.api_key_created_at | format_datetime('%Y-%m-%d %I:%M%p') }}</span>
+                    <span class="text-sm text-fg-subtle">Created:</span>
+                    <span class="text-sm font-mono text-fg">{{ agent.api_key_created_at | format_datetime('%Y-%m-%d %I:%M%p') }}</span>
                 </div>
                 {% endif %}
                 {% if agent.api_key_last_used %}
                 <div class="flex items-center justify-between">
-                    <span class="text-sm text-dark-text-muted">Last Used:</span>
-                    <span class="text-sm font-mono text-dark-text-primary">{{ agent.api_key_last_used | format_datetime('%Y-%m-%d %I:%M%p') }}</span>
+                    <span class="text-sm text-fg-subtle">Last Used:</span>
+                    <span class="text-sm font-mono text-fg">{{ agent.api_key_last_used | format_datetime('%Y-%m-%d %I:%M%p') }}</span>
                 </div>
                 {% else %}
                 <div class="flex items-center justify-between">
-                    <span class="text-sm text-dark-text-muted">Last Used:</span>
+                    <span class="text-sm text-fg-subtle">Last Used:</span>
                     <span class="text-sm text-warning">Never</span>
                 </div>
                 {% endif %}
             </div>
-        </div>
+        {% endcall %}
 
         <!-- Actions -->
         <div>
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3">Key Management Actions</h3>
+            <h3 class="mb-3 text-lg font-semibold text-fg">Key Management Actions</h3>
 
             <!-- Regenerate Key -->
             <div class="p-4 bg-accent/10 border border-accent/30 rounded-lg mb-4">
-                <div class="flex items-start gap-3 mb-3">
-                    <span class="w-5 h-5 text-accent-text flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
-                    <div class="flex-1">
+                <div class="flex items-start gap-3">
+                    {{ icon('arrow-path', 'w-5 h-5 text-accent-text flex-shrink-0 mt-0.5') }}
+                    <div class="min-w-0 flex-1">
                         <h4 class="font-semibold text-accent-text mb-1">Regenerate Agent-Specific Key</h4>
-                        <p class="text-sm text-dark-text-muted mb-3">
+                        <p class="text-sm text-fg-muted mb-3">
                             Generate a new agent-specific key. The old key stops working now; the agent keeps
                             its recovery secret, so at its next heartbeat it finds its key refused and recovers
                             a new one by itself with its registration key. Nothing to configure or restart.
                         </p>
-                        {{ confirm_action_btn(icon_svg=ICO_KEY, label='Regenerate Key', color='amber',
-                            hx_post=agent_urls.regenerate_key,
-                            hx_target='#panel-container', hx_swap='innerHTML',
-                            extra_classes='w-full',
-                            title='Regenerate agent-specific key') }}
+                        {{ confirm_action('Regenerate Key', icon='key', tone='warning', title='Regenerate agent-specific key', hx_post=agent_urls.regenerate_key, hx_target='#panel-container', hx_swap='innerHTML', class='w-full') }}
                     </div>
                 </div>
             </div>
 
             <!-- Revoke Key -->
             <div class="p-4 bg-danger/15 border border-danger-text/30 rounded-lg">
-                <div class="flex items-start gap-3 mb-3">
-                    <span class="w-5 h-5 text-danger-text flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-                    <div class="flex-1">
+                <div class="flex items-start gap-3">
+                    {{ icon('exclamation-triangle', 'w-5 h-5 text-danger-text flex-shrink-0 mt-0.5') }}
+                    <div class="min-w-0 flex-1">
                         <h4 class="font-semibold text-danger-text mb-1">Revoke Agent-Specific Key</h4>
-                        <p class="text-sm text-dark-text-muted mb-3">
+                        <p class="text-sm text-fg-muted mb-3">
                             Revoke the agent-specific key and void its recovery secret. That install can never
                             recover a key: it registers again as a new pending agent, which an admin must approve
                             (or reject). Any copy of its credentials is dead too. An agent registered before
                             recovery secrets existed cannot register again by itself: delete its credentials file
                             and restart it. To keep the agent and only rotate its key, regenerate instead.
                         </p>
-                        {{ confirm_action_btn(icon_svg=ICO_BAN, label='Revoke Key', color='red',
-                            hx_delete=agent_urls.revoke_key,
-                            after='reload',
-                            extra_classes='w-full',
-                            title='Revoke agent-specific key') }}
+                        {{ reload_action('Revoke Key', icon='no-symbol', tone='danger', title='Revoke agent-specific key', hx_delete=agent_urls.revoke_key, class='w-full') }}
                     </div>
                 </div>
             </div>
         </div>
 
         <!-- Recovery Info -->
-        <div class="card p-5">
-            <h4 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3 flex items-center gap-2">
-                <span class="w-4 h-4 text-brand-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
-                Key Recovery Information
-            </h4>
-            <p class="text-sm text-dark-text-muted mb-3">
+        {% call section('Key Recovery Information') %}
+            <p class="text-sm text-fg-subtle mb-3">
                 An approved agent whose key is refused recovers a new agent-specific key itself by calling the recovery endpoint with
                 <strong>both</strong> a valid <strong>registration key</strong> and its own <strong>recovery secret</strong>.
                 The server issues the recovery secret once, at registration, and the agent keeps it in its
                 credentials file next to its key, sending it only once the server refuses that key.
                 A registration key alone recovers nothing. After a revoke, neither does the secret.
             </p>
-            <div class="p-3 bg-dark-bg-tertiary rounded text-xs font-mono text-dark-text-muted">
+            <div class="break-all rounded bg-surface-2 p-3 text-xs font-mono text-fg-subtle">
                 POST /api/v1/agent/{{ agent.id }}/recover-key<br/>
                 Authorization: Bearer &lt;registration_key&gt;<br/>
                 X-Agent-Recovery-Secret: &lt;recovery_secret&gt;
             </div>
-            <p class="text-sm text-dark-text-muted mt-3">
+            <p class="text-sm text-fg-subtle mt-3">
                 An agent that has lost its credentials file (for example, a container restarted without
                 persistent storage) has lost its recovery secret too, so it cannot recover: it registers
                 again as a new pending agent, which must be approved.
             </p>
-            <p class="text-xs text-dark-text-muted mt-3">
-                Note: Registration keys are managed separately in {% if current_user.role == 'admin' %}<a href="{{ nav.settings_registration_keys }}" class="text-brand-400 hover:underline">Settings > Registration Keys</a>{% else %}Settings > Registration Keys, by an administrator{% endif %}.
+            <p class="text-xs text-fg-subtle mt-3">
+                Note: Registration keys are managed separately in {% if current_user.role == 'admin' %}<a href="{{ nav.settings_registration_keys }}" class="text-accent-text hover:underline">Settings > Registration Keys</a>{% else %}Settings > Registration Keys, by an administrator{% endif %}.
             </p>
-        </div>
+        {% endcall %}
     </div>
     {% endcall %}
 
     {% call panel_footer() %}
-        {{ btn_cancel_text(label='Close', extra_classes='flex-1', extra_attrs='data-close-panel') }}
+        {{ button('Close', variant='secondary', icon=icon('x-circle'), class='flex-1', attrs={'data-close-panel': ''}) }}
     {% endcall %}
 {% endcall %}
