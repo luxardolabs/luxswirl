@@ -120,6 +120,9 @@ async def test_it_lists_what_was_down(db: AsyncSession, role: str) -> None:
     assert page.status_code == 200
     rows = re.findall(r"<tr>.*?</tr>", page.text.split("<tbody>")[1], re.DOTALL)
     assert ["Down now" in row for row in rows] == [True, False]
+    # The color and shape of a state are for what is so now.
+    assert ["text-state-down-text" in row for row in rows] == [True, False]
+    assert "text-state-" not in rows[1]
     assert "was down" in rows[1] and "4m" in rows[1] and "Nobody was" in rows[1]
     assert "&lt;b&gt;refused" in rows[0] and "<b>refused" not in rows[0]
     assert "1 going on now, 2 in all" in page.text

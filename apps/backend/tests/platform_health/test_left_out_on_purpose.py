@@ -4,6 +4,7 @@ back once what it says gets worse. None of it has the outside address called."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from uuid import UUID
 
@@ -331,7 +332,8 @@ async def test_the_starter_alerts_leave_an_accepted_one_out_unless_it_is_named(
         health = await _health(http, headers)
     assert api_body(rest)["made"] == []
     assert "Accepted" in form.text
-    assert "checked" not in form.text.split('value="no_data"')[1].split(">")[0]
+    (box,) = re.findall(r'<input[^>]*\svalue="no_data"[^>]*>', form.text)
+    assert not re.search(r"\schecked\b", box)
     assert len(api_body(named)["made"]) == 1
     assert health["accepted"] == []
 

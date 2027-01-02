@@ -51,9 +51,10 @@ class _Posted(HTMLParser):
             self._select = (a["name"], [])
         elif tag == "textarea":
             self._text = (a["name"], "")
-        elif tag == "input":
-            if a.get("type") not in ("checkbox", "radio") or "checked" in a:
-                self._into.append((a["name"], a.get("value", "")))
+        elif tag == "input" and (
+            a.get("type") not in ("checkbox", "radio") or "checked" in a
+        ):
+            self._into.append((a["name"], a.get("value", "")))
 
     def handle_data(self, data: str) -> None:
         if self._text:

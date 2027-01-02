@@ -17,7 +17,7 @@
     {{ select('trigger_threshold_limit', [
         {'value': 'value', 'label': 'Past the latency below'},
         {'value': 'check', 'label': 'Degraded: up, and over its own limit'},
-    ], label='Alert when a check is', required=true, value='check' if own_limit else 'value',
+    ], label='Alert when a check is', required=true, value='check' if own_limit else 'value', class='max-sm:[&_select]:!pl-3 max-sm:[&_select]:!pr-8',
        help="A check's own limit is its Degraded Over setting; one with none is never told of. A failing check is not degraded: a status alert tells of that") }}
     <fieldset id="threshold-value-fields" class="min-w-0{% if own_limit %} hidden{% endif %}"{% if own_limit %} disabled{% endif %}>
         <legend class="sr-only">Latency</legend>

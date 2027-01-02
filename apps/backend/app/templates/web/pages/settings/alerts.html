@@ -60,7 +60,7 @@
                 <div class="flex min-w-0 flex-1 items-start gap-3">
                     {{ icon_tile('bell', 'blue') }}
                     <div class="min-w-0 flex-1">
-                        <h3 class="truncate font-semibold text-fg" title="{{ alert.name }}">{{ alert.name }}</h3>
+                        <h3 class="break-words font-semibold text-fg sm:truncate"title="{{ alert.name }}">{{ alert.name }}</h3>
                         {% if alert.description %}
                         <p class="mt-1 line-clamp-2 text-xs text-fg-subtle">{{ alert.description }}</p>
                         {% endif %}

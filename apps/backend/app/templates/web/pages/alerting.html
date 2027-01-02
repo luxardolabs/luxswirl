@@ -49,7 +49,7 @@
         <h2 id="alerting-problems" class="mb-3 {{ heading }}">Wrong with LuxSwirl itself</h2>
         <ul class="space-y-3">
             {% for problem in problems %}
-            <li class="flex items-start justify-between gap-4">
+            <li class="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4">
                 <div class="min-w-0 break-words">
                     <p class="text-sm font-medium text-fg">{{ problem.subject }}</p>
                     <p class="text-sm text-fg-muted">{{ problem.detail }}</p>
@@ -207,7 +207,7 @@
         {% if accepted %}
         <ul class="space-y-3">
             {% for found in accepted %}
-            <li class="flex items-start justify-between gap-4">
+            <li class="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4">
                 <div class="min-w-0 break-words">
                     <p class="text-sm text-fg">{{ found.says }}</p>
                     <p class="text-xs text-fg-subtle">Accepted by {{ found.by }}, {{ found.at | format_datetime(include_date=true) }}. It comes back if it gets worse.</p>
