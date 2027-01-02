@@ -8,6 +8,8 @@
 #   BUILD   the command that builds the images the parts install (default: the published ones)
 #   PULL    without BUILD, the published images, by name: each is pulled before any part begins
 #   MADE    those images, by name: they are removed when this ends, fails or is stopped
+#   PART_LIMIT  the seconds after which a part is taken to hang (default: an hour; the longest take
+#           some 20 minutes, and more on a machine that other work shares)
 #
 # What each part makes, the part itself removes (leftovers.sh). What a killed run of this checkout
 # left goes first.
@@ -60,7 +62,7 @@ one_ends() {
 for part in "$@"; do
   rm -f "$logs/$part.exit"
   [ "${#part_of[@]}" -lt "$at_once" ] || one_ends
-  timeout -k 300 "${PART_LIMIT:-1200}" tests/install/install_test.sh "$part" > "$logs/$part.log" 2>&1 < /dev/null &
+  timeout -k 300 "${PART_LIMIT:-3600}" tests/install/install_test.sh "$part" > "$logs/$part.log" 2>&1 < /dev/null &
   part_of[$!]=$part
 done
 while [ "${#part_of[@]}" -gt 0 ]; do one_ends; done
@@ -71,7 +73,7 @@ for part in "$@"; do
     red=1; echo "--- install test: $part"; cat "$logs/$part.log"
     # `timeout` answers 124, or 137 for a part that had to be killed.
     case "$(cat "$logs/$part.exit" 2>/dev/null)" in
-      124|137) echo "FAIL  $part was stopped: it took longer than its limit of ${PART_LIMIT:-1200} s" ;;
+      124|137) echo "FAIL  $part was stopped: it took longer than its limit of ${PART_LIMIT:-3600} s" ;;
     esac
   fi
 done
