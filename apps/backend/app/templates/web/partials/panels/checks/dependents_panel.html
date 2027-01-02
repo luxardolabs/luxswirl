@@ -1,10 +1,8 @@
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
-{% from 'macros/form_fields.html' import checkbox, input, select %}
-{% from 'macros/buttons.html' import btn_save, btn_cancel_text, text_btn %}
 {% from 'macros/status.html' import check_type_icon %}
-
-{% set check_svg %}<span class="w-3.5 h-3.5 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check.svg" %}</span>{% endset %}
-{% set clear_svg %}<span class="w-3.5 h-3.5 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-mark.svg" %}</span>{% endset %}
 
 {% call panel_wrapper() %}
     {{ panel_header(
@@ -19,45 +17,45 @@
           class="flex-1 flex flex-col min-h-0">
 
         {% call panel_content() %}
-        <div class="space-y-5">
+        {# One column that takes the panel's width: a long address is cut, and never widens it. #}
+        <div class="grid grid-cols-1 gap-5">
 
+            {# What a field changes bubbles to the element with .dep-filter around it. #}
             <div hx-get="{{ form_urls.dependents }}"
                  hx-target="closest [role=dialog]"
                  hx-swap="outerHTML"
                  hx-trigger="change from:.dep-filter, keyup changed delay:300ms from:input[name=search]"
                  hx-include="this"
-                 class="grid grid-cols-2 gap-2">
-                {{ input(id=false, name="search", value=search, placeholder="Search name or target…", class="input col-span-2 dep-filter") }}
-                {% call select(id=false, name="check_type", class="input dep-filter", extra_attrs='aria-label="Filter by type"') %}
-                    <option value="">All types</option>
+                 class="grid gap-2 sm:grid-cols-2">
+                {{ input('search', id='dependents-search', label='Search', hide_label=true, value=search, placeholder='Search name or target…', class='dep-filter sm:col-span-2') }}
+                {% call select('check_type', id='dependents-type', label='Filter by type', hide_label=true, placeholder='All types', class='dep-filter') %}
                     {% for t in all_types %}
-                    <option value="{{ t }}" {% if check_type == t %}selected{% endif %}>{{ t }}</option>
+                    <option value="{{ t }}"{% if check_type == t %} selected{% endif %}>{{ t }}</option>
                     {% endfor %}
                 {% endcall %}
-                {% call select(id=false, name="agent_name", class="input dep-filter", extra_attrs='aria-label="Filter by agent"') %}
-                    <option value="">All agents</option>
+                {% call select('agent_name', id='dependents-agent', label='Filter by agent', hide_label=true, placeholder='All agents', class='dep-filter') %}
                     {% for a in all_agents %}
-                    <option value="{{ a }}" {% if agent_name == a %}selected{% endif %}>{{ a }}</option>
+                    <option value="{{ a }}"{% if agent_name == a %} selected{% endif %}>{{ a }}</option>
                     {% endfor %}
                 {% endcall %}
-                {{ input(id=false, name="tags", value=tags, placeholder="Tag equals…", class="input dep-filter col-span-2") }}
+                {{ input('tags', id='dependents-tags', label='Filter by tag', hide_label=true, value=tags, placeholder='Tag equals…', class='dep-filter sm:col-span-2') }}
             </div>
 
-            <div class="flex items-center justify-between text-xs text-dark-text-muted">
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-fg-subtle">
                 <span id="dependents-selected-count">
                     {{ shown_dependent_ids|length }} of {{ candidates|length }} selected
                 </span>
                 {% if hidden_dependent_count %}
                 <span>Not listed here, and kept: {{ hidden_dependent_count }}</span>
                 {% endif %}
-                <div class="flex gap-2">
-                    {{ text_btn(check_svg, 'Select all matching', style='secondary', size='sm', type='button', extra_attrs='data-dep-select-all') }}
-                    {{ text_btn(clear_svg, 'Clear all', style='secondary', size='sm', type='button', extra_attrs='data-dep-clear') }}
+                <div class="flex flex-wrap gap-2">
+                    {{ button('Select all matching', icon=icon('check'), variant='secondary', size='sm', attrs={'data-dep-select-all': ''}) }}
+                    {{ button('Clear all', icon=icon('x-mark'), variant='secondary', size='sm', attrs={'data-dep-clear': ''}) }}
                 </div>
             </div>
 
             {% if heartbeats %}
-            <p class="text-xs text-dark-text-muted">Heartbeats that depend on it, each set in its own form: {{ heartbeats | join(', ') }}</p>
+            <p class="text-xs text-fg-subtle">Heartbeats that depend on it, each set in its own form: {{ heartbeats | join(', ') }}</p>
             {% endif %}
 
             {# The dependents listed, ticked: a save detaches no other. #}
@@ -65,45 +63,31 @@
             <input type="hidden" name="shown_dependent_ids" value="{{ dependent_id }}">
             {% endfor %}
             <div id="dependents-list"
-                 class="card max-h-[28rem] overflow-y-auto divide-y divide-dark-border">
-                {% if candidates %}
-                    {% for c, depends_on_now in candidates %}
-                    <label class="flex items-center gap-3 p-3 hover:bg-dark-bg-tertiary/40 cursor-pointer">
-                        {{ checkbox(name="dependent_ids", value=c.id, checked=(c.id in current_dependent_ids), class="w-4 h-4 rounded text-brand-600 bg-dark-bg-primary border-dark-border focus:ring-brand-500") }}
-                        <div class="flex items-center gap-1 text-dark-text-muted text-xs uppercase w-12">
-                            {{ check_type_icon(c.check_type) }}
-                            {{ c.check_type }}
-                        </div>
-                        <div class="flex-1 min-w-0">
-                            <div class="font-medium text-dark-text-primary truncate" title="{{ c.display_name }}">
-                                {{ c.display_name }}
-                            </div>
-                            <div class="text-xs font-mono text-dark-text-muted truncate" title="{{ c.target|shown_target(current_user) }}">
-                                {{ c.target|shown_target(current_user) }}
-                            </div>
-                            {% if depends_on_now %}
-                            <div class="text-xs text-dark-text-muted truncate" title="Ticking it moves it here">
-                                Depends on {{ depends_on_now }} now
-                            </div>
-                            {% endif %}
-                        </div>
-                        <div class="text-xs text-dark-text-muted whitespace-nowrap">
-                            {{ (c.agent.agent_name if c.agent else 'unknown') }}
-                        </div>
-                    </label>
-                    {% endfor %}
+                 class="card max-h-[28rem] overflow-y-auto scrollbar-thin divide-y divide-border">
+                {% for c, depends_on_now in candidates %}
+                {%- set about_check -%}
+                <span class="order-last flex shrink-0 items-center sm:order-none sm:w-20 gap-1 text-xs uppercase text-fg-subtle">{{ check_type_icon(c.check_type) }} {{ c.check_type }}</span>
+                <span class="min-w-0 basis-full sm:flex-1 sm:basis-0">
+                    <span class="block truncate font-medium text-fg" title="{{ c.display_name }}">{{ c.display_name }}</span>
+                    <span class="block truncate font-mono text-xs text-fg-subtle" title="{{ c.target|shown_target(current_user) }}">{{ c.target|shown_target(current_user) }}</span>
+                    {% if depends_on_now %}
+                    <span class="block truncate text-xs text-fg-subtle" title="Ticking it moves it here">Depends on {{ depends_on_now }} now</span>
+                    {% endif %}
+                </span>
+                <span class="order-last text-xs text-fg-subtle sm:order-none sm:whitespace-nowrap">{{ (c.agent.agent_name if c.agent else 'unknown') }}</span>
+                {%- endset -%}
+                {{ checkbox('dependent_ids', about_check, id='dependent-' ~ c.id, value=c.id, checked=(c.id in current_dependent_ids),
+                            class='hover:bg-surface-2/40 [&>label]:cursor-pointer [&>label]:gap-3 [&>label]:p-3 [&>label>span]:flex [&>label>span]:min-w-0 [&>label>span]:flex-1 [&>label>span]:flex-wrap [&>label>span]:items-center [&>label>span]:gap-x-3 [&>label>span]:gap-y-1 sm:[&>label>span]:flex-nowrap') }}
                 {% else %}
-                    <div class="p-8 text-center text-sm text-dark-text-muted">
-                        No checks match the current filters.
-                    </div>
-                {% endif %}
+                <p class="p-8 text-center text-sm text-fg-subtle">No checks match the current filters.</p>
+                {% endfor %}
             </div>
         </div>
         {% endcall %}
 
         {% call panel_footer() %}
-            {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-            {{ btn_save(label='Save dependents', extra_classes='flex-1') }}
+            {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1', attrs={'data-close-panel': ''}) }}
+            {{ button('Save dependents', type='submit', icon=busy_icon('check'), class='flex-auto whitespace-nowrap max-sm:!px-3') }}
         {% endcall %}
     </form>
 {% endcall %}

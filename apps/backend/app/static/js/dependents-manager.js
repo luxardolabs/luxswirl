@@ -7,7 +7,7 @@
 const PANEL = '#dependents-panel';
 const LIST = '#dependents-list';
 const CHECKBOX = `${LIST} input[type=checkbox][name=dependent_ids]`;
-const FILTER_TEXT = `${PANEL} input.dep-filter`;
+const FILTER_TEXT = `${PANEL} .dep-filter input`;
 const COUNTER = '#dependents-selected-count';
 
 function updateCount() {
