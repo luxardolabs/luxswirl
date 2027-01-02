@@ -29,6 +29,7 @@ export function tagPill(tag, { pillClass, buttonClass, dataKey, element = 'div' 
     button.type = 'button';
     button.className = buttonClass;
     button.dataset[dataKey] = tag;
+    button.setAttribute('aria-label', `Remove ${tag}`);
     button.innerHTML = REMOVE_ICON;
 
     pill.append(label, button);

@@ -103,3 +103,24 @@ def test_every_field_s_pattern_is_one_a_browser_reads() -> None:
 
     assert patterns
     assert [p for p in patterns if re.search(r"(?<!\\)-\]", p)] == []
+
+
+def test_every_tags_remove_button_says_which_tag_it_removes() -> None:
+    """The button holds an icon alone, so its name is given where it is made, once for
+    every page that draws tags."""
+    scripts = _scripts()
+    assert "setAttribute('aria-label', `Remove ${tag}`)" in scripts["tag-pill.js"]
+    named_again = [
+        name
+        for name, script in scripts.items()
+        if name != "tag-pill.js" and "`Remove ${" in script
+    ]
+    assert named_again == []
+
+
+def test_a_columns_own_alignment_wins_over_its_tables() -> None:
+    """`.table th` is stronger than `text-right`, so it may not align the heading."""
+    css = (BACKEND_ROOT / "static/css/input.css").read_text()
+    stronger = re.findall(r"^\s*\.table th \{(.*?)\}", css, re.MULTILINE | re.DOTALL)
+    assert stronger, "no rule for a table's headings: the scan reads nothing"
+    assert not [rule for rule in stronger if "text-left" in rule]

@@ -21,13 +21,11 @@ function renderTags() {
 
     tagsContainer.innerHTML = '';
     selectorTags.forEach(tag => {
-        const pill = tagPill(tag, {
+        tagsContainer.appendChild(tagPill(tag, {
             pillClass: 'inline-flex max-w-full items-center gap-1.5 break-all rounded border border-accent/40 bg-accent/15 px-2 py-1 font-mono text-xs text-accent-text',
             buttonClass: 'shrink-0 rounded hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
             dataKey: 'removeSelectorTag',
-        });
-        pill.lastElementChild.setAttribute('aria-label', `Remove ${tag}`);
-        tagsContainer.appendChild(pill);
+        }));
     });
 
     sayWhatNoTagsMatch();

@@ -78,7 +78,7 @@ buttons keep working without per-template Alpine click handlers.
 
         {# Slide pane #}
         <div class="fixed inset-y-0 right-0 pl-10 max-w-full flex">
-            <div class="w-screen {{ max_width }}"
+            <div class="min-w-0 w-screen {{ max_width }}"
                  x-show="show"
                  x-transition:enter="transform transition ease-in-out duration-300"
                  x-transition:enter-start="translate-x-full"

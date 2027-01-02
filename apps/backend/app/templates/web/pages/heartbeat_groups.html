@@ -8,8 +8,7 @@
 {% block content %}
 {# Making a group is an EditorUserWeb endpoint on a CurrentUserWeb page: its button is
    hidden from a viewer. #}
-{% call page_header('Heartbeat groups', description='One key for the jobs of many machines. Each job calls it with its own name, and its heartbeat is made on the first call.',
-                     class='[&>div:last-child]:shrink-0') -%}
+{% call page_header('Heartbeat groups', description='One key for the jobs of many machines. Each job calls it with its own name, and its heartbeat is made on the first call.') -%}
     {{ button('Status', variant='secondary', icon=icon('arrow-left'), href=status_url) }}
     {%- if current_user.role in ('admin', 'editor') %}
     {{ button('New Group', icon=icon('plus'), hx_get=new_url, hx_target='#panel-container', hx_swap='innerHTML') }}

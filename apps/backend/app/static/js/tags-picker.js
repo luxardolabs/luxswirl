@@ -36,7 +36,6 @@ function initBulkTagPicker() {
 
         // Add event listeners to remove buttons
         tagsContainer.querySelectorAll('.bulk-tag-remove').forEach(btn => {
-            btn.setAttribute('aria-label', `Remove ${btn.dataset.tag}`);
             btn.addEventListener('click', () => {
                 const tag = btn.dataset.tag;
                 bulkTags = bulkTags.filter(t => t !== tag);

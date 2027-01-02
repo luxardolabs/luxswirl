@@ -18,7 +18,7 @@
 </span>
 {%- if status_page.description %}<span class="mt-2 block text-fg-muted">{{ status_page.description }}</span>{% endif %}
 {% endset %}
-{% call page_header(status_page.name, description=about, class='[&>div:first-child]:min-w-0 [&>div:last-child]:sm:shrink-0') -%}
+{% call page_header(status_page.name, description=about, class='[&>div:first-child]:min-w-0') -%}
     {{ button('Back', variant='secondary', icon=icon('arrow-left'), href=nav.status_pages) }}
     {{ button('View', variant='secondary', icon=icon('eye'), href=sp_urls.public, attrs={'target': '_blank'}) }}
     {% if current_user.role in ('admin', 'editor') %}
