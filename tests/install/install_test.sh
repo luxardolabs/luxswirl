@@ -1921,7 +1921,14 @@ pgrole)
   # As the release before this one leaves it: the server's own role has LuxSwirl's tables, on 16.
   earlier=2027.01.0
   on_sixteen
-  on16=$(git log -1 --format=%H -S'image: timescale/timescaledb:latest-pg16' origin/install-test -- compose.yml)
+  branches=(origin/install-test)
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    # Made with --depth: what came before is where it was published, as on_sixteen's tag is.
+    git fetch -q --unshallow https://github.com/luxardolabs/luxswirl main || fail "pgrole needs the history of this checkout, which was made with --depth, and could not fetch it from https://github.com/luxardolabs/luxswirl"
+    branches+=(FETCH_HEAD)
+  fi
+  on16=$(git log -1 --format=%H -S'image: timescale/timescaledb:latest-pg16' "${branches[@]}" -- compose.yml)
+  [ -n "$on16" ] || fail "pgrole needs the commit that left PostgreSQL 16, and the history of this checkout does not have it"
   git checkout -q "$on16^"
   grep -q 'timescaledb:latest-pg16' compose.yml && grep -q luxswirl_migrate compose.yml || fail "the release before this one is not in the history of this commit"
   new ./setup.sh > "$work/role.log" 2>&1 || { tail -20 "$work/role.log"; fail "the server got no role of its own on PostgreSQL 16"; }
