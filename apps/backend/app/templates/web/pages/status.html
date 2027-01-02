@@ -1,5 +1,5 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/actions.html' import tones %}
+{% from 'macros/actions.html' import icon_action %}
 {% from 'macros/cards.html' import notice %}
 {% from 'macros/icons.html' import icon %}
 {% from 'macros/library/buttons.html' import button %}
@@ -78,7 +78,7 @@
                 <div class="flex items-center gap-3 p-4">
                     <h2 class="text-lg font-semibold text-fg">Checks ({{ pagination.total }})</h2>
                     {% if can_edit %}
-                    {{ button(icon=icon('clipboard-document-check', 'h-3.5 w-3.5'), title='Toggle selection mode', id='toggle-selection-mode', variant='bare', size='icon', class=tones.brand.rest) }}
+                    {{ icon_action('clipboard-document-check', 'Toggle selection mode', id='toggle-selection-mode') }}
                     {% endif %}
                 </div>
 
@@ -101,7 +101,7 @@
                                 ('trash', 'Delete selected checks', 'danger', 'bulk-delete-btn', {'data-bulk-action': 'delete'}),
                                 ('x-mark', 'Clear selection', 'caution', none, {'data-clear-selection': ''}),
                             ] %}
-                            {{ button(icon=icon(name, 'h-3.5 w-3.5'), title=title, id=id, variant='bare', size='icon', class=tones[tone].rest, attrs=attrs) }}
+                            {{ icon_action(name, title, tone=tone, id=id, attrs=attrs) }}
                             {% endfor %}
                         </div>
                     </div>

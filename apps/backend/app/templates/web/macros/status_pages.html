@@ -4,9 +4,9 @@
        {{ drag_handle() }}{{ check_line(check, current_user) }}{{ check_now(check) }}
        {{ remove_item(item_urls.remove) }}
        {{ sort_button('name', 'asc', 'Sort by Name (A-Z)', 'A', group=0, active=false) }} #}
-{% from 'macros/actions.html' import tones %}
+{% from 'macros/actions.html' import confirm_action, tones %}
 {% from 'macros/badges.html' import status_pip, tag %}
-{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/icons.html' import icon %}
 {% from 'macros/library/buttons.html' import button %}
 {% from 'macros/status.html' import check_type_icon %}
 
@@ -44,22 +44,8 @@
    (sendConfirmedAction in static/js/app.js). The request belongs to the list, which sends its
    edits in turn, and names the page version the list was drawn from. #}
 {% macro remove_item(url) -%}
-{{ button(icon=busy_icon('trash', 'h-3.5 w-3.5'), title='Delete', variant='bare', size='icon', class='shrink-0', attrs={
-    'x-data': '{ confirm: false }',
-    'data-ajax-method': 'DELETE',
-    'data-ajax-url': url,
-    'data-ajax-target': '#dashboard-items',
-    'data-ajax-swap': 'innerHTML',
-    'data-ajax-source': '#dashboard-items',
-    'data-page-version-from': '#dashboard-page-version',
-    'data-normal-class': tones.danger.rest,
-    'data-armed-class': tones.danger.armed,
-    '@click': 'if (confirm) { sendConfirmedAction($el); confirm = false; } else { confirm = true; setTimeout(() => confirm = false, 3000); }',
-    ':class': 'confirm ? $el.dataset.armedClass : $el.dataset.normalClass',
-    ':title': "confirm ? 'Click again to confirm' : 'Delete'",
-    'hx-disabled-elt': 'this',
-    'hx-indicator': 'find .btn-busy-only',
-}) }}
+{{ confirm_action(icon='trash', tone='danger', title='Delete', hx_delete=url, hx_target='#dashboard-items', hx_swap='innerHTML', class='shrink-0',
+                  ajax_source='#dashboard-items', page_version_from='#dashboard-page-version') }}
 {%- endmacro %}
 
 {# One order a group's checks can be shown in. `face` is its icon or letter, `title` what the next

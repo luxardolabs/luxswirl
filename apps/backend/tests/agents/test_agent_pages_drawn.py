@@ -152,10 +152,9 @@ async def test_the_panel_posts_its_fields_and_offers_what_the_status_allows(
     form = page.text[page.text.index('id="agent-edit-form"') :]
     assert set(re.findall(r'\bname="([^"]+)"', form)) == POSTED
     offered = re.findall(
-        r'hx-on::after-request="[^"]*refreshPage[^"]*">\s*<button(?:(?!</button>).)*?'
-        rf'data-ajax-url="[^"]*/agents/{agent.id}/(\w+)-web',
+        rf'data-ajax-url="[^"]*/agents/{agent.id}/(\w+)-web[^>]*'
+        r'data-ajax-after="reload"',
         page.text,
-        re.DOTALL,
     )
     assert sorted(offered) == sorted(BUTTONS[status])
     said = "Moved to a new host" in page.text

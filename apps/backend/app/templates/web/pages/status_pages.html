@@ -1,5 +1,5 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/actions.html' import confirm_delete, icon_action, tones %}
+{% from 'macros/actions.html' import confirm_delete, icon_action %}
 {% from 'macros/badges.html' import badge %}
 {% from 'macros/icons.html' import icon %}
 {% from 'macros/library/buttons.html' import button %}
@@ -39,9 +39,7 @@
 {% if status_pages %}
 {{ pagination_controls(pagination, list_url) }}
 
-{# `relative`, so that the unseen names of its icon buttons are cut off with its table, and
-   widen no phone's page. #}
-<div class="card relative overflow-hidden">
+<div class="card overflow-hidden">
     {% call data_table([
         {'label': 'Name'},
         {'label': 'Slug'},
@@ -69,8 +67,7 @@
             <td class="whitespace-nowrap text-right">
                 <div class="flex items-center justify-end gap-3">
                     {# View: a signed-in user may open a private page too. #}
-                    {{ button(icon=icon('arrow-top-right-on-square', 'h-3.5 w-3.5'), title='View public page' if page.is_public else 'View private page (signed-in users only)',
-                              variant='bare', size='icon', href=page.urls.public, class=tones.brand.rest, attrs={'target': '_blank'}) }}
+                    {{ icon_action('arrow-top-right-on-square', 'View public page' if page.is_public else 'View private page (signed-in users only)', href=page.urls.public, attrs={'target': '_blank'}) }}
                     {% if can_edit %}
                     {{ icon_action('adjustments-vertical', 'Manage Items', href=page.urls.manage) }}
                     {{ icon_action('pencil-square', 'Edit', hx_get=page.urls.edit_form, hx_target='#panel-container') }}

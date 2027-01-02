@@ -347,8 +347,6 @@ _NOTIFICATION_STATUS_VARIANTS = {
 _APPROVAL_STATUS_VARIANTS = {
     "pending": "warning",
     "active": "success",
-    "paused": "info",
-    "disabled": "neutral",
     "archived": "neutral",
     "rejected": "danger",
 }

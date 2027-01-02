@@ -1,6 +1,4 @@
-{% from 'macros/actions.html' import tones %}
-{% from 'macros/icons.html' import icon %}
-{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/actions.html' import icon_action %}
 {% from 'macros/library/forms.html' import select, textarea %}
 {# One assertion on what a query finds: `entry`, an AssertionRow. Its fields' ids begin with
    `row_id`, which is ...-new in the row the script copies. On a phone the query and the value
@@ -25,5 +23,5 @@
         {{ textarea('assertion_value', id=row_id ~ '-value', label='Value', hide_label=true, rows=1, value=entry.value, placeholder='ok', required=entry.valued,
                     class='[&_textarea]:!min-h-[38px]', attrs={'maxlength': 500}) }}
     </div>
-    {{ button(icon=icon('trash'), title='Remove assertion', variant='bare', size='icon', class='mt-[5px] shrink-0 ' ~ tones.danger.rest, attrs={'data-remove-assertion': ''}) }}
+    {{ icon_action('trash', 'Remove assertion', tone='danger', class='mt-[5px] shrink-0', attrs={'data-remove-assertion': ''}) }}
 </div>

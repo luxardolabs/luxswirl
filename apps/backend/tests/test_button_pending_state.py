@@ -143,3 +143,50 @@ def _library(call: str) -> str:
     html = templates.env.from_string(source).render()
     # xmlattr writes $el and the arrow of a script as text, escaped.
     return re.sub(r"\s+", " ", html).replace("&#39;", "'").replace("&gt;", ">")
+
+
+def test_a_two_click_action_carries_what_else_its_request_needs() -> None:
+    html = _library(
+        "{{ confirm_action('Go', hx_post='/x', after='reload', "
+        "ajax_source='#list', page_version_from='#version') }}"
+    )
+    for part in (
+        'data-ajax-after="reload"',
+        'data-ajax-source="#list"',
+        'data-page-version-from="#version"',
+        'data-confirm-timeout="3000"',
+    ):
+        assert part in html, part
+    plain = _library("{{ confirm_action('Go', hx_post='/x') }}")
+    for name in ("data-ajax-after", "data-ajax-source", "data-page-version-from"):
+        assert name not in plain
+
+
+def test_what_an_armed_action_does_is_said_while_it_is_armed() -> None:
+    """The note and the button share one armed state, which lasts long enough to read."""
+    html = _library(
+        "{{ confirm_action(icon='trash', hx_delete='/x', armed_note='It moves <b>.') }}"
+    )
+    assert html.count('x-data="{ confirm: false }"') == 1
+    assert html.index("x-data=") < html.index("<button") < html.index("</button>")
+    note = html[html.index("</button>") :]
+    assert 'x-show="confirm"' in note
+    assert 'role="status"' in note
+    assert "It moves &lt;b>." in note
+    assert 'data-confirm-timeout="10000"' in html
+    assert 'role="status"' not in _library("{{ confirm_delete('/x', 'row') }}")
+
+
+def test_a_small_action_takes_any_other_attribute() -> None:
+    html = _library(
+        "{{ icon_action('trash', 'Go', hx_post='/x', id='one', disabled=true, "
+        "attrs={'data-what': 'a\"b', 'hx-sync': '#x:replace'}) }}"
+    )
+    for part in (
+        'id="one"',
+        " disabled",
+        'data-what="a&#34;b"',
+        'hx-sync="#x:replace"',
+        'hx-indicator="find .btn-busy-only"',
+    ):
+        assert part in html, part

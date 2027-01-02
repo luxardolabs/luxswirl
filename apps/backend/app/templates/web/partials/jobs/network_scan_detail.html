@@ -1,6 +1,6 @@
 {# What a network scan found, and the checks to make of it. network-scan-detail.js filters and
    sorts the hosts, tags-picker.js keeps the tags. #}
-{% from 'macros/actions.html' import tones %}
+{% from 'macros/actions.html' import icon_action %}
 {% from 'macros/cards.html' import notice %}
 {% from 'macros/icons.html' import busy_icon, icon %}
 {% from 'macros/library/buttons.html' import button %}
@@ -177,9 +177,9 @@
             <div class="relative flex flex-wrap items-center gap-1.5 sm:shrink-0">
                 {% for quick in host.quick_checks %}
                 {# tojson gives markup in which nothing is left to escape; an attribute takes the plain text #}
-                {{ button(icon=busy_icon(service_icons.get(quick.kind, 'chart-bar'), 'h-3.5 w-3.5'), title='Check already exists' if quick.exists else quick.title, disabled=quick.exists,
-                          variant='bare', size='icon', class=tones.brand.rest, hx_post=scan_action_urls.quick_create, hx_swap='none',
-                          attrs={'data-quick-check': '', 'hx-include': web_fields, 'hx-vals': (quick.vals | tojson).unescape(), 'hx-indicator': 'find .btn-busy-only'}) }}
+                {{ icon_action(service_icons.get(quick.kind, 'chart-bar'), 'Check already exists' if quick.exists else quick.title, disabled=quick.exists,
+                               hx_post=scan_action_urls.quick_create, hx_swap='none',
+                               attrs={'data-quick-check': '', 'hx-include': web_fields, 'hx-vals': (quick.vals | tojson).unescape()}) }}
                 {% endfor %}
             </div>
             {% endif %}

@@ -10,7 +10,7 @@
 {%- set moment = '%Y-%m-%d %I:%M:%S%p' -%}
 
 {# min-w-0: on a phone a long title or a wide table never makes the panel wider than the screen. #}
-{% call panel_wrapper(max_width='min-w-0 max-w-3xl') %}
+{% call panel_wrapper(max_width='max-w-3xl') %}
     {{ panel_header(job.job_type|replace('_', ' ')|title, extra_pre=h_pre, extra_left=h_extra) }}
     {% call panel_content() %}
     <div class="space-y-6">
@@ -87,11 +87,11 @@
         <!-- Actions: EditorUserWeb endpoints, in a panel any signed-in user opens. Whatever the
              server answers, the page is loaded again, and the list shows how the job is now. -->
         {% if current_user.role in ('admin', 'editor') %}
-        <div class="flex gap-3 sm:justify-end" hx-on::after-request="if (event.detail.xhr.status) document.body.dispatchEvent(new CustomEvent('refreshPage'))">
+        <div class="flex gap-3 sm:justify-end">
             {% if job.status in ['pending', 'assigned', 'running'] %}
-            {{ confirm_action('Cancel Job', icon='x-circle', tone='caution', title='Cancel this job', hx_post=job_urls.cancel, class='flex-1 sm:flex-none') }}
+            {{ confirm_action('Cancel Job', icon='x-circle', tone='caution', title='Cancel this job', hx_post=job_urls.cancel, class='flex-1 sm:flex-none', after='reload') }}
             {% endif %}
-            {{ confirm_action('Delete Job', icon='trash', tone='danger', title='Delete this job', hx_delete=job_urls.delete, class='flex-1 sm:flex-none') }}
+            {{ confirm_action('Delete Job', icon='trash', tone='danger', title='Delete this job', hx_delete=job_urls.delete, class='flex-1 sm:flex-none', after='reload') }}
         </div>
         {% endif %}
     </div>

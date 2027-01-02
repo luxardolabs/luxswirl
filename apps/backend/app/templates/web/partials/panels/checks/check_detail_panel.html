@@ -47,15 +47,9 @@
                     {{ icon_action('arrow-long-down', ('Manage dependents (' ~ dependent_count ~ ')') if dependent_count else 'Add dependents', hx_get=check_urls.dependents, hx_target='#panel-container') }}
                     {% endif %}
                     {{ icon_action('pencil-square', 'Edit', hx_get=check_urls.edit_form, hx_target='#panel-container') }}
-                    {# What a delete moves is said while its button is armed: the note follows the
-                       button's own two clicks, and its time. #}
-                    {% set armed_for = 10000 if on_delete else 3000 %}
-                    <span class="relative inline-flex"{% if on_delete %} x-data="{ told: false }" @click="told = !told; if (told) setTimeout(() => told = false, 10000)"{% endif %}>
-                        {{ confirm_action(icon='trash', tone='danger', title='Delete', hx_delete=check_urls.delete, hx_target='#check-detail-panel', hx_swap='innerHTML', timeout=armed_for) }}
-                        {% if on_delete %}
-                        <span x-show="told" x-cloak role="status" class="absolute right-0 top-full z-10 mt-1 w-56 rounded-md border border-border bg-surface-2 p-2 text-xs text-fg shadow-lg">{{ on_delete }} Click again to delete.</span>
-                        {% endif %}
-                    </span>
+                    {# What a delete moves is said while its button is armed. #}
+                    {{ confirm_action(icon='trash', tone='danger', title='Delete', hx_delete=check_urls.delete, hx_target='#check-detail-panel', hx_swap='innerHTML',
+                                      armed_note=(on_delete ~ ' Click again to delete.') if on_delete else '') }}
                 </div>
                 {% endif %}
             </div>

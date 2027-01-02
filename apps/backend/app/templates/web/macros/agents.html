@@ -30,7 +30,7 @@
 
 {# confirm_action, and the page is loaded again once the server has answered. #}
 {% macro reload_action(label, icon, hx_post=none, hx_delete=none, tone='brand', title='Confirm', class='') -%}
-<span class="contents" hx-on::after-request="if (event.detail.xhr.status) document.body.dispatchEvent(new CustomEvent('refreshPage'))">{{ confirm_action(label, icon=icon, tone=tone, title=title, hx_post=hx_post, hx_delete=hx_delete, class=class) }}</span>
+{{ confirm_action(label, icon=icon, tone=tone, title=title, hx_post=hx_post, hx_delete=hx_delete, class=class, after='reload') }}
 {%- endmacro %}
 
 {# One of the agent's own figures: blank when it has none, and then `default` is what it uses. #}

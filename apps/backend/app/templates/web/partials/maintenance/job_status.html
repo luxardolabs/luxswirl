@@ -19,8 +19,8 @@
     do its own DOM cleanup (remove the deleted row, close the side panel,
     refresh the page, etc.).
 #}
-{%- from 'macros/actions.html' import tones -%}
-{%- from 'macros/icons.html' import busy_icon, icon -%}
+{%- from 'macros/actions.html' import icon_action -%}
+{%- from 'macros/icons.html' import icon -%}
 {%- from 'macros/library/buttons.html' import button -%}
 {%- set is_terminal = job.status in ['done', 'failed'] -%}
 <div id="maintenance-{{ job.id }}"
@@ -49,10 +49,8 @@
         {#- hx-sync: the cancel's request takes over the polling div's queue, replacing a
             poll in flight, so a poll answer read while the job was queued never lands
             after the cancel's terminal answer and brings this button back. -#}
-        {{ button(icon=busy_icon('x-circle', 'h-3.5 w-3.5'), title='Cancel job', variant='bare', size='icon',
-                  hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML',
-                  class=tones.caution.rest ~ ' ml-auto shrink-0',
-                  attrs={'hx-sync': '#maintenance-' ~ job.id ~ ':replace', 'hx-indicator': 'find .btn-busy-only'}) }}
+        {{ icon_action('x-circle', 'Cancel job', tone='caution', hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML',
+                       class='ml-auto shrink-0', attrs={'hx-sync': '#maintenance-' ~ job.id ~ ':replace'}) }}
         {% endif %}
 
         {% elif job.status == 'running' %}
