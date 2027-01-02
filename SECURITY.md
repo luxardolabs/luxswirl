@@ -192,7 +192,7 @@ A synthetic check runs an admin's Python in the agent container. The trust model
 ```yaml
 services:
   luxswirl_agent:
-    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.2
+    image: ghcr.io/luxardolabs/luxswirl-agent:2027.01.3
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true

@@ -9,6 +9,7 @@ For the user-facing view of a release, see [RELEASE_NOTES.md](RELEASE_NOTES.md).
 
 ## Versions
 
+- [2027.01.3](apps/backend/app/change_logs/2027.01.3.md) — heartbeats with schedules, runs, groups and a host to depend on, a report by mail, an agent that watches the server, no false offline alert after a restart, and a third less CPU for the server
 - [2027.01.2](apps/backend/app/change_logs/2027.01.2.md) — the database moves from PostgreSQL 16 to 18 with all it holds, memory limits on every container, verified TLS to a database on another machine, and no alert held up by a backup
 - [2027.01.1](apps/backend/app/change_logs/2027.01.1.md) — an Outages page, uptime reports and failures that keep a schedule, an agent's own alert while its server is down, one notification for one outage, and a server that is no longer its database's superuser
 - [2027.01.0](apps/backend/app/change_logs/2027.01.0.md) — certificates of JSON checks, checks that name themselves, a history of each agent's runs, the database's slowest statements, and a filter for a whole status page
