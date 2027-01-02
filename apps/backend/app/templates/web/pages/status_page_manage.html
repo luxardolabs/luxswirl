@@ -26,9 +26,6 @@
     {% endif %}
 {%- endcall %}
 
-{# Every filter of the available checks sends all of them. #}
-{% set all_filters = {'hx-include': "[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']"} %}
-
 {# The page's own layout, and beside it on a wide screen, under it on a narrow one, what can be added. #}
 <div class="grid grid-cols-1 items-start gap-6 xl:grid-cols-12">
     <section class="card min-w-0 xl:col-span-7">
@@ -62,21 +59,23 @@
             <p class="mt-1 text-sm text-fg-subtle">Click to add · Drag to organize</p>
         </div>
 
-        <div class="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 border-b border-border p-4">
-            {% call select('agent_id', id='filter-agent', label='Agent', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', attrs=all_filters) %}
+        {# Every filter sends all of them: each inherits that from here. #}
+        <div class="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 border-b border-border p-4"
+             hx-include="[name='agent_id'],[name='check_type'],[name='status'],[name='tags'],[name='search']">
+            {% call select('agent_id', id='filter-agent', label='Agent', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML') %}
                 <option value="">All Agents</option>
                 {% for agent in all_agents %}
                 <option value="{{ agent.id }}">{{ agent.agent_name or agent.id }}</option>
                 {% endfor %}
             {% endcall %}
-            {% call select('check_type', id='filter-type', label='Type', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', attrs=all_filters) %}
+            {% call select('check_type', id='filter-type', label='Type', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML') %}
                 <option value="">All Types</option>
                 {% for check_type in all_types %}
                 <option value="{{ check_type }}">{{ check_type }}</option>
                 {% endfor %}
             {% endcall %}
             {{ select('status', [{'value': 'up', 'label': 'Up'}, {'value': 'down', 'label': 'Down'}, {'value': 'unknown', 'label': 'No data'}],
-                      id='filter-status', label='Status', placeholder='All Status', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', attrs=all_filters) }}
+                      id='filter-status', label='Status', placeholder='All Status', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML') }}
             {% call select('tag_picker', id='filter-tag', label='Tags', placeholder='Add tag filter...') %}
                 {% for tag in all_tags %}
                 <option value="{{ tag }}">{{ tag }}</option>
@@ -84,8 +83,8 @@
             {% endcall %}
             {# The tags picked, drawn by dashboard-manage.js, which writes them in the hidden field and tells it that it changed. #}
             <div class="flex flex-wrap gap-1.5 empty:hidden sm:col-span-2" id="selected-tags"></div>
-            <input type="hidden" name="tags" id="filter-tags-hidden" value="" hx-get="{{ sp_urls.available_checks }}" hx-trigger="change" hx-target="#available-checks-list" hx-swap="innerHTML"{{ all_filters | xmlattr }}>
-            {{ input('search', id='filter-search', label='Search', placeholder='Filter by name or target...', class='sm:col-span-2', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_trigger='keyup changed delay:300ms', attrs=all_filters) }}
+            <input type="hidden" name="tags" id="filter-tags-hidden" value="" hx-get="{{ sp_urls.available_checks }}" hx-trigger="change" hx-target="#available-checks-list" hx-swap="innerHTML">
+            {{ input('search', id='filter-search', label='Search', placeholder='Filter by name or target...', class='sm:col-span-2', hx_get=sp_urls.available_checks, hx_target='#available-checks-list', hx_swap='innerHTML', hx_trigger='keyup changed delay:300ms') }}
         </div>
 
         <div class="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-3 sm:p-4" tabindex="0" role="group" aria-label="Available checks">

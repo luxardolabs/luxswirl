@@ -8,6 +8,7 @@
 {% set face %}
 <span class="group-data-[added=true]/check:hidden">{{ icon('plus', 'h-3.5 w-3.5') }}</span><span class="hidden group-data-[added=true]/check:block">{{ icon('check', 'h-3.5 w-3.5') }}</span>
 {% endset %}
+{% set look %}add-check-btn shrink-0 group-data-[added=true]/check:border-transparent group-data-[added=true]/check:bg-transparent group-data-[added=true]/check:text-success {{ tones.brand.rest }}{% endset %}
 {% if filtered_checks %}
 <p class="mb-3 text-xs text-fg-subtle">Showing {{ filtered_checks|length }} checks</p>
 <div class="space-y-1.5">
@@ -23,7 +24,7 @@
         data-added="{{ 'true' if is_added else 'false' }}"
     >
         {{ button(icon=face, title='Already on dashboard' if is_added else 'Add to dashboard', variant='bare', size='icon',
-                  class='add-check-btn shrink-0 group-data-[added=true]/check:border-transparent group-data-[added=true]/check:bg-transparent group-data-[added=true]/check:text-success ' ~ tones.brand.rest) }}
+                  class=look) }}
         {{ check_line(check, current_user) }}
         {{ check_now(check) }}
     </div>

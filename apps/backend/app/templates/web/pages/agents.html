@@ -13,15 +13,15 @@
 
 {{ page_header('Monitoring Agents', description=total|string + (' archived and rejected agents' if archived and rejected else ' archived agents' if archived else ' rejected agents' if rejected else ' total agents'), class='!mb-4') }}
 
-{# Each filter asks for the list again, with what the others say. #}
-{% set filtering = {'hx-select': '#agents-content', 'hx-include': "[name='search'], [name='hours'], [name='active_only'], [name='archived'], [name='rejected']"} %}
-<div class="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" role="search" aria-label="Filter agents">
-    {{ input('search', label='Search', value=search or '', placeholder='Search agents...', class='w-full sm:w-64', hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='keyup changed delay:500ms', attrs=filtering) }}
-    {{ select('hours', [{'value': 1, 'label': '1 Hour'}, {'value': 4, 'label': '4 Hours'}, {'value': 8, 'label': '8 Hours'}, {'value': 24, 'label': '24 Hours'}], label='Time Range', value=hours, id='agents-hours', class='w-full sm:w-40', hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
+{# Each filter asks for the list again, with what the others say: it inherits both from here. #}
+<div class="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3" role="search" aria-label="Filter agents"
+     hx-select="#agents-content" hx-include="[name='search'], [name='hours'], [name='active_only'], [name='archived'], [name='rejected']">
+    {{ input('search', label='Search', value=search or '', placeholder='Search agents...', class='w-full sm:w-64', hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='keyup changed delay:500ms') }}
+    {{ select('hours', [{'value': 1, 'label': '1 Hour'}, {'value': 4, 'label': '4 Hours'}, {'value': 8, 'label': '8 Hours'}, {'value': 24, 'label': '24 Hours'}], label='Time Range', value=hours, id='agents-hours', class='w-full sm:w-40', hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change') }}
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 sm:h-10">
-        {{ checkbox('active_only', 'Active only', checked=active_only, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
-        {{ checkbox('archived', 'Archived', checked=archived, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
-        {{ checkbox('rejected', 'Rejected', checked=rejected, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change', attrs=filtering) }}
+        {{ checkbox('active_only', 'Active only', checked=active_only, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change') }}
+        {{ checkbox('archived', 'Archived', checked=archived, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change') }}
+        {{ checkbox('rejected', 'Rejected', checked=rejected, hx_get=list_url, hx_target='#agents-content', hx_swap='outerHTML', hx_trigger='change') }}
     </div>
 </div>
 

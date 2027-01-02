@@ -217,7 +217,7 @@
     <p class="text-sm text-fg-subtle mb-4">From <code class="text-accent-text">macros/badges.html</code> — <code class="text-accent-text">status_pip(status)</code> — The shape of a check's state, for compact check status in dashboard items and check lists</p>
 
     {% call card() %}
-        <div class="flex items-center gap-6">
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div class="flex items-center gap-2">
                 {{ status_pip("up") }}
                 <span class="text-xs text-fg-subtle">up</span>

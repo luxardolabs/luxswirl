@@ -41,7 +41,8 @@
 
 {# Make the one check `quick` describes (app/core/scan_panel.py). Once it is made it is off. #}
 {% macro quick_check(quick, url, fields) -%}
-{#- tojson gives markup in which nothing is left to escape; an attribute takes the plain text -#}
-{{ _icon_action(_service_icons.get(quick.kind, 'chart-bar'), 'Check already exists' if quick.exists else quick.title, disabled=quick.exists, hx_post=url, hx_swap='none',
-                attrs={'data-quick-check': '', 'hx-include': fields, 'hx-vals': (quick.vals | tojson).unescape()}) }}
+<span class="contents" hx-vals='{{ quick.vals | tojson }}'>
+    {{- _icon_action(_service_icons.get(quick.kind, 'chart-bar'), 'Check already exists' if quick.exists else quick.title, disabled=quick.exists, hx_post=url, hx_swap='none',
+                     attrs={'data-quick-check': '', 'hx-include': fields}) -}}
+</span>
 {%- endmacro %}

@@ -435,11 +435,13 @@ def test_a_scanned_hostname_stays_inside_its_quick_create_values(value: str) -> 
         **_network_scan_context(value),
     )
 
-    buttons = [b for b in _find(html, "button") if b.get("hx-vals")]
-    assert buttons
-    for button in buttons:
+    around = [s for s in _find(html, "span") if s.get("hx-vals")]
+    assert around
+    for span in around:
+        assert set(span) == {"class", "hx-vals"}
+        assert value in json.loads(span["hx-vals"] or "")["target"]
+    for button in _find(html, "button"):
         assert not [k for k in button if k.startswith("on")]
-        assert value in json.loads(button["hx-vals"] or "")["target"]
     pills = [b for b in _find(html, "button") if "data-tag" in b]
     assert [p["data-tag"] for p in pills] == [value]
 

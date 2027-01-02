@@ -119,9 +119,11 @@ async def test_a_scans_buttons_post_the_settings_beside_them(
     makes = {
         each["hx-post"].rpartition("/")[2]: each
         for each in _tags(panel, "button")
-        if "hx-post" in each and "hx-vals" not in each
+        if "hx-post" in each and "data-quick-check" not in each
     }
-    quick = [each for each in _tags(panel, "button") if "hx-vals" in each]
+    quick = [each for each in _tags(panel, "button") if "data-quick-check" in each]
+    values = [each["hx-vals"] for each in _tags(panel, "span") if "hx-vals" in each]
+    assert len(values) == len(quick)
     if role == "viewer":
         assert not makes
         assert not quick
@@ -136,7 +138,7 @@ async def test_a_scans_buttons_post_the_settings_beside_them(
         "bulk-tcp": SETTINGS,
     }
     assert all(_included(each) == WEB for each in quick)
-    assert [json.loads(each["hx-vals"])["check_type"] for each in quick] == [
+    assert [json.loads(each)["check_type"] for each in values] == [
         "tcp",
         "http",
         "tcp",

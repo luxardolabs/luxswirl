@@ -22,7 +22,7 @@
                     {{ icon('arrow-right', 'h-3 w-3 shrink-0 text-fg-subtle') }}
                 </div>
                 {{ input('bulk_item_name', id='bulk-item-name-' ~ loop.index, label='Check name', hide_label=true, value=preview.generated_name, placeholder='check-name',
-                         class='min-w-0 sm:flex-1 [&_input]:font-mono', attrs=dict(maxlength=255, title='Click to edit check name')) }}
+                         class='min-w-0 sm:flex-1 [&_input]:font-mono', attrs={'maxlength': 255, 'title': 'Click to edit check name'}) }}
                 <input type="hidden" name="bulk_item_url" value="{{ preview.url }}">
             </div>
 

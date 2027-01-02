@@ -94,15 +94,11 @@
                             <span id="selection-count" class="text-sm font-medium text-fg" role="status"></span>
                         </div>
                         <div class="flex items-center gap-2">
-                            {% for name, title, tone, id, attrs in [
-                                ('check-circle', 'Enable selected checks', 'success', none, {'data-bulk-action': 'enable'}),
-                                ('no-symbol', 'Disable selected checks', 'warning', none, {'data-bulk-action': 'disable'}),
-                                ('pencil-square', 'Modify selected checks', 'brand', none, {'data-toggle-modify': ''}),
-                                ('trash', 'Delete selected checks', 'danger', 'bulk-delete-btn', {'data-bulk-action': 'delete'}),
-                                ('x-mark', 'Clear selection', 'caution', none, {'data-clear-selection': ''}),
-                            ] %}
-                            {{ icon_action(name, title, tone=tone, id=id, attrs=attrs) }}
-                            {% endfor %}
+                            {{ icon_action('check-circle', 'Enable selected checks', tone='success', attrs={'data-bulk-action': 'enable'}) }}
+                            {{ icon_action('no-symbol', 'Disable selected checks', tone='warning', attrs={'data-bulk-action': 'disable'}) }}
+                            {{ icon_action('pencil-square', 'Modify selected checks', attrs={'data-toggle-modify': ''}) }}
+                            {{ icon_action('trash', 'Delete selected checks', tone='danger', id='bulk-delete-btn', attrs={'data-bulk-action': 'delete'}) }}
+                            {{ icon_action('x-mark', 'Clear selection', tone='caution', attrs={'data-clear-selection': ''}) }}
                         </div>
                     </div>
                     <!-- What a delete does, filled by its first click -->

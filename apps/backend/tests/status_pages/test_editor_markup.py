@@ -188,8 +188,13 @@ async def test_every_filter_of_the_available_checks_asks_for_them_with_all(
     assert set(asking) == {"agent_id", "check_type", "status", "tags", "search"}
     for field in asking.values():
         assert field["hx-target"] == "#available-checks-list"
-        for name in asking:
-            assert f"[name='{name}']" in field["hx-include"]
+        assert "hx-include" not in field  # inherited from around them
+    (around,) = _tags(drawn, "div", "[name='check_type']")
+    assert set(re.findall(r"\[name='(\w+)'\]", around["hx-include"])) == set(asking)
+    filters = drawn[
+        drawn.index('hx-include="') : drawn.index('id="available-checks-list"')
+    ]
+    assert all(f'name="{name}"' in filters for name in asking)
     assert asking["tags"]["type"] == "hidden"
     assert asking["tags"]["hx-trigger"] == "change"
 
