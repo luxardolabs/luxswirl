@@ -14,7 +14,7 @@ function displayFileName(name) {
 
 function handleDrop(event, dropZone) {
     event.preventDefault();
-    dropZone.classList.remove('border-brand-500', 'bg-dark-bg-tertiary/50');
+    dropZone.removeAttribute('data-over');
 
     const files = event.dataTransfer.files;
     if (files.length > 0) {
@@ -39,12 +39,12 @@ function setupDropZone(dropZone) {
     // Drag over
     dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
-        dropZone.classList.add('border-brand-500', 'bg-dark-bg-tertiary/50');
+        dropZone.setAttribute('data-over', '');
     });
 
     // Drag leave
     dropZone.addEventListener('dragleave', () => {
-        dropZone.classList.remove('border-brand-500', 'bg-dark-bg-tertiary/50');
+        dropZone.removeAttribute('data-over');
     });
 
     // Drop

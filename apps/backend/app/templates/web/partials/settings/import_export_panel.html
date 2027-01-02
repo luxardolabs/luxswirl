@@ -1,42 +1,28 @@
 {% from 'macros/cards.html' import card %}
-{% from 'macros/buttons.html' import btn_download, btn_upload %}
-{% from 'macros/form_fields.html' import checkbox, input %}
+{% from 'macros/choices.html' import choice_cards %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import file_input %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
 {% call panel_wrapper() %}
     {{ panel_header('Import / Export Checks', subtitle='Agent: ' ~ agent_id ~ ' • ' ~ check_count ~ ' checks') }}
     {% call panel_content() %}
-    <div class="space-y-8">
-        <!-- Export Section -->
+    <div class="grid grid-cols-1 gap-6">
         {% call card() %}
-            <div class="flex items-start gap-4">
-                <div class="p-3 bg-blue-500/10 rounded-lg">
-                    <span class="w-6 h-6 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-down-tray.svg" %}</span>
-                </div>
-                <div class="flex-1">
-                    <h3 class="text-lg font-semibold text-dark-text-primary mb-2">Export Checks</h3>
-                    <p class="text-sm text-dark-text-muted mb-4">
-                        Download all {{ check_count }} checks for this agent as a JSON file.
-                    </p>
-                    {{ btn_download(label='Download JSON', href=export_url, extra_classes='inline-flex items-center', attrs={'download': agent_id ~ '-checks.json'}) }}
-                    <p class="text-xs text-dark-text-muted mt-2">Header values and bodies are left out, since they hold credentials. <a class="text-brand-400 hover:underline" href="{{ whole_export_url }}" download="{{ agent_id }}-checks.json">Download them too</a>, in plain text.</p>
-                </div>
-            </div>
+            <h3 class="mb-2 flex items-center gap-2 text-lg font-semibold text-fg">{{ icon('arrow-down-tray', 'h-5 w-5 text-accent-text') }} Export Checks</h3>
+            <p class="mb-4 text-sm text-fg-subtle">
+                Download all {{ check_count }} checks for this agent as a JSON file.
+            </p>
+            {{ button('Download JSON', href=export_url, icon=icon('arrow-down-tray'), attrs={'download': agent_id ~ '-checks.json'}) }}
+            <p class="mt-2 text-xs text-fg-subtle">Header values and bodies are left out, since they hold credentials. <a class="text-accent-text underline hover:text-fg" href="{{ whole_export_url }}" download="{{ agent_id }}-checks.json">Download them too</a>, in plain text.</p>
         {% endcall %}
 
-        <!-- Import Section -->
         {% call card() %}
-            <div class="flex items-start gap-4 mb-6">
-                <div class="p-3 bg-green-500/10 rounded-lg">
-                    <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-up-tray.svg" %}</span>
-                </div>
-                <div class="flex-1">
-                    <h3 class="text-lg font-semibold text-dark-text-primary mb-2">Import Checks</h3>
-                    <p class="text-sm text-dark-text-muted">
-                        Upload a JSON file to bulk import checks for this agent.
-                    </p>
-                </div>
-            </div>
+            <h3 class="mb-2 flex items-center gap-2 text-lg font-semibold text-fg">{{ icon('arrow-up-tray', 'h-5 w-5 text-accent-text') }} Import Checks</h3>
+            <p class="mb-6 text-sm text-fg-subtle">
+                Upload a JSON file to bulk import checks for this agent.
+            </p>
 
             <form
                 id="import-form"
@@ -44,55 +30,37 @@
                 hx-encoding="multipart/form-data"
                 hx-target="#import-result"
                 hx-swap="innerHTML"
-                class="space-y-4"
+                class="space-y-6"
             >
-                <!-- Import Mode -->
-                <div>
-                    <label class="label mb-3">Import Mode</label>
-                    <div class="space-y-2">
-                        <label class="flex items-center p-3 border border-dark-border rounded-lg hover:bg-dark-bg-tertiary cursor-pointer transition-colors">
-                            {{ checkbox(name="mode", value="merge", type='radio', checked=true, class="w-4 h-4 text-brand-600 focus:ring-brand-500 focus:ring-2") }}
-                            <div class="ml-3">
-                                <div class="text-sm font-medium text-dark-text-primary">Merge</div>
-                                <div class="text-xs text-dark-text-muted">Add new checks, skip existing ones</div>
-                            </div>
-                        </label>
-                        <label class="flex items-center p-3 border border-dark-border rounded-lg hover:bg-dark-bg-tertiary cursor-pointer transition-colors">
-                            {{ checkbox(name="mode", value="replace", type='radio', class="w-4 h-4 text-brand-600 focus:ring-brand-500 focus:ring-2") }}
-                            <div class="ml-3">
-                                <div class="text-sm font-medium text-dark-text-primary">Replace</div>
-                                <div class="text-xs text-dark-text-muted">Update existing checks with new values</div>
-                            </div>
-                        </label>
-                    </div>
-                </div>
+                {{ choice_cards('mode', [
+                    {'value': 'merge', 'label': 'Merge', 'note': 'Add new checks, skip existing ones'},
+                    {'value': 'replace', 'label': 'Replace', 'note': 'Update existing checks with new values'},
+                ], label='Import Mode', value='merge', id='import-mode', class='sm:grid-cols-2') }}
 
-                <!-- File Upload -->
-                <div>
-                    <label class="label mb-2">Upload JSON File</label>
+                {# The file's own field is there for the keyboard and a screen reader; the box
+                   below opens it at a click, takes a dropped file and shows where the keyboard is. #}
+                <div class="group">
+                    <p class="label" aria-hidden="true">Upload JSON File</p>
+                    {{ file_input('file', id='file-input', label='Upload JSON File', accept='.json', class='sr-only') }}
                     <div
                         id="drop-zone"
-                        class="border-2 border-dashed border-dark-border rounded-lg p-8 text-center hover:border-brand-500 hover:bg-dark-bg-tertiary/50 transition-colors cursor-pointer"
+                        class="cursor-pointer rounded-lg border-2 border-dashed border-border p-8 text-center transition-colors hover:border-accent hover:bg-surface-2/50 group-focus-within:border-focus data-[over]:border-accent data-[over]:bg-surface-2/50"
                     >
-                        <span class="w-12 h-12 mx-auto mb-4 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cloud-arrow-up.svg" %}</span>
-                        <p class="text-sm text-dark-text-primary font-medium mb-1">
+                        {{ icon('cloud-arrow-up', 'mx-auto mb-4 h-12 w-12 text-fg-subtle') }}
+                        <p class="mb-1 text-sm font-medium text-fg">
                             Drag and drop your JSON file here
                         </p>
-                        <p class="text-xs text-dark-text-muted">
+                        <p class="text-xs text-fg-subtle">
                             or click to browse
                         </p>
-                        <p id="file-name" class="text-sm text-brand-400 mt-3 font-medium hidden"></p>
+                        <p id="file-name" class="hidden mt-3 break-words text-sm font-medium text-accent-text"></p>
                     </div>
-                    {{ input(name="file", type="file", id="file-input", class="hidden", extra_attrs='accept=".json"') }}
                 </div>
 
-
-                <!-- Import Button -->
-                {{ btn_upload(label='Import Checks', extra_classes='w-full') }}
+                {{ button('Import Checks', type='submit', icon=busy_icon('arrow-up-tray'), full_width=true) }}
             </form>
 
-            <!-- Import Result -->
-            <div id="import-result" class="mt-6"></div>
+            <div id="import-result" class="mt-6 empty:hidden"></div>
         {% endcall %}
     </div>
     {% endcall %}
