@@ -185,17 +185,9 @@ ______________________________________________________________________
 
 ```
 forms/
-├── agents/
-│   └── agent_form.html           # Agent create/edit form fields
-├── checks/
-│   └── check_form.html           # Check create/edit form fields
-├── notifications/
-│   └── provider_form.html        # Notification provider form
-├── alerts/
-│   └── alert_form.html           # Alert rule form
-└── settings/
-    ├── user_form.html            # User create/edit form
-    └── registration_key_form.html # Registration key form
+└── alerts/
+    ├── alert_form.html           # Alert create/edit form
+    └── trigger_fields.html       # The fields of one alert trigger type
 ```
 
 **Best Practices:**

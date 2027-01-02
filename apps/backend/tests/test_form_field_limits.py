@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import get_origin
 
 import pytest
 from _paths import BACKEND_ROOT
@@ -23,12 +24,15 @@ from app.schemas.alert_trigger_config_schema import (
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.check_schema import BulkCheckCreateRequest, CheckUpdate
 from app.schemas.heartbeat_group_schema import HeartbeatGroupUpdate
-from app.schemas.heartbeat_schema import HeartbeatUpdate
+from app.schemas.heartbeat_schema import HeartbeatSchedule, HeartbeatUpdate
 from app.schemas.job_schema import JobCreate
 from app.schemas.maintenance_window_schema import MaintenanceWindowCreate
 from app.schemas.notification_provider_schema import NotificationProviderUpdate
 from app.schemas.outside_watch_schema import OutsideWatchUpdate
+from app.schemas.platform_alert_schema import PlatformAlertUpdate
+from app.schemas.shared_script_schema import SharedScriptCreate
 from app.schemas.status_page_schema import StatusPageUpdate
+from app.schemas.stored_secret_schema import StoredSecretCreate
 from app.schemas.summary_report_schema import SummaryReportCreate
 from app.schemas.user_schema import UserCreate
 from app.shared.jobs.network_scan import NetworkScanJob
@@ -41,10 +45,13 @@ _INPUT = re.compile(r"\{\{\s*input\((.*?)\)\s*\}\}", re.DOTALL)
 # A form a script draws holds its fields as HTML.
 _SCRIPTS = BACKEND_ROOT / "static/js"
 _DRAWN = re.compile(r"<input\b[^>]*>")
-_LIMIT = re.compile(r"\b(min|max|step|maxlength|pattern)=[\"']?([^\"',) ]+)")
+# As a parameter (`max=300`) or under `attrs` (`{'maxlength': 64}`).
+_LIMIT = re.compile(
+    r"\b(min|max|step|maxlength|pattern)(?:['\"]\s*:\s*|=)[\"']?([^\"',) }]+)"
+)
 
 # The server's rule for each field that names a limit, by its form name. A name used
-# by two forms is held to the same rule in both.
+# by two forms is held to the same rule in both, but for `name`, which each form has.
 _CHECK = {
     "interval": "interval_seconds",
     "timeout": "timeout_seconds",
@@ -87,7 +94,9 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
     "trigger_missed_intervals": (SilenceConfig, "missed_intervals"),
     "resend_interval_minutes": (AlertUpdate, "resend_interval_minutes"),
     "max_resends": (AlertUpdate, "max_resends"),
-    "name": (ApiTokenCreate, "name"),
+    "url": (OutsideWatchUpdate, "url"),
+    "cron_line": (HeartbeatSchedule, "lines"),
+    "public_text": (MaintenanceWindowCreate, "public_text"),
     "duration": (MaintenanceWindowCreate, "duration_minutes"),
     "month_day": (SummaryReportCreate, "month_day"),
     "rate_limit_count": (NotificationProviderUpdate, "rate_limit_count"),
@@ -100,7 +109,24 @@ _RULES: dict[str, tuple[type[BaseModel], str]] = {
     "max_run": (HeartbeatUpdate, "max_run_seconds"),
     "bulk_item_name": (BulkCheckCreateRequest, "display_name"),
 }
-_SCAN = "web/partials/job_create_form.html"
+_PARTIALS = "web/partials"
+_NAMES: dict[str, tuple[type[BaseModel], str]] = {
+    f"{_PARTIALS}/{form}": (schema, "name")
+    for form, schema in (
+        ("panels/alerting/platform_alert_panel.html", PlatformAlertUpdate),
+        ("panels/heartbeats/heartbeat_group_form_panel.html", HeartbeatGroupUpdate),
+        ("panels/maintenance/window_form_panel.html", MaintenanceWindowCreate),
+        ("panels/summary_reports/report_form_panel.html", SummaryReportCreate),
+        ("profile/api_tokens.html", ApiTokenCreate),
+        ("settings/scripts/script_form_panel.html", SharedScriptCreate),
+        ("settings/secrets/secret_form_panel.html", StoredSecretCreate),
+    )
+}
+_SCAN = f"{_PARTIALS}/job_create_form.html"
+
+
+def _rule(path: Path | str, name: str) -> tuple[type[BaseModel], str] | None:
+    return _NAMES.get(str(path)) if name == "name" else _RULES.get(name)
 
 
 def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
@@ -111,6 +137,8 @@ def _fields() -> Iterator[tuple[Path, str, dict[str, str]]]:
             limits = dict(_LIMIT.findall(call))
             named = re.search(r"(?:^\s*|name=)['\"]([\w-]+)['\"]", call)
             limits = {k: v for k, v in limits.items() if "_value" not in v}
+            if limits == {"step": "any"}:  # which refuses no number
+                continue
             if limits and named and "field." not in call:
                 yield path.relative_to(_TEMPLATES), named[1], limits
     for path in sorted(_SCRIPTS.glob("*.js")):
@@ -133,6 +161,8 @@ def _pattern(template: str) -> str:
 
 
 def _takes(schema: type[BaseModel], field: str, value: object) -> bool:
+    if get_origin(schema.model_fields[field].annotation) is list:
+        value = [value]
     try:
         schema.model_validate({field: value})
     except ValidationError as error:
@@ -146,7 +176,7 @@ def test_every_limit_written_in_a_form_has_its_server_rule_here() -> None:
     unknown = {
         (path, name)
         for path, name in fields
-        if name not in _RULES and (path, name) != (_SCAN, "max_concurrent")
+        if _rule(path, name) is None and (path, name) != (_SCAN, "max_concurrent")
     }
 
     assert unknown == {
@@ -154,14 +184,16 @@ def test_every_limit_written_in_a_form_has_its_server_rule_here() -> None:
         ("web/partials/status_page_form.html", "slug"),
     }
     assert known == set(_RULES)
+    assert {path for path, name in fields if name == "name"} == set(_NAMES)
 
 
 def test_no_number_the_server_takes_is_refused_by_the_form() -> None:
     narrower = []
     for path, name, limits in _fields():
-        if name not in _RULES or str(path) == _SCAN:
+        rule = _rule(path, name)
+        if rule is None or str(path) == _SCAN:
             continue
-        schema, field = _RULES[name]
+        schema, field = rule
         beyond = []
         if "min" in limits:
             beyond.append(

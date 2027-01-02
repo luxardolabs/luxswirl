@@ -678,7 +678,7 @@ def test_enter_in_a_form_is_never_its_cancel_nor_its_helper(
     page.keyboard.press("Escape")
 
     page.get_by_role("button", name="New Heartbeat").click()
-    name = form.get_by_label("Name", exact=True)
+    name = form.get_by_role("textbox", name="Name", exact=True)
     name.fill("typed")
     period = form.get_by_role("spinbutton").first
     period.fill("")
@@ -700,9 +700,10 @@ def test_a_schedule_shows_its_next_times_as_it_is_typed(
     page.goto(url)
     page.get_by_role("button", name=button).click()
     form = page.get_by_role("dialog")
-    every = form.get_by_label("Runs every", exact=True)
-    cron = form.get_by_label("Cron line", exact=True)
-    timer = form.get_by_label("OnCalendar lines", exact=True)
+    # By id: two of the three are hidden, and a role finds no hidden field.
+    every = form.locator("#period")
+    cron = form.locator("#heartbeat-cron-line")
+    timer = form.locator("#heartbeat-calendar-lines")
     times = form.locator("#heartbeat-next-times li")
     expect(every).to_be_visible()
     expect(cron).to_be_disabled()
@@ -771,8 +772,8 @@ def test_enter_in_a_maintenance_windows_finders_saves_nothing(
     page.goto("/maintenance-windows")
     page.get_by_role("button", name="New Window").click()
     form = page.get_by_role("dialog")
-    form.get_by_label("Name", exact=True).fill(f"{MADE}-window")
-    form.get_by_label("Ends", exact=True).fill(
+    form.get_by_role("textbox", name="Name", exact=True).fill(f"{MADE}-window")
+    form.get_by_role("textbox", name="Ends", exact=True).fill(
         f"{datetime.now(UTC) + timedelta(days=2):%Y-%m-%dT%H:%M}"
     )
     form.get_by_role("checkbox", name=name).check()

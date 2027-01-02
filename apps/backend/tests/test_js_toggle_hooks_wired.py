@@ -12,7 +12,6 @@ import re
 
 import pytest
 from _paths import BACKEND_ROOT
-from app.web.templates import templates
 
 pytestmark = pytest.mark.unit
 
@@ -63,9 +62,13 @@ def test_a_rendered_toggle_hook_has_a_handler(hook: str) -> None:
 def test_a_section_toggle_renders_the_chevron_its_script_turns(chevron: str) -> None:
     """Each script opens its section only when it finds the chevron too."""
     assert f"getElementById('{chevron}')" in _app_scripts()
-    page = templates.env.from_string(
-        '{% from "macros/buttons.html" import collapse_toggle %}'
-        '{{ collapse_toggle("Show", chevron_id=chevron) }}'
-    ).render(chevron=chevron)
+    drawn = re.compile(
+        rf'<span id="{chevron}" class="[^"]*">{{{{ icon\(\'chevron-down\'\) }}}}</span>'
+    )
+    pages = [
+        template.name
+        for template in (BACKEND_ROOT / "templates").rglob("*.html")
+        if drawn.search(template.read_text())
+    ]
 
-    assert re.search(rf'<span id="{chevron}" class="[^"]*"><svg', page), page
+    assert len(pages) == 1, pages
