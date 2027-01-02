@@ -190,7 +190,7 @@ Two small tables hold the results awaiting their alert decisions (migration 022)
 
 ## TimescaleDB Features
 
-All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`; an aggregate's refresh policy is added only where it has none). It is skipped gracefully if the `timescaledb` extension is absent (plain PostgreSQL still works). Each step runs in a savepoint of its own: one the database refuses (TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, and the others stay.
+All TimescaleDB runtime setup lives in `app/db/database.py::init_db` and is idempotent (`if_not_exists => TRUE`; an aggregate's refresh policy is added only where it has none). Each step runs in a savepoint of its own: one the database refuses (a lock not free within 5 seconds; TimescaleDB's Apache edition has no compression, retention policies or continuous aggregates) is logged as `TimescaleDB setup step failed` and left out, the others stay, and the next start tries it again. A table that took rows before it was converted is converted with them (`migrate_data`), without a limit to the time, so a first start on such a database can take as long as its rows need. The server starts without the extension too and stores results, but the pages that show uptime, the dashboard among them, read `check_results_hourly` and fail without it: the log then says `check_results_hourly is missing` at each start.
 
 ### Hypertables
 
@@ -205,6 +205,7 @@ SELECT create_hypertable(
     'check_results',
     'timestamp',
     if_not_exists => TRUE,
+    migrate_data => TRUE,
     chunk_time_interval => INTERVAL '1 day'
 );
 ```

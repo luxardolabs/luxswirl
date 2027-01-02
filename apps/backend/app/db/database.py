@@ -50,6 +50,8 @@ JOB_LOCK_WAIT = "2s"
 # `bound_job_lock_waits` gives the server's role that wait. The server's own connections
 # keep PostgreSQL's default, no limit, and set a shorter wait where one is due.
 OWN_LOCK_WAIT = {"lock_timeout": "0"}
+# And while a start sets TimescaleDB up, where only the lock is limited.
+SETUP_LOCK_WAIT = "5s"
 
 
 def tls_arguments() -> dict[str, SSLContext]:
@@ -373,7 +375,9 @@ _WITHOUT_REFRESH_POLICY = """
 
 def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
     """The TimescaleDB setup, in order: what the log says of each step, and its
-    statement. Each is safe to run again, as every start does.
+    statement. Each is safe to run again, as every start does. A table that holds rows
+    already is converted with them (`migrate_data`): an earlier start could not, where a
+    lock was held or the database did not have the extension yet.
 
     Args:
         keep: How long check results are kept where no policy says so yet.
@@ -388,6 +392,7 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
                     'check_results',
                     'timestamp',
                     if_not_exists => TRUE,
+                    migrate_data => TRUE,
                     chunk_time_interval => INTERVAL '1 day'
                 )
                 """
@@ -402,6 +407,7 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
                     'agent_metrics',
                     'timestamp',
                     if_not_exists => TRUE,
+                    migrate_data => TRUE,
                     chunk_time_interval => INTERVAL '1 day'
                 )
                 """
@@ -431,6 +437,7 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
                     'check_artifacts',
                     'created_at',
                     if_not_exists => TRUE,
+                    migrate_data => TRUE,
                     chunk_time_interval => INTERVAL '1 day'
                 )
                 """
@@ -672,6 +679,24 @@ def _timescale_steps(keep: timedelta) -> tuple[tuple[str, TextClause], ...]:
     )
 
 
+async def _has_hourly_aggregate(conn: AsyncConnection) -> bool:
+    """Whether `check_results` has the aggregate that uptime is read from."""
+    found = await conn.scalar(
+        text(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM timescaledb_information.continuous_aggregates
+                WHERE view_name = 'check_results_hourly'
+                  AND to_regclass(
+                          format('%I.%I', hypertable_schema, hypertable_name)
+                      ) = to_regclass('check_results')
+            )
+            """
+        )
+    )
+    return bool(found)
+
+
 async def init_timescale(engine: AsyncEngine) -> None:
     """The TimescaleDB runtime state, against a GIVEN engine.
 
@@ -699,6 +724,14 @@ async def init_timescale(engine: AsyncEngine) -> None:
 
         if has_timescale:
             logger.info("TimescaleDB extension detected")
+            # A table that holds rows takes as long as they need; a lock, no longer
+            # than any statement of the server's.
+            await conn.execute(
+                select(
+                    func.set_config("statement_timeout", "0", True),
+                    func.set_config("lock_timeout", SETUP_LOCK_WAIT, True),
+                )
+            )
 
             keep = timedelta(days=settings.server.first_retention_days)
             for done, statement in _timescale_steps(keep):
@@ -707,10 +740,10 @@ async def init_timescale(engine: AsyncEngine) -> None:
                 try:
                     async with conn.begin_nested():
                         await conn.execute(statement)
-                # swallowed-exceptions: boot-time setup is best-effort. A table that
-                # already held rows, or a TimescaleDB licence without compression,
-                # retention or continuous aggregates, leaves that step out and the
-                # app runs without it.
+                # swallowed-exceptions: one step refused (a lock not free in time, a
+                # TimescaleDB edition without compression, retention or continuous
+                # aggregates) stops no other, and the next start tries it again. The
+                # one step the pages cannot do without is asked for below.
                 except Exception:
                     logger.warning(
                         "TimescaleDB setup step failed",
@@ -719,8 +752,14 @@ async def init_timescale(engine: AsyncEngine) -> None:
                     )
                 else:
                     logger.info(done)
-        else:
-            logger.warning("TimescaleDB extension not found - using regular PostgreSQL")
+        if not (has_timescale and await _has_hourly_aggregate(conn)):
+            logger.error(
+                "check_results_hourly is missing: the dashboard, the status pages and "
+                "every uptime figure fail without it. It needs the TimescaleDB "
+                "extension in this database, in the Community edition. Put that right "
+                "and restart the server: results stored meanwhile are taken along",
+                extra={"has_timescaledb": has_timescale},
+            )
 
     logger.info("Database initialization complete")
 

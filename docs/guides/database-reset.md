@@ -7,7 +7,7 @@ This guide describes how to wipe the LuxSwirl database and bring it back from a 
 You never run `CREATE EXTENSION`, `Base.metadata.create_all`, or a seed script by hand. A deploy migrates once, and the server sets up the rest every time it starts:
 
 1. A deploy migrates once, in a one-off container of the new server image, before the server starts on it: `setup.sh` in the server's own service, a deploy without it in `luxswirl_migrate`. It makes the server's own database role, then applies the migrations in `apps/backend/alembic/versions/` (baseline `000_initial_schema.py` and onward) to create every table, index, and constraint. The server's own start never migrates.
-1. The app's `init_db()` (`apps/backend/app/db/database.py`) then runs at startup. It enables the TimescaleDB extension, converts the time-series tables into hypertables, and configures compression, retention, and the continuous aggregates — all idempotently.
+1. The app's `init_db()` (`apps/backend/app/db/database.py`) then runs at startup. With the TimescaleDB extension, which the image of `compose.yml` makes in a new database, it converts the time-series tables into hypertables, and configures compression, retention, and the continuous aggregates — all idempotently.
 1. `init_db()` also seeds the default `settings` rows if that table is empty.
 
 So **a reset is: drop the database's volume, then run `./setup.sh`.**
