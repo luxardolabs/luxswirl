@@ -651,9 +651,9 @@ async def test_the_page_shows_the_mean_and_the_time_to_the_next_run(
         for key in (KEY, "never_ran")
     }
     assert "avg 3.0s" in rows[KEY]
-    assert "> in 3 h <" in rows[KEY]
+    assert ">in 3 h<" in rows[KEY]
     assert "avg -" in rows["never_ran"]
-    assert re.search(r"> in (40|39|38|37|36|35) s <", rows["never_ran"])
+    assert re.search(r">in (40|39|38|37|36|35) s<", rows["never_ran"])
     assert "in the future" not in page
 
 
