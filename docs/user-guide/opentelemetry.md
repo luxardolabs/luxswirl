@@ -36,9 +36,11 @@ Each trace is one run of a check. To see a whole one, make an alert on a check t
 ```text
 luxswirl-agent   CheckExecutor.run_check                    Shop, http, failed: http_status
 luxswirl-agent     CheckExecutor.attempt
+luxswirl-agent       VettedTransport.send               the request itself
 luxswirl-server    AlertDecisionCoreService.queue            the report arrived; linked to its request
 luxswirl-server      AlertDecisionCoreService.decide
-luxswirl-server        SELECT, INSERT ...
+luxswirl-server        AlertEvaluationCoreService.evaluate_check_result
+luxswirl-server          SELECT, INSERT ...
 luxswirl-server        NotificationDeliveryCoreService.deliver   email, attempt 1, sent
 ```
 
@@ -60,16 +62,16 @@ The agent that `compose.yml` runs beside the server uses the server's collector.
 
 ## What is sent
 
-| From   | Traces                                                                                                                                                                       | Metrics                                                   |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Agent  | Each run of a check, with its attempts; each report and heartbeat, and its other requests to the server                                                                      | None of its own: the server has them                      |
-| Server | Each request but the health probes, `/metrics` and static files; each alert decision and each try at a notification; each scheduled job; the database statements under these | Everything `/metrics` shows, by the same names and labels |
+| From   | Traces                                                                                                                                                                                               | Metrics                                                   |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Agent  | Each run of a check, with its attempts and, for a web or JSON check, its requests; each report and heartbeat, and its other requests to the server                                                   | None of its own: the server has them                      |
+| Server | Each request but the health probes, `/metrics` and static files; each alert decision and each try at a notification; each scheduled job; the service methods and the database statements under these | Everything `/metrics` shows, by the same names and labels |
 
 While every database connection is in use, a pass sends the [connection pool's figures](settings.md#when-the-database-connections-run-out) alone.
 
 A report carries the results of many runs, so it is a trace of its own, linked to the runs in it. A failing check marks its span as failed, so a viewer's filter for errors finds it.
 
-**What never leaves.** Only listed attributes are sent, each held to its shape. A check is named by its id, name and type. Its target, connection string, query, script, headers and answer are not sent, nor is an error's text: a failure is its kind, `timeout` or `http_status`. A database statement goes with every value in it replaced by `?`. A request is its route, `/checks/{check_id}`, never its address, query, headers, cookies or body, nor who sent it. A notification's destination is its provider's type. In the metrics, a check's `target` label is its scheme, host and port, as on `/metrics`. A check's name is sent as it is, so it is no place for a secret.
+**What never leaves.** Only listed attributes are sent, each held to its shape. A check is named by its id, name and type, and an agent, an alert or any other record a step is about by its id. Its target, connection string, query, script, headers and answer are not sent, nor is an error's text: a failure is its kind, `timeout` or `http_status`. A database statement goes with every value in it replaced by `?`. A request is its route, `/checks/{check_id}`, never its address, query, headers, cookies or body, nor who sent it. A notification's destination is its provider's type. In the metrics, a check's `target` label is its scheme, host and port, as on `/metrics`. A check's name is sent as it is, so it is no place for a secret.
 
 A check sends its target nothing new, and neither does a webhook: only the agents' requests to the LuxSwirl server name the trace they belong to.
 
@@ -83,14 +85,14 @@ A stop sends what is left, within the time Docker gives: up to 3 seconds for an 
 
 ## How much it is
 
-Measured at 300 checks a minute, each with an alert on it:
+At 300 web checks a minute, each with an alert on it, measured for the server and reckoned for the agent:
 
 | From   | Spans an hour | Sent an hour | Added to its CPU |
 | ------ | ------------- | ------------ | ---------------- |
-| Agent  | 40,000        | 15 MB        | 0.3% of one core |
-| Server | 280,000       | 210 MB       | 3% of one core   |
+| Agent  | 58,000        | 22 MB        | 0.4% of one core |
+| Server | 450,000       | 220 MB       | 6% of one core   |
 
-Most of the server's are the database statements of the alert decisions, about 15 for each result. A check no alert covers has no decision. `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` sends less, for a collector on another network. To send a part of the traces, set on both the server and the agents:
+Most of the server's are the alert decisions, about 25 for each result: their steps and the database statements under them. A check no alert covers has no decision. `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` sends less, for a collector on another network. To send a part of the traces, set on both the server and the agents:
 
 ```bash
 OTEL_TRACES_SAMPLER=parentbased_traceidratio
