@@ -19,14 +19,16 @@
     do its own DOM cleanup (remove the deleted row, close the side panel,
     refresh the page, etc.).
 #}
-{%- from 'macros/buttons.html' import btn_refresh, icon_cancel -%}
+{%- from 'macros/actions.html' import tones -%}
+{%- from 'macros/icons.html' import busy_icon, icon -%}
+{%- from 'macros/library/buttons.html' import button -%}
 {%- set is_terminal = job.status in ['done', 'failed'] -%}
 <div id="maintenance-{{ job.id }}"
      class="rounded-lg border p-3 text-sm
-            {% if job.status == 'done' and job_incomplete %}border-yellow-600/30 bg-yellow-500/10 text-yellow-300
-            {% elif job.status == 'done' %}border-green-600/30 bg-green-500/10 text-green-300
-            {% elif job.status == 'failed' %}border-red-700 bg-red-900/20 text-red-300
-            {% else %}border-dark-border bg-dark-bg-tertiary text-dark-text-muted{% endif %}"
+            {% if job.status == 'done' and job_incomplete %}border-warning/30 bg-warning/10 text-warning
+            {% elif job.status == 'done' %}border-success/30 bg-success/10 text-success
+            {% elif job.status == 'failed' %}border-danger-text/40 bg-danger/20 text-danger-text
+            {% else %}border-border bg-surface-2 text-fg-subtle{% endif %}"
      {% if not is_terminal %}
      hx-get="{{ job_status_url }}"
      hx-trigger="every 1s"
@@ -41,18 +43,21 @@
 
     <div class="flex items-center gap-3">
         {% if job.status == 'queued' %}
-        <span class="w-4 h-4 animate-pulse inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
-        <span>Queued…</span>
+        {{ icon('clock', 'h-4 w-4 shrink-0 animate-pulse') }}
+        <span class="min-w-0 break-words">Queued…</span>
         {% if can_cancel %}
         {#- hx-sync: the cancel's request takes over the polling div's queue, replacing a
             poll in flight, so a poll answer read while the job was queued never lands
             after the cancel's terminal answer and brings this button back. -#}
-        {{ icon_cancel(title='Cancel job', hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML', extra_classes='ml-auto', attrs={'hx-sync': '#maintenance-' ~ job.id ~ ':replace'}) }}
+        {{ button(icon=busy_icon('x-circle', 'h-3.5 w-3.5'), title='Cancel job', variant='bare', size='icon',
+                  hx_post=job_cancel_url, hx_target='#maintenance-' ~ job.id, hx_swap='outerHTML',
+                  class=tones.caution.rest ~ ' ml-auto shrink-0',
+                  attrs={'hx-sync': '#maintenance-' ~ job.id ~ ':replace', 'hx-indicator': 'find .btn-busy-only'}) }}
         {% endif %}
 
         {% elif job.status == 'running' %}
-        <span class="w-4 h-4 animate-spin inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
-        <span>
+        {{ icon('arrow-path', 'h-4 w-4 shrink-0 animate-spin') }}
+        <span class="min-w-0 break-words">
             {% if job.progress and job.progress.message %}
                 {{ job.progress.message }}
             {% else %}
@@ -64,20 +69,20 @@
         </span>
 
         {% elif job.status == 'done' and job_incomplete %}
-        <span class="w-4 h-4 shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-        <span>{{ job.progress.message or 'Finished, with errors.' }}</span>
+        {{ icon('exclamation-triangle', 'h-4 w-4 shrink-0') }}
+        <span class="min-w-0 break-words">{{ job.progress.message or 'Finished, with errors.' }}</span>
 
         {% elif job.status == 'done' %}
-        <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-        <span>Done.{% if job.progress and job.progress.message %} {{ job.progress.message }}{% endif %}</span>
+        {{ icon('check-circle', 'h-4 w-4 shrink-0') }}
+        <span class="min-w-0 break-words">Done.{% if job.progress and job.progress.message %} {{ job.progress.message }}{% endif %}</span>
 
         {% elif job.status == 'failed' and job_errors %}
-        <span class="w-4 h-4 shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-        <span>Failed. {{ job.progress.message }}</span>
+        {{ icon('exclamation-circle', 'h-4 w-4 shrink-0') }}
+        <span class="min-w-0 break-words">Failed. {{ job.progress.message }}</span>
 
         {% elif job.status == 'failed' %}
-        <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-        <span class="font-mono">{{ job.error or 'Failed.' }}</span>
+        {{ icon('exclamation-circle', 'h-4 w-4 shrink-0') }}
+        <span class="min-w-0 break-words font-mono">{{ job.error or 'Failed.' }}</span>
         {% endif %}
     </div>
 
@@ -97,7 +102,7 @@
     {% endif %}
     {% if job.status == 'done' %}
     <div class="mt-2">
-        {{ btn_refresh(label='Reload the page', size='sm', attrs={'type': 'button', 'hx-on:click': "document.body.dispatchEvent(new CustomEvent('refreshPage'))"}) }}
+        {{ button('Reload the page', variant='secondary', size='sm', icon=icon('arrow-path'), attrs={'hx-on:click': "document.body.dispatchEvent(new CustomEvent('refreshPage'))"}) }}
     </div>
     {% endif %}
     {% endif %}

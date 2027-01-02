@@ -1,8 +1,8 @@
-{# Toggle button for enabling/disabling a check.
+{# The switch that turns a check on or off. It sends no field: the server turns round what is
+   stored, and answers this switch again.
    Vars: check_id (UUID), enabled (bool), toggle_url (str). #}
-{% from 'macros/buttons.html' import toggle_switch %}
-{{ toggle_switch(enabled, size='sm',
-                 hx_post=toggle_url,
-                 hx_trigger='click',
-                 hx_swap='outerHTML',
-                 title=('Disable check' if enabled else 'Enable check')) }}
+{% from 'macros/library/forms.html' import toggle %}
+{%- set says = 'Disable check' if enabled else 'Enable check' -%}
+{{ toggle('enabled', says, checked=enabled, id='check-toggle-' ~ check_id, hide_label=true,
+          hx_post=toggle_url, hx_target='closest div', hx_swap='outerHTML',
+          attrs={'hx-params': 'none', 'title': says}) }}
