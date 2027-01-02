@@ -1,38 +1,21 @@
-{# The certificate card: ssl_cert carries ssl_expiry_fields' flags, its `tone` (classes and label for its state), expiration_display, subject and issuer. #}
-<div class="card p-4 {{ ssl_cert.tone.card }}">
-    <div class="flex items-center justify-between mb-3">
-        <h3 class="text-sm font-medium uppercase tracking-wide {{ ssl_cert.tone.text }}">
-            <span class="w-4 h-4 inline mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/lock-open.svg" %}</span>
+{# The certificate card: ssl_cert carries ssl_expiry_fields' flags, its `tone` (the badge's
+   variant and word for its state), expiration_display, subject and issuer. #}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/icons.html' import icon %}
+<div class="card space-y-4 p-4 sm:p-5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-fg-muted">
+            {{ icon('lock-closed', 'h-5 w-5 shrink-0 text-accent-text') }}
             SSL Certificate
         </h3>
-        <span class="px-2 py-1 text-xs font-medium rounded {{ ssl_cert.tone.badge }}">{{ ssl_cert.tone.label }}</span>
+        {{ badge(ssl_cert.tone.label, ssl_cert.tone.name) }}
     </div>
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-        <div>
-            <p class="text-dark-text-muted text-xs mb-1">Days Until Expiration</p>
-            <p class="font-bold {{ ssl_cert.tone.text }}">
-                {% if ssl_cert.days_until_expiration is not none %}
-                    {% if ssl_cert.days_until_expiration < 0 %}
-                        Expired {{ ssl_cert.days_until_expiration|abs }} days ago
-                    {% else %}
-                        {{ ssl_cert.days_until_expiration }} days
-                    {% endif %}
-                {% else %}
-                    Unknown
-                {% endif %}
-            </p>
-        </div>
-        <div>
-            <p class="text-dark-text-muted text-xs mb-1">Expiration Date</p>
-            <p class="font-mono text-dark-text-primary text-xs">{{ ssl_cert.expiration_display }}</p>
-        </div>
-        <div>
-            <p class="text-dark-text-muted text-xs mb-1">Subject</p>
-            <p class="font-mono text-dark-text-primary text-xs truncate">{{ ssl_cert.subject or 'Unknown' }}</p>
-        </div>
-        <div>
-            <p class="text-dark-text-muted text-xs mb-1">Issuer</p>
-            <p class="font-mono text-dark-text-primary text-xs truncate">{{ ssl_cert.issuer or 'Unknown' }}</p>
-        </div>
-    </div>
+    {% set left = ssl_cert.days_until_expiration %}
+    {% set facts = [
+        ('Days Until Expiration', 'Unknown' if left is none else ('Expired ' ~ left|abs ~ ' days ago' if left < 0 else left ~ ' days')),
+        ('Expiration Date', ssl_cert.expiration_display),
+        ('Subject', ssl_cert.subject or 'Unknown'),
+        ('Issuer', ssl_cert.issuer or 'Unknown'),
+    ] %}
+    {% include 'partials/panels/checks/metrics/facts.html' %}
 </div>

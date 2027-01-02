@@ -140,7 +140,7 @@ async def test_the_detail_panel_shows_no_data(
     resp = await client.get(f"/check/{check.id}")
 
     assert resp.status_code == 200, resp.text[:500]
-    [shown] = re.findall(r">Uptime</p>\s*<p[^>]*>\s*(.*?)\s*<", resp.text)
+    [shown] = re.findall(r">Uptime</dt>\s*<dd[^>]*>\s*(.*?)\s*<", resp.text)
     assert shown == "-"
 
 

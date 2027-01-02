@@ -1,241 +1,194 @@
-        {% from 'macros/buttons.html' import btn_external, collapse_toggle, link_btn %}
-        {% from 'macros/tables.html' import data_table %}
-        <!-- Synthetic Check Details -->
-        {% from 'macros/form_fields.html' import select %}
-        {% from 'macros/status.html' import status_badge %}
-        {% if run %}
-        {% set synthetic = run.synthetic %}
-        {% set artifacts = run.artifacts %}
-        <div class="card p-5 bg-gradient-to-br from-purple-500/10 to-blue-500/5 border-purple-500/30">
-            <div class="flex items-center justify-between mb-4">
-                <h3 class="text-sm font-medium uppercase tracking-wide text-purple-400 flex items-center gap-2">
-                    <span class="w-5 h-5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/computer-desktop.svg" %}</span>
-                    Synthetic Monitor (Playwright)
-                    <span class="text-xs text-dark-text-muted font-normal ml-1" title="Browser automation with screenshot & trace capture">
-                        <span class="w-3.5 h-3.5 inline inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/information-circle.svg" %}</span>
-                    </span>
-                </h3>
-                {{ status_badge('success' if run.success else 'error') }}
+{# A synthetic check's run: the one chosen, and the others to choose from. #}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import select %}
+{% from 'macros/status.html' import status_badge %}
+{% from 'macros/tables.html' import data_table %}
+{% if run %}
+{% set synthetic = run.synthetic %}
+{% set artifacts = run.artifacts %}
+<div class="card space-y-4 p-4 sm:p-5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-fg-muted">
+            {{ icon('computer-desktop', 'h-5 w-5 shrink-0 text-accent-text') }}
+            Synthetic Monitor (Playwright)
+            <span class="text-fg-subtle" title="Browser automation with screenshot & trace capture">{{ icon('information-circle', 'h-4 w-4') }}</span>
+        </h3>
+        {{ status_badge('success' if run.success else 'error') }}
+    </div>
+
+    {% call select('result_id', id='run', label='Run:', hx_get=check_urls.detail_base, hx_target='#check-detail-panel', hx_trigger='change', hx_swap='innerHTML',
+                   class='flex items-center gap-2 [&>label]:mb-0 [&>label]:shrink-0 [&>select]:min-w-0', attrs={'hx-include': '#hours'}) %}
+    {% for option in runs %}
+    <option value="{{ option.value }}"{% if option.chosen %} selected{% endif %}>{{ '✓ passed' if option.success else '✗ failed' }} · {{ option.timestamp | format_datetime(include_date=true, seconds=true) }}{% if option.latency_ms %} · {{ option.latency_ms | int }} ms{% endif %}{% if option.agent %} · {{ option.agent }}{% endif %}{% if not option.value %} · latest{% endif %}</option>
+    {% endfor %}
+    {% endcall %}
+
+    {% if run.error %}
+    {# It scrolls, so the keyboard reaches it. #}
+    <p tabindex="0" role="region" aria-label="Error of this run" class="scrollbar-thin max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-3 font-mono text-xs text-danger-text">{{ run.error }}</p>
+    {% endif %}
+
+    {% if synthetic %}
+    {% if synthetic.steps %}
+    <div>
+        <p class="mb-2 text-xs text-fg-subtle">Execution Steps</p>
+        <ul class="space-y-1 text-sm text-fg">
+            {% for step in synthetic.steps %}
+            <li class="flex items-start gap-2">
+                <span class="shrink-0 text-success">✓</span>
+                <span class="min-w-0 break-words">{{ step }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if synthetic.console_errors %}
+    {% call notice('danger') %}
+    <p class="mb-2 font-medium">Console Errors ({{ synthetic.console_errors|length }})</p>
+    <ul tabindex="0" aria-label="Console errors" class="scrollbar-thin max-h-32 space-y-1 overflow-y-auto font-mono text-xs">
+        {% for error in synthetic.console_errors %}
+        <li class="break-words rounded bg-canvas p-2">{{ error }}</li>
+        {% endfor %}
+    </ul>
+    {% endcall %}
+    {% endif %}
+
+    {% if synthetic.request_failures %}
+    {% call notice('warning') %}
+    <p class="mb-2 font-medium">Failed Requests ({{ synthetic.request_failures|length }})</p>
+    <ul tabindex="0" aria-label="Failed requests" class="scrollbar-thin max-h-32 space-y-1 overflow-y-auto text-xs">
+        {% for failure in synthetic.request_failures %}
+        <li class="rounded bg-canvas p-2">
+            <span class="break-all font-mono">{{ failure.url }}</span>
+            <span class="ml-2 text-fg-subtle">{{ failure.failure }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% endcall %}
+    {% endif %}
+
+    {% if synthetic.track_durations %}
+    <div class="rounded-lg bg-canvas p-4">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-subtle">
+            <p class="font-medium text-fg-muted">Multi-Step Navigation Performance</p>
+            <span title="Sum of all page navigation times">Total Page Load Time</span>
+        </div>
+        <dl class="grid grid-cols-2 gap-3 text-center">
+            <div class="flex flex-col-reverse justify-end">
+                <dt class="mt-1 text-xs text-fg-subtle">Total Navigation (ms)</dt>
+                <dd class="text-2xl font-bold text-accent-text">{{ synthetic_total_ms }}</dd>
             </div>
-
-            <!-- The run shown, and the others to choose from -->
-            <div class="mb-4 space-y-2">
-                <div class="flex items-center gap-2">
-                    <label class="text-xs text-dark-text-muted flex-shrink-0" for="run">Run:</label>
-                    {% call select(name="result_id", id="run", hx_get=check_urls.detail_base, hx_target="#check-detail-panel", hx_trigger="change", hx_include="#hours", hx_swap="innerHTML", class="input text-xs py-1 px-2 min-w-0 flex-1") %}
-                        {% for option in runs %}
-                        <option value="{{ option.value }}"{% if option.chosen %} selected{% endif %}>{{ '✓ passed' if option.success else '✗ failed' }} · {{ option.timestamp | format_datetime(include_date=true, seconds=true) }}{% if option.latency_ms %} · {{ option.latency_ms | int }} ms{% endif %}{% if option.agent %} · {{ option.agent }}{% endif %}{% if not option.value %} · latest{% endif %}</option>
-                        {% endfor %}
-                    {% endcall %}
-                </div>
-                {% if run.error %}
-                <p class="text-xs font-mono text-red-300 bg-dark-bg-primary/50 p-2 rounded whitespace-pre-wrap break-words max-h-32 overflow-y-auto scrollbar-thin">{{ run.error }}</p>
-                {% endif %}
+            <div class="flex flex-col-reverse justify-end">
+                <dt class="mt-1 text-xs text-fg-subtle">Steps Executed</dt>
+                <dd class="text-2xl font-bold text-fg">{{ synthetic_step_count }}</dd>
             </div>
+        </dl>
+        <p class="mt-3 text-center text-xs text-fg-subtle">Aggregated across all {{ synthetic_step_count }} page navigations</p>
+    </div>
 
-            {% if synthetic %}
+    {% if synthetic.track_timings %}
+    <div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-fg-subtle">Per-Step Browser Performance</p>
+            {{ button('Show Details ▼', variant='link', size='inline', id='step-timings-toggle', attrs={'data-toggle-step-timings': ''}) }}
+        </div>
+        <div id="step-timings-table" class="mt-2 hidden [&_td]:px-2 [&_th]:px-2 sm:[&_td]:px-6 sm:[&_th]:px-6">
+            {% call data_table([
+                {'label': 'Step'},
+                {'label': 'DOM Load', 'align': 'right'},
+                {'label': 'DOM Complete', 'align': 'right'},
+                {'label': 'Full Load', 'align': 'right'},
+                {'label': 'Total Time', 'align': 'right'},
+            ]) %}
+            {% for step in synthetic_steps %}
+            <tr>
+                <td>{{ step.name }}</td>
+                {% for ms in (step.dom_load_ms, step.dom_complete_ms, step.full_load_ms) %}
+                <td class="text-right font-mono">{{ ms ~ 'ms' if ms is not none else '—' }}</td>
+                {% endfor %}
+                <td class="text-right font-mono font-semibold">{{ step.total_ms }}ms</td>
+            </tr>
+            {% endfor %}
+            {% endcall %}
+        </div>
+    </div>
+    {% endif %}
 
-            <!-- Steps Timeline -->
-            {% if synthetic.steps %}
-            <div class="mb-4">
-                <p class="text-xs text-dark-text-muted uppercase tracking-wide mb-2">Execution Steps</p>
-                <div class="space-y-2">
-                    {% for step in synthetic.steps %}
-                    <div class="flex items-start gap-2 text-sm">
-                        <span class="text-green-400 flex-shrink-0">✓</span>
-                        <span class="text-dark-text-primary">{{ step }}</span>
-                    </div>
-                    {% endfor %}
-                </div>
+    {% elif synthetic.browser_timing %}
+    <div class="rounded-lg bg-canvas p-4">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-fg-subtle">
+            <p class="font-medium text-fg-muted">Page Load Performance</p>
+            <span title="Measured by browser performance.timing API">Actual Page Speed</span>
+        </div>
+        <dl class="grid grid-cols-3 gap-3 text-center">
+            {% for tile in synthetic_page %}
+            <div class="flex flex-col-reverse justify-end">
+                <dt class="mt-1 text-xs text-fg-subtle">{{ tile.label }}</dt>
+                <dd class="text-2xl font-bold {{ 'text-accent-text' if tile.mark == 'loadEventEnd' else 'text-fg' }}">{{ tile.ms if tile.ms is not none else '—' }}</dd>
             </div>
-            {% endif %}
+            {% endfor %}
+        </dl>
+        <p class="mt-3 text-center text-xs text-fg-subtle">This is the real page performance users experience</p>
+    </div>
+    {% endif %}
 
-            <!-- Console Errors -->
-            {% if synthetic.console_errors %}
-            <div class="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
-                <p class="text-xs text-red-400 uppercase tracking-wide mb-2 flex items-center gap-2">
-                    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-                    Console Errors ({{ synthetic.console_errors|length }})
-                </p>
-                <div class="space-y-1 max-h-32 overflow-y-auto scrollbar-thin">
-                    {% for error in synthetic.console_errors %}
-                    <div class="text-xs font-mono text-red-300 bg-dark-bg-primary/50 p-2 rounded">{{ error }}</div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
+    {% if synthetic_execution_ms %}
+    <div class="text-xs text-fg-subtle">
+        <p class="flex items-center justify-between gap-2"><span>Total Check Execution:</span> <span class="font-mono text-fg">{{ synthetic_execution_ms }}ms</span></p>
+        <p class="mt-1">Includes browser launch, page load, screenshot, trace capture, and shutdown</p>
+    </div>
+    {% endif %}
+    {% endif %}
 
-            <!-- Request Failures -->
-            {% if synthetic.request_failures %}
-            <div class="mb-4 p-3 bg-orange-500/10 border border-orange-500/30 rounded-lg">
-                <p class="text-xs text-orange-400 uppercase tracking-wide mb-2 flex items-center gap-2">
-                    <span class="w-4 h-4 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-                    Failed Requests ({{ synthetic.request_failures|length }})
-                </p>
-                <div class="space-y-1 max-h-32 overflow-y-auto scrollbar-thin">
-                    {% for failure in synthetic.request_failures %}
-                    <div class="text-xs bg-dark-bg-primary/50 p-2 rounded">
-                        <span class="font-mono text-orange-300">{{ failure.url }}</span>
-                        <span class="text-dark-text-muted ml-2">{{ failure.failure }}</span>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-
-            <!-- Performance Metrics -->
-            <div class="space-y-3">
-                <!-- Multi-Step Performance -->
-                {% if synthetic.track_durations %}
-                <div class="p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                    <div class="flex items-center justify-between mb-3">
-                        <p class="text-xs text-blue-400 uppercase tracking-wide font-semibold">Multi-Step Navigation Performance</p>
-                        <span class="text-xs text-dark-text-muted" title="Sum of all page navigation times">📊 Total Page Load Time</span>
-                    </div>
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="text-center p-2 bg-dark-bg-primary rounded border border-green-500/30">
-                            <p class="text-2xl font-bold text-green-400">{{ synthetic_total_ms }}</p>
-                            <p class="text-xs text-dark-text-muted mt-1">Total Navigation (ms)</p>
-                        </div>
-                        <div class="text-center p-2 bg-dark-bg-primary rounded">
-                            <p class="text-2xl font-bold text-blue-400">{{ synthetic_step_count }}</p>
-                            <p class="text-xs text-dark-text-muted mt-1">Steps Executed</p>
-                        </div>
-                    </div>
-                    <p class="text-xs text-dark-text-muted mt-2 text-center">✓ Aggregated across all {{ synthetic_step_count }} page navigations</p>
-                </div>
-
-                <!-- Per-Step Timing Breakdown -->
-                {% if synthetic.track_timings %}
-                <div class="p-4 bg-dark-bg-tertiary/50 border border-dark-border rounded-lg">
-                    <div class="flex items-center justify-between mb-3">
-                        <p class="text-xs text-dark-text-muted uppercase tracking-wide font-semibold">Per-Step Browser Performance</p>
-                        {{ link_btn('Show Details ▼', color='blue',
-                                    extra_classes='!text-xs',
-                                    extra_attrs='data-toggle-step-timings id="step-timings-toggle"') }}
-                    </div>
-                    <div id="step-timings-table" class="hidden overflow-x-auto">
-                        {% call data_table([
-                            {'label': 'Step'},
-                            {'label': 'DOM Load', 'align': 'right'},
-                            {'label': 'DOM Complete', 'align': 'right'},
-                            {'label': 'Full Load', 'align': 'right'},
-                            {'label': 'Total Time', 'align': 'right'},
-                        ]) %}
-                                {% for step in synthetic_steps %}
-                                <tr>
-                                    <td>{{ step.name }}</td>
-                                    <td class="text-right text-blue-400 font-mono">{{ step.dom_load_ms ~ 'ms' if step.dom_load_ms is not none else '—' }}</td>
-                                    <td class="text-right text-blue-400 font-mono">{{ step.dom_complete_ms ~ 'ms' if step.dom_complete_ms is not none else '—' }}</td>
-                                    <td class="text-right text-green-400 font-mono">{{ step.full_load_ms ~ 'ms' if step.full_load_ms is not none else '—' }}</td>
-                                    <td class="text-right text-dark-text-primary font-mono font-semibold">{{ step.total_ms }}ms</td>
-                                </tr>
-                                {% endfor %}
-                        {% endcall %}
-                    </div>
-                </div>
-                {% endif %}
-
-                {% elif synthetic.browser_timing %}
-                <!-- Single Page Performance -->
-                <div class="p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                    <div class="flex items-center justify-between mb-3">
-                        <p class="text-xs text-blue-400 uppercase tracking-wide font-semibold">Page Load Performance</p>
-                        <span class="text-xs text-dark-text-muted" title="Measured by browser performance.timing API">📊 Actual Page Speed</span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        {% for tile in synthetic_page %}
-                        <div class="text-center p-2 bg-dark-bg-primary rounded{% if tile.mark == 'loadEventEnd' %} border border-green-500/30{% endif %}">
-                            <p class="text-2xl font-bold {% if tile.mark == 'loadEventEnd' %}text-green-400{% else %}text-blue-400{% endif %}">{{ tile.ms if tile.ms is not none else '—' }}</p>
-                            <p class="text-xs text-dark-text-muted mt-1">{{ tile.label }}</p>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    <p class="text-xs text-dark-text-muted mt-2 text-center">✓ This is the real page performance users experience</p>
-                </div>
-                {% endif %}
-
-                <!-- Total Execution Time (Reference) -->
-                {% if synthetic_execution_ms %}
-                <div class="p-3 bg-dark-bg-tertiary/30 border border-dark-border rounded-lg">
-                    <div class="flex items-center justify-between text-xs">
-                        <span class="text-dark-text-muted">Total Check Execution:</span>
-                        <span class="text-dark-text-primary font-mono">{{ synthetic_execution_ms }}ms</span>
-                    </div>
-                    <p class="text-xs text-dark-text-muted mt-1">Includes browser launch, page load, screenshot, trace capture, and shutdown</p>
-                </div>
-                {% endif %}
-            </div>
-
-            {% endif %}
-
-            <!-- Artifacts -->
-            {% if artifacts and artifacts|length > 0 %}
-            <div class="mt-4 pt-4 border-t border-purple-500/20">
-                {{ collapse_toggle('Captured Artifacts (' ~ artifacts|length ~ ')',
-                                   chevron_id='artifacts-toggle-icon',
-                                   toggle_attr='data-toggle-artifacts',
-                                   extra_classes='w-full flex items-center justify-between mb-3 hover:text-dark-text-primary transition-colors',
-                                   label_classes='text-xs text-dark-text-muted uppercase tracking-wide') }}
-                <div id="artifacts-content" class="hidden space-y-3">
-                    {% for artifact in artifacts %}
-                    <div class="bg-dark-bg-primary border border-dark-border rounded-lg overflow-hidden">
-                        <!-- Artifact header -->
-                        <div class="flex items-center justify-between p-3 bg-dark-bg-tertiary/30">
-                            <div class="flex items-center gap-2">
-                                {% if artifact.artifact_type == 'screenshot' %}
-                                <span class="w-4 h-4 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/photo.svg" %}</span>
-                                <div>
-                                    <span class="text-sm font-medium text-green-400">Screenshot</span>
-                                    <p class="text-xs text-dark-text-muted">{{ artifact.created_at_dt|format_datetime("%Y-%m-%d %H:%M:%S") }}</p>
-                                </div>
-                                {% elif artifact.artifact_type == 'trace' %}
-                                <span class="w-4 h-4 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-text.svg" %}</span>
-                                <div>
-                                    <span class="text-sm font-medium text-blue-400">Playwright Trace</span>
-                                    <p class="text-xs text-dark-text-muted">{{ artifact.created_at_dt|format_datetime("%Y-%m-%d %H:%M:%S") }}</p>
-                                </div>
-                                {% endif %}
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <span class="text-xs text-dark-text-muted">{{ artifact.size_kb }} KB</span>
-                                <a
-                                    href="{{ artifact.view_url }}"
-                                    download="{{ artifact.filename }}"
-                                    class="p-1 hover:bg-dark-bg-tertiary rounded transition-colors"
-                                    title="Download {{ artifact.filename }}"
-                                >
-                                    <span class="w-4 h-4 text-dark-text-muted hover:text-brand-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-down-tray.svg" %}</span>
-                                </a>
-                            </div>
-                        </div>
-                        <!-- Screenshot preview -->
-                        {% if artifact.artifact_type == 'screenshot' %}
-                        <div class="p-2 bg-dark-bg-primary">
-                            <img
-                                src="{{ artifact.view_url }}"
-                                alt="Screenshot from {{ artifact.created_at_dt|format_datetime("%Y-%m-%d %H:%M:%S") }}"
-                                class="w-full rounded border border-dark-border cursor-pointer hover:border-brand-500 transition-colors"
-                                data-image-modal
-                                data-image-src="{{ artifact.view_url }}"
-                                data-image-filename="{{ artifact.filename }}"
-                                loading="lazy"
-                            >
-                        </div>
-                        {% elif artifact.artifact_type == 'trace' %}
-                        <div class="p-3 bg-blue-500/5 border-t border-blue-500/20">
-                            {{ btn_external(label='Open in Trace Viewer', href=artifact.viewer_url, extra_classes='w-full py-2 text-sm mb-2 hover:bg-brand-500 transition-colors', extra_attrs='target="_blank"') }}
-                            <p class="text-xs text-dark-text-muted text-center">
-                                View timeline, network, console, and DOM snapshots
-                            </p>
+    {% if artifacts and artifacts|length > 0 %}
+    <div class="border-t border-border pt-2">
+        {% set chevron %}<span id="artifacts-toggle-icon" class="flex h-4 w-4 transition-transform">{{ icon('chevron-down') }}</span>{% endset %}
+        {{ button('Captured Artifacts (' ~ artifacts|length ~ ')', variant='nav', size='nav', icon=chevron, class='w-full flex-row-reverse justify-between text-sm font-medium', attrs={'data-toggle-artifacts': ''}) }}
+        <div id="artifacts-content" class="mt-2 hidden space-y-3">
+            {% for artifact in artifacts %}
+            <div class="overflow-hidden rounded-lg border border-border bg-canvas">
+                <div class="flex items-center justify-between gap-2 p-3">
+                    <div class="flex min-w-0 items-center gap-3">
+                        {% if artifact.artifact_type in ('screenshot', 'trace') %}
+                        {{ icon('photo' if artifact.artifact_type == 'screenshot' else 'document-text', 'h-5 w-5 shrink-0 text-accent-text') }}
+                        <div>
+                            <p class="text-sm font-medium text-fg">{{ 'Screenshot' if artifact.artifact_type == 'screenshot' else 'Playwright Trace' }}</p>
+                            <p class="text-xs text-fg-subtle">{{ artifact.created_at_dt|format_datetime("%Y-%m-%d %H:%M:%S") }}</p>
                         </div>
                         {% endif %}
                     </div>
-                    {% endfor %}
+                    <div class="flex shrink-0 items-center gap-2">
+                        <span class="text-xs text-fg-subtle">{{ artifact.size_kb }} KB</span>
+                        {{ button(icon=icon('arrow-down-tray'), title='Download ' ~ artifact.filename, variant='ghost', size='icon', href=artifact.view_url, attrs={'download': artifact.filename}) }}
+                    </div>
                 </div>
+                {% if artifact.artifact_type == 'screenshot' %}
+                <div class="p-2">
+                    <img
+                        src="{{ artifact.view_url }}"
+                        alt="Screenshot from {{ artifact.created_at_dt|format_datetime("%Y-%m-%d %H:%M:%S") }}"
+                        class="w-full cursor-pointer rounded border border-border transition-colors hover:border-accent"
+                        data-image-modal
+                        data-image-src="{{ artifact.view_url }}"
+                        data-image-filename="{{ artifact.filename }}"
+                        loading="lazy"
+                    >
+                </div>
+                {% elif artifact.artifact_type == 'trace' %}
+                <div class="border-t border-border p-3">
+                    {{ button('Open in Trace Viewer', size='sm', full_width=true, icon=icon('arrow-top-right-on-square'), href=artifact.viewer_url, attrs={'target': '_blank', 'rel': 'noopener'}) }}
+                    <p class="mt-2 text-center text-xs text-fg-subtle">View timeline, network, console, and DOM snapshots</p>
+                </div>
+                {% endif %}
             </div>
-            {% elif run.no_artifacts %}
-            <p class="mt-4 pt-4 border-t border-purple-500/20 text-xs text-dark-text-muted">{{ run.no_artifacts }}</p>
-            {% endif %}
+            {% endfor %}
         </div>
-        {% endif %}
+    </div>
+    {% elif run.no_artifacts %}
+    <p class="border-t border-border pt-4 text-xs text-fg-subtle">{{ run.no_artifacts }}</p>
+    {% endif %}
+</div>
+{% endif %}

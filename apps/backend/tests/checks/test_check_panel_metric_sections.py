@@ -9,6 +9,7 @@ report shown as not reported.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
@@ -135,6 +136,21 @@ async def test_the_dns_card_shows_the_newest_result(
 
     assert "192.0.2.222" in panel
     assert "192.0.2.111" not in panel
+
+
+async def test_a_card_says_na_for_what_was_not_reported(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """A query that got no connection has no time of its own, and no row count."""
+    panel = await _panel(
+        client, db, "postgres", "editor", [{"host": "db.example.org", "port": 5432}]
+    )
+
+    facts = dict(re.findall(r"<dt[^>]*>([^<]+)</dt>\s*<dd[^>]*>([^<]*)</dd>", panel))
+    assert facts["Host"] == "db.example.org:5432"
+    assert {facts[name] for name in ("Connection Time", "Query Time", "Database")} == {
+        "N/A"
+    }
 
 
 # What an agent can send where a section, or one of its fields, should be.

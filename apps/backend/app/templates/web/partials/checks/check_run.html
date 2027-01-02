@@ -3,35 +3,34 @@
     While it is open it asks for itself every second; one that ended does not. What the
     agent and its target said is text, escaped as any is.
 #}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
 {%- set passed = run and run.result and run.result.success -%}
 {%- set open = run and not run.finished_at -%}
-<div role="status"
-     class="rounded-lg border p-3 text-sm
-            {% if passed %}border-green-600/30 bg-green-500/10 text-green-300
-            {% elif open %}border-dark-border bg-dark-bg-tertiary text-dark-text-muted
-            {% else %}border-red-700 bg-red-900/20 text-red-300{% endif %}"
-     {% if run_url %}hx-get="{{ run_url }}" hx-trigger="every 1s" hx-target="this" hx-swap="outerHTML"{% endif %}>
+<div{% if run_url %} hx-get="{{ run_url }}" hx-trigger="every 1s" hx-target="this" hx-swap="outerHTML"{% endif %}>
+    {% if open and not refusal %}
+    <div role="status" class="flex items-center gap-3 rounded-lg border border-border bg-surface-2 p-4 text-sm text-fg-muted">
+        {{ icon('arrow-path', 'h-5 w-5 shrink-0 animate-spin') }}
+        <span class="min-w-0 break-words">{{ run.message }}</span>
+    </div>
+    {% else %}
+    {% call notice('success' if passed else 'danger') %}
     {% if refusal %}
     <p class="whitespace-pre-line break-words">{{ refusal }}</p>
-    {% elif open %}
-    <div class="flex items-center gap-3">
-        <span class="w-4 h-4 shrink-0 animate-spin inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
-        <span>{{ run.message }}</span>
-    </div>
     {% elif run.result %}
     <p class="font-medium">
         {{ 'Passed' if passed else 'Failed' }}{% if run.result.latency_ms is not none %} in {{ run.result.latency_ms | round | int }} ms{% endif %}{% if run.result.http_status_code %}, status {{ run.result.http_status_code }}{% endif %}
 
     </p>
     {% if run.result.error %}
-    <p class="mt-1 max-h-60 overflow-y-auto scrollbar-thin text-xs font-mono whitespace-pre-wrap break-words">{{ run.result.error }}</p>
+    {# It scrolls, so the keyboard reaches it. #}
+    <p tabindex="0" role="region" aria-label="Error" class="scrollbar-thin mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs">{{ run.result.error }}</p>
     {% endif %}
     {% if run.result.response_data %}
-    <p class="mt-2 text-xs text-dark-text-muted">What it answered, its first 4 KB:</p>
-    {# It scrolls, so the keyboard reaches it. #}
-    <pre tabindex="0" role="region" aria-label="Failed answer" class="mt-1 text-xs font-mono bg-dark-bg-primary p-3 rounded max-h-60 overflow-auto scrollbar-thin whitespace-pre-wrap break-all text-dark-text-secondary">{{ run.result.response_data }}</pre>
+    <p class="mt-3 text-xs text-fg-muted">What it answered, its first 4 KB:</p>
+    <pre tabindex="0" role="region" aria-label="Failed answer" class="scrollbar-thin mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted">{{ run.result.response_data }}</pre>
     {% endif %}
-    <p class="mt-1 text-xs text-dark-text-muted">
+    <p class="mt-2 text-xs text-fg-muted">
         {% if run.will_retry %}The first attempt. The agent tries again, then stores the last one.
         {% elif run.stored %}Stored as this check's result.
         {% else %}Not stored, and nobody was notified.{% endif %}
@@ -39,5 +38,7 @@
     </p>
     {% else %}
     <p class="break-words">{{ run.error }}</p>
+    {% endif %}
+    {% endcall %}
     {% endif %}
 </div>

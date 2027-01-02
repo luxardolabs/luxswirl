@@ -7,8 +7,10 @@ to see, so it reads as Unknown, never as a green Valid.
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 import pytest
+from app.core.datetime_utils import utc_now
 from app.core.ssl_expiry import ssl_expiry_fields
 from app.services.views.check_detail_view_service import SSL_CERT_TONES
 from app.web.templates import templates
@@ -35,11 +37,29 @@ def test_an_unreadable_expiry_reads_as_unknown_not_valid() -> None:
 
     assert ">Unknown<" in html.replace("> ", ">").replace(" <", "<")
     assert "Valid" not in html
-    assert "green" not in html
+    assert "text-success" not in html
 
 
 def test_a_readable_expiry_far_out_reads_as_valid() -> None:
     html = _render("Jan 01 00:00:00 2099 GMT")
 
     assert "Valid" in html
-    assert "green" in html
+    assert "text-success" in html
+
+
+@pytest.mark.parametrize(
+    ("expires_in", "says", "tone"),
+    [
+        (-3, "Expired", "text-danger-text"),
+        (3, "Critical", "text-danger-text"),
+        (20, "Expiring Soon", "text-warning"),
+    ],
+)
+def test_a_certificate_near_its_end_says_so_in_word_and_tone(
+    expires_in: int, says: str, tone: str
+) -> None:
+    html = _render((utc_now() + timedelta(days=expires_in, hours=1)).isoformat())
+
+    assert f"> {says} <" in html
+    assert tone in html
+    assert "text-success" not in html

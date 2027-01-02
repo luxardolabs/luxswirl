@@ -1,27 +1,27 @@
-{% from 'macros/cards.html' import card %}
+{% from 'macros/actions.html' import confirm_action, icon_action %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/charts.html' import latency_chart %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import select, toggle %}
 {% from 'macros/states.html' import state_bars, state_mark, state_note %}
 {% from 'macros/status.html' import status_badge, check_type_icon, maintenance_badge %}
-{% from 'macros/form_fields.html' import select %}
-{% from 'macros/buttons.html' import icon_btn, icon_edit, delete_icon_button, collapse_toggle, confirm_action_btn, toggle_switch %}
 {% from 'macros/tables.html' import data_table %}
 
-<!-- V2 Check detail for split-screen layout - no overlay UI, fully responsive -->
+{# What one check is and how it does: the right half of the dashboard, or a panel of its own
+   (check_detail_slide_over.html). It is as wide as where it stands, so what sits side by side
+   wraps by its own width, never by the window's. #}
 <div class="w-full" id="check-detail-v2-content">
-    <!-- Content -->
-    <div class="p-6 space-y-6">
-        <!-- Check Meta -->
-        <div>
-            <div class="flex items-start justify-between gap-4 mb-2">
-                <div class="flex-1 min-w-0">
-                    <h3 class="text-2xl font-bold text-dark-text-primary mb-1 truncate" title="{{ check.display_name }}">{{ check.display_name }}</h3>
-                    <div class="flex items-center gap-1.5 text-sm font-mono text-dark-text-muted min-w-0" title="{{ check.target|shown_target(current_user) }}">
-                        <span class="truncate">{{ check.target|shown_target(current_user) }}</span>
+    <div class="space-y-4 p-4 sm:space-y-6 sm:p-6">
+        <div class="space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                {% set target = check.target|shown_target(current_user) %}
+                <div class="min-w-[min(14rem,100%)] flex-1">
+                    <h3 class="mb-1 truncate text-2xl font-bold text-fg" title="{{ check.display_name }}">{{ check.display_name }}</h3>
+                    <div class="flex min-w-0 items-center gap-1.5 font-mono text-sm text-fg-subtle" title="{{ target }}">
+                        <span class="truncate">{{ target }}</span>
                         {% if check.target.startswith('http://') or check.target.startswith('https://') %}
-                        <a href="{{ check.target|shown_target(current_user) }}" target="_blank" rel="noopener noreferrer"
-                           class="inline-flex items-center text-brand-400 hover:text-brand-300 transition-colors flex-shrink-0"
-                           title="Open {{ check.target|shown_target(current_user) }} in a new tab">
-                            <span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-top-right-on-square.svg" %}</span>
-                        </a>
+                        {{ button(icon=icon('arrow-top-right-on-square', 'h-3.5 w-3.5'), title='Open ' ~ target ~ ' in a new tab', variant='link', size='inline', href=target, class='shrink-0 rounded', attrs={'target': '_blank', 'rel': 'noopener noreferrer'}) }}
                         {% endif %}
                     </div>
                 </div>
@@ -32,119 +32,82 @@
                 {% set can_link = current_user.role in ('admin', 'editor') %}
                 {% set can_edit = current_user.role == 'admin' or (current_user.role == 'editor' and check.check_type != 'synthetic') %}
                 {% if can_edit %}
-                <div class="flex items-center gap-2 flex-shrink-0">
-                    <!-- Pause/Enable Toggle -->
-                    {{ toggle_switch(check.enabled, size='sm',
-                                     hx_post=check_urls.toggle,
-                                     hx_trigger='click',
-                                     hx_swap='none',
-                                     title=('Disable check' if check.enabled else 'Enable check'),
-                                     extra_attrs='hx-on::after-request="htmx.ajax(\'GET\', this.dataset.detailUrl, {target: \'#check-detail-panel\', swap: \'innerHTML\'})"',
-                                     attrs={'data-detail-url': check_urls.detail}) }}
-
+                <div class="flex shrink-0 items-center gap-2">
+                    {# It sends nothing of itself: the server turns the check over, and the panel is
+                       drawn again. The input lies over its track, so a pointer meets the switch. #}
+                    {% set switch_says = 'Disable check' if check.enabled else 'Enable check' %}
+                    <span title="{{ switch_says }}">{{ toggle('enabled', switch_says, checked=check.enabled, id='check-detail-enabled', hide_label=true,
+                        class='[&>label]:relative [&_input]:absolute [&_input]:inset-0 [&_input]:z-10 [&_input]:m-0 [&_input]:h-full [&_input]:w-full [&_input]:cursor-pointer [&_input]:opacity-0 [&_input]:[clip:auto]',
+                        hx_post=check_urls.toggle, hx_trigger='change', hx_swap='none',
+                        attrs={'hx-params': 'none', 'data-detail-url': check_urls.detail,
+                               'hx-on::after-request': "htmx.ajax('GET', this.dataset.detailUrl, {target: '#check-detail-panel', swap: 'innerHTML'})"}) }}</span>
                     {% if not heartbeat %}
-                    <!-- Run now -->
-                    {%- set run_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/play.svg" %}</span>{%- endset -%}
-                    {{ icon_btn(run_svg, color='green', title='Run now', hx_post=check_urls.run, hx_target='#check-run-result', hx_swap='innerHTML') }}
-
-                    <!-- Clone -->
-                    {%- set clone_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-duplicate.svg" %}</span>{%- endset -%}
-                    {{ icon_btn(clone_svg, color='purple', title='Clone Check', hx_get=check_urls.clone_form, hx_target='#panel-container', hx_swap='innerHTML') }}
-
-                    <!-- Manage dependents -->
-                    {%- set dep_svg -%}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-long-down.svg" %}</span>{%- endset -%}
-                    {{ icon_btn(dep_svg, color='brand', title=('Manage dependents (' ~ dependent_count ~ ')') if dependent_count else 'Add dependents', hx_get=check_urls.dependents, hx_target='#panel-container', hx_swap='innerHTML') }}
-
+                    {{ icon_action('play', 'Run now', tone='success', hx_post=check_urls.run, hx_target='#check-run-result') }}
+                    {{ icon_action('document-duplicate', 'Clone Check', hx_get=check_urls.clone_form, hx_target='#panel-container') }}
+                    {{ icon_action('arrow-long-down', ('Manage dependents (' ~ dependent_count ~ ')') if dependent_count else 'Add dependents', hx_get=check_urls.dependents, hx_target='#panel-container') }}
                     {% endif %}
-                    <!-- Edit -->
-                    {{ icon_edit(hx_get=check_urls.edit_form, hx_target='#panel-container') }}
-
-                    <!-- Delete -->
-                    {{ delete_icon_button(delete_url=check_urls.delete, target_id='check-detail-panel', hx_swap='innerHTML', armed_note=on_delete or '') }}
+                    {{ icon_action('pencil-square', 'Edit', hx_get=check_urls.edit_form, hx_target='#panel-container') }}
+                    {# What a delete moves is said while its button is armed: the note follows the
+                       button's own two clicks, and its time. #}
+                    {% set armed_for = 10000 if on_delete else 3000 %}
+                    <span class="relative inline-flex"{% if on_delete %} x-data="{ told: false }" @click="told = !told; if (told) setTimeout(() => told = false, 10000)"{% endif %}>
+                        {{ confirm_action(icon='trash', tone='danger', title='Delete', hx_delete=check_urls.delete, hx_target='#check-detail-panel', hx_swap='innerHTML', timeout=armed_for) }}
+                        {% if on_delete %}
+                        <span x-show="told" x-cloak role="status" class="absolute right-0 top-full z-10 mt-1 w-56 rounded-md border border-border bg-surface-2 p-2 text-xs text-fg shadow-lg">{{ on_delete }} Click again to delete.</span>
+                        {% endif %}
+                    </span>
                 </div>
                 {% endif %}
             </div>
-            <!-- Type and interval chips on second row -->
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <span class="flex items-center gap-1 text-xs text-dark-text-muted">
+
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <span class="flex items-center gap-1 text-xs text-fg-subtle">
                         {{ check_type_icon(check.check_type) }}
                         <span class="uppercase">{{ check.check_type }}</span>
                     </span>
-                    <span class="text-dark-text-muted">•</span>
-                    <span class="px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted">
-                        {% if heartbeat %}{{ heartbeat.expected }}{% else %}{{ check.interval_seconds or 60 }}s{% endif %}
-
-                    </span>
+                    {{ badge(heartbeat.expected if heartbeat else (check.interval_seconds or 60) ~ 's') }}
                     {{ maintenance_badge(maintenance) }}
                     {% for above in ancestors %}
-                    <span class="text-dark-text-muted">{{ '•' if loop.first else '↑' }}</span>
-                    <a hx-get="{{ above.url }}"
-                       hx-target="#check-detail-panel"
-                       hx-swap="innerHTML"
-                       class="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded bg-dark-bg-tertiary text-dark-text-muted hover:text-dark-text-primary cursor-pointer transition-colors"
-                       title="Alerts for this check are suppressed while {{ above.name }} is down.">
-                        {% if loop.first %}
-                        <span class="text-dark-text-muted">↑</span>
-                        Depends on:
-                        {% endif %}
-                        {{ above.name }}
-                        {{ state_mark('unknown' if above.success is none else ('up' if above.success else 'down'), title=above.name ~ (' has no current result: disabled, or not reporting' if above.success is none else (' is up' if above.success else ' is down — alerts suppressed')), size='h-2 w-2') }}
-                    </a>
+                    {% set above_says %}{% if loop.first %}↑ Depends on: {% else %}↑ {% endif %}{{ above.name }}{% endset %}
+                    {% set above_is = 'unknown' if above.success is none else ('up' if above.success else 'down') %}
+                    <span class="inline-flex min-w-0 items-center gap-1.5">
+                        {{ button(above_says, variant='secondary', size='xs', title='Alerts for this check are suppressed while ' ~ above.name ~ ' is down.', hx_get=above.url, hx_target='#check-detail-panel', hx_swap='innerHTML', class='min-w-0 break-words text-left') }}
+                        {{ state_mark(above_is, title=above.name ~ {'unknown': ' has no current result: disabled, or not reporting', 'up': ' is up', 'down': ' is down — alerts suppressed'}[above_is]) }}
+                    </span>
                     {% endfor %}
                     {% if dependent_count and dependent_count > 0 %}
-                    <span class="text-dark-text-muted">•</span>
+                    {% set dependents_say = '↓ ' ~ dependent_count ~ ' dependent' ~ ('s' if dependent_count != 1 else '') ~ (' (' ~ descendant_count ~ ' in all)' if descendant_count > dependent_count else '') %}
                     {% if can_link %}
-                    <a hx-get="{{ check_urls.dependents }}"
-                       hx-target="#panel-container"
-                       hx-swap="innerHTML"
-                       class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-brand-500/15 text-brand-300 hover:bg-brand-500/25 cursor-pointer"
-                       title="Click to manage the {{ dependent_count }} check(s) that depend on this one">
-                        <span>↓</span>
-                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}{% if descendant_count > dependent_count %} ({{ descendant_count }} in all){% endif %}
-                    </a>
+                    {{ button(dependents_say, variant='secondary', size='xs', title='Click to manage the ' ~ dependent_count ~ ' check(s) that depend on this one', hx_get=check_urls.dependents, hx_target='#panel-container', hx_swap='innerHTML') }}
                     {% else %}
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded bg-brand-500/15 text-brand-300">
-                        <span>↓</span>
-                        {{ dependent_count }} dependent{{ 's' if dependent_count != 1 else '' }}{% if descendant_count > dependent_count %} ({{ descendant_count }} in all){% endif %}
-                    </span>
+                    {{ badge(dependents_say, 'brand') }}
                     {% endif %}
                     {% endif %}
                     {% if can_link and not heartbeat and (not dependent_count or dependent_count == 0) %}
-                    <span class="text-dark-text-muted">•</span>
-                    <a hx-get="{{ check_urls.dependents }}"
-                       hx-target="#panel-container"
-                       hx-swap="innerHTML"
-                       class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium rounded border border-dashed border-dark-border text-dark-text-muted hover:text-dark-text-primary hover:border-brand-500/40 cursor-pointer"
-                       title="Add dependent checks — others whose alerts should be suppressed when this one fails">
-                        <span>↓</span>
-                        Add dependents
-                    </a>
+                    {{ button('↓ Add dependents', variant='ghost', size='xs', title='Add dependent checks — others whose alerts should be suppressed when this one fails', hx_get=check_urls.dependents, hx_target='#panel-container', hx_swap='innerHTML') }}
                     {% endif %}
                 </div>
 
-                <!-- Time range selector -->
-                <div class="flex items-center gap-2">
-                    <label class="text-xs text-dark-text-muted" for="hours">Range:</label>
-                    {% call select(name="hours", id="hours", hx_get=check_urls.detail_base, hx_target="#check-detail-panel", hx_trigger="change", hx_include=("#run" if run else ""), hx_swap="innerHTML", class="input text-xs py-1 px-2") %}
-                        {% set ranges = {4: '4h', 8: '8h', 24: '24h', 72: '3d', 168: '7d'} %}
-                        {% if hours not in ranges %}
-                        <option value="{{ hours }}" selected>{{ hours }}h</option>
-                        {% endif %}
-                        {% for value, label in ranges.items() %}
-                        <option value="{{ value }}"{% if hours == value %} selected{% endif %}>{{ label }}</option>
-                        {% endfor %}
-                    {% endcall %}
-                </div>
+                {% call select('hours', label='Range:', hx_get=check_urls.detail_base, hx_target='#check-detail-panel', hx_trigger='change', hx_swap='innerHTML',
+                               class='flex shrink-0 items-center gap-2 [&>label]:mb-0', attrs={'hx-include': '#run' if run else none}) %}
+                {% set ranges = {4: '4h', 8: '8h', 24: '24h', 72: '3d', 168: '7d'} %}
+                {% if hours not in ranges %}
+                <option value="{{ hours }}" selected>{{ hours }}h</option>
+                {% endif %}
+                {% for value, label in ranges.items() %}
+                <option value="{{ value }}"{% if hours == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+                {% endcall %}
             </div>
         </div>
 
         <div id="check-run-result" class="empty:hidden"></div>
 
         {% if heartbeat %}
-        <div class="card p-5 space-y-4">
-            <div class="flex items-center justify-between gap-4">
-                <div class="text-sm text-dark-text-secondary">
+        <div class="card space-y-4 p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <div class="text-sm text-fg-muted">
                     <p>Last run ended: {{ heartbeat.last_call_at | format_datetime(include_date=true) if heartbeat.last_call_at else 'never' }}</p>
                     {% if heartbeat.activity.running_since %}
                     <p>Running since {{ heartbeat.activity.running_since | format_datetime(include_date=true) }}</p>
@@ -152,18 +115,19 @@
                     <p>{% if not heartbeat.has_a_next %}Its schedule has no time left: no call is expected{% elif check.enabled %}Down if none comes by {{ heartbeat.due_at | format_datetime(include_date=true) }}{% else %}Disabled: a missed call goes unnoticed{% endif %}</p>
                 </div>
                 {% if heartbeat.calls %}
-                {{ confirm_action_btn(label='New address', color='red', hx_post=heartbeat.replace_url, hx_target='#panel-container', hx_swap='innerHTML', title='Refuse the old address') }}
+                {{ confirm_action('New address', tone='danger', title='Refuse the old address', hx_post=heartbeat.replace_url, hx_target='#panel-container', hx_swap='innerHTML') }}
                 {% endif %}
             </div>
             {% include 'partials/panels/heartbeats/heartbeat_group_note.html' %}
             {% if heartbeat.last_output %}
             <div>
-                <p class="label">The end of what the job sent</p>
-                <pre class="max-h-60 overflow-y-auto scrollbar-thin rounded-lg bg-dark-bg-primary p-3 text-xs font-mono whitespace-pre-wrap break-words text-dark-text-secondary">{{ heartbeat.last_output }}</pre>
+                <p class="mb-1.5 text-sm font-medium text-fg">The end of what the job sent</p>
+                {# It scrolls, so the keyboard reaches it. #}
+                <pre tabindex="0" role="region" aria-label="The end of what the job sent" class="scrollbar-thin max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted">{{ heartbeat.last_output }}</pre>
             </div>
             {% endif %}
             {% if heartbeat.activity.standing %}
-            <p class="text-sm text-dark-text-secondary">{{ heartbeat.activity.standing }}</p>
+            <p class="text-sm text-fg-muted">{{ heartbeat.activity.standing }}</p>
             {% endif %}
             {% if heartbeat.calls %}
             {% include 'partials/panels/heartbeats/heartbeat_address.html' %}
@@ -176,106 +140,55 @@
         {% endif %}
 
         {% if slow_ms is not none %}
-        <!-- Up, and slower than its own limit -->
         {% call state_note('degraded') %}Degraded: up, but {{ '{:,}'.format(slow_ms|round(0, 'ceil')|int) }} ms is over its {{ '{:,}'.format(check.latency_warn_ms) }} ms limit{% endcall %}
         {% endif %}
 
-        <!-- Status Bar - Visual up/down timeline -->
-        <div class="card p-5">
-            <!-- Status bar visualization - 30 bars for last 30 minutes -->
-            <div class="relative">
-                {{ state_bars(minute_bars, class='h-16', gap='gap-1.5') }}
-                <!-- Time labels -->
-                <div class="flex justify-between text-xs text-dark-text-muted mt-3 px-1">
-                    <span class="font-medium">← 30m ago</span>
-                    <span class="font-medium">now →</span>
-                </div>
+        <!-- One bar a minute, the last 30 -->
+        <div class="card p-4 sm:p-5">
+            {{ state_bars(minute_bars, class='h-16', gap='gap-0.5 sm:gap-1.5') }}
+            <div class="mt-2 flex justify-between px-1 text-xs text-fg-subtle">
+                <span>← 30m ago</span>
+                <span>now →</span>
             </div>
         </div>
 
-        <!-- Stats Row -->
-        <div class="grid grid-cols-3 sm:grid-cols-6 gap-3">
+        {% set uptime_tone = 'text-fg-subtle' if stats.uptime_pct is none else ('text-state-up-text' if stats.uptime_pct >= 99 else ('text-state-degraded-text' if stats.uptime_pct >= 95 else 'text-state-down-text')) %}
+        <dl class="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-3">
+            {% for label, value, unit, tone in [
+                ('Current', history[-1].latency_ms|int if history and history[-1].latency_ms else none, 'ms', 'text-fg'),
+                ('Avg (' ~ hours ~ 'h)', stats.avg_latency_ms|int if stats.avg_latency_ms else none, 'ms', 'text-fg'),
+                ('Min (' ~ hours ~ 'h)', stats.min_latency_ms|int if stats.min_latency_ms else none, 'ms', 'text-fg'),
+                ('Max (' ~ hours ~ 'h)', stats.max_latency_ms|int if stats.max_latency_ms else none, 'ms', 'text-fg'),
+                ('Uptime', stats.uptime_pct, '%', uptime_tone),
+                ('Checks', stats.total_checks, '', 'text-fg'),
+            ] %}
             <div class="card p-3">
-                <p class="text-xs text-dark-text-muted mb-1">Current</p>
-                <p class="text-lg font-bold text-dark-text-primary">
-                    {% if history and history|length > 0 and history[-1].latency_ms %}
-                        {{ history[-1].latency_ms|int }}<span class="text-xs font-normal ml-0.5">ms</span>
-                    {% else %}
-                        -
-                    {% endif %}
-                </p>
+                <dt class="mb-1 whitespace-nowrap text-xs text-fg-subtle">{{ label }}</dt>
+                <dd class="whitespace-nowrap text-lg font-bold {{ tone }}">{% if value is none %}-{% else %}{{ value }}{% if unit %}<span class="ml-0.5 text-xs font-normal">{{ unit }}</span>{% endif %}{% endif %}</dd>
             </div>
-            <div class="card p-3">
-                <p class="text-xs text-dark-text-muted mb-1">Avg ({{ hours }}h)</p>
-                <p class="text-lg font-bold text-dark-text-primary">
-                    {% if stats.avg_latency_ms %}
-                        {{ stats.avg_latency_ms|int }}<span class="text-xs font-normal ml-0.5">ms</span>
-                    {% else %}
-                        -
-                    {% endif %}
-                </p>
-            </div>
-            <div class="card p-3">
-                <p class="text-xs text-dark-text-muted mb-1">Min ({{ hours }}h)</p>
-                <p class="text-lg font-bold text-fg">
-                    {% if stats.min_latency_ms %}
-                        {{ stats.min_latency_ms|int }}<span class="text-xs font-normal ml-0.5">ms</span>
-                    {% else %}
-                        -
-                    {% endif %}
-                </p>
-            </div>
-            <div class="card p-3">
-                <p class="text-xs text-dark-text-muted mb-1">Max ({{ hours }}h)</p>
-                <p class="text-lg font-bold text-fg">
-                    {% if stats.max_latency_ms %}
-                        {{ stats.max_latency_ms|int }}<span class="text-xs font-normal ml-0.5">ms</span>
-                    {% else %}
-                        -
-                    {% endif %}
-                </p>
-            </div>
-            <div class="card p-3">
-                <p class="text-xs text-dark-text-muted mb-1">Uptime</p>
-                <p class="text-lg font-bold {% if stats.uptime_pct is none %}text-dark-text-muted{% elif stats.uptime_pct >= 99 %}text-state-up-text{% elif stats.uptime_pct >= 95 %}text-state-degraded-text{% else %}text-state-down-text{% endif %}">
-                    {% if stats.uptime_pct is none %}
-                        -
-                    {% else %}
-                        {{ stats.uptime_pct }}<span class="text-xs font-normal ml-0.5">%</span>
-                    {% endif %}
-                </p>
-            </div>
-            <div class="card p-3">
-                <p class="text-xs text-dark-text-muted mb-1">Checks</p>
-                <p class="text-lg font-bold text-dark-text-primary">
-                    {{ stats.total_checks }}
-                </p>
-            </div>
-        </div>
+            {% endfor %}
+        </dl>
 
-        <!-- Chart -->
-        {% call card() %}
-            {% from 'macros/charts.html' import latency_chart %}
+        <div class="card p-4 sm:p-5">
             {% if heartbeat %}
-            <p class="text-sm font-medium text-dark-text-secondary uppercase tracking-wider mb-3">Run Time</p>
+            <p class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Run Time</p>
             {{ latency_chart(heartbeat.activity.run_chart) }}
             {% else %}
             {{ latency_chart(chart_data) }}
             {% endif %}
-        {% endcall %}
+        </div>
 
         {% if heartbeat %}
         {% include 'partials/panels/heartbeats/heartbeat_activity.html' %}
         {% endif %}
 
-        <!-- SSL Certificate Info (for HTTPS checks) -->
         {# undefined-guards: additional_data is always a dict; the per-check-type metric keys inside it are genuinely optional #}
         {% if latest and latest.additional_data and latest.additional_data.get('response') and latest.additional_data.response.get('ssl_certificate') %}
         {% set ssl_cert = latest.additional_data.response.ssl_certificate %}
         {% include 'partials/panels/checks/metrics/ssl_certificate.html' %}
         {% endif %}
 
-        <!-- Check-type-specific metrics -->
+        <!-- What the check's type measures -->
         {% include 'partials/panels/checks/metrics/dns_metrics.html' %}
         {% include 'partials/panels/checks/metrics/mysql_metrics.html' %}
         {% include 'partials/panels/checks/metrics/postgres_metrics.html' %}
@@ -283,47 +196,34 @@
 
         {% if kept_answer %}
         <!-- The newest failed answer kept: an editor's -->
-        <div class="card p-4 space-y-2">
-            <p class="text-sm font-medium text-dark-text-secondary uppercase tracking-wider">Last Failed Answer</p>
-            <p class="text-xs text-dark-text-muted">{{ kept_answer.timestamp | format_datetime(include_date=true) }}, its first 4 KB</p>
+        <div class="card space-y-2 p-4 sm:p-5">
+            <p class="text-sm font-medium uppercase tracking-wide text-fg-muted">Last Failed Answer</p>
+            <p class="text-xs text-fg-subtle">{{ kept_answer.timestamp | format_datetime(include_date=true) }}, its first 4 KB</p>
             {# It scrolls, so the keyboard reaches it. #}
-            <pre tabindex="0" role="region" aria-label="Last failed answer" class="text-xs font-mono bg-dark-bg-primary p-3 rounded max-h-64 overflow-auto scrollbar-thin whitespace-pre-wrap break-all text-dark-text-secondary">{{ kept_answer.text }}</pre>
+            <pre tabindex="0" role="region" aria-label="Last failed answer" class="scrollbar-thin max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted">{{ kept_answer.text }}</pre>
         </div>
         {% endif %}
 
-        <!-- Recent Events (Accordion) -->
         <div class="card overflow-hidden">
-            {{ collapse_toggle('Recent Events',
-                               chevron_id='recent-results-icon',
-                               toggle_attr='data-toggle-recent-results',
-                               extra_classes='w-full px-4 py-3 flex items-center justify-between hover:bg-dark-bg-tertiary/30 transition-colors',
-                               label_classes='text-sm font-medium text-dark-text-secondary uppercase tracking-wider') }}
-            <div id="recent-results-content" class="hidden max-h-96 overflow-y-auto scrollbar-thin border-t border-dark-border">
+            {% set chevron %}<span id="recent-results-icon" class="flex h-4 w-4 transition-transform">{{ icon('chevron-down') }}</span>{% endset %}
+            {{ button('Recent Events', variant='nav', size='nav', icon=chevron, class='w-full flex-row-reverse justify-between text-sm font-medium uppercase tracking-wide focus-visible:!-outline-offset-2', attrs={'data-toggle-recent-results': ''}) }}
+            <div id="recent-results-content" class="scrollbar-thin hidden max-h-96 overflow-y-auto border-t border-border [&_td]:px-2 [&_th]:px-2 sm:[&_td]:px-6 sm:[&_th]:px-6">
                 {% call data_table([
                     {'label': 'Status'},
                     {'label': 'Latency'},
                     {'label': 'Time'},
                     {'label': 'Error'},
                 ]) %}
-                    {% for result in recent_results %}
-                    <tr>
-                        <td>
-                            {% if result.degraded %}
-                            {{ status_badge('degraded') }}
-                            {% elif result.success %}
-                            {{ status_badge('success') }}
-                            {% else %}
-                            {{ status_badge('error') }}
-                            {% endif %}
-                        </td>
-                        <td class="font-mono text-sm">{{ result.latency_ms|int if result.latency_ms else '-' }} ms</td>
-                        <td class="text-sm text-dark-text-muted">{{ result.timestamp | format_datetime('%I:%M%p') }}</td>
-                        <td class="text-sm text-dark-text-muted max-w-xs truncate">{{ result.error or '-' }}</td>
-                    </tr>
-                    {% endfor %}
+                {% for result in recent_results %}
+                <tr>
+                    <td>{{ status_badge('degraded' if result.degraded else ('success' if result.success else 'error')) }}</td>
+                    <td class="whitespace-nowrap font-mono">{{ result.latency_ms|int ~ ' ms' if result.latency_ms else '-' }}</td>
+                    <td class="whitespace-nowrap">{{ result.timestamp | format_datetime('%I:%M%p') }}</td>
+                    <td class="min-w-[7rem] break-words">{{ result.error or '-' }}</td>
+                </tr>
+                {% endfor %}
                 {% endcall %}
             </div>
         </div>
     </div>
 </div>
-

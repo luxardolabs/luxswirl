@@ -44,39 +44,15 @@ from app.services.views._heartbeat_address import address_calls
 from app.services.views._heartbeat_schedule_form import schedule_text
 from app.services.views._line_chart import ChartPoint, line_chart
 
-# The certificate card's classes and label for each ssl_expiry_fields state. An
-# unreadable expiry is grey "Unknown", never the green of a valid certificate.
+# The certificate card's tone (the variant of its badge, macros/badges.html) and word for
+# each ssl_expiry_fields state. An unreadable expiry is a plain "Unknown", never the tone
+# of a valid certificate.
 SSL_CERT_TONES: dict[str, dict[str, str]] = {
-    "expired": {
-        "card": "bg-red-500/10 border-red-500/30",
-        "text": "text-red-400",
-        "badge": "bg-red-600/20 text-red-300",
-        "label": "Expired",
-    },
-    "critical": {
-        "card": "bg-orange-500/10 border-orange-500/30",
-        "text": "text-orange-400",
-        "badge": "bg-orange-600/20 text-orange-300",
-        "label": "Critical",
-    },
-    "soon": {
-        "card": "bg-yellow-500/10 border-yellow-500/30",
-        "text": "text-yellow-400",
-        "badge": "bg-yellow-600/20 text-yellow-300",
-        "label": "Expiring Soon",
-    },
-    "valid": {
-        "card": "bg-green-500/5 border-green-500/20",
-        "text": "text-green-400",
-        "badge": "bg-green-600/20 text-green-300",
-        "label": "Valid",
-    },
-    "unknown": {
-        "card": "bg-slate-500/10 border-slate-500/30",
-        "text": "text-slate-300",
-        "badge": "bg-slate-600/20 text-slate-300",
-        "label": "Unknown",
-    },
+    "expired": {"name": "danger", "label": "Expired"},
+    "critical": {"name": "danger", "label": "Critical"},
+    "soon": {"name": "warning", "label": "Expiring Soon"},
+    "valid": {"name": "success", "label": "Valid"},
+    "unknown": {"name": "neutral", "label": "Unknown"},
 }
 
 
