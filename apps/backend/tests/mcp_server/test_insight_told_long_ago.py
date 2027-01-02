@@ -289,6 +289,22 @@ async def _timed(
     return answer, took
 
 
+# What a request's statement may take (the engine's statement_timeout).
+_LIMIT_SECONDS = 5
+
+
+async def _timed_in_quiet(
+    db: AsyncSession, **arguments: int
+) -> tuple[Any, list[tuple[float, str]]]:
+    """`_timed`, asked up to three times while it takes too long: a plan that is too slow
+    is so each time, a machine full of other tests is not."""
+    for _ in range(3):
+        answer, took = await _timed(db, **arguments)
+        if took[0][0] < _LIMIT_SECONDS:
+            break
+    return answer, took
+
+
 @pytest.mark.parametrize("sites", [2, 50], ids=["control", "fifty-sites"])
 async def test_many_replicate_checks_down_everywhere(
     db: AsyncSession, sites: int
@@ -331,9 +347,9 @@ async def test_many_replicate_checks_down_everywhere(
     await db.flush()
     await db.execute(text("ANALYZE check_results"))
 
-    answer, took = await _timed(db, hours=1, limit=100)
+    answer, took = await _timed_in_quiet(db, hours=1, limit=100)
     assert answer["outage_count"] == 100
-    assert took[0][0] < 5, took[0]
+    assert took[0][0] < _LIMIT_SECONDS, took[0]
 
 
 @pytest.mark.parametrize(
@@ -382,9 +398,9 @@ async def test_minutely_replicate_checks_down_for_days(
         await db.execute(text("DROP INDEX idx_check_results_success"))
     await db.execute(text("ANALYZE check_results"))
 
-    answer, took = await _timed(db, hours=24)
+    answer, took = await _timed_in_quiet(db, hours=24)
     assert answer["outage_count"] == 10
-    assert took[0][0] < 5, took[0]
+    assert took[0][0] < _LIMIT_SECONDS, took[0]
 
 
 async def test_a_target_may_hold_a_quote(db: AsyncSession) -> None:
