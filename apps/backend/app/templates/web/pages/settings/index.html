@@ -4,14 +4,14 @@
 {% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/settings.html' import settings_category_card %}
 
-{# One figure of the row, in a <dl>: what it counts, under it. #}
+{# One figure of the row, a list of its own beside its icon: what it counts, under it. #}
 {% macro _figure(label, count, icon_name, tone) -%}
 <div class="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
     {{ icon_tile(icon_name, tone) }}
-    <div class="flex flex-col-reverse">
+    <dl class="flex flex-col-reverse">
         <dt class="text-xs text-fg-subtle">{{ label }}</dt>
         <dd class="text-2xl font-bold text-fg">{{ count }}</dd>
-    </div>
+    </dl>
 </div>
 {%- endmacro %}
 
@@ -91,12 +91,12 @@
 {% if stats %}
 <div class="mt-12">
     <h2 class="text-lg font-semibold text-fg mb-4">Overview</h2>
-    <dl class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {{ _figure('Notification Providers', stats.providers, 'bell', 'blue') }}
         {{ _figure('Alert Rules', stats.alerts, 'exclamation-triangle', 'orange') }}
         {{ _figure('Registration Keys', stats['keys'], 'key', 'purple') }}
         {{ _figure('Active Users', stats.users, 'user-group', 'cyan') }}
-    </dl>
+    </div>
 </div>
 {% endif %}
 {% endblock %}

@@ -7,10 +7,10 @@
 {% macro _about(icon_name, label, value) -%}
 <div class="flex items-center gap-3">
     <span class="shrink-0 text-accent-text">{{ icon(icon_name, 'h-5 w-5') }}</span>
-    <div>
+    <dl>
         <dt class="text-xs text-fg-subtle">{{ label }}</dt>
         <dd class="text-sm text-fg">{{ value }}</dd>
-    </div>
+    </dl>
 </div>
 {%- endmacro %}
 
@@ -66,11 +66,11 @@
                         <p class="mt-1 text-sm text-fg-muted">{{ selected_job_type.display_description }}</p>
                         {% endif %}
                     </div>
-                    <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {% set count = selected_job_type.properties | length %}
                         {{ _about('clock', 'Job Timeout', selected_job_type.timeout_seconds ~ 's max runtime') }}
                         {{ _about('adjustments-vertical', 'Parameters', count ~ ' field' ~ ('s' if count != 1 else '') if count else 'Auto-configured') }}
-                    </dl>
+                    </div>
                     <p class="text-xs text-fg-muted"><strong class="font-semibold text-warning">Note:</strong> Job timeout kills the entire job if exceeded. Individual operation timeouts are configured below.</p>
                 </div>
 

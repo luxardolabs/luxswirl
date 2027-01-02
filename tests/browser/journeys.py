@@ -736,7 +736,7 @@ def test_enter_in_the_dependents_filters_applies_them_and_saves_nothing(
 ) -> None:
     page, name = own_check
     detail = open_check(page, own_agent, name)
-    detail.get_by_role("button", name="Add dependents").click()
+    detail.get_by_role("button", name="↓ Add dependents").click()
     panel = page.get_by_role("dialog")
     sent = _writes(page)
     for field, value in (("Tag equals…", f"{MADE}-none"), ("Search name", "none-such")):

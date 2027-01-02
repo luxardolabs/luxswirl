@@ -5,14 +5,14 @@
 {% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/library/navigation.html' import tabs %}
 
-{# One figure of the row, in a <dl>: what it counts, under it. #}
+{# One figure of the row, a list of its own beside its icon: what it counts, under it. #}
 {% macro _figure(label, count, icon_name, tone) -%}
 <div class="card flex items-center gap-3 p-4">
     {{ icon_tile(icon_name, tone) }}
-    <div class="flex min-w-0 flex-col-reverse">
+    <dl class="flex min-w-0 flex-col-reverse">
         <dt class="text-xs text-fg-subtle">{{ label }}</dt>
         <dd class="text-2xl font-bold text-fg">{{ count }}</dd>
-    </div>
+    </dl>
 </div>
 {%- endmacro %}
 
@@ -30,12 +30,12 @@
 </div>
 
 <!-- Stats Cards -->
-<dl class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+<div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
     {{ _figure('Total Users', stats.total_users, 'users', 'blue') }}
     {{ _figure('Active', stats.active_users, 'check-circle', 'green') }}
     {{ _figure('Admin/Editor/Viewer', stats.admin_count ~ '/' ~ stats.editor_count ~ '/' ~ stats.viewer_count, 'document-text', 'purple') }}
     {{ _figure('Locked', stats.locked_accounts, 'lock-closed', 'orange') }}
-</dl>
+</div>
 
 <!-- Filters: each change asks for the page again, with what the others say -->
 <div class="card mb-6 flex flex-wrap items-end gap-4 p-4" role="search" aria-label="Filter users"
