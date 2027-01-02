@@ -7,17 +7,6 @@
  * evaluated.
  */
 
-const FILTER_ACTIVE = {
-    all: 'bg-brand-600/20 text-brand-300 border-brand-600/40',
-    new: 'bg-green-600/20 text-green-300 border-green-600/40',
-    monitored: 'bg-blue-600/20 text-blue-300 border-blue-600/40',
-};
-const FILTER_INACTIVE =
-    'bg-dark-bg-tertiary text-dark-text-muted border-dark-border hover:border-dark-border-hover';
-const SORT_ACTIVE =
-    'host-sort-btn p-1 text-[10px] btn-secondary btn-sm !bg-brand-600/20 !text-brand-300 !border-brand-600/40';
-const SORT_INACTIVE = 'host-sort-btn p-1 text-[10px] btn-secondary btn-sm';
-
 // The open card's sort state.
 const sortState = { field: 'ip', direction: 'asc' };
 
@@ -37,10 +26,7 @@ function applyFilter(root, filter) {
     if (empty) empty.classList.toggle('hidden', visible > 0);
 
     root.querySelectorAll('.host-filter-pill').forEach((pill) => {
-        const f = pill.getAttribute('data-host-filter');
-        pill.className =
-            'host-filter-pill px-2.5 py-1 text-xs rounded-full border transition-colors ' +
-            (f === filter ? FILTER_ACTIVE[f] : FILTER_INACTIVE);
+        pill.setAttribute('aria-pressed', String(pill.getAttribute('data-host-filter') === filter));
     });
 }
 
@@ -70,7 +56,7 @@ function applySort(root, field, direction) {
 
     root.querySelectorAll('.host-sort-btn').forEach((btn) => {
         const isActive = btn.getAttribute('data-host-sort') === field;
-        btn.className = isActive ? SORT_ACTIVE : SORT_INACTIVE;
+        btn.setAttribute('aria-pressed', String(isActive));
         const arrow = btn.querySelector('.sort-arrow');
         if (!arrow) return;
         arrow.classList.toggle('hidden', !isActive);
@@ -87,7 +73,21 @@ function initTable(root) {
     applySort(root, sortState.field, sortState.direction);
 }
 
+/**
+ * A host's button whose check was just made makes no second one: it is off, and says why, until
+ * the panel is drawn again with the check on record.
+ */
+function checkMade(event) {
+    const button = event.target.closest?.('[data-quick-check]');
+    if (!button || !event.detail.successful) return;
+    button.disabled = true;
+    button.title = 'Check created';
+    button.querySelector('.sr-only').textContent = 'Check created';
+}
+
 export function init() {
+    document.body.addEventListener('htmx:afterRequest', checkMade);
+
     document.addEventListener('click', (event) => {
         const root = card();
         if (!root) return;

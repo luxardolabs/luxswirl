@@ -1,8 +1,11 @@
+{% from 'macros/actions.html' import confirm_action, confirm_delete, icon_action %}
+{% from 'macros/icons.html' import icon %}
 {% from 'macros/jobs.html' import job_status_badge, job_type_icon, priority_indicator %}
-{% from 'macros/buttons.html' import icon_view, delete_icon_button, cancel_icon_button %}
+{% from 'macros/library/layout.html' import empty_state %}
 {% from 'macros/tables.html' import data_table %}
 
-<div class="card overflow-hidden">
+{% if job_rows %}
+<div class="card relative overflow-hidden">
     {% call data_table([
         {'label': 'Type', 'width': 'w-16'},
         {'label': 'Job ID'},
@@ -13,65 +16,41 @@
         {'label': 'Duration', 'align': 'right', 'width': 'w-32'},
         {'label': 'Actions', 'width': 'w-32'},
     ]) %}
-            {% if job_rows %}
-                {% for row in job_rows %}
-                <tr id="job-row-{{ row.job_id }}"
-                    hx-get="{{ row.urls.detail }}"
-                    hx-target="#panel-container"
-                    hx-swap="innerHTML"
-                    hx-trigger="click"
-                >
-                    <td>
-                        <div class="flex items-center gap-1 text-dark-text-muted">
-                            {{ job_type_icon(row.job_type) }}
-                        </div>
-                    </td>
-                    <td class="font-mono text-xs text-dark-text-secondary">
-                        {{ row.short_id }}...
-                    </td>
-                    <td class="text-sm text-dark-text-primary">
-                        {{ row.agent_name }}
-                    </td>
-                    <td>
-                        {{ job_status_badge(row.status) }}
-                    </td>
-                    <td class="text-center">
-                        {{ priority_indicator(row.priority) }}
-                    </td>
-                    <td class="text-sm text-dark-text-muted">
-                        <span class="timeago" data-timestamp="{{ row.created_at }}">
-                            {{ row.created_at }}
-                        </span>
-                    </td>
-                    <td class="text-right font-mono text-sm text-dark-text-secondary">
-                        {{ row.duration_display }}
-                    </td>
-                    <td data-stop-propagation>
-                        <div class="flex items-center gap-2">
-                            {{ icon_view(hx_get=row.urls.detail, hx_target='#panel-container') }}
-                            {# Cancelling and deleting a job are EditorUserWeb endpoints,
-                               but this page is CurrentUserWeb — without this a viewer is
-                               shown buttons the server refuses. #}
-                            {% if current_user.role in ('admin', 'editor') %}
-                            {% if row.status in ['pending', 'assigned', 'running'] %}
-                            {{ cancel_icon_button(hx_post=row.urls.cancel) }}
-                            {% endif %}
-                            {{ delete_icon_button(delete_url=row.urls.delete, target_id='job-row-' ~ row.job_id) }}
-                            {% endif %}
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-            {% else %}
-                <tr>
-                    <td colspan="8" class="text-center py-12 text-dark-text-muted">
-                        <span class="w-12 h-12 mx-auto mb-4 opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/briefcase.svg" %}</span>
-                        <p class="text-lg font-medium">No jobs found</p>
-                        {% if current_user.role in ('admin', 'editor') %}
-                        <p class="text-sm mt-2">Create a job to get started</p>
-                        {% endif %}
-                    </td>
-                </tr>
-            {% endif %}
+    {% for row in job_rows %}
+    {% set type_name = row.job_type | replace('_', ' ') | title %}
+    {# A click on a row's own buttons does not open its panel too. #}
+    <tr id="job-row-{{ row.job_id }}"
+        hx-get="{{ row.urls.detail }}"
+        hx-target="#panel-container"
+        hx-swap="innerHTML"
+        hx-trigger="click[!target.closest('[data-stop-propagation]')]"
+    >
+        <td class="!text-fg-subtle" title="{{ type_name }}">{{ job_type_icon(row.job_type) }}<span class="sr-only">{{ type_name }}</span></td>
+        <td class="whitespace-nowrap font-mono !text-xs !text-fg-muted">{{ row.short_id }}...</td>
+        <td class="whitespace-nowrap">{{ row.agent_name }}</td>
+        <td>{{ job_status_badge(row.status) }}</td>
+        <td class="text-center">{{ priority_indicator(row.priority) }}</td>
+        <td class="whitespace-nowrap !text-fg-muted">
+            <span class="timeago" data-timestamp="{{ row.created_at }}">{{ row.created_at }}</span>
+        </td>
+        <td class="whitespace-nowrap text-right font-mono !text-fg-muted">{{ row.duration_display }}</td>
+        <td data-stop-propagation>
+            <div class="flex items-center gap-2">
+                {{ icon_action('eye', 'View details', hx_get=row.urls.detail, hx_target='#panel-container') }}
+                {# Cancelling and deleting a job are EditorUserWeb endpoints on a
+                   CurrentUserWeb page: their buttons are hidden from a viewer. #}
+                {% if current_user.role in ('admin', 'editor') %}
+                {% if row.status in ['pending', 'assigned', 'running'] %}
+                {{ confirm_action(icon='x-circle', tone='caution', title='Cancel', hx_post=row.urls.cancel) }}
+                {% endif %}
+                {{ confirm_delete(row.urls.delete, target_id='job-row-' ~ row.job_id) }}
+                {% endif %}
+            </div>
+        </td>
+    </tr>
+    {% endfor %}
     {% endcall %}
 </div>
+{% else %}
+{{ empty_state('No jobs found', description='Create a job to get started' if current_user.role in ('admin', 'editor') else none, icon=icon('briefcase', 'mb-4 h-12 w-12 text-fg-subtle opacity-50'), class='card') }}
+{% endif %}

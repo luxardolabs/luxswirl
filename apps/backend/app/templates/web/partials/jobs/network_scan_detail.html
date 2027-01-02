@@ -1,333 +1,231 @@
-<!-- Network Scan Results -->
-{% from 'macros/buttons.html' import text_btn, btn_create, filter_pill, icon_btn, tag_pill_button %}
-{% from 'macros/form_fields.html' import input, select %}
+{# What a network scan found, and the checks to make of it. network-scan-detail.js filters and
+   sorts the hosts, tags-picker.js keeps the tags. #}
+{% from 'macros/actions.html' import tones %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input, select %}
+{% from 'macros/states.html' import state_badge %}
 {% from 'macros/tables.html' import data_table %}
 {% set result = job_result %}
-
-{# One quick-create button. After a successful create it dims and disables itself so
-   the user gets immediate visual feedback; the page's `existing_checks` lookup renders
-   it as disabled on the next reload. #}
-{% macro quick_check_btn(svg, color, exists, title, url, include, vals) %}
-{{ icon_btn(svg, color=color, disabled=exists,
-            title=('Check already exists' if exists else title),
-            hx_post=url, hx_swap='none',
-            hx_include=include,
-            hx_vals=vals,
-            extra_attrs='hx-on::after-request="if(event.detail.successful){this.classList.add(\'opacity-30\',\'cursor-not-allowed\',\'pointer-events-none\');this.title=\'Check created\'}"') }}
-{% endmacro %}
+{% set service_icons = {'web': 'globe-alt', 'ssh': 'command-line', 'database': 'circle-stack', 'other': 'server', 'ping': 'chart-bar'} %}
+{% set chunk_columns = [
+    {'label': 'Subnet'},
+    {'label': 'Duration', 'align': 'right'},
+    {'label': 'Scanned', 'align': 'right'},
+    {'label': 'Found', 'align': 'right'},
+    {'label': '% Responding', 'align': 'right'},
+] %}
 
 <!-- Scan Summary Stats -->
-<div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+{% set took = result.scan_duration_seconds or job.duration_seconds %}
+<dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    {% for label, figure, note in [
+        ('IPs Scanned', result.hosts_scanned or 0, none),
+        ('Responding', result.hosts_responding or 0, scan_response_pct),
+        ('Duration', '%.1f'|format(took) ~ 's' if took else '-', none),
+        ('Chunks', result.chunks_scanned or 1, none),
+    ] %}
     <div class="card p-4">
-        <p class="text-xs text-dark-text-muted mb-1 uppercase tracking-wider">IPs Scanned</p>
-        <p class="text-2xl font-bold text-dark-text-primary">{{ result.hosts_scanned or 0 }}</p>
+        <dt class="mb-1 text-xs uppercase tracking-wider text-fg-subtle">{{ label }}</dt>
+        <dd class="text-2xl font-bold text-fg">{{ figure }}</dd>
+        {% if note is not none %}<dd class="mt-1 text-xs text-fg-subtle">{{ note }}%</dd>{% endif %}
     </div>
-    <div class="card p-4">
-        <p class="text-xs text-dark-text-muted mb-1 uppercase tracking-wider">Responding</p>
-        <p class="text-2xl font-bold text-green-400">{{ result.hosts_responding or 0 }}</p>
-        {% if scan_response_pct is not none %}
-        <p class="text-xs text-dark-text-muted mt-1">{{ scan_response_pct }}%</p>
-        {% endif %}
-    </div>
-    <div class="card p-4">
-        <p class="text-xs text-dark-text-muted mb-1 uppercase tracking-wider">Duration</p>
-        <p class="text-2xl font-bold text-dark-text-primary">
-            {% if result.scan_duration_seconds %}
-            {{ "%.1f"|format(result.scan_duration_seconds) }}s
-            {% elif job.duration_seconds %}
-            {{ "%.1f"|format(job.duration_seconds) }}s
-            {% else %}
-            -
-            {% endif %}
-        </p>
-    </div>
-    <div class="card p-4">
-        <p class="text-xs text-dark-text-muted mb-1 uppercase tracking-wider">Chunks</p>
-        <p class="text-2xl font-bold text-dark-text-primary">{{ result.chunks_scanned or 1 }}</p>
-    </div>
-</div>
+    {% endfor %}
+</dl>
 
 {% if result.hosts_not_tried or result.hosts_with_ports_not_tried %}
-<div class="card bg-yellow-500/5 border-yellow-500/30 p-4" data-scan-not-tried>
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-yellow-400 mb-3">Not Everything Was Tried</h3>
-    <p class="text-sm text-yellow-300">
+<div data-scan-not-tried>
+    {% call notice('warning') %}
+    <h3 class="mb-1 font-semibold">Not Everything Was Tried</h3>
+    <p>
         The scan ran out of time.
         {% if result.hosts_with_ports_not_tried %}{{ result.hosts_with_ports_not_tried }} host(s) have ports that were not tried, named below: they may be open.{% endif %}
         {% if result.hosts_not_tried %}{{ result.hosts_not_tried }} address(es) were not asked: a host may be there.{% endif %}
         Scan fewer hosts or ports at a time.
     </p>
+    {% endcall %}
 </div>
 {% endif %}
 
 <!-- Discovery Summary -->
 {% if result.summary %}
-<div class="card bg-blue-500/5 border-blue-500/30 p-4">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-blue-400 mb-3">Discovery Summary</h3>
-    <p class="text-sm text-blue-300">{{ result.summary }}</p>
-</div>
+{% call notice('info') %}
+<h3 class="mb-1 font-semibold">Discovery Summary</h3>
+<p class="text-fg-muted">{{ result.summary }}</p>
+{% endcall %}
 {% endif %}
 
 <!-- Quick Actions: making a check is an EditorUserWeb endpoint, so a viewer is offered none -->
 {% set can_edit = current_user.role in ('admin', 'editor') %}
-{% if can_edit and result.discovered_hosts and result.discovered_hosts|length > 0 %}
-<div class="card bg-green-500/5 border-green-500/30 p-4">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-green-400 mb-3">Quick Actions</h3>
+{# The fields every button posts with its own, and those a web check has besides. #}
+{% set check_fields = "[name='interval'],[name='timeout'],[name='retry_attempts'],[name='agent_id'],[name='tags']" %}
+{% set web_fields = check_fields ~ ",[name='expected_status'],[name='verify_ssl']" %}
+{% if can_edit and result.discovered_hosts %}
+<div class="card space-y-4 p-4 sm:p-5">
+    <h3 class="text-sm font-medium uppercase tracking-wide text-fg-muted">Quick Actions</h3>
 
-    <!-- Defaults Configuration (2 rows of 3 fields) -->
-    <div class="space-y-3 mb-4 p-3 bg-dark-bg-tertiary rounded border border-green-600/20">
-        <!-- First row: Interval, Timeout, Retries -->
-        <div class="grid grid-cols-3 gap-3">
-            <div>
-                <label class="text-xs text-green-300/70 block mb-1">Interval (s)</label>
-                {{ input(name="interval", type="number", value=check_defaults.interval_seconds, id="default_interval", min="1", max="86400", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
-            </div>
-            <div>
-                <label class="text-xs text-green-300/70 block mb-1">Timeout (s)</label>
-                {{ input(name="timeout", type="number", value=check_defaults.timeout_seconds, id="default_timeout", min="1", max="300", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
-            </div>
-            <div>
-                <label class="text-xs text-green-300/70 block mb-1">Retry Attempts</label>
-                {{ input(name="retry_attempts", type="number", value=check_defaults.retry_attempts, id="default_retry_attempts", min="0", max="10", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
-            </div>
-        </div>
-        <!-- Second row: Expected Status, Verify SSL, Agent -->
-        <div class="grid grid-cols-3 gap-3">
-            <div>
-                <label class="text-xs text-green-300/70 block mb-1">Expected Status</label>
-                {{ input(name="expected_status", type="number", value=check_defaults.expected_status, id="default_expected_status", min="100", max="599", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
-            </div>
-            <div>
-                <label for="default_verify_ssl" class="text-xs text-green-300/70 block mb-1">Verify SSL</label>
-                {% call select(name="verify_ssl", id="default_verify_ssl", class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") %}
-                    <option value="false" {% if not check_defaults.verify_ssl %}selected{% endif %}>No (self-signed)</option>
-                    <option value="true" {% if check_defaults.verify_ssl %}selected{% endif %}>Yes (valid certs)</option>
-                {% endcall %}
-            </div>
-            <div>
-                <label for="default_agent" class="text-xs text-green-300/70 block mb-1">Agent <span class="text-red-400">*</span></label>
-                {% call select(name="agent_id", id="default_agent", required=true, class="input input-sm w-full text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") %}
-                    <option value="">Select agent...</option>
-                    {% for a in agents %}
-                    <option value="{{ a.id }}" {% if job.agent_id|string == a.id|string %}selected{% endif %}>
-                        {{ a.agent_name or a.id }}{% if a.hostname %} ({{ a.hostname }}){% endif %}
-                    </option>
-                    {% endfor %}
-                {% endcall %}
-            </div>
-        </div>
-        <!-- Third row: Tags -->
-        <div>
-            <label class="text-xs text-green-300/70 block mb-1">Tags</label>
-            <div id="bulk-tags-container" class="flex flex-wrap gap-1.5 p-2 border-2 border-dark-border rounded bg-dark-bg-primary min-h-[36px]">
-                <!-- Tags will be inserted here -->
-            </div>
-            <div class="flex gap-2 mt-2">
-                {{ input(placeholder="e.g., production, monitoring", id="bulk-tag-input", autocomplete="off", class="input input-sm flex-1 text-xs bg-dark-bg-primary border-2 border-dark-border focus:border-brand-500") }}
-                {% set plus_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/plus.svg" %}</span>{% endset %}
-                {{ text_btn(plus_svg, 'Add', style='secondary', size='sm', type='button', extra_attrs='id="bulk-tag-add-btn" title="Add tag"', extra_classes='px-3 text-xs whitespace-nowrap') }}
-                {% if available_check_tags and available_check_tags|length > 0 %}
-                {{ text_btn('', 'Browse', style='secondary', size='sm', type='button', extra_attrs='id="bulk-tag-browser-btn" title="Browse existing tags"', extra_classes='px-4 text-xs whitespace-nowrap') }}
-                {% endif %}
-            </div>
-            <!-- Available tags browser (initially hidden) -->
-            {% if available_check_tags and available_check_tags|length > 0 %}
-            <div id="bulk-tag-browser" class="hidden mt-2 p-3 bg-green-500/5 border border-green-500/30 rounded-lg">
-                <p class="text-xs text-green-400 mb-2">Click to add:</p>
-                <div class="flex flex-wrap gap-2">
-                    {% for tag in available_check_tags %}
-                    {{ tag_pill_button(tag, color='green', extra_classes='bulk-tag-browser-option',
-                                       attrs={'data-tag': tag}) }}
-                    {% endfor %}
-                </div>
-            </div>
+    <!-- What the checks made here are given -->
+    <div class="grid grid-cols-2 items-end gap-4 sm:grid-cols-3">
+        {{ input('interval', id='default_interval', label='Interval (s)', type='number', value=check_defaults.interval_seconds, min=1, max=86400, step=1) }}
+        {{ input('timeout', id='default_timeout', label='Timeout (s)', type='number', value=check_defaults.timeout_seconds, min=1, max=300, step=1) }}
+        {{ input('retry_attempts', id='default_retry_attempts', label='Retry Attempts', type='number', value=check_defaults.retry_attempts, min=0, max=10, step=1) }}
+        {{ input('expected_status', id='default_expected_status', label='Expected Status', type='number', value=check_defaults.expected_status, min=100, max=599, step=1) }}
+        {{ select('verify_ssl', [
+            {'value': 'false', 'label': 'No (self-signed)'},
+            {'value': 'true', 'label': 'Yes (valid certs)'},
+        ], id='default_verify_ssl', label='Verify SSL', value='true' if check_defaults.verify_ssl else 'false', class='col-span-2 sm:col-span-1') }}
+        {% call select('agent_id', id='default_agent', label='Agent', required=true, class='col-span-2 sm:col-span-1') %}
+            <option value="">Select agent...</option>
+            {% for a in agents %}
+            <option value="{{ a.id }}" {% if job.agent_id|string == a.id|string %}selected{% endif %}>{{ a.agent_name or a.id }}{% if a.hostname %} ({{ a.hostname }}){% endif %}</option>
+            {% endfor %}
+        {% endcall %}
+    </div>
+
+    <!-- Tags: the field has no name, so what is typed is not posted; tags-picker.js keeps #bulk-tags-hidden -->
+    <div>
+        <div class="flex flex-wrap items-end gap-2">
+            {{ input('', label='Tags', id='bulk-tag-input', placeholder='e.g., production, monitoring', autocomplete='off', class='min-w-0 flex-1 basis-full sm:basis-0') }}
+            {{ button('Add', id='bulk-tag-add-btn', title='Add tag', variant='secondary', size='sm', icon=icon('plus'), class='h-[38px]') }}
+            {% if available_check_tags %}
+            {{ button('Browse', id='bulk-tag-browser-btn', title='Browse existing tags', variant='secondary', size='sm', icon=icon('tag'), class='h-[38px]', attrs={'aria-controls': 'bulk-tag-browser', 'aria-expanded': 'false'}) }}
             {% endif %}
-            <!-- Hidden input to store tags as comma-separated values -->
-            <input type="hidden" name="tags" id="bulk-tags-hidden" value="">
         </div>
+        <div id="bulk-tags-container" class="mt-2 flex flex-wrap gap-1.5 empty:hidden"></div>
+        {% if available_check_tags %}
+        <div id="bulk-tag-browser" class="mt-2 hidden rounded-lg border border-accent/30 bg-accent/5 p-3">
+            <p class="mb-2 text-xs text-fg-muted">Click to add:</p>
+            <div class="flex flex-wrap gap-1.5">
+                {% for tag in available_check_tags %}
+                {{ button(tag, variant='bare', size='xs', class='bulk-tag-browser-option border-accent/30 bg-accent/10 font-mono text-accent-text [&>span]:break-all', attrs={'data-tag': tag}) }}
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+        <input type="hidden" name="tags" id="bulk-tags-hidden" value="">
     </div>
 
     <!-- Bulk Action Buttons -->
-    <div class="flex flex-wrap gap-2">
-        {% set ping_svg %}<span class="w-4 h-4 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span>{% endset %}
-        {% set ping_label %}<span>Ping All {{ result.discovered_hosts|length }} Hosts</span><div id="ping-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
-        {{ text_btn(ping_svg, ping_label, style='primary', size='sm', type='button', hx_post=scan_action_urls.bulk_ping, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'tags\']" hx-indicator="#ping-spinner"', extra_classes='flex items-center') }}
-        {% if result.categorized_hosts.web and result.categorized_hosts.web|length > 0 %}
-        {% set web_svg %}<span class="w-4 h-4 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span>{% endset %}
-        {% set web_label %}<span>Monitor All Web ({{ result.categorized_hosts.web|length }})</span><div id="web-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
-        {{ text_btn(web_svg, web_label, style='secondary', size='sm', type='button', hx_post=scan_action_urls.bulk_web, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'expected_status\'],[name=\'verify_ssl\'],[name=\'tags\']" hx-indicator="#web-spinner"', extra_classes='flex items-center') }}
-        {% endif %}
-        {% if result.categorized_hosts.ssh and result.categorized_hosts.ssh|length > 0 %}
-        {% set ssh_svg %}<span class="w-4 h-4 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span>{% endset %}
-        {% set ssh_label %}<span>Monitor All SSH ({{ result.categorized_hosts.ssh|length }})</span><div id="ssh-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
-        {{ text_btn(ssh_svg, ssh_label, style='secondary', size='sm', type='button', hx_post=scan_action_urls.bulk_ssh, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'tags\']" hx-indicator="#ssh-spinner"', extra_classes='flex items-center') }}
-        {% endif %}
-        {% if result.categorized_hosts.database and result.categorized_hosts.database|length > 0 %}
-        {% set db_svg %}<span class="w-4 h-4 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span>{% endset %}
-        {% set db_label %}<span>Monitor All Database ({{ result.categorized_hosts.database|length }})</span><div id="db-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
-        {{ text_btn(db_svg, db_label, style='secondary', size='sm', type='button', hx_post=scan_action_urls.bulk_database, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'tags\']" hx-indicator="#db-spinner"', extra_classes='flex items-center') }}
-        {% endif %}
-        {% if result.categorized_hosts.other and result.categorized_hosts.other|length > 0 %}
-        {% set tcp_svg %}<span class="w-4 h-4 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>{% endset %}
-        {% set tcp_label %}<span>Monitor All Other Ports ({{ result.categorized_hosts.other|length }})</span><div id="tcp-spinner" class="htmx-indicator liquid-luxswirl ml-2"><div></div><div></div><div></div><div></div></div>{% endset %}
-        {{ text_btn(tcp_svg, tcp_label, style='secondary', size='sm', type='button', hx_post=scan_action_urls.bulk_tcp, hx_target='#quick-actions-feedback', hx_swap='innerHTML', extra_attrs='hx-include="[name=\'interval\'],[name=\'timeout\'],[name=\'retry_attempts\'],[name=\'agent_id\'],[name=\'tags\']" hx-indicator="#tcp-spinner"', extra_classes='flex items-center') }}
-        {% endif %}
+    <div class="flex flex-wrap gap-2 border-t border-border pt-4">
+        {% set found = result.categorized_hosts %}
+        {% for kind, count, label, url, fields in [
+            ('ping', result.discovered_hosts|length, 'Ping All ' ~ result.discovered_hosts|length ~ ' Hosts', scan_action_urls.bulk_ping, check_fields),
+            ('web', (found.web or [])|length, 'Monitor All Web (' ~ (found.web or [])|length ~ ')', scan_action_urls.bulk_web, web_fields),
+            ('ssh', (found.ssh or [])|length, 'Monitor All SSH (' ~ (found.ssh or [])|length ~ ')', scan_action_urls.bulk_ssh, check_fields),
+            ('database', (found.database or [])|length, 'Monitor All Database (' ~ (found.database or [])|length ~ ')', scan_action_urls.bulk_database, check_fields),
+            ('other', (found.other or [])|length, 'Monitor All Other Ports (' ~ (found.other or [])|length ~ ')', scan_action_urls.bulk_tcp, check_fields),
+        ] if count %}
+        {{ button(label, variant='primary' if kind == 'ping' else 'secondary', size='sm', icon=busy_icon(service_icons[kind]), hx_post=url, hx_target='#quick-actions-feedback', hx_swap='innerHTML',
+                  attrs={'hx-include': fields, 'hx-indicator': 'find .btn-busy-only'}) }}
+        {% endfor %}
     </div>
 
     <!-- Feedback area -->
-    <div id="quick-actions-feedback" class="mt-3"></div>
+    <div id="quick-actions-feedback" class="empty:hidden"></div>
 </div>
 {% endif %}
 
-<!-- Discovered Hosts (Compact View) -->
-{% if result.discovered_hosts and result.discovered_hosts|length > 0 %}
-<div class="card p-4" id="discovered-hosts-card">
-    {# Hosts, their monitored state and the pill counts come from the view service. #}
-    {# Header with sort + filter controls #}
-    <div class="flex items-center justify-between mb-3">
-        <div class="flex items-center gap-3">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary">
-                Discovered Hosts ({{ result.discovered_hosts|length }})
-            </h3>
-            <div class="flex items-center gap-1" id="host-sort-btns">
-                {% set ip_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrows-right-left.svg" %}</span>{% endset %}
-                {% set ip_label %}IP<span class="w-2.5 h-2.5 ml-0.5 sort-arrow inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-down.svg" %}</span>{% endset %}
-                {{ text_btn(ip_svg, ip_label, style='secondary', size='sm', type='button', extra_attrs='data-host-sort="ip" title="Sort by IP address"', extra_classes='host-sort-btn p-1 text-[10px] !bg-brand-600/20 !text-brand-300 !border-brand-600/40') }}
-                {% set name_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span>{% endset %}
-                {% set name_label %}Name<span class="w-2.5 h-2.5 ml-0.5 sort-arrow hidden inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chevron-down.svg" %}</span>{% endset %}
-                {{ text_btn(name_svg, name_label, style='secondary', size='sm', type='button', extra_attrs='data-host-sort="hostname" title="Sort by hostname"', extra_classes='host-sort-btn p-1 text-[10px]') }}
+<!-- Discovered Hosts (Compact View): the hosts, their monitored state and the counts come from the view service -->
+{% if result.discovered_hosts %}
+{% set chosen = 'border-border bg-surface-2 text-fg-subtle aria-pressed:border-accent/40 aria-pressed:bg-accent/15 aria-pressed:text-accent-text' %}
+<div class="card p-4 sm:p-5" id="discovered-hosts-card">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <h3 class="text-sm font-medium uppercase tracking-wide text-fg-muted">Discovered Hosts ({{ result.discovered_hosts|length }})</h3>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div class="flex items-center gap-1" id="host-sort-btns" role="group" aria-label="Sort by">
+                {% for field, says, title in [('ip', 'IP', 'Sort by IP address'), ('hostname', 'Name', 'Sort by hostname')] %}
+                {% set label %}{{ says }}<span class="sort-arrow ml-1 inline-block align-middle{% if field != 'ip' %} hidden{% endif %}">{{ icon('chevron-down', 'h-3 w-3') }}</span>{% endset %}
+                {{ button(label, title=title, variant='bare', size='xs', class='host-sort-btn ' ~ chosen, attrs={'data-host-sort': field, 'aria-pressed': 'true' if field == 'ip' else 'false'}) }}
+                {% endfor %}
             </div>
-        </div>
-        <div class="flex items-center gap-1" id="host-filter-pills">
-            {{ filter_pill('All', result.discovered_hosts|length, extra_classes='host-filter-pill',
-                           extra_attrs='data-host-filter="all"') }}
-            {{ filter_pill('New', scan_new_count, color='green', extra_classes='host-filter-pill',
-                           extra_attrs='data-host-filter="new"') }}
-            {{ filter_pill('Monitored', scan_monitored_count, extra_classes='host-filter-pill',
-                           extra_attrs='data-host-filter="monitored"') }}
+            <div class="flex items-center gap-1" id="host-filter-pills" role="group" aria-label="Show">
+                {% for which, says, count in [('all', 'All', result.discovered_hosts|length), ('new', 'New', scan_new_count), ('monitored', 'Monitored', scan_monitored_count)] %}
+                {% set label %}{{ says }} <span class="ml-1 tabular-nums">{{ count }}</span>{% endset %}
+                {{ button(label, variant='bare', size='xs', class='host-filter-pill !rounded-full ' ~ chosen, attrs={'data-host-filter': which, 'aria-pressed': 'true' if which == 'all' else 'false'}) }}
+                {% endfor %}
+            </div>
         </div>
     </div>
 
-    {# Empty state when filter hides everything #}
-    <div id="host-filter-empty" class="hidden p-6 text-center text-sm text-dark-text-muted">
-        No hosts match this filter.
-    </div>
+    {# Shown when the filter hides every host #}
+    <div id="host-filter-empty" class="hidden p-6 text-center text-sm text-fg-subtle">No hosts match this filter.</div>
 
     <div class="space-y-2" id="discovered-hosts-list">
         {% for host in scan_hosts %}
-        <div class="flex items-center justify-between p-2 bg-dark-bg-tertiary rounded border border-dark-border hover:border-dark-border-hover transition-colors host-row"
+        <div class="host-row flex flex-col gap-2 rounded-lg border border-border bg-surface-2/50 p-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
              data-host-status="{{ 'monitored' if host.all_checks_exist else 'new' }}"
              data-ip="{{ host.ip or '' }}"
              data-hostname="{{ host.hostname or '' }}"
         >
             <!-- Host Info -->
-            <div class="flex items-center gap-3 flex-1 min-w-0">
-                <span class="text-xs font-mono text-dark-text-primary truncate">
+            <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+                <span class="min-w-0 break-words font-mono text-fg">
                     {% if host.hostname %}
-                        {{ host.hostname }} <span class="text-dark-text-muted">({{ host.ip or 'no address' }})</span>
+                        {{ host.hostname }} <span class="text-fg-subtle">({{ host.ip or 'no address' }})</span>
                     {% else %}
                         {{ host.ip or 'No address' }}
                     {% endif %}
                 </span>
                 {% if host.get('known_as') %}
-                <span class="text-xs text-dark-text-secondary truncate">{{ host.known_as }}</span>
+                <span class="text-fg-muted">{{ host.known_as }}</span>
                 {% endif %}
             </div>
 
-            <!-- Service Action Buttons -->
-            <div class="flex items-center gap-1 flex-shrink-0">
-                {% set quick_create_url = scan_action_urls.quick_create %}
-                {% set quick_include = "[name='interval'],[name='timeout'],[name='retry_attempts'],[name='agent_id'],[name='tags'],[name='expected_status'],[name='verify_ssl']" %}
-
-                {% if can_edit %}
+            <!-- One button a check to make. Once its check is made it is off (network-scan-detail.js). -->
+            {% if can_edit %}
+            <div class="relative flex flex-wrap items-center gap-1.5 sm:shrink-0">
                 {% for quick in host.quick_checks %}
-                    {% if quick.kind == 'web' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/globe-alt.svg" %}</span><span class="sr-only">{{ quick.service or 'HTTP' }}:{{ quick.port }}</span>{% endset %}
-                        {% set quick_color = 'brand' %}
-                    {% elif quick.kind == 'ssh' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/command-line.svg" %}</span><span class="sr-only">{{ quick.service or 'SSH' }}:{{ quick.port }}</span>{% endset %}
-                        {% set quick_color = 'purple' %}
-                    {% elif quick.kind == 'database' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span><span class="sr-only">{{ quick.service or 'DB' }}:{{ quick.port }}</span>{% endset %}
-                        {% set quick_color = 'yellow' %}
-                    {% elif quick.kind == 'other' %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/server.svg" %}</span><span class="sr-only">{{ quick.service or 'TCP' }}:{{ quick.port }}</span>{% endset %}
-                        {% set quick_color = 'blue' %}
-                    {% else %}
-                        {% set quick_svg %}<span class="w-3.5 h-3.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span><span class="sr-only">Ping</span>{% endset %}
-                        {% set quick_color = 'green' %}
-                    {% endif %}
-                    {{ quick_check_btn(quick_svg, quick_color, quick.exists, quick.title,
-                                        quick_create_url, quick_include, quick.vals) }}
+                {# tojson gives markup in which nothing is left to escape; an attribute takes the plain text #}
+                {{ button(icon=busy_icon(service_icons.get(quick.kind, 'chart-bar'), 'h-3.5 w-3.5'), title='Check already exists' if quick.exists else quick.title, disabled=quick.exists,
+                          variant='bare', size='icon', class=tones.brand.rest, hx_post=scan_action_urls.quick_create, hx_swap='none',
+                          attrs={'data-quick-check': '', 'hx-include': web_fields, 'hx-vals': (quick.vals | tojson).unescape(), 'hx-indicator': 'find .btn-busy-only'}) }}
                 {% endfor %}
-                {% endif %}
             </div>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
 </div>
-
 {% endif %}
 
-<!-- Chunk Performance (if multi-chunk scan) -->
+<!-- Chunk Performance (if multi-chunk scan): the split and each found_pct come from the view service -->
 {% if result.chunk_metrics and result.chunk_metrics|length > 1 %}
-<div class="card p-5">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">Chunk Performance</h3>
+<div class="card space-y-4 p-4 sm:p-5 [&_td]:!px-3 [&_td]:!py-3 [&_th]:!px-3">
+    <h3 class="text-sm font-medium uppercase tracking-wide text-fg-muted">Chunk Performance</h3>
 
-    <!-- Split chunks into with/without findings -->
-    {# The split and each chunk's found_pct come from the view service. #}
-
-    <!-- Chunks with findings (always visible) -->
     {% if scan_chunks_with_findings %}
-    <div class="mb-4">
-        <p class="text-xs text-green-400 mb-2">✓ Subnets with hosts found ({{ scan_chunks_with_findings|length }})</p>
-        <div class="overflow-x-auto">
-            {% call data_table([
-                {'label': 'Subnet'},
-                {'label': 'Duration', 'align': 'right'},
-                {'label': 'Scanned', 'align': 'right'},
-                {'label': 'Found', 'align': 'right'},
-                {'label': '% Responding', 'align': 'right'},
-            ]) %}
-                    {% for chunk in scan_chunks_with_findings %}
-                    <tr>
-                        <td class="font-mono">{{ chunk.subnet or '-' }}</td>
-                        <td class="text-right font-mono">{{ "%.2f"|format(chunk.duration_seconds) }}s</td>
-                        <td class="text-right">{{ chunk.hosts_scanned }}</td>
-                        <td class="text-right text-green-400 font-medium">{{ chunk.hosts_found }}</td>
-                        <td class="text-right">
-                            {{ chunk.found_pct }}%
-                        </td>
-                    </tr>
-                    {% endfor %}
-            {% endcall %}
-        </div>
+    <div>
+        <p class="mb-2 text-xs text-success">✓ Subnets with hosts found ({{ scan_chunks_with_findings|length }})</p>
+        {% call data_table(chunk_columns) %}
+        {% for chunk in scan_chunks_with_findings %}
+        <tr>
+            <td class="whitespace-nowrap font-mono">{{ chunk.subnet or '-' }}</td>
+            <td class="text-right font-mono">{{ "%.2f"|format(chunk.duration_seconds) }}s</td>
+            <td class="text-right">{{ chunk.hosts_scanned }}</td>
+            <td class="text-right font-medium !text-success">{{ chunk.hosts_found }}</td>
+            <td class="text-right">{{ chunk.found_pct }}%</td>
+        </tr>
+        {% endfor %}
+        {% endcall %}
     </div>
     {% endif %}
 
-    <!-- Chunks without findings (collapsed) -->
     {% if scan_chunks_without_findings %}
-    <details class="opacity-50">
-        <summary class="cursor-pointer text-xs text-dark-text-muted mb-2">
-            ⊘ Subnets with no hosts found ({{ scan_chunks_without_findings|length }}) - click to expand
-        </summary>
-        <div class="overflow-x-auto mt-2">
-            {% call data_table([
-                {'label': 'Subnet'},
-                {'label': 'Duration', 'align': 'right'},
-                {'label': 'Scanned', 'align': 'right'},
-                {'label': 'Found', 'align': 'right'},
-                {'label': '% Responding', 'align': 'right'},
-            ]) %}
-                    {% for chunk in scan_chunks_without_findings %}
-                    <tr>
-                        <td class="font-mono">{{ chunk.subnet or '-' }}</td>
-                        <td class="text-right font-mono">{{ "%.2f"|format(chunk.duration_seconds) }}s</td>
-                        <td class="text-right">{{ chunk.hosts_scanned }}</td>
-                        <td class="text-right text-dark-text-muted">0</td>
-                        <td class="text-right">0.0%</td>
-                    </tr>
-                    {% endfor %}
-            {% endcall %}
+    <details>
+        <summary class="cursor-pointer rounded text-xs text-fg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">⊘ Subnets with no hosts found ({{ scan_chunks_without_findings|length }}) - click to expand</summary>
+        <div class="mt-2">
+        {% call data_table(chunk_columns) %}
+        {% for chunk in scan_chunks_without_findings %}
+        <tr>
+            <td class="whitespace-nowrap font-mono">{{ chunk.subnet or '-' }}</td>
+            <td class="text-right font-mono">{{ "%.2f"|format(chunk.duration_seconds) }}s</td>
+            <td class="text-right">{{ chunk.hosts_scanned }}</td>
+            <td class="text-right !text-fg-subtle">0</td>
+            <td class="text-right">0.0%</td>
+        </tr>
+        {% endfor %}
+        {% endcall %}
         </div>
     </details>
     {% endif %}
@@ -335,48 +233,38 @@
 {% endif %}
 
 <!-- All Discovered Hosts (Raw Data) -->
-{% if result.discovered_hosts and result.discovered_hosts|length > 0 %}
-<div class="card p-5">
-    <details>
-        <summary class="cursor-pointer text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">
-            All Discovered Hosts ({{ result.discovered_hosts|length }})
-        </summary>
-        <div class="overflow-x-auto mt-4">
-            {% call data_table([
-                {'label': 'IP Address'},
-                {'label': 'Hostname'},
-                {'label': 'Status'},
-                {'label': 'Open Ports'},
-            ]) %}
-                    {% for host in result.discovered_hosts %}
-                    <tr>
-                        <td class="font-mono">{{ host.ip or '-' }}</td>
-                        <td class="font-mono text-xs text-dark-text-muted">{{ host.hostname or '-' }}</td>
-                        <td>
-                            {% if host.get('responds_to_ping') %}
-                            <span class="text-green-400">✓ Up</span>
-                            {% else %}
-                            <span class="text-dark-text-muted">✗ Down</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% if host.open_ports and host.open_ports|length > 0 %}
-                            <div class="flex flex-wrap gap-1">
-                                {% for port in host.open_ports %}
-                                <code class="text-xs bg-dark-bg-primary px-1.5 py-0.5 rounded">{{ port }}</code>
-                                {% endfor %}
-                            </div>
-                            {% else %}
-                            <span class="text-dark-text-muted">-</span>
-                            {% endif %}
-                            {% if host.get('ports_not_tried') %}
-                            <p class="text-xs text-yellow-400 mt-1">Not tried: {{ host.ports_not_tried }}</p>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-            {% endcall %}
-        </div>
-    </details>
-</div>
+{% if result.discovered_hosts %}
+<details class="card p-4 sm:p-5 [&_td]:!px-3 [&_td]:!py-3 [&_th]:!px-3">
+    <summary class="cursor-pointer rounded text-sm font-medium uppercase tracking-wide text-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">All Discovered Hosts ({{ result.discovered_hosts|length }})</summary>
+    <div class="mt-4">
+    {% call data_table([
+        {'label': 'IP Address'},
+        {'label': 'Hostname'},
+        {'label': 'Status'},
+        {'label': 'Open Ports'},
+    ]) %}
+    {% for host in result.discovered_hosts %}
+    <tr>
+        <td class="whitespace-nowrap font-mono">{{ host.ip or '-' }}</td>
+        <td class="font-mono !text-xs !text-fg-muted">{{ host.hostname or '-' }}</td>
+        <td>{{ state_badge('up', title='It answers a ping') if host.get('responds_to_ping') else state_badge('down', title='It answers no ping') }}</td>
+        <td>
+            {% if host.open_ports %}
+            <div class="flex flex-wrap gap-1">
+                {% for port in host.open_ports %}
+                <code class="rounded bg-canvas px-1.5 py-0.5 text-xs">{{ port }}</code>
+                {% endfor %}
+            </div>
+            {% else %}
+            <span class="text-fg-subtle">-</span>
+            {% endif %}
+            {% if host.get('ports_not_tried') %}
+            <p class="mt-1 text-xs text-warning">Not tried: {{ host.ports_not_tried }}</p>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    {% endcall %}
+    </div>
+</details>
 {% endif %}

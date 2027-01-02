@@ -25,8 +25,8 @@ function initBulkTagPicker() {
         tagsContainer.innerHTML = '';
         bulkTags.forEach(tag => {
             tagsContainer.appendChild(tagPill(tag, {
-                pillClass: 'inline-flex items-center gap-1.5 px-2 py-0.5 bg-green-600/10 text-green-300 rounded text-xs font-mono border border-green-600/30',
-                buttonClass: 'hover:text-green-200 transition-colors bulk-tag-remove',
+                pillClass: 'inline-flex items-center gap-1 px-2 py-0.5 bg-accent/10 text-accent-text rounded text-xs font-mono font-medium border border-accent/30 [&>span]:break-all',
+                buttonClass: 'bulk-tag-remove rounded hover:text-fg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
                 dataKey: 'tag',
             }));
         });
@@ -36,6 +36,7 @@ function initBulkTagPicker() {
 
         // Add event listeners to remove buttons
         tagsContainer.querySelectorAll('.bulk-tag-remove').forEach(btn => {
+            btn.setAttribute('aria-label', `Remove ${btn.dataset.tag}`);
             btn.addEventListener('click', () => {
                 const tag = btn.dataset.tag;
                 bulkTags = bulkTags.filter(t => t !== tag);
@@ -71,7 +72,8 @@ function initBulkTagPicker() {
 
     function toggleBrowser() {
         if (browser) {
-            browser.classList.toggle('hidden');
+            const hidden = browser.classList.toggle('hidden');
+            browserBtn?.setAttribute('aria-expanded', String(!hidden));
         }
     }
 

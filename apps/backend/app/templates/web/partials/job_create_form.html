@@ -1,5 +1,6 @@
-{% from 'macros/form_fields.html' import input, render_field_from_schema, select %}
-{% from 'macros/buttons.html' import btn_create, btn_cancel_text %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
 {% call panel_wrapper() %}
@@ -12,176 +13,102 @@
             hx-swap="innerHTML"
         >
             <div class="space-y-5">
-                <!-- Job Type and Agent on same line -->
-                <div class="grid grid-cols-2 gap-3">
-                    <!-- Job Type -->
-                    <div>
-                        <label for="job_type" class="block text-sm font-medium text-dark-text-primary mb-2">
-                            Job Type <span class="text-red-400">*</span>
-                        </label>
-                        {% call select(name="job_type", id="job_type", required=true, hx_get=create_form_url, hx_target="#panel-container", hx_trigger="change", hx_include="[name='agent_id'],[name='priority']", hx_swap="innerHTML", class="input w-full") %}
-                            <option value="">Select job type...</option>
-                            <option value="network_discover" {% if prefill_job_type == 'network_discover' %}selected{% endif %}>Network Discover</option>
-                            <option value="network_scan" {% if prefill_job_type == 'network_scan' %}selected{% endif %}>Network Scan</option>
-                        {% endcall %}
-                        <p class="text-xs text-dark-text-muted mt-1">Type of job to execute</p>
-                    </div>
-
-                    <!-- Agent -->
-                    <div>
-                        <label for="agent_id" class="block text-sm font-medium text-dark-text-primary mb-2">
-                            Agent <span class="text-red-400">*</span>
-                        </label>
-                        {% call select(name="agent_id", id="agent_id", required=true, class="input w-full") %}
-                            {% if not selected_job_type or not selected_job_type.requires_agent %}
-                            <option value="server" {% if not prefill_agent_id or prefill_agent_id == 'server' %}selected{% endif %}>Server (Run locally)</option>
-                            {% endif %}
-                            {% for agent in agents %}
-                            <option value="{{ agent.id }}" {% if prefill_agent_id == agent.id|string %}selected{% endif %}>
-                                {{ agent.agent_name or agent.id }}{% if agent.hostname %} ({{ agent.hostname }}){% endif %}
-                            </option>
-                            {% endfor %}
-                        {% endcall %}
-                        <p class="text-xs text-dark-text-muted mt-1">
-                            {% if selected_job_type and selected_job_type.requires_agent %}
-                            Agent required (cannot run on server)
-                            {% else %}
-                            Which agent should execute
-                            {% endif %}
-                        </p>
-                    </div>
+                <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+                    {# Another type draws the form again, with that type's fields. #}
+                    {{ select('job_type', [
+                        {'value': 'network_discover', 'label': 'Network Discover'},
+                        {'value': 'network_scan', 'label': 'Network Scan'},
+                    ], label='Job Type', value=prefill_job_type or '', placeholder='Select job type...', required=true, help='Type of job to execute',
+                        hx_get=create_form_url, hx_target='#panel-container', hx_trigger='change', hx_swap='innerHTML',
+                        attrs={'hx-include': "[name='agent_id'],[name='priority']"}) }}
+                    {% set needs_agent = selected_job_type and selected_job_type.requires_agent %}
+                    {% call select('agent_id', label='Agent', required=true, help='Agent required (cannot run on server)' if needs_agent else 'Which agent should execute') %}
+                        {% if not needs_agent %}
+                        <option value="server" {% if not prefill_agent_id or prefill_agent_id == 'server' %}selected{% endif %}>Server (Run locally)</option>
+                        {% endif %}
+                        {% for agent in agents %}
+                        <option value="{{ agent.id }}" {% if prefill_agent_id == agent.id|string %}selected{% endif %}>{{ agent.agent_name or agent.id }}{% if agent.hostname %} ({{ agent.hostname }}){% endif %}</option>
+                        {% endfor %}
+                    {% endcall %}
                 </div>
 
-                <!-- Priority -->
+                <!-- Priority: jobs.js writes the slider's value beside it -->
                 <div>
-                    <label for="priority" class="block text-sm font-medium text-dark-text-primary mb-2">
-                        Priority
-                    </label>
-                    <div class="flex items-center gap-4">
-                        {{ input(name="priority", type="range", value=prefill_priority or 0, id="priority", min="0", max="100", class="flex-1", extra_attrs="data-priority-slider") }}
-                        <span id="priority-value" class="text-sm font-mono text-dark-text-primary w-12 text-right">{{ prefill_priority or 0 }}</span>
+                    <div class="flex items-end gap-4">
+                        {{ input('priority', label='Priority', type='range', value=prefill_priority or 0, min=0, max=100, attrs={'data-priority-slider': ''},
+                                 class='min-w-0 flex-1 [&_input]:!border-0 [&_input]:!bg-transparent [&_input]:!px-0 [&_input]:accent-accent') }}
+                        <span id="priority-value" class="w-10 py-1.5 text-right font-mono text-sm text-fg">{{ prefill_priority or 0 }}</span>
                     </div>
-                    <div class="flex justify-between text-xs text-dark-text-muted mt-1">
+                    <div class="mr-14 flex justify-between text-xs text-fg-subtle">
                         <span>Low (0)</span>
                         <span>Normal (50)</span>
                         <span>High (100)</span>
                     </div>
                 </div>
 
-                <!-- Job Type Specific Fields (Dynamically Generated from Schema) -->
+                <!-- The chosen type: what it is, and its own fields, from its schema -->
                 {% if selected_job_type %}
-                {% set selected_job = selected_job_type %}
-                <div class="space-y-5">
-                    <!-- Job description card -->
-                    <div class="bg-gradient-to-r from-blue-500/10 to-blue-600/10 border border-blue-500/30 rounded-lg p-4">
-                        <div class="space-y-3">
-                            <!-- Job Type Header -->
+                <div class="space-y-4 rounded-lg border border-accent/30 bg-accent/5 p-4">
+                    <div>
+                        <h3 class="text-sm font-semibold text-accent-text">{{ selected_job_type.display_name }}</h3>
+                        {% if selected_job_type.display_description %}
+                        <p class="mt-1 text-sm text-fg-muted">{{ selected_job_type.display_description }}</p>
+                        {% endif %}
+                    </div>
+                    <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {% set count = selected_job_type.properties | length %}
+                        {% for name, label, value in [
+                            ('clock', 'Job Timeout', selected_job_type.timeout_seconds ~ 's max runtime'),
+                            ('adjustments-vertical', 'Parameters', count ~ ' field' ~ ('s' if count != 1 else '') if count else 'Auto-configured'),
+                        ] %}
+                        <div class="flex items-center gap-3">
+                            <span class="shrink-0 text-accent-text">{{ icon(name, 'h-5 w-5') }}</span>
                             <div>
-                                <h4 class="text-sm font-semibold text-blue-400">{{ selected_job.display_name }}</h4>
-                                {% if selected_job.display_description %}
-                                <p class="text-xs text-dark-text-secondary mt-1">{{ selected_job.display_description }}</p>
-                                {% endif %}
-                            </div>
-
-                            <!-- Job Settings Info -->
-                            <div class="grid grid-cols-2 gap-3 pt-3 border-t border-blue-500/20">
-                                <!-- Job Timeout -->
-                                <div class="bg-dark-bg-primary/50 rounded-md px-3 py-2">
-                                    <div class="flex items-center gap-2">
-                                        <span class="w-4 h-4 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
-                                        <div class="flex-1">
-                                            <div class="text-xs font-medium text-dark-text-primary">Job Timeout</div>
-                                            <div class="text-xs text-dark-text-muted">{{ selected_job.timeout_seconds }}s max runtime</div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <!-- Parameters Count -->
-                                <div class="bg-dark-bg-primary/50 rounded-md px-3 py-2">
-                                    <div class="flex items-center gap-2">
-                                        <span class="w-4 h-4 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/adjustments-vertical.svg" %}</span>
-                                        <div class="flex-1">
-                                            <div class="text-xs font-medium text-dark-text-primary">Parameters</div>
-                                            <div class="text-xs text-dark-text-muted">
-                                                {% if selected_job.properties %}
-                                                    {{ selected_job.properties|length }} field{{ 's' if selected_job.properties|length != 1 else '' }}
-                                                {% else %}
-                                                    Auto-configured
-                                                {% endif %}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Timeout Warning -->
-                            <div class="text-xs text-amber-400/70 bg-amber-500/10 border border-amber-500/20 rounded-md px-3 py-2">
-                                <strong class="text-amber-400">Note:</strong> Job timeout kills the entire job if exceeded. Individual operation timeouts are configured below.
+                                <dt class="text-xs text-fg-subtle">{{ label }}</dt>
+                                <dd class="text-sm text-fg">{{ value }}</dd>
                             </div>
                         </div>
-                    </div>
+                        {% endfor %}
+                    </dl>
+                    <p class="text-xs text-fg-muted"><strong class="font-semibold text-warning">Note:</strong> Job timeout kills the entire job if exceeded. Individual operation timeouts are configured below.</p>
+                </div>
 
-                    <!-- Dynamic form fields from schema -->
-                    {% if selected_job.properties %}
-                        {% if prefill_job_type == 'network_scan' %}
-                            <!-- Custom layout for network scan -->
-                            <!-- Subnet and Ports on same line -->
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label for="subnet" class="block text-sm font-medium text-dark-text-primary mb-2">
-                                        Subnet <span class="text-red-400">*</span>
-                                    </label>
-                                    {# undefined-guards: always a dict from the view service; the individual prefill keys are optional #}
-                                    {{ input(name="subnet", value=prefill_params.get('subnet'), placeholder="192.168.1.0/24", id="subnet", required=true, class="input w-full font-mono") }}
-                                    <p class="text-xs text-dark-text-muted mt-1">Network in CIDR notation</p>
-                                </div>
-                                <div>
-                                    <label for="ports" class="block text-sm font-medium text-dark-text-primary mb-2">
-                                        Ports
-                                    </label>
-                                    {# undefined-guards: always a dict from the view service; the individual prefill keys are optional #}
-                                    {{ input(name="ports", value=prefill_params.get('ports', [22, 80, 443, 3306, 5432, 8080, 8443])|join(','), placeholder="22,80,443", id="ports", class="input w-full font-mono", extra_attrs='data-type="array"') }}
-                                    <p class="text-xs text-dark-text-muted mt-1">TCP ports to scan</p>
-                                </div>
-                            </div>
-
-                            <!-- Timeout and Max Concurrent on same line -->
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label for="timeout" class="block text-sm font-medium text-dark-text-primary mb-2">
-                                        Timeout <span class="text-red-400">*</span>
-                                    </label>
-                                    {# undefined-guards: always a dict from the view service; the individual prefill keys are optional #}
-                                    {{ input(name="timeout", type="number", value=prefill_params.get('timeout'), id="timeout", min="1", max="30", required=true, class="input w-full") }}
-                                    <p class="text-xs text-dark-text-muted mt-1">Seconds per host (total)</p>
-                                </div>
-                                <div>
-                                    <label for="max_concurrent" class="block text-sm font-medium text-dark-text-primary mb-2">
-                                        Max Concurrent
-                                    </label>
-                                    {# undefined-guards: always a dict from the view service; the individual prefill keys are optional #}
-                                    {{ input(name="max_concurrent", type="number", value=prefill_params.get('max_concurrent'), id="max_concurrent", min="10", max="500", class="input w-full") }}
-                                    <p class="text-xs text-dark-text-muted mt-1">Parallel host scans</p>
-                                </div>
-                            </div>
-                        {% else %}
-                            <!-- Default rendering for other job types -->
-                            {% for field_name, field_schema, field_required, field_value in selected_job_fields %}
-                                {{ render_field_from_schema(field_name, field_schema, field_required, field_value) }}
-                            {% endfor %}
-                        {% endif %}
+                {% if selected_job_type.properties %}
+                <div class="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+                    {% if prefill_job_type == 'network_scan' %}
+                    {# undefined-guards: always a dict from the view service; the individual prefill keys are optional #}
+                    {{ input('subnet', label='Subnet', value=prefill_params.get('subnet'), placeholder='192.168.1.0/24', required=true, help='Network in CIDR notation', class='[&_input]:font-mono') }}
+                    {{ input('ports', label='Ports', value=prefill_params.get('ports', [22, 80, 443, 3306, 5432, 8080, 8443])|join(','), placeholder='22,80,443', help='TCP ports to scan', class='[&_input]:font-mono', attrs={'data-type': 'array'}) }}
+                    {{ input('timeout', label='Timeout', type='number', value=prefill_params.get('timeout'), min=1, max=30, step=1, required=true, help='Seconds per host (total)') }}
+                    {{ input('max_concurrent', label='Max Concurrent', type='number', value=prefill_params.get('max_concurrent'), min=10, max=500, step=1, help='Parallel host scans') }}
+                    {% else %}
+                    {% for name, schema, required, given in selected_job_fields %}
+                    {# undefined-guards: a schema says only what its field has #}
+                    {% set kind = schema.get('type', 'string') %}
+                    {% set value = given if given is not none else schema.get('default') %}
+                    {% set label = name | replace('_', ' ') | title %}
+                    {% set help = schema.get('description') %}
+                    {% if kind == 'boolean' %}
+                    {{ checkbox(name, help or label, value='on', checked=value, class='sm:col-span-2') }}
+                    {% elif kind == 'integer' %}
+                    {{ input(name, label=label, type='number', value=value, min=schema.get('minimum'), max=schema.get('maximum'), step=1, required=required, help=help) }}
+                    {% elif kind == 'array' %}
+                    {{ input(name, label=label, value=(value or []) | join(','), placeholder='e.g., 22,80,443' if schema.get('items', {}).get('type') == 'integer' else '', required=required, help=help, class='[&_input]:font-mono', attrs={'data-type': 'array'}) }}
+                    {% else %}
+                    {{ input(name, label=label, value=value or '', placeholder=(schema.get('examples') or [''])[0], required=required, help=help, class='[&_input]:font-mono') }}
+                    {% endif %}
+                    {% endfor %}
                     {% endif %}
                 </div>
                 {% endif %}
+                {% endif %}
 
                 <!-- Form Feedback -->
-                <div id="form-feedback"></div>
+                <div id="form-feedback" class="empty:hidden"></div>
 
-
-                <!-- Submit Button -->
-                <div class="flex gap-3 pt-4 border-t border-dark-border">
-                    {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
-                    {{ btn_create(label='Create Job', extra_classes='flex-1') }}
+                <div class="flex gap-3 border-t border-border pt-4">
+                    {{ button('Cancel', variant='secondary', icon=icon('x-mark'), class='flex-1', attrs={'data-close-panel': ''}) }}
+                    {{ button('Create Job', type='submit', icon=busy_icon('plus'), class='flex-1') }}
                 </div>
             </div>
         </form>

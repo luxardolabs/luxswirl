@@ -183,7 +183,7 @@ def test_a_scan_offers_tcp_checks_for_the_ports_no_other_button_covers() -> None
     assert 'hx-post="/t"' in offered
     assert "Create TCP check for port 9999" in offered
     assert "Monitor All Other Ports" not in _scan_html(_scan_result([80]))
-    assert "✓ Up" in offered
+    assert re.search(r'title="It answers a ping">.*?</span>Up</span>', offered, re.S)
 
 
 def test_a_chunked_scan_shows_its_chunk_count() -> None:

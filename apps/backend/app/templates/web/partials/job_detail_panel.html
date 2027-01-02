@@ -1,108 +1,66 @@
+{% from 'macros/actions.html' import confirm_action %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
 {% from 'macros/jobs.html' import job_status_badge, job_type_icon, priority_indicator %}
-{% from 'macros/buttons.html' import confirm_action_btn %}
-{%- set ICO_X %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/x-circle.svg" %}</span>{% endset %}
-{%- set ICO_TRASH %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
+{% from 'macros/library/layout.html' import empty_state %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
-{%- set h_pre -%}<div class="flex items-center gap-2 text-dark-text-muted">{{ job_type_icon(job.job_type) }}</div>{%- endset -%}
+{%- set h_pre -%}<span class="shrink-0 text-fg-subtle">{{ job_type_icon(job.job_type) }}</span>{%- endset -%}
 {%- set h_extra = job_status_badge(job.status) -%}
+{%- set moment = '%Y-%m-%d %I:%M:%S%p' -%}
 
-{% call panel_wrapper(max_width='max-w-3xl') %}
+{# min-w-0: on a phone a long title or a wide table never makes the panel wider than the screen. #}
+{% call panel_wrapper(max_width='min-w-0 max-w-3xl') %}
     {{ panel_header(job.job_type|replace('_', ' ')|title, extra_pre=h_pre, extra_left=h_extra) }}
     {% call panel_content() %}
     <div class="space-y-6">
         <!-- Job Metadata -->
-        <div class="card p-5 space-y-3">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary">Job Details</h3>
-            <div class="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                    <span class="text-dark-text-muted">Job ID:</span>
-                    <span class="text-dark-text-primary ml-2 font-mono">{{ job.id }}</span>
-                </div>
-                <div>
-                    <span class="text-dark-text-muted">Agent:</span>
-                    <span class="text-dark-text-primary ml-2">{{ agent.agent_name or agent.id if agent else 'server' }}</span>
-                </div>
-                <div>
-                    <span class="text-dark-text-muted">Priority:</span>
-                    <span class="ml-2">{{ priority_indicator(job.priority) }}</span>
-                </div>
-                <div>
-                    <span class="text-dark-text-muted">Created:</span>
-                    <span class="text-dark-text-primary ml-2">{{ job.created_at | format_datetime('%Y-%m-%d %I:%M:%S%p') if job.created_at else '-' }}</span>
-                </div>
-                {% if job.assigned_at %}
-                <div>
-                    <span class="text-dark-text-muted">Assigned:</span>
-                    <span class="text-dark-text-primary ml-2">{{ job.assigned_at | format_datetime('%Y-%m-%d %I:%M:%S%p') }}</span>
-                </div>
-                {% endif %}
-                {% if job.started_at %}
-                <div>
-                    <span class="text-dark-text-muted">Started:</span>
-                    <span class="text-dark-text-primary ml-2">{{ job.started_at | format_datetime('%Y-%m-%d %I:%M:%S%p') }}</span>
-                </div>
-                {% endif %}
-                {% if job.completed_at %}
-                <div>
-                    <span class="text-dark-text-muted">Completed:</span>
-                    <span class="text-dark-text-primary ml-2">{{ job.completed_at | format_datetime('%Y-%m-%d %I:%M:%S%p') }}</span>
-                </div>
-                {% endif %}
-                {% if job.duration_seconds %}
-                <div>
-                    <span class="text-dark-text-muted">Duration:</span>
-                    <span class="text-dark-text-primary ml-2 font-mono">{{ "%.2f"|format(job.duration_seconds) }}s</span>
-                </div>
-                {% endif %}
-            </div>
+        <div class="card p-4 sm:p-5">
+            <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Job Details</h3>
+            {% set facts = [
+                ('Job ID', job.id, 'break-all font-mono'),
+                ('Agent', agent.agent_name or agent.id if agent else 'server', ''),
+                ('Priority', priority_indicator(job.priority), ''),
+                ('Created', job.created_at | format_datetime(moment), ''),
+            ] %}
+            {% if job.assigned_at %}{% set facts = facts + [('Assigned', job.assigned_at | format_datetime(moment), '')] %}{% endif %}
+            {% if job.started_at %}{% set facts = facts + [('Started', job.started_at | format_datetime(moment), '')] %}{% endif %}
+            {% if job.completed_at %}{% set facts = facts + [('Completed', job.completed_at | format_datetime(moment), '')] %}{% endif %}
+            {% if job.duration_seconds %}{% set facts = facts + [('Duration', '%.2f'|format(job.duration_seconds) ~ 's', 'font-mono')] %}{% endif %}
+            {% include 'partials/jobs/facts.html' %}
         </div>
 
         <!-- Parameters -->
         {% if job.params %}
-        <div class="card p-5">
-            <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3">Parameters</h3>
+        <div class="card p-4 sm:p-5">
+            <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Parameters</h3>
             {% if job.job_type == 'network_scan' %}
-                <!-- Network Scan Parameters -->
-                <div class="text-sm">
-                    <span class="font-mono text-dark-text-primary">{{ job.params.subnet }}</span>
-                    <span class="text-dark-text-muted mx-2">•</span>
-                    <span class="text-dark-text-muted">{{ job.params.timeout }}s/host</span>
-                    <span class="text-dark-text-muted mx-2">•</span>
-                    <span class="text-dark-text-muted">{{ job.params.max_concurrent }} concurrent</span>
-                    <span class="text-dark-text-muted mx-2">•</span>
-                    <span class="text-dark-text-muted">Ports: {{ job.params.ports|join(', ') if job.params.ports else 'None' }}</span>
-                </div>
+            {% set facts = [
+                ('Subnet', job.params.subnet, 'font-mono'),
+                ('Timeout', job.params.timeout ~ 's/host', 'font-mono'),
+                ('Max Concurrent', job.params.max_concurrent, 'font-mono'),
+                ('Ports', job.params.ports|join(', ') if job.params.ports else 'None', 'font-mono'),
+            ] %}
+            {% include 'partials/jobs/facts.html' %}
             {% elif job.job_type == 'network_discover' %}
-                <!-- Network Discover Parameters -->
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <span class="text-xs text-dark-text-muted">Timeout:</span>
-                        <span class="text-sm font-mono text-dark-text-primary ml-2">{{ job.params.timeout }}s</span>
-                    </div>
-                    <div>
-                        <span class="text-xs text-dark-text-muted">Max Retries:</span>
-                        <span class="text-sm font-mono text-dark-text-primary ml-2">{{ job.params.retries }}</span>
-                    </div>
-                </div>
+            {% set facts = [
+                ('Timeout', job.params.timeout ~ 's', 'font-mono'),
+                ('Max Retries', job.params.retries, 'font-mono'),
+            ] %}
+            {% include 'partials/jobs/facts.html' %}
             {% else %}
-                <!-- Default JSON display for unknown job types -->
-                <pre class="text-xs font-mono bg-dark-bg-primary p-3 rounded overflow-x-auto text-dark-text-secondary">{{ job.params|tojson(indent=2) }}</pre>
+            {# It scrolls, so the keyboard reaches it. #}
+            <pre tabindex="0" role="region" aria-label="Parameters" class="scrollbar-thin overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted">{{ job.params|tojson(indent=2) }}</pre>
             {% endif %}
         </div>
         {% endif %}
 
         <!-- Error Display -->
         {% if job.error %}
-        <div class="card bg-red-500/5 border-red-500/30 p-5">
-            <div class="flex items-start gap-3">
-                <span class="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-circle.svg" %}</span>
-                <div class="flex-1">
-                    <h3 class="text-sm font-semibold text-red-400 mb-2">Error</h3>
-                    <p class="text-sm text-red-300 font-mono">{{ job.error }}</p>
-                </div>
-            </div>
-        </div>
+        {% call notice('danger') %}
+        <h3 class="mb-1 font-semibold">Error</h3>
+        <p class="break-words font-mono">{{ job.error }}</p>
+        {% endcall %}
         {% endif %}
 
         <!-- Job-Type-Specific Results -->
@@ -112,47 +70,28 @@
             {% elif job.job_type == 'network_scan' %}
                 {% include 'partials/jobs/network_scan_detail.html' %}
             {% else %}
-                <!-- Generic result display for unknown job types -->
-                <div class="card p-5">
-                    <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-3">Result</h3>
-                    <pre class="text-xs font-mono bg-dark-bg-primary p-3 rounded overflow-x-auto text-dark-text-secondary">{{ job.result|tojson(indent=2) }}</pre>
+                <div class="card p-4 sm:p-5">
+                    <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Result</h3>
+                    {# It scrolls, so the keyboard reaches it. #}
+                    <pre tabindex="0" role="region" aria-label="Result" class="scrollbar-thin overflow-x-auto rounded-lg bg-canvas p-3 font-mono text-xs text-fg-muted">{{ job.result|tojson(indent=2) }}</pre>
                 </div>
             {% endif %}
         {% elif job.status in ['completed', 'failed'] %}
-            <div class="card p-12 text-center">
-                <span class="w-12 h-12 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/document-text.svg" %}</span>
-                <p class="text-lg font-medium text-dark-text-primary mb-2">No result data</p>
-                <p class="text-sm text-dark-text-muted">Job completed but no result was stored</p>
-            </div>
+            {{ empty_state('No result data', description='Job completed but no result was stored', icon=icon('document-text', 'mb-4 h-12 w-12 text-fg-subtle opacity-50'), class='card') }}
         {% elif job.status == 'running' %}
-            <div class="card p-12 text-center">
-                <span class="w-12 h-12 mx-auto mb-4 text-yellow-400 animate-spin inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-path.svg" %}</span>
-                <p class="text-lg font-medium text-yellow-400 mb-2">Job Running...</p>
-                <p class="text-sm text-dark-text-muted">Results will appear when complete</p>
-            </div>
+            {{ empty_state('Job Running...', description='Results will appear when complete', icon=icon('arrow-path', 'mb-4 h-12 w-12 animate-spin text-accent-text'), class='card') }}
         {% else %}
-            <div class="card p-12 text-center">
-                <span class="w-12 h-12 mx-auto mb-4 text-dark-text-muted opacity-50 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
-                <p class="text-lg font-medium text-dark-text-primary mb-2">Waiting to Start</p>
-                <p class="text-sm text-dark-text-muted">Job will execute when assigned to agent</p>
-            </div>
+            {{ empty_state('Waiting to Start', description='Job will execute when assigned to agent', icon=icon('clock', 'mb-4 h-12 w-12 text-fg-subtle opacity-50'), class='card') }}
         {% endif %}
 
-        <!-- Actions: EditorUserWeb endpoints, in a panel any signed-in user opens -->
+        <!-- Actions: EditorUserWeb endpoints, in a panel any signed-in user opens. Whatever the
+             server answers, the page is loaded again, and the list shows how the job is now. -->
         {% if current_user.role in ('admin', 'editor') %}
-        <div class="flex gap-3">
+        <div class="flex gap-3 sm:justify-end" hx-on::after-request="if (event.detail.xhr.status) document.body.dispatchEvent(new CustomEvent('refreshPage'))">
             {% if job.status in ['pending', 'assigned', 'running'] %}
-            <div class="flex-1">
-                {{ confirm_action_btn(icon_svg=ICO_X, label='Cancel Job', color='orange',
-                    hx_post=job_urls.cancel, after='reload',
-                    extra_classes='w-full', title='Cancel this job') }}
-            </div>
+            {{ confirm_action('Cancel Job', icon='x-circle', tone='caution', title='Cancel this job', hx_post=job_urls.cancel, class='flex-1 sm:flex-none') }}
             {% endif %}
-            <div class="{% if job.status in ['pending', 'assigned', 'running'] %}flex-1{% else %}w-full{% endif %}">
-                {{ confirm_action_btn(icon_svg=ICO_TRASH, label='Delete Job', color='red',
-                    hx_delete=job_urls.delete, after='reload',
-                    extra_classes='w-full', title='Delete this job') }}
-            </div>
+            {{ confirm_action('Delete Job', icon='trash', tone='danger', title='Delete this job', hx_delete=job_urls.delete, class='flex-1 sm:flex-none') }}
         </div>
         {% endif %}
     </div>

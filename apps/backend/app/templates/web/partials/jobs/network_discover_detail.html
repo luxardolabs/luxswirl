@@ -1,147 +1,91 @@
-<!-- Network Discovery Results -->
-{% from 'macros/buttons.html' import text_btn %}
+{# What a network discovery found: the agent's own place in its network, and what to scan next. #}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
 {% from 'macros/tables.html' import data_table %}
 {% set result = job_result %}
+{# Starting a scan is an EditorUserWeb endpoint, so a viewer is not offered its form. #}
+{% set can_edit = current_user.role in ('admin', 'editor') %}
 
 <!-- Discovery Summary -->
-<div class="card p-5">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">Network Topology Discovery</h3>
-    <div class="space-y-3 text-sm">
-        {% if result.hostname or result.is_containerized is not none %}
-        <div class="grid grid-cols-2 gap-3">
-            <div>
-                <span class="text-dark-text-muted">Hostname:</span>
-                <span class="text-dark-text-primary ml-2 font-mono">{{ result.hostname or '-' }}</span>
-            </div>
-            {% if result.is_containerized is not none %}
-            <div>
-                <span class="text-dark-text-muted">Container Mode:</span>
-                <span class="ml-2">
-                    {% if result.is_containerized %}
-                    <span class="text-yellow-400">✓ Yes</span>
-                    {% else %}
-                    <span class="text-green-400">✗ No (Host mode)</span>
-                    {% endif %}
-                </span>
-            </div>
-            {% endif %}
-        </div>
-        {% endif %}
-
-        {% if result.docker_gateway %}
-        <div>
-            <span class="text-dark-text-muted">Docker Gateway:</span>
-            <span class="text-dark-text-primary ml-2 font-mono">{{ result.docker_gateway }}</span>
-        </div>
-        {% endif %}
-
-        {% if result.default_gateway %}
-        <div>
-            <span class="text-dark-text-muted">Default Gateway:</span>
-            <span class="text-green-400 ml-2 font-mono font-semibold">{{ result.default_gateway }}</span>
-        </div>
-        {% endif %}
-
-        {% if result.real_gateway %}
-        <div>
-            <span class="text-dark-text-muted">Real Gateway:</span>
-            <span class="text-green-400 ml-2 font-mono font-semibold">{{ result.real_gateway }}</span>
-            <span class="text-xs text-dark-text-muted ml-2">(via TTL trace)</span>
-        </div>
-        {% endif %}
-    </div>
+<div class="card p-4 sm:p-5">
+    <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">Network Topology Discovery</h3>
+    {% set facts = [] %}
+    {% if result.hostname or result.is_containerized is not none %}{% set facts = facts + [('Hostname', result.hostname or '-', 'break-all font-mono')] %}{% endif %}
+    {% if result.is_containerized is not none %}{% set facts = facts + [('Container Mode', '✓ Yes' if result.is_containerized else '✗ No (Host mode)', 'text-warning' if result.is_containerized else '')] %}{% endif %}
+    {% if result.docker_gateway %}{% set facts = facts + [('Docker Gateway', result.docker_gateway, 'font-mono')] %}{% endif %}
+    {% if result.default_gateway %}{% set facts = facts + [('Default Gateway', result.default_gateway, 'font-mono')] %}{% endif %}
+    {% if result.real_gateway %}{% set facts = facts + [('Real Gateway (via TTL trace)', result.real_gateway, 'font-mono')] %}{% endif %}
+    {% include 'partials/jobs/facts.html' %}
 </div>
 
 <!-- Suggested Scan Target -->
 {% if result.inferred_network %}
-<div class="card bg-gradient-to-br from-green-500/10 to-emerald-500/5 border-green-500/30 p-5">
-    <div class="flex items-start justify-between mb-4">
-        <div class="flex items-center gap-3">
-            <span class="w-6 h-6 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-            <h3 class="text-lg font-semibold text-green-400">Suggested Scan Target</h3>
-        </div>
-    </div>
-    <div class="space-y-3">
-        <div class="grid grid-cols-2 gap-4 text-sm">
-            <div>
-                <span class="text-dark-text-muted">Inferred Network:</span>
-                <span class="text-green-300 ml-2 font-mono font-bold text-lg">{{ result.inferred_network }}</span>
-                {% if result.suggested_scan_guessed %}
-                <span class="text-yellow-400 ml-2 text-sm">(a guess)</span>
-                {% endif %}
-            </div>
-            {% if result.network_size %}
-            <div>
-                <span class="text-dark-text-muted">Network Size:</span>
-                <span class="text-dark-text-primary ml-2">{{ result.network_size }} hosts</span>
-            </div>
-            {% endif %}
-        </div>
-
-        {% if result.suggested_scan_note %}
-        <p class="text-sm text-yellow-300">{{ result.suggested_scan_note }}</p>
-        {% endif %}
-
-        {% set scan_svg %}<span class="w-4 h-4 mr-2 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cpu-chip.svg" %}</span>{% endset %}
-        {# Starting a scan is an EditorUserWeb endpoint, so a viewer is not offered its form. #}
-        {% if current_user.role in ('admin', 'editor') %}
-        {{ text_btn(scan_svg, 'Scan This Network →', style='primary', type='button', hx_get=inferred_scan_url, hx_target='#panel-container', hx_swap='innerHTML', extra_classes='w-full mt-4') }}
-        {% endif %}
-    </div>
+<div class="card !border-accent/40 p-4 sm:p-5">
+    <h3 class="mb-3 flex items-center gap-2 font-semibold text-accent-text">{{ icon('cpu-chip', 'h-5 w-5 shrink-0') }}Suggested Scan Target</h3>
+    {% set network %}<span class="text-lg font-semibold">{{ result.inferred_network }}</span>{% if result.suggested_scan_guessed %} <span class="whitespace-nowrap font-sans text-warning">(a guess)</span>{% endif %}{% endset %}
+    {% set facts = [('Inferred Network', network, 'font-mono')] %}
+    {% if result.network_size %}{% set facts = facts + [('Network Size', result.network_size ~ ' hosts', '')] %}{% endif %}
+    {% include 'partials/jobs/facts.html' %}
+    {% if result.suggested_scan_note %}
+    <p class="mt-3 text-sm text-warning">{{ result.suggested_scan_note }}</p>
+    {% endif %}
+    {% if can_edit %}
+    {{ button('Scan This Network →', icon=icon('cpu-chip'), hx_get=inferred_scan_url, hx_target='#panel-container', hx_swap='innerHTML', class='mt-4 w-full sm:w-auto') }}
+    {% endif %}
 </div>
 {% endif %}
 
 <!-- Interfaces Table -->
 {% if discover_interfaces %}
-<div class="card p-5">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">Network Interfaces</h3>
-    <div class="overflow-x-auto">
-        {% call data_table([
-            {'label': 'Interface'},
-            {'label': 'IP Address'},
-            {'label': 'CIDR'},
-            {'label': 'Gateway'},
-            {'label': 'Suggested Scan'},
-            {'label': 'Actions', 'align': 'right'},
-        ]) %}
-                {% for iface in discover_interfaces %}
-                <tr>
-                    <td class="font-mono text-sm text-dark-text-primary">{{ iface.name or '-' }}</td>
-                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.ip or '-' }}</td>
-                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.cidr or '-' }}</td>
-                    <td class="font-mono text-sm text-dark-text-secondary">{{ iface.get('gateway') or '-' }}</td>
-                    <td>
-                        {% if iface.get('suggested_scan') %}
-                        <code class="text-xs bg-dark-bg-primary px-2 py-1 rounded text-green-300">{{ iface.suggested_scan }}</code>
-                        {% if iface.get('suggested_scan_guessed') %}
-                        <span class="text-xs text-yellow-400 ml-1">(a guess)</span>
-                        {% endif %}
-                        {% else %}
-                        <span class="text-dark-text-muted">-</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if iface.scan_url and current_user.role in ('admin', 'editor') %}
-                        {% set scan_sm_svg %}<span class="w-3 h-3 mr-1 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cpu-chip.svg" %}</span>{% endset %}
-                        {{ text_btn(scan_sm_svg, 'Scan', style='primary', type='button', hx_get=iface.scan_url, hx_target='#panel-container', hx_swap='innerHTML', attrs={'title': 'Scan ' ~ iface.suggested_scan}, extra_classes='text-xs px-2 py-1') }}
-                        {% else %}
-                        <span class="text-dark-text-muted">-</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-        {% endcall %}
+<div class="card relative overflow-hidden">
+    <h3 class="p-4 text-sm font-medium uppercase tracking-wide text-fg-muted sm:px-5">Network Interfaces</h3>
+    <div class="[&_td]:!px-3 [&_td]:!py-3 [&_th]:!px-3 sm:[&_td:first-child]:!pl-5 sm:[&_th:first-child]:!pl-5">
+    {% call data_table([
+        {'label': 'Interface'},
+        {'label': 'IP Address'},
+        {'label': 'CIDR'},
+        {'label': 'Gateway'},
+        {'label': 'Suggested Scan'},
+        {'label': 'Actions'},
+    ]) %}
+    {% for iface in discover_interfaces %}
+    <tr>
+        <td class="font-mono">{{ iface.name or '-' }}</td>
+        <td class="font-mono">{{ iface.ip or '-' }}</td>
+        <td class="font-mono">{{ iface.cidr or '-' }}</td>
+        <td class="font-mono">{{ iface.get('gateway') or '-' }}</td>
+        <td class="whitespace-nowrap">
+            {% if iface.get('suggested_scan') %}
+            <code class="rounded bg-canvas px-2 py-1 text-xs text-accent-text">{{ iface.suggested_scan }}</code>
+            {% if iface.get('suggested_scan_guessed') %}
+            <span class="ml-1 text-xs text-warning">(a guess)</span>
+            {% endif %}
+            {% else %}
+            <span class="text-fg-subtle">-</span>
+            {% endif %}
+        </td>
+        <td>
+            {% if iface.scan_url and can_edit %}
+            {{ button('Scan', variant='secondary', size='xs', icon=icon('cpu-chip', 'h-3 w-3'), title='Scan ' ~ iface.suggested_scan, hx_get=iface.scan_url, hx_target='#panel-container', hx_swap='innerHTML') }}
+            {% else %}
+            <span class="text-fg-subtle">-</span>
+            {% endif %}
+        </td>
+    </tr>
+    {% endfor %}
+    {% endcall %}
     </div>
 </div>
 {% endif %}
 
 <!-- ARP Neighbors -->
 {% if result.arp_neighbors and result.arp_neighbors|length > 0 %}
-<div class="card p-5">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-dark-text-secondary mb-4">ARP Neighbors ({{ result.arp_neighbors|length }})</h3>
+<div class="card p-4 sm:p-5">
+    <h3 class="mb-3 text-sm font-medium uppercase tracking-wide text-fg-muted">ARP Neighbors ({{ result.arp_neighbors|length }})</h3>
     <div class="flex flex-wrap gap-2">
         {% for ip in result.arp_neighbors %}
-        <code class="text-xs bg-dark-bg-primary px-2 py-1 rounded text-dark-text-secondary font-mono">{{ ip }}</code>
+        <code class="rounded bg-canvas px-2 py-1 font-mono text-xs text-fg-muted">{{ ip }}</code>
         {% endfor %}
     </div>
 </div>
@@ -149,32 +93,22 @@
 
 <!-- Warnings/Recommendations -->
 {% if result.warning %}
-<div class="card bg-yellow-500/5 border-yellow-500/30 p-5">
-    <div class="flex items-start gap-3">
-        <span class="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-        <div class="flex-1">
-            <h4 class="text-sm font-semibold text-yellow-400 mb-2">Warning</h4>
-            <p class="text-sm text-yellow-300">{{ result.warning }}</p>
-            {% if result.is_containerized %}
-            <p class="text-xs text-yellow-300/70 mt-2">
-                💡 For better network visibility, consider running the agent in host networking mode.
-            </p>
-            {% endif %}
-        </div>
-    </div>
-</div>
+{% call notice('warning') %}
+<h3 class="mb-1 font-semibold">Warning</h3>
+<p>{{ result.warning }}</p>
+{% if result.is_containerized %}
+<p class="mt-2 text-xs text-fg-muted">For better network visibility, consider running the agent in host networking mode.</p>
+{% endif %}
+{% endcall %}
 {% endif %}
 
 {% if result.recommendations and result.recommendations|length > 0 %}
-<div class="card bg-blue-500/5 border-blue-500/30 p-5">
-    <h3 class="text-sm font-semibold uppercase tracking-wide text-blue-400 mb-3">Recommendations</h3>
-    <ul class="space-y-2 text-sm text-blue-300">
-        {% for rec in result.recommendations %}
-        <li class="flex items-start gap-2">
-            <span class="w-4 h-4 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/arrow-right.svg" %}</span>
-            <span>{{ rec }}</span>
-        </li>
-        {% endfor %}
-    </ul>
-</div>
+{% call notice('info') %}
+<h3 class="mb-1 font-semibold">Recommendations</h3>
+<ul class="list-disc space-y-1 pl-4 text-fg-muted">
+    {% for rec in result.recommendations %}
+    <li>{{ rec }}</li>
+    {% endfor %}
+</ul>
+{% endcall %}
 {% endif %}
