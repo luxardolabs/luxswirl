@@ -72,7 +72,7 @@
     {% endcall %}
     {% call panel_footer() %}
         {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1', attrs={'data-close-panel': ''}) }}
-        {{ button('Save' if form.is_edit else 'Create Report', type='submit', icon=busy_icon('check' if form.is_edit else 'plus'), class='flex-1') }}
+        {{ button('Save' if form.is_edit else 'Create Report', type='submit', icon=busy_icon('check' if form.is_edit else 'plus'), class='flex-1 whitespace-nowrap max-sm:flex-auto') }}
     {% endcall %}
     </form>
 {% endcall %}

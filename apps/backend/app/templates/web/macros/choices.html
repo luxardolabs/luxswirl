@@ -24,5 +24,5 @@
 
 {# Yes or no. #}
 {% macro choice_card(name, label, note, checked=false, id=none) -%}
-{{ checkbox(name, _says(label, note, 'text-sm'), checked=checked, id=id, class='choice-cards [&>label]:p-4 [&_input]:mt-0.5') }}
+{{ checkbox(name, _says(label, note, 'text-sm'), checked=checked, id=id, class='choice-cards [&>label]:p-4 [&_input]:mt-1') }}
 {%- endmacro %}

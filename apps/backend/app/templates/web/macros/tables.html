@@ -50,11 +50,11 @@ Usage:
         <span class="text-fg-subtle">· Page {{ pagination.page }} of {{ pagination.total_pages }}</span>
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
         {{ button('Previous', variant='secondary', size='sm', icon=icon('chevron-left'), href=paginated_url(base_url, pagination, pagination.prev_page) if pagination.has_prev else none, disabled=not pagination.has_prev) }}
 
         {# Numbered pages with elision: 1 ... (current-2..current+2) ... last #}
-        <div class="flex items-center gap-1">
+        <div class="flex flex-wrap items-center gap-1">
             {%- for p in range(1, pagination.total_pages + 1) -%}
                 {%- if p == pagination.page -%}
                 <span class="px-3 py-1.5 text-sm font-medium bg-accent text-accent-fg rounded-md" aria-current="page">{{ p }}</span>

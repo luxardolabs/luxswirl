@@ -73,7 +73,7 @@
         {# Status badge #}
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">status_badge(is_active)</h3>
-            <div class="flex items-center gap-4">
+            <div class="flex flex-wrap items-center gap-4">
                 {{ status_badge(true) }}
                 {{ status_badge(false) }}
             </div>
@@ -82,7 +82,7 @@
         {# Role badge #}
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">role_badge(role)</h3>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 {{ role_badge("admin") }}
                 {{ role_badge("editor") }}
                 {{ role_badge("viewer") }}
@@ -92,7 +92,7 @@
         {# Category badge #}
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">category_badge(category)</h3>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 {{ category_badge("cleanup") }}
                 {{ category_badge("monitoring") }}
                 {{ category_badge("system") }}
@@ -104,7 +104,7 @@
         {# Check type badge #}
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">check_type_badge(check_type)</h3>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 {{ check_type_badge("http") }}
                 {{ check_type_badge("ping") }}
                 {{ check_type_badge("tcp") }}
@@ -248,7 +248,7 @@
     {% call card(extra_classes='space-y-6') %}
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">check status_badge(status) <span class="text-fg-subtle font-normal">— macros/status.html</span></h3>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 {{ check_status_badge("success") }}
                 {{ check_status_badge("degraded") }}
                 {{ check_status_badge("error") }}
@@ -258,7 +258,7 @@
 
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">job_status_badge(status) <span class="text-fg-subtle font-normal">— macros/jobs.html</span></h3>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 {{ job_status_badge("pending") }}
                 {{ job_status_badge("assigned") }}
                 {{ job_status_badge("running") }}
@@ -270,7 +270,7 @@
 
         <div>
             <h3 class="text-sm font-medium text-fg-muted mb-3">priority_indicator(priority) <span class="text-fg-subtle font-normal">— macros/jobs.html</span></h3>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 {{ priority_indicator(10) }}
                 {{ priority_indicator(50) }}
                 {{ priority_indicator(90) }}
