@@ -99,8 +99,8 @@ class UptimeReportCoreService:
     """Reports how long checks were up."""
 
     @staticmethod
-    @spanned()
     @takes_a_turn
+    @spanned()
     async def report(db: AsyncSession, asked: UptimeReportQuery) -> UptimeReport:
         """Uptime, outages and downtime of each group over the last days, the lowest
         uptime first."""

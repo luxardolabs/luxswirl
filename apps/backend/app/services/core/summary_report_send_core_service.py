@@ -84,8 +84,8 @@ class SummaryReportSendCoreService:
     # ── Asked for by a person ────────────────────────────────────────────────
 
     @staticmethod
-    @spanned(ids=("report_id",))
     @takes_a_turn
+    @spanned(ids=("report_id",))
     async def preview(db: AsyncSession, report_id: UUID) -> SummaryReportText:
         """What the report would say now. Nothing is stored or sent."""
         report = await SummaryReportCoreService.find(db, report_id)
@@ -96,8 +96,8 @@ class SummaryReportSendCoreService:
         )
 
     @staticmethod
-    @spanned(ids=("report_id",))
     @takes_a_turn
+    @spanned(ids=("report_id",))
     async def send_now(
         db: AsyncSession, report_id: UUID, username: str
     ) -> SummaryReportSendResponse:

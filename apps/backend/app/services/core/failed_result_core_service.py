@@ -117,8 +117,8 @@ class FailedResultCoreService:
     """Finds failed results."""
 
     @staticmethod
-    @spanned()
     @takes_a_turn
+    @spanned()
     async def search(
         db: AsyncSession, role: UserRole, asked: FailedResultsQuery
     ) -> FailedResults:

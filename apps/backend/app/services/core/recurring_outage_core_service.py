@@ -121,8 +121,8 @@ class RecurringOutageCoreService:
     """Names the checks that fail on a schedule."""
 
     @staticmethod
-    @spanned()
     @takes_a_turn
+    @spanned()
     async def find(db: AsyncSession, asked: RecurringOutagesQuery) -> RecurringOutages:
         """The enabled checks whose outages of the last days repeat on a schedule. It
         tells when a check fails, never what it said, so every role reads the same."""

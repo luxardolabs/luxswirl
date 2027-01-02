@@ -202,8 +202,8 @@ class InsightCoreService:
     # ── What happened ───────────────────────────────────────────────────────
 
     @staticmethod
-    @spanned()
     @takes_a_turn
+    @spanned()
     async def what_happened(
         db: AsyncSession,
         role: UserRole,
@@ -335,8 +335,8 @@ class InsightCoreService:
         )
 
     @staticmethod
-    @spanned()
     @takes_a_turn
+    @spanned()
     async def what_happened_unless_cut_off(
         db: AsyncSession, role: UserRole, hours: int, *, limit: int, stop: float | None
     ) -> WhatHappened:
@@ -571,8 +571,8 @@ class InsightCoreService:
     # ── How the fleet is ────────────────────────────────────────────────────
 
     @staticmethod
-    @spanned()
     @takes_a_turn
+    @spanned()
     async def fleet_health(
         db: AsyncSession, *, reads_notifications: bool = True
     ) -> FleetHealth:
