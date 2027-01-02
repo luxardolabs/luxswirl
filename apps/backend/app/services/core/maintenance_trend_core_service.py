@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.display_settings import current_display_settings
+from app.core.telemetry import spanned
 from app.crud.scheduler_crud import JobConfigurationCRUD, JobExecutionCRUD
 from app.db.defaults.scheduler_templates import MAINTENANCE_JOB
 from app.schemas.database_maintenance_schema import MaintenanceTrend, TableWaste
@@ -56,6 +57,7 @@ class MaintenanceTrendCoreService:
     """Reads the maintenance jobs' history as a trend."""
 
     @staticmethod
+    @spanned()
     async def trend(db: AsyncSession) -> MaintenanceTrend:
         """Every day from the first run kept to today, by the display timezone. A table
         that never had a dead row worth showing is left out, and so is a run dated after
@@ -106,6 +108,7 @@ class MaintenanceTrendCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def interval_hours(db: AsyncSession) -> int | None:
         """How often the maintenance job runs; None while it is off."""
         job = await JobConfigurationCRUD.get_by_job_key(db, MAINTENANCE_JOB)

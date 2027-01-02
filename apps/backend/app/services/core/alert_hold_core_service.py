@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.latency_threshold import latency_breaches, threshold_for
 from app.core.liveness import silent_after
+from app.core.telemetry import spanned
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.models.agent_model import Agent
@@ -36,6 +37,7 @@ class AlertHoldCoreService:
     """Decides whether a held alert-check pair is still in the held outage."""
 
     @staticmethod
+    @spanned()
     async def still_held(
         db: AsyncSession,
         alert: Alert,
@@ -69,6 +71,7 @@ class AlertHoldCoreService:
         return False
 
     @staticmethod
+    @spanned()
     async def _goes_on(
         db: AsyncSession,
         check: Check,
@@ -130,6 +133,7 @@ class AlertHoldCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def end_unwatched(
         db: AsyncSession, assigned: Sequence[tuple[Check, list[Agent], list[Agent]]]
     ) -> int:

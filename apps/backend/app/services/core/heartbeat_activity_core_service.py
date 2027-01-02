@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import server_start
 from app.core.exceptions import NotFoundException
 from app.core.heartbeat_call import HeartbeatCall
+from app.core.telemetry import spanned
 from app.core.usual_time import much_longer
 from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
 from app.models.enum_model import (
@@ -77,6 +78,7 @@ class HeartbeatActivityCoreService:
     """Keeps the calls and runs of heartbeats, and serves them."""
 
     @staticmethod
+    @spanned(ids=("run_id",))
     async def start_run(
         db: AsyncSession, heartbeat: Heartbeat, run_id: UUID | None, now: datetime
     ) -> None:
@@ -106,6 +108,7 @@ class HeartbeatActivityCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def end_run(
         db: AsyncSession,
         heartbeat: Heartbeat,
@@ -133,6 +136,7 @@ class HeartbeatActivityCoreService:
         return EndedRun(seconds, usual if run.unusual is not None else None)
 
     @staticmethod
+    @spanned()
     async def _usual(db: AsyncSession, run: HeartbeatRun) -> float | None:
         """How long the job's runs usually take; None while there are too few."""
         times = await HeartbeatActivityCRUD.times_of_good_runs(
@@ -141,6 +145,7 @@ class HeartbeatActivityCoreService:
         return fmean(times) if len(times) >= ENOUGH_RUNS else None
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def keep_call(
         db: AsyncSession,
         check_id: UUID,
@@ -192,6 +197,7 @@ class HeartbeatActivityCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_calls(
         db: AsyncSession,
         role: UserRole,
@@ -214,6 +220,7 @@ class HeartbeatActivityCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_call(
         db: AsyncSession, role: UserRole, check_id: UUID, call_id: UUID
     ) -> HeartbeatCallDetail:
@@ -237,6 +244,7 @@ class HeartbeatActivityCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def newest_calls(
         db: AsyncSession, role: UserRole, check_id: UUID, limit: int
     ) -> list[HeartbeatCallDetail]:
@@ -247,6 +255,7 @@ class HeartbeatActivityCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_runs(
         db: AsyncSession, check_id: UUID, *, page: int, per_page: int
     ) -> HeartbeatRunPage:

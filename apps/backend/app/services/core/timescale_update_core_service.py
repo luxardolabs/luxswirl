@@ -16,6 +16,7 @@ from datetime import timedelta
 
 import asyncpg
 
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.database_role_crud import DatabaseRoleCRUD
 from app.crud.timescale_update_crud import (
     InTheWay,
@@ -54,6 +55,7 @@ class TimescaleUpdateCoreService:
     """Updates the TimescaleDB of a database."""
 
     @staticmethod
+    @spanned()
     async def bring_up_to_date(url: str, *, own: bool, keep: int | None = None) -> bool:
         """Update the extension of the database at `url` where it is older than its
         image's, and the database is compose.yml's `own`; whether it did. Safe beside a
@@ -97,6 +99,7 @@ class TimescaleUpdateCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def run_failed_policies_soon(url: str) -> None:
         """Have the policies that failed on the older version run in a few minutes. As
         the server's own role, whose they are, where there is one."""
@@ -108,6 +111,7 @@ class TimescaleUpdateCoreService:
         logger.info("Failed policies run again soon", extra={"policies": policies})
 
     @staticmethod
+    @spanned()
     async def _update(
         url: str, has: TimescaleVersions, in_the_way: list[InTheWay]
     ) -> None:
@@ -118,12 +122,14 @@ class TimescaleUpdateCoreService:
                 asyncpg.LockNotAvailableError,
                 asyncpg.DeadlockDetectedError,
             ) as busy:
+                record_exception_in_span(busy)
                 if not left:
                     raise TimescaleUpdateCoreService._refused(
                         has, busy, in_the_way
                     ) from busy
                 await asyncio.sleep(_BETWEEN_TRIES_SECONDS)
             except asyncpg.PostgresError as error:
+                record_exception_in_span(error)
                 raise TimescaleUpdateCoreService._refused(
                     has, error, in_the_way
                 ) from error

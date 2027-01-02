@@ -37,6 +37,7 @@ from app.core.heartbeat_group_key import (
     new_group_key,
 )
 from app.core.route_urls import route_path
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.crud.heartbeat_group_crud import HeartbeatGroupCRUD, MemberRow
 from app.models.check_model import Check
@@ -84,6 +85,7 @@ class HeartbeatGroupCoreService:
         return HeartbeatGroupDefaults.stored(group.defaults).depends_on_check_id
 
     @staticmethod
+    @spanned()
     async def _parents_there(
         db: AsyncSession, groups: Sequence[HeartbeatGroup]
     ) -> set[UUID]:
@@ -133,6 +135,7 @@ class HeartbeatGroupCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def list_groups(
         db: AsyncSession, role: UserRole, *, page: int, per_page: int
     ) -> HeartbeatGroupPage:
@@ -156,6 +159,7 @@ class HeartbeatGroupCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def get_group(
         db: AsyncSession, role: UserRole, group_id: UUID
     ) -> HeartbeatGroupResponse:
@@ -170,6 +174,7 @@ class HeartbeatGroupCoreService:
         return await HeartbeatGroupCoreService._whole(db, role, group)
 
     @staticmethod
+    @spanned()
     async def _whole(
         db: AsyncSession, role: UserRole, group: HeartbeatGroup
     ) -> HeartbeatGroupResponse:
@@ -208,6 +213,7 @@ class HeartbeatGroupCoreService:
         group.key_set_at = utc_now()
 
     @staticmethod
+    @spanned()
     async def _stored_defaults(
         db: AsyncSession, defaults: HeartbeatGroupDefaults
     ) -> dict[str, object]:
@@ -226,6 +232,7 @@ class HeartbeatGroupCoreService:
         return defaults.model_dump(mode="json", exclude_none=True)
 
     @staticmethod
+    @spanned()
     async def create_group(
         db: AsyncSession, role: UserRole, data: HeartbeatGroupCreate
     ) -> HeartbeatGroupResponse:
@@ -248,6 +255,7 @@ class HeartbeatGroupCoreService:
         return await HeartbeatGroupCoreService._whole(db, role, group)
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def update_group(
         db: AsyncSession, role: UserRole, group_id: UUID, data: HeartbeatGroupUpdate
     ) -> HeartbeatGroupResponse:
@@ -270,6 +278,7 @@ class HeartbeatGroupCoreService:
         return await HeartbeatGroupCoreService._whole(db, role, group)
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def replace_key(
         db: AsyncSession, role: UserRole, group_id: UUID
     ) -> HeartbeatGroupResponse:
@@ -284,6 +293,7 @@ class HeartbeatGroupCoreService:
         return await HeartbeatGroupCoreService._whole(db, role, group)
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def revoke_key(
         db: AsyncSession, role: UserRole, group_id: UUID
     ) -> HeartbeatGroupResponse:
@@ -299,6 +309,7 @@ class HeartbeatGroupCoreService:
         return await HeartbeatGroupCoreService._whole(db, role, group)
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def delete_group(db: AsyncSession, group_id: UUID) -> int:
         """Delete the group and its key. Its heartbeats stay, each at an address of its
         own; how many they are.
@@ -312,6 +323,7 @@ class HeartbeatGroupCoreService:
         return kept
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def _held(db: AsyncSession, group_id: UUID) -> HeartbeatGroup:
         group = await HeartbeatGroupCRUD.hold_to_change(db, group_id)
         if group is None:
@@ -319,6 +331,7 @@ class HeartbeatGroupCoreService:
         return group
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def group_of(db: AsyncSession, check_id: UUID) -> dict[str, str] | None:
         """The name of the group a heartbeat is in, and what its key calls it; None for
         one in no group."""
@@ -330,6 +343,7 @@ class HeartbeatGroupCoreService:
     # ── What a job does ──────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def is_key(db: AsyncSession, key: str) -> bool:
         """Whether `key` is a group's."""
         return is_group_key(key) and await HeartbeatGroupCRUD.is_key(
@@ -337,6 +351,7 @@ class HeartbeatGroupCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def take_call(
         db: AsyncSession,
         key: str,
@@ -381,6 +396,7 @@ class HeartbeatGroupCoreService:
         return made
 
     @staticmethod
+    @spanned()
     async def _make(
         db: AsyncSession,
         group: HeartbeatGroup,
@@ -405,8 +421,10 @@ class HeartbeatGroupCoreService:
             data = HeartbeatGroupDefaults.stored(group.defaults).named(name, said)
             require_when(data, utc_now())
         except ValidationException as e:
+            record_exception_in_span(e)
             raise ValidationException(f"No heartbeat was made: {e.message}") from None
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(
                 f"No heartbeat was made: {value_error_message(e)}"
             ) from None
@@ -436,6 +454,7 @@ class HeartbeatGroupCoreService:
         return found
 
     @staticmethod
+    @spanned()
     async def _create(db: AsyncSession, data: HeartbeatCreate) -> Check:
         """The check of a new heartbeat. One that cannot depend on the check the group
         names (deleted since, or its chain as long as one may be) depends on none: the
@@ -443,15 +462,18 @@ class HeartbeatGroupCoreService:
         try:
             async with db.begin_nested():
                 check, _ = await HeartbeatCoreService.create(db, data)
-        except CheckNameTakenException:
+        except CheckNameTakenException as exc:
+            record_exception_in_span(exc)
             raise DuplicateResourceException(
                 f"A heartbeat outside this group is called {data.display_name} already, "
                 "so none was made: give the job another name"
             ) from None
-        except CheckBusyException:
+        except CheckBusyException as exc:
+            record_exception_in_span(exc)
             # As its own busy: a job's client sends a 503 again, and gives a 409 up.
             raise HeartbeatBusyException() from None
         except ValidationException as refused:
+            record_exception_in_span(refused)
             if data.depends_on_check_id is None:
                 raise
             logger.warning(

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.datetime_utils import utc_now
+from app.core.telemetry import spanned
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.alert_model import Alert
@@ -47,6 +48,7 @@ class LatencyAlertCoreService:
     """Decides which alert tells of a run that failed for its latency."""
 
     @staticmethod
+    @spanned()
     async def told_as_down(
         db: AsyncSession,
         alert: Alert,
@@ -81,6 +83,7 @@ class LatencyAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _goes_on(
         db: AsyncSession,
         check: Check,

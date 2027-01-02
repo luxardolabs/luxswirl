@@ -24,7 +24,7 @@ from app.core.exceptions import (
     SchedulerJobNotFoundException,
 )
 from app.core.storable_text import storable_text
-from app.core.telemetry import create_service_span
+from app.core.telemetry import create_service_span, record_exception_in_span, spanned
 from app.crud.scheduler_crud import JobConfigurationCRUD, JobExecutionCRUD
 from app.db import NO_CONDITIONS, Conditions, session_held_to, worker_session
 from app.models.enum_model import SchedulerExecutionStatus
@@ -77,6 +77,9 @@ MAX_BACKOFF_SECONDS = 3600
 # How long to wait between the tries to record a run's outcome: the job is not run
 # again for a database busy or away a moment.
 RECORD_RETRY_DELAYS = (1.0, 3.0)
+# Between two looks for jobs that are due, and after one that failed.
+_PAUSE_SECONDS = 10.0
+_PAUSE_ON_ERROR_SECONDS = 30.0
 # A NUL as JSON writes it; a backslash of its own before it makes it plain text.
 _JSON_NUL = re.compile(r"(?<!\\)(?:\\\\)*\\u0000")
 # What the record of a run says that a stop, or the end of its server, cut off.
@@ -184,6 +187,7 @@ class SchedulerCoreService:
             "send_summary_reports": send_summary_reports,
         }
 
+    @spanned()
     async def start(self) -> None:
         """Start the scheduler."""
         if self._running:
@@ -193,6 +197,7 @@ class SchedulerCoreService:
         self._task = asyncio.create_task(self._scheduler_loop())
         logger.info("Async scheduler started")
 
+    @spanned()
     async def stop(self) -> None:
         """Stop the scheduler: end its running jobs and give their leases back, so
         a job cut off here runs again at the next start."""
@@ -238,6 +243,7 @@ class SchedulerCoreService:
             self._returning[lease] = returning
         return returning
 
+    @spanned()
     async def _give_back(self, lease: _Lease) -> None:
         """Release the lease of a run that did not get to record its outcome, and
         say so on the run's row, in a transaction of its own."""
@@ -245,7 +251,8 @@ class SchedulerCoreService:
             async with worker_session() as db:
                 await JobConfigurationCRUD.release_lease(db, *lease)
                 await JobExecutionCRUD.cut_off(db, lease[1], CUT_OFF, datetime.now(UTC))
-        except Exception:
+        except Exception as exc:
+            record_exception_in_span(exc)
             # The database gone, say: whoever stops the run goes on.
             logger.exception(
                 "Job lease not given back; it lapses", extra={"job_key": lease[0]}
@@ -255,6 +262,7 @@ class SchedulerCoreService:
         self._leases.pop(lease, None)
 
     @staticmethod
+    @spanned()
     async def _close_lapsed(db: AsyncSession, now: datetime) -> None:
         """Clear the leases that lapsed, and say on the run each was for that it was
         cut off: its server ended without giving the lease back."""
@@ -272,17 +280,26 @@ class SchedulerCoreService:
         run.add_done_callback(self._dispatched.discard)
 
     async def _scheduler_loop(self) -> None:
-        """Main scheduler loop - runs every 10 seconds."""
+        """Main scheduler loop: one pass after another until the stop."""
         while self._running:
-            try:
-                await self._process_due_jobs()
-                await asyncio.sleep(10)  # Poll every 10 seconds
-            except Exception as e:
-                logger.exception(
-                    "Scheduler loop error", extra={"error_type": type(e).__name__}
-                )
-                await asyncio.sleep(30)  # Backoff on error
+            pause = await self._poll()
+            await asyncio.sleep(pause)
 
+    @spanned()
+    async def _poll(self) -> float:
+        """One pass, which no error ends the loop by; how long to wait for the next."""
+        try:
+            await self._process_due_jobs()
+        # swallowed-exceptions: the next pass looks again, later.
+        except Exception as e:
+            record_exception_in_span(e)
+            logger.exception(
+                "Scheduler loop error", extra={"error_type": type(e).__name__}
+            )
+            return _PAUSE_ON_ERROR_SECONDS
+        return _PAUSE_SECONDS
+
+    @spanned()
     async def _process_due_jobs(self) -> None:
         """
         Process all jobs that are due to run.
@@ -320,10 +337,12 @@ class SchedulerCoreService:
             self._leases[lease] = run
             self._keep(run)
 
+    @spanned()
     async def _execute_job(self, job_key: str, lease_token: UUID) -> None:
         """Run a due job this call holds the lease of."""
         await self._run_leased((job_key, lease_token), by_hand=False)
 
+    @spanned()
     async def _run_leased(
         self, lease: _Lease, *, by_hand: bool
     ) -> SchedulerRunResult | None:
@@ -337,10 +356,12 @@ class SchedulerCoreService:
         """
         try:
             result = await self._run_and_record(lease, by_hand)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
+            record_exception_in_span(exc)
             await asyncio.shield(self._start_giving_back(lease))
             raise
-        except Exception:
+        except Exception as exc:
+            record_exception_in_span(exc)
             await asyncio.shield(self._start_giving_back(lease))
             if by_hand:
                 raise
@@ -349,6 +370,7 @@ class SchedulerCoreService:
         self._leases.pop(lease, None)
         return result
 
+    @spanned()
     async def _run_and_record(
         self, lease: _Lease, by_hand: bool
     ) -> SchedulerRunResult | None:
@@ -360,7 +382,8 @@ class SchedulerCoreService:
         for delay in RECORD_RETRY_DELAYS:
             try:
                 return await self._record(lease, started, outcome, by_hand)
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.warning(
                     "Job outcome not recorded yet",
                     exc_info=True,
@@ -370,6 +393,7 @@ class SchedulerCoreService:
         try:
             return await self._record(lease, started, outcome, by_hand)
         except Exception as e:
+            record_exception_in_span(e)
             if outcome.status == SchedulerExecutionStatus.FAILED:
                 raise
             # A success the database keeps refusing: say that, rather than nothing.
@@ -384,6 +408,7 @@ class SchedulerCoreService:
             )
             return await self._record(lease, started, outcome, by_hand)
 
+    @spanned()
     async def _start_run(self, lease: _Lease, by_hand: bool) -> _Started | None:
         """Commit the run's row, if the lease is still this run's."""
         job_key, lease_token = lease
@@ -434,6 +459,7 @@ class SchedulerCoreService:
             _require_storable(result)
             return _Outcome(_finished_status(result), datetime.now(UTC), result)
         except Exception as e:
+            record_exception_in_span(e)
             # The limit cancelled the job: whatever its cancellation raised
             # (TimeoutError, or an error from its own cleanup) is not the cause.
             if deadline.expired():
@@ -459,6 +485,7 @@ class SchedulerCoreService:
                 SchedulerExecutionStatus.FAILED, datetime.now(UTC), error=error
             )
 
+    @spanned()
     async def _record(
         self, lease: _Lease, started: _Started, outcome: _Outcome, by_hand: bool
     ) -> SchedulerRunResult | None:
@@ -510,6 +537,7 @@ class SchedulerCoreService:
             )
         return answer
 
+    @spanned()
     async def _settle(
         self,
         db: AsyncSession,
@@ -539,6 +567,7 @@ class SchedulerCoreService:
         else:
             await self._handle_job_failure(db, job, outcome.error or "")
 
+    @spanned()
     async def _handle_job_failure(
         self, db: AsyncSession, job: JobConfiguration, error: str
     ) -> None:
@@ -651,6 +680,7 @@ class SchedulerCoreService:
     # =========================================================================
 
     @staticmethod
+    @spanned()
     async def _described(
         db: AsyncSession, job: JobConfiguration
     ) -> SchedulerJobResponse:
@@ -658,6 +688,7 @@ class SchedulerCoreService:
         means = await JobExecutionCRUD.mean_durations(db, job.job_key)
         return SchedulerJobResponse.of(job, means.get(job.job_key))
 
+    @spanned()
     async def get_all_jobs(self) -> list[SchedulerJobResponse]:
         """Get all job configurations."""
         async with worker_session() as db:
@@ -667,6 +698,7 @@ class SchedulerCoreService:
                 SchedulerJobResponse.of(job, means.get(job.job_key)) for job in jobs
             ]
 
+    @spanned()
     async def get_job(self, job_key: str) -> SchedulerJobResponse:
         """One job configuration.
 
@@ -679,6 +711,7 @@ class SchedulerCoreService:
                 raise SchedulerJobNotFoundException(job_key)
             return await self._described(db, job)
 
+    @spanned()
     async def set_job_enabled(
         self, db: AsyncSession, job_key: str, enabled: bool
     ) -> SchedulerJobResponse:
@@ -701,6 +734,7 @@ class SchedulerCoreService:
             )
         return await self._described(db, job)
 
+    @spanned()
     async def toggle_job(self, db: AsyncSession, job_key: str) -> SchedulerJobResponse:
         """
         Toggle a job's enabled status, as `set_job_enabled` sets it.
@@ -728,6 +762,7 @@ class SchedulerCoreService:
         logger.info("Toggled job", extra={"job_key": job_key, "enabled": job.enabled})
         return await self._described(db, job)
 
+    @spanned()
     async def execute_job_synchronously(
         self, job_key: str, *, let_in_by: Conditions = NO_CONDITIONS
     ) -> SchedulerRunResult:
@@ -756,12 +791,14 @@ class SchedulerCoreService:
         self._keep(run)
         try:
             return await asyncio.shield(run)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
+            record_exception_in_span(exc)
             run.cancel()
             with anyio.CancelScope(shield=True):
                 await asyncio.wait({run})
             raise
 
+    @spanned()
     async def _run_by_hand(
         self, job_key: str, let_in_by: Conditions
     ) -> SchedulerRunResult:
@@ -772,6 +809,7 @@ class SchedulerCoreService:
             raise SchedulerJobNotFoundException(job_key)
         return result
 
+    @spanned()
     async def _lease_for_manual_run(self, job_key: str, let_in_by: Conditions) -> UUID:
         """Take the job's lease, as the scheduler does for a due job, so no other
         run starts while this one runs; committed before the run begins."""
@@ -790,6 +828,7 @@ class SchedulerCoreService:
             self._leases[job_key, lease_token] = asyncio.current_task()
             return lease_token
 
+    @spanned()
     async def reset_job(self, db: AsyncSession, job_key: str) -> SchedulerJobResponse:
         """
         Reset a job's retry state and re-enable it.
@@ -822,6 +861,7 @@ class SchedulerCoreService:
         logger.info("Job reset", extra={"job_key": job_key})
         return await self._described(db, job)
 
+    @spanned()
     async def get_job_history(
         self, job_key: str, limit: int = 50
     ) -> tuple[SchedulerJobResponse, list[SchedulerExecutionResponse]]:

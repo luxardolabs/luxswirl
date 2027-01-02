@@ -13,6 +13,7 @@ from app.core import report_words as words
 from app.core.display_settings import current_display_settings
 from app.core.exceptions import ValidationException, value_error_message
 from app.core.maintenance_schedule import read_time_zone, time_zone_names
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import (
     NotificationProviderType,
     NotificationStatus,
@@ -98,6 +99,7 @@ class SummaryReportsViewService:
         return _SEND_WORDS.get(send.status, send.status) if send is not None else None
 
     @staticmethod
+    @spanned()
     async def _pages(db: AsyncSession) -> dict[UUID, str]:
         pages, _ = await StatusPageCoreService.list_status_pages(
             db, limit=_CHOICES_READ
@@ -105,6 +107,7 @@ class SummaryReportsViewService:
         return {page.id: page.name for page in pages}
 
     @staticmethod
+    @spanned()
     async def _mail_providers(db: AsyncSession) -> dict[UUID, str]:
         providers, _ = await NotificationCoreService.list_providers(
             db, limit=_CHOICES_READ, provider_type=NotificationProviderType.EMAIL
@@ -116,6 +119,7 @@ class SummaryReportsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_list_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -206,6 +210,7 @@ class SummaryReportsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def build_preview_context(
         db: AsyncSession, current_user: AuthedUser, report_id: UUID
     ) -> dict[str, Any]:
@@ -221,6 +226,7 @@ class SummaryReportsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def build_last_context(
         db: AsyncSession, current_user: AuthedUser, report_id: UUID
     ) -> dict[str, Any]:
@@ -246,6 +252,7 @@ class SummaryReportsViewService:
         return [{"value": value, "label": name} for value, name in by_name]
 
     @staticmethod
+    @spanned()
     async def _choices(db: AsyncSession, tags: list[str]) -> dict[str, Any]:
         in_use = {*tags, *await CheckCoreService.get_all_tags_combined(db)}
         return {
@@ -263,6 +270,7 @@ class SummaryReportsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_new_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -288,6 +296,7 @@ class SummaryReportsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def build_edit_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, report_id: UUID
     ) -> dict[str, Any]:
@@ -359,6 +368,7 @@ class SummaryReportsViewService:
         return f"Report saved. It goes out next on {due}"
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession, current_user: AuthedUser, form: dict[str, Any]
     ) -> str:
@@ -370,6 +380,7 @@ class SummaryReportsViewService:
         try:
             data = SummaryReportCreate(**SummaryReportsViewService._sent(form))
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(value_error_message(e)) from None
         return SummaryReportsViewService._saved(
             await SummaryReportCoreService.create_report(
@@ -378,6 +389,7 @@ class SummaryReportsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def update(
         db: AsyncSession,
         current_user: AuthedUser,
@@ -392,6 +404,7 @@ class SummaryReportsViewService:
         try:
             changes = SummaryReportUpdate(**SummaryReportsViewService._sent(form))
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(value_error_message(e)) from None
         return SummaryReportsViewService._saved(
             await SummaryReportCoreService.update_report(
@@ -400,12 +413,14 @@ class SummaryReportsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def send(db: AsyncSession, current_user: AuthedUser, report_id: UUID) -> None:
         await SummaryReportSendCoreService.send_now(
             db, report_id, current_user.username
         )
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def delete(
         db: AsyncSession, current_user: AuthedUser, report_id: UUID
     ) -> None:

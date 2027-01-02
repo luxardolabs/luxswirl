@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AuthorizationException, CheckNotFoundException
+from app.core.telemetry import spanned
 from app.crud.artifact_crud import ArtifactCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -51,6 +52,7 @@ class ArtifactCoreService:
     """Service for check artifact operations."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def create_artifact(
         db: AsyncSession,
         agent_id: UUID,
@@ -106,6 +108,7 @@ class ArtifactCoreService:
         return response
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _keep(
         db: AsyncSession,
         agent_id: UUID,
@@ -238,6 +241,7 @@ class ArtifactCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_artifact(
         db: AsyncSession, artifact_id: UUID
     ) -> CheckArtifactResponse | None:
@@ -246,6 +250,7 @@ class ArtifactCoreService:
         return None if artifact is None else ArtifactCoreService._metadata(artifact)
 
     @staticmethod
+    @spanned()
     async def get_artifact_content(
         db: AsyncSession, artifact_id: UUID
     ) -> CheckArtifactContent | None:
@@ -258,6 +263,7 @@ class ArtifactCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _require_check(db: AsyncSession, check_id: UUID) -> None:
         if await CheckCoreService.get_check_by_id(db, check_id) is None:
             raise CheckNotFoundException("unknown", str(check_id))

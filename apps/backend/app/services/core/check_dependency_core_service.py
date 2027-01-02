@@ -21,6 +21,7 @@ from app.core.synthetic_guard import (
     SYNTHETIC,
     require_admin_actor,
 )
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
@@ -45,12 +46,14 @@ class CheckDependencyCoreService:
     """Read and change the dependencies between checks."""
 
     @staticmethod
+    @spanned()
     async def count_dependents_bulk(
         db: AsyncSession, parent_check_ids: list[UUID]
     ) -> dict[UUID, int]:
         return await CheckCRUD.count_dependents_bulk(db, parent_check_ids)
 
     @staticmethod
+    @spanned()
     async def set_dependents(
         db: AsyncSession,
         parent_check_id: UUID,
@@ -164,6 +167,7 @@ class CheckDependencyCoreService:
         return len(to_add), len(to_remove)
 
     @staticmethod
+    @spanned()
     async def _require_chains(
         db: AsyncSession,
         parent: Check,
@@ -193,6 +197,7 @@ class CheckDependencyCoreService:
             links.link(child.id, parent.id)
 
     @staticmethod
+    @spanned()
     async def where_dependents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> dict[UUID, UUID | None]:
@@ -201,6 +206,7 @@ class CheckDependencyCoreService:
         return (await CheckDependencyCRUD.links(db)).moved_up(deleted)
 
     @staticmethod
+    @spanned()
     async def hold(
         db: AsyncSession, check_ids: Collection[UUID], *, in_bulk_write: bool = False
     ) -> None:
@@ -215,6 +221,7 @@ class CheckDependencyCoreService:
             raise CheckBusyException()
 
     @staticmethod
+    @spanned()
     async def hold_chained(
         db: AsyncSession, check_ids: Collection[UUID], *, in_bulk_write: bool = False
     ) -> None:
@@ -232,6 +239,7 @@ class CheckDependencyCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def hold_for_change(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> Sequence[Check]:
@@ -245,6 +253,7 @@ class CheckDependencyCoreService:
         return await CheckCRUD.get_locked_by_ids(db, check_ids)
 
     @staticmethod
+    @spanned()
     async def hold_for_long_change(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> Sequence[Check]:
@@ -261,6 +270,7 @@ class CheckDependencyCoreService:
             return await CheckCRUD.get_locked_by_ids(db, check_ids)
 
     @staticmethod
+    @spanned()
     async def where_agents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> dict[UUID, UUID | None]:
@@ -273,6 +283,7 @@ class CheckDependencyCoreService:
         return links.agents_moved_up(parents, set(deleted))
 
     @staticmethod
+    @spanned()
     async def where_all_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> tuple[dict[UUID, UUID | None], set[UUID]]:
@@ -284,6 +295,7 @@ class CheckDependencyCoreService:
         return up, {parent for parent in to if parent is not None}
 
     @staticmethod
+    @spanned()
     async def hold_where_dependents_go(
         db: AsyncSession, deleted: Collection[UUID]
     ) -> set[UUID]:
@@ -310,6 +322,7 @@ class CheckDependencyCoreService:
         return kept
 
     @staticmethod
+    @spanned()
     async def move_dependents_up(
         db: AsyncSession, deleted: Collection[UUID], held: Collection[UUID]
     ) -> int:
@@ -349,6 +362,7 @@ class CheckDependencyCoreService:
         return len(parents)
 
     @staticmethod
+    @spanned()
     async def move_agents_up(
         db: AsyncSession,
         deleted: Collection[UUID],
@@ -384,6 +398,7 @@ class CheckDependencyCoreService:
                 )
 
     @staticmethod
+    @spanned()
     async def move_agents_with(
         db: AsyncSession,
         deleted: Collection[UUID],
@@ -407,6 +422,7 @@ class CheckDependencyCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def _move_agents(
         db: AsyncSession,
         deleted: Collection[UUID],
@@ -424,6 +440,7 @@ class CheckDependencyCoreService:
         await AgentCRUD.move_parents(db, to)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def lock_agents_checks(
         db: AsyncSession, agent_id: UUID
     ) -> tuple[set[UUID], set[UUID]]:
@@ -444,6 +461,7 @@ class CheckDependencyCoreService:
         return deleted, moves_to
 
     @staticmethod
+    @spanned()
     async def counted_by_delete(
         db: AsyncSession, check_ids: Collection[UUID], *, actor_is_admin: bool
     ) -> tuple[int, int]:
@@ -459,6 +477,7 @@ class CheckDependencyCoreService:
         return there - spared, spared
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def told_delete(
         db: AsyncSession,
         *,
@@ -497,12 +516,14 @@ class CheckDependencyCoreService:
         return " ".join(filter(None, said)) or None
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def ancestors(db: AsyncSession, check_id: UUID) -> list[Check]:
         """What the check depends on, nearest first: its parent, that one's parent
         and so on, whatever state each is in."""
         return await CheckDependencyCRUD.ancestors(db, check_id)
 
     @staticmethod
+    @spanned()
     async def descendant_ids(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> set[UUID]:
@@ -510,6 +531,7 @@ class CheckDependencyCoreService:
         return await CheckDependencyCRUD.descendant_ids(db, check_ids)
 
     @staticmethod
+    @spanned()
     async def list_dependents(db: AsyncSession, parent_check_id: UUID) -> list[Check]:
         """Checks that depend on the given parent itself, not on one below it.
 
@@ -519,6 +541,7 @@ class CheckDependencyCoreService:
         return list(await CheckCRUD.list_dependents(db, parent_check_id))
 
     @staticmethod
+    @spanned()
     async def list_potential_dependents(
         db: AsyncSession, parent_check_id: UUID
     ) -> list[Check]:
@@ -534,6 +557,7 @@ class CheckDependencyCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_dependency_info(db: AsyncSession, check_id: UUID) -> DependencyInfo:
         """Where the check stands in its chain, for its page."""
         above = await CheckDependencyCRUD.ancestors(db, check_id)
@@ -558,6 +582,7 @@ class CheckDependencyCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def names_of(
         db: AsyncSession, check_ids: Collection[UUID | None]
     ) -> dict[UUID, str]:
@@ -567,6 +592,7 @@ class CheckDependencyCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_eligible_parents(
         db: AsyncSession, exclude_check_id: UUID | None = None
     ) -> list[Check]:
@@ -585,6 +611,7 @@ class CheckDependencyCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def link(db: AsyncSession, check: Check, parent_id: UUID) -> None:
         """Have `check`, whose row this transaction has written or holds, depend on
         `parent_id`, held FOR KEY SHARE. It takes the chain lock, so it is the last
@@ -615,6 +642,7 @@ class CheckDependencyCoreService:
         await CheckCRUD.save_check(db, check)
 
     @staticmethod
+    @spanned()
     async def list_eligible_parent_rows(
         db: AsyncSession, exclude_check_id: UUID | None = None
     ) -> dict[str, list[CheckInDB]]:
@@ -631,6 +659,7 @@ class CheckDependencyCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_agent_parent_rows(
         db: AsyncSession, agent_id: UUID, parent_id: UUID | None
     ) -> dict[str, list[CheckInDB]]:

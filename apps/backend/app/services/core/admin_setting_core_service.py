@@ -9,6 +9,7 @@ policies, the display preferences) whatever the path.
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
+from app.core.telemetry import spanned
 from app.models.enum_model import SettingCategory
 from app.schemas.admin_setting_schema import (
     MASK,
@@ -52,6 +53,7 @@ class AdminSettingCoreService:
     """List, read, set and reset settings, and generate the metrics token."""
 
     @staticmethod
+    @spanned()
     async def list_settings(
         db: AsyncSession, category: SettingCategory | None
     ) -> list[AdminSetting]:
@@ -60,6 +62,7 @@ class AdminSettingCoreService:
         return [_response(s) for s in settings]
 
     @staticmethod
+    @spanned()
     async def get_setting(db: AsyncSession, key: str) -> AdminSetting:
         setting = await SettingsCoreService.get_setting_response(db, key)
         if setting is None:
@@ -67,16 +70,19 @@ class AdminSettingCoreService:
         return _response(setting)
 
     @staticmethod
+    @spanned()
     async def set_setting(
         db: AsyncSession, key: str, data: AdminSettingValue
     ) -> AdminSetting:
         return _response(await SettingsCoreService.set_setting(db, key, data.value))
 
     @staticmethod
+    @spanned()
     async def reset_setting(db: AsyncSession, key: str) -> AdminSetting:
         return _response(await SettingsCoreService.reset_setting(db, key))
 
     @staticmethod
+    @spanned()
     async def generate_metrics_token(db: AsyncSession) -> MetricsToken:
         """A new metrics bearer token; the old one stops working now."""
         return MetricsToken(token=await SettingsCoreService.generate_metrics_token(db))

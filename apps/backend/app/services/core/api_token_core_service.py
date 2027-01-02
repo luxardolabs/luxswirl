@@ -22,6 +22,7 @@ from app.core.exceptions import (
     ApiTokenLimitException,
     NotFoundException,
 )
+from app.core.telemetry import spanned
 from app.crud.api_token_crud import ApiTokenCRUD
 from app.crud.user_crud import UserCRUD
 from app.db import require_at_commit, settle
@@ -68,6 +69,7 @@ class ApiTokenCoreService:
     """Create, list, revoke and authenticate API tokens."""
 
     @staticmethod
+    @spanned()
     async def create_token(
         db: AsyncSession, user_id: UUID, data: ApiTokenCreate
     ) -> tuple[ApiTokenResponse, str]:
@@ -113,12 +115,14 @@ class ApiTokenCoreService:
         return ApiTokenResponse.model_validate(token), plaintext
 
     @staticmethod
+    @spanned()
     async def list_tokens(db: AsyncSession, user_id: UUID) -> list[ApiTokenResponse]:
         """`user_id`'s unrevoked tokens, newest first."""
         tokens = await ApiTokenCRUD.list_unrevoked_for_user(db, user_id)
         return [ApiTokenResponse.model_validate(t) for t in tokens]
 
     @staticmethod
+    @spanned()
     async def revoke_token(db: AsyncSession, token_id: UUID, actor_id: UUID) -> None:
         """Revoke a token: its owner's, or any token for an admin.
 
@@ -149,6 +153,7 @@ class ApiTokenCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def revoke_all_for_user(
         db: AsyncSession, user_id: UUID, reason: str, *, actor_id: UUID
     ) -> int:
@@ -173,6 +178,7 @@ class ApiTokenCoreService:
         return count
 
     @staticmethod
+    @spanned()
     async def authenticate(db: AsyncSession, plaintext: str) -> ApiPrincipal | None:
         """Who `plaintext` acts as, or None when it authenticates nobody."""
         if not plaintext.startswith(TOKEN_PREFIX):
@@ -198,6 +204,7 @@ class ApiTokenCoreService:
         )
 
     @staticmethod
+    @spanned()
     def hold_to_token(db: AsyncSession, principal: ApiPrincipal) -> None:
         """Have `db`, which does what `principal` asks, commit only while its token
         still signs the same user in with the same role. The call may wait long after
@@ -215,6 +222,7 @@ class ApiTokenCoreService:
         require_at_commit(db, principal.user.id, still_holds)
 
     @staticmethod
+    @spanned()
     async def is_live(db: AsyncSession, token_id: UUID, user_id: UUID) -> bool:
         """Whether the user's token still authenticates: neither revoked nor expired."""
         return await ApiTokenCRUD.is_live(db, token_id, user_id, utc_now())

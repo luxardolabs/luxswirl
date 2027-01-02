@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.shared_script_schema import SharedScriptCreate, SharedScriptUpdate
@@ -21,6 +22,7 @@ class SharedScriptsViewService:
     """Context and form handling for shared scripts."""
 
     @staticmethod
+    @spanned()
     async def build_page_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -55,6 +57,7 @@ class SharedScriptsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def build_edit_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, script_id: UUID
     ) -> dict[str, Any]:
@@ -70,6 +73,7 @@ class SharedScriptsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession, current_user: AuthedUser, name: str, form: dict[str, Any]
     ) -> None:
@@ -82,6 +86,7 @@ class SharedScriptsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def update(
         db: AsyncSession,
         current_user: AuthedUser,
@@ -101,6 +106,7 @@ class SharedScriptsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def delete(
         db: AsyncSession, current_user: AuthedUser, script_id: UUID
     ) -> None:

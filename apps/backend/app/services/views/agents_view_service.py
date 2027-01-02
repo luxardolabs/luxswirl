@@ -22,6 +22,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.liveness import seen_live
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import AgentApprovalStatus, MaintenanceJobKind, UserRole
 from app.schemas.agent_schema import (
     AgentOption,
@@ -155,6 +156,7 @@ class AgentsViewService:
     """Service for agents page data aggregation."""
 
     @staticmethod
+    @spanned()
     async def get_agents_with_check_counts(
         db: AsyncSession,
         request: Request,
@@ -319,6 +321,7 @@ class AgentsViewService:
     # ====================================================================
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_delete_impact_context(
         db: AsyncSession, request: Request, agent_id: UUID, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -376,6 +379,7 @@ class AgentsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enqueue_delete(
         db: AsyncSession,
         agent_id: UUID,
@@ -437,6 +441,7 @@ class AgentsViewService:
         return agent_name or hostname or str(agent_id)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def approve_agent(
         db: AsyncSession,
         agent_id: UUID,
@@ -457,6 +462,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def reject_agent(
         db: AsyncSession, agent_id: UUID, reason: str | None
     ) -> HTMLResponse:
@@ -470,6 +476,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def pause_agent(
         db: AsyncSession, agent_id: UUID, reason: str | None
     ) -> HTMLResponse:
@@ -480,6 +487,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def resume_agent(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
         agent = await AgentCoreService.resume_agent(db, agent_id)
         return hx_empty_with_toast(
@@ -487,6 +495,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def disable_agent(
         db: AsyncSession, agent_id: UUID, reason: str | None
     ) -> HTMLResponse:
@@ -496,6 +505,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enable_agent(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
         agent = await AgentCoreService.enable_agent(db, agent_id)
         return hx_empty_with_toast(
@@ -503,6 +513,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def archive_agent(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
         agent = await AgentCoreService.archive_agent(db, agent_id)
         return hx_empty_with_toast(
@@ -510,6 +521,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def restore_agent(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
         agent = await AgentCoreService.restore_agent(db, agent_id)
         return hx_empty_with_toast(
@@ -517,12 +529,14 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def force_reload(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
         await AgentCoreService.force_reload(db, agent_id)
         logger.info("Forced config reload for agent", extra={"agent_id": str(agent_id)})
         return hx_empty_with_toast("Config reload triggered")
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def generate_agent_key(
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> Response:
@@ -542,6 +556,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def regenerate_agent_key(
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> Response:
@@ -576,6 +591,7 @@ class AgentsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def revoke_agent_key(db: AsyncSession, agent_id: UUID) -> HTMLResponse:
         await AgentKeyCoreService.revoke_agent_key(db, agent_id)
         return hx_empty_with_toast("API key revoked successfully")
@@ -585,6 +601,7 @@ class AgentsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def build_agents_list_context(
         db: AsyncSession,
         request: Request,
@@ -655,6 +672,7 @@ class AgentsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_edit_form_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> dict[str, Any] | None:
@@ -682,6 +700,7 @@ class AgentsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_key_management_panel_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> dict[str, Any] | None:
@@ -721,6 +740,7 @@ class AgentsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def handle_update_agent_form(
         db: AsyncSession,
         agent_id: UUID,
@@ -771,7 +791,8 @@ class AgentsViewService:
                     return
                 try:
                     update_dict[name] = int(v.strip() or 0) or None
-                except ValueError:
+                except ValueError as exc:
+                    record_exception_in_span(exc)
                     raise ValueError(f"{name} must be a whole number") from None
 
             def _parse_float(v: str | None, name: str) -> None:
@@ -779,7 +800,8 @@ class AgentsViewService:
                     return
                 try:
                     update_dict[name] = float(v.strip() or 0) or None
-                except ValueError:
+                except ValueError as exc:
+                    record_exception_in_span(exc)
                     raise ValueError(f"{name} must be a number") from None
 
             _parse_int(form_kwargs.get("heartbeat_interval"), "heartbeat_interval")
@@ -826,7 +848,9 @@ class AgentsViewService:
                 extra={"agent_id": str(agent_id)},
             )
             return "success", "Agent updated successfully!", 200
-        except AgentNotFoundException:
+        except AgentNotFoundException as exc:
+            record_exception_in_span(exc)
             return "error", f"Agent not found: {agent_id}", 404
         except DuplicateResourceException as e:
+            record_exception_in_span(e)
             return "error", e.message, 409

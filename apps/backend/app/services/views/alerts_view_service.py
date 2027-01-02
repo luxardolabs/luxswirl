@@ -13,6 +13,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import AlertTriggerType, UserRole
 from app.schemas.alert_schema import AlertCreate, AlertResponse, AlertUpdate
 from app.schemas.auth_schema import AuthedUser
@@ -36,6 +37,7 @@ class AlertsViewService:
     SNOOZE_MINUTES = 15
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_alert_form_data(
         db: AsyncSession, request: Request, alert_id: UUID | None = None
     ) -> dict[str, Any]:
@@ -97,6 +99,7 @@ class AlertsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create_alert(
         db: AsyncSession,
         actor: AuthedUser,
@@ -148,6 +151,7 @@ class AlertsViewService:
         return await AlertCoreService.create_alert_response(db, alert_data)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def update_alert(
         db: AsyncSession,
         alert_id: UUID,
@@ -193,6 +197,7 @@ class AlertsViewService:
         return await AlertCoreService.update_alert_response(db, alert_id, update_data)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def _set_shown_providers(
         db: AsyncSession,
         alert_id: UUID,
@@ -239,6 +244,7 @@ class AlertsViewService:
         return config
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def set_alert_enabled(
         db: AsyncSession, alert_id: UUID, enabled: bool
     ) -> AlertResponse:
@@ -248,6 +254,7 @@ class AlertsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def delete_alert(db: AsyncSession, alert_id: UUID) -> None:
         """
         Delete an alert rule (soft delete).
@@ -259,6 +266,7 @@ class AlertsViewService:
         await AlertCoreService.delete_alert(db, alert_id, hard_delete=False)
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def snooze_alert_check(
         db: AsyncSession, alert_id: UUID, check_id: UUID, current_user: AuthedUser
     ) -> str:
@@ -285,6 +293,7 @@ class AlertsViewService:
         return f"Snoozed for {minutes} minutes"
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def unsnooze_alert_check(
         db: AsyncSession, alert_id: UUID, check_id: UUID, current_user: AuthedUser
     ) -> str:
@@ -297,6 +306,7 @@ class AlertsViewService:
         return "Snooze cleared — notifications resumed"
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def toggle_alert_enabled(db: AsyncSession, alert_id: UUID) -> HTMLResponse:
         """Flip an alert's enabled flag and ask the page to refresh."""
         alert = await AlertCoreService.get_alert_response(db, alert_id)

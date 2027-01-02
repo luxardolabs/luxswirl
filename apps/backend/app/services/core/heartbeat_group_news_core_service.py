@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import NEW_HEARTBEATS
 from app.core.job_output import without_links
+from app.core.telemetry import spanned
 from app.crud.alert_crud import AlertCRUD
 from app.crud.heartbeat_group_crud import HeartbeatGroupCRUD
 from app.models.enum_model import AlertNews, AlertTriggerType
@@ -46,6 +47,7 @@ class HeartbeatGroupNewsCoreService:
     """Tells of the heartbeats that a group's key made."""
 
     @staticmethod
+    @spanned()
     async def tell(db: AsyncSession, now: datetime) -> int:
         """Queue one notification for each group with heartbeats made since the last
         pass, through every alert about LuxSwirl itself; how many groups there were."""

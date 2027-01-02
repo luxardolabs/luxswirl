@@ -13,14 +13,17 @@ This holds what the server adds to it:
   the two traces are linked (`handed_over`).
 - **Whose trace a request joins** (`IncomingTraceContext`): an agent's, on the agent
   protocol alone. Anybody else's `traceparent` is not read.
-- **Statements are steps** (`StatementsInATrace`): one that belongs to nothing traced, as
-  the workers' polls are, is no trace of its own.
+- **Statements and service methods are steps** (`StatementsInATrace`,
+  `steps_begin_no_trace`): one that belongs to nothing traced, as the workers' polls are,
+  is no trace of its own. A trace begins with a request, with a span told to
+  (`create_service_span(..., root=True)`: a scheduled job) or with `following`.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import asynccontextmanager
+from types import ModuleType
 from typing import Any
 from uuid import UUID
 
@@ -169,6 +172,21 @@ class _TracerInATrace(Tracer):
         )
 
 
+class _TracerOfSteps(_TracerInATrace):
+    """Starts a span inside a trace, or one told to begin a trace: that one is given a
+    context, an empty one."""
+
+    @staticmethod
+    def _outside(context: Context | None) -> bool:
+        return context is None and _TracerInATrace._outside(None)
+
+
+def steps_begin_no_trace(telemetry: ModuleType, provider: TracerProvider) -> None:
+    """Have the service spans of `telemetry`, the emitted module, belong to a trace: every
+    service method has one, and the workers call those each second with nothing to do."""
+    vars(telemetry)["_tracer"] = _TracerOfSteps(provider.get_tracer(telemetry.__name__))
+
+
 class StatementsInATrace(TracerProvider):
     """The tracer provider of an instrumentation whose spans are steps of something: one
     that belongs to no trace is not recorded."""
@@ -215,9 +233,10 @@ async def following(
 ) -> AsyncIterator[Span]:
     """A span that goes on with the trace `traceparent` names, whatever task began it,
     or starts one of its own."""
-    token = attach(continued(span_context(traceparent)))
+    place = span_context(traceparent)
+    token = attach(continued(place))
     try:
-        with create_service_span(component, operation) as span:
+        with create_service_span(component, operation, root=place is None) as span:
             _say(attributes)
             yield span
     finally:
@@ -230,9 +249,10 @@ def handed_over(
     """Mark, in the trace `traceparent` names, that the request under way took over what
     it is about, linked to that request; the place to go on from."""
     here = trace.get_current_span().get_span_context()
-    token = attach(continued(span_context(traceparent)))
+    place = span_context(traceparent)
+    token = attach(continued(place))
     try:
-        with create_service_span(component, operation) as span:
+        with create_service_span(component, operation, root=place is None) as span:
             _say(attributes)
             if here.is_valid:
                 span.add_link(here)
@@ -287,5 +307,6 @@ __all__ = [
     "following",
     "handed_over",
     "read_any_header",
+    "steps_begin_no_trace",
     "taken_over",
 ]

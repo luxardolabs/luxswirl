@@ -25,6 +25,7 @@ from app.core.shown_digest import shown_digest
 from app.core.synthetic_guard import require_admin_actor
 from app.core.synthetic_security import SyntheticSecurityError
 from app.core.target_origin import reads_full_target
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import (
     UNADMITTED_AGENT_STATUSES,
     CheckType,
@@ -118,6 +119,7 @@ class ChecksViewService:
     """Service for checks page data aggregation."""
 
     @staticmethod
+    @spanned()
     async def get_form_defaults(
         db: AsyncSession, check: CheckView | None = None
     ) -> dict[str, Any]:
@@ -200,6 +202,7 @@ class ChecksViewService:
     # ====================================================================
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _alert_picker(
         db: AsyncSession, check_id: UUID | None = None
     ) -> dict[str, Any]:
@@ -215,6 +218,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned()
     async def get_check_create_form_data(db: AsyncSession) -> dict[str, Any]:
         """
         Get all data needed for check create form.
@@ -228,6 +232,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_edit_form_data(
         db: AsyncSession, check_id: UUID
     ) -> dict[str, Any]:
@@ -249,6 +254,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_clone_form_data(
         db: AsyncSession, check_id: UUID
     ) -> dict[str, Any]:
@@ -294,6 +300,7 @@ class ChecksViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def build_assignment_mode_selector_context(
         db: AsyncSession,
         request: Request,
@@ -330,6 +337,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_create_form_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -358,6 +366,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def build_edit_form_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, check_id: UUID
     ) -> dict[str, Any]:
@@ -394,6 +403,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def build_clone_form_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, check_id: UUID
     ) -> dict[str, Any]:
@@ -549,6 +559,7 @@ class ChecksViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def handle_create_check_form(
         db: AsyncSession,
         request: Request,
@@ -597,19 +608,23 @@ class ChecksViewService:
             return ChecksViewService.close_panel_response()
 
         except SyntheticSecurityError as e:
+            record_exception_in_span(e)
             logger.exception("Synthetic check security validation failed")
             return ChecksViewService.error_response(
                 request, current_user, f"Security Validation Failed\n\n{e}", 400
             )
         except CheckTargetBlockedError as e:
+            record_exception_in_span(e)
             logger.warning("Check target blocked by SSRF protection", exc_info=True)
             return ChecksViewService.error_response(
                 request, current_user, f"Target Blocked\n\n{e}", 400
             )
         except AgentNotFoundException as e:
+            record_exception_in_span(e)
             return ChecksViewService.error_response(request, current_user, str(e), 404)
 
     @staticmethod
+    @spanned()
     async def _enqueue_bulk_create(
         db: AsyncSession,
         request: Request,
@@ -657,14 +672,17 @@ class ChecksViewService:
                 offered_global_ids=form_kwargs.get("offered_global_ids", []),
             )
         except AgentNotFoundException as e:
+            record_exception_in_span(e)
             return ChecksViewService.error_response(request, current_user, str(e), 404)
         except ValidationException as e:
+            record_exception_in_span(e)
             return ChecksViewService.error_response(
                 request, current_user, e.message, 400
             )
         return ChecksViewService.job_status_response(request, current_user, job)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def handle_update_check_form(
         db: AsyncSession,
         request: Request,
@@ -718,20 +736,24 @@ class ChecksViewService:
             return ChecksViewService.close_panel_response()
 
         except CheckNotFoundException as e:
+            record_exception_in_span(e)
             logger.exception("Check not found")
             return ChecksViewService.error_response(request, current_user, str(e), 404)
         except SyntheticSecurityError as e:
+            record_exception_in_span(e)
             logger.exception("Synthetic check security validation failed")
             return ChecksViewService.error_response(
                 request, current_user, f"Security Validation Failed\n\n{e}", 400
             )
         except CheckTargetBlockedError as e:
+            record_exception_in_span(e)
             logger.warning("Check target blocked by SSRF protection", exc_info=True)
             return ChecksViewService.error_response(
                 request, current_user, f"Target Blocked\n\n{e}", 400
             )
 
     @staticmethod
+    @spanned()
     async def handle_clone_check_form(
         db: AsyncSession,
         request: Request,
@@ -749,6 +771,7 @@ class ChecksViewService:
                 )
                 resolved_id = target_agent.id
             except AgentNotFoundException as e:
+                record_exception_in_span(e)
                 return ChecksViewService.error_response(
                     request, current_user, str(e), 404
                 )
@@ -797,10 +820,12 @@ class ChecksViewService:
             return ChecksViewService.close_panel_response()
 
         except CheckNotFoundException as e:
+            record_exception_in_span(e)
             logger.exception("Check not found")
             return ChecksViewService.error_response(request, current_user, str(e), 404)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def toggle_check_handler(
         db: AsyncSession, request: Request, check_id: UUID, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -825,6 +850,7 @@ class ChecksViewService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def enqueue_check_delete(
         db: AsyncSession, request: Request, current_user: AuthedUser, check_id: UUID
     ) -> Response:
@@ -856,6 +882,7 @@ class ChecksViewService:
                 extra_events={"closeSidePanel": {}, "refreshPage": {}},
             )
         except CheckNotFoundException as e:
+            record_exception_in_span(e)
             logger.exception("Check not found")
             return ChecksViewService.error_response(request, current_user, str(e), 404)
 
@@ -864,6 +891,7 @@ class ChecksViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def _selected_ids(
         db: AsyncSession, selection: CheckSelectionForm, current_user: AuthedUser
     ) -> list[UUID]:
@@ -917,6 +945,7 @@ class ChecksViewService:
         return ids
 
     @staticmethod
+    @spanned()
     async def enqueue_bulk_check_action(
         db: AsyncSession, form: BulkActionForm, current_user: AuthedUser
     ) -> tuple[MaintenanceJobResponse, str]:
@@ -946,6 +975,7 @@ class ChecksViewService:
         return job, f"{verb} {len(ids)} check(s) in background…"
 
     @staticmethod
+    @spanned()
     async def build_bulk_delete_impact_context(
         db: AsyncSession,
         request: Request,
@@ -973,6 +1003,7 @@ class ChecksViewService:
         }
 
     @staticmethod
+    @spanned()
     async def enqueue_bulk_modify(
         db: AsyncSession, form: BulkModifyForm, current_user: AuthedUser
     ) -> tuple[MaintenanceJobResponse, int]:
@@ -1006,6 +1037,7 @@ class ChecksViewService:
         return job, len(ids)
 
     @staticmethod
+    @spanned()
     async def execute_bulk_action(
         db: AsyncSession, form: BulkActionForm, current_user: AuthedUser
     ) -> tuple[str, str]:
@@ -1048,6 +1080,7 @@ class ChecksViewService:
         return message, "success" if result["failure_count"] == 0 else "warning"
 
     @staticmethod
+    @spanned()
     async def build_bulk_preview_context(
         db: AsyncSession,
         request: Request,

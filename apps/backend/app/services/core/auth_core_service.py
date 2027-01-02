@@ -21,6 +21,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.storable_text import storable_text
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.session_crud import SessionCRUD
 from app.crud.user_crud import UserCRUD
 from app.db import require_at_commit, settle
@@ -119,6 +120,7 @@ class AuthCoreService:
     # committed, and no password matches it.
     _FAKE_PASSWORD_HASH = PasswordCoreService.hash_password(secrets.token_urlsafe(32))
 
+    @spanned()
     async def _user_for_login(
         self,
         db: AsyncSession,
@@ -139,6 +141,7 @@ class AuthCoreService:
                 db, username, lock_wait_ms=self.LOGIN_LOCK_WAIT_MS
             )
         except DBAPIError as exc:
+            record_exception_in_span(exc)
             if not _lock_wait_ran_out(exc):
                 raise
             # Security: the refusal costs a bcrypt check like any other answer.
@@ -154,6 +157,7 @@ class AuthCoreService:
             )
             raise LoginBusyException() from exc
 
+    @spanned()
     async def _count_failure(
         self,
         db: AsyncSession,
@@ -193,6 +197,7 @@ class AuthCoreService:
             )
         return max_attempts
 
+    @spanned()
     async def authenticate_user(
         self,
         db: AsyncSession,
@@ -337,6 +342,7 @@ class AuthCoreService:
         user.last_login_at = utc_now()
         return CurrentUserResponse.model_validate(user)
 
+    @spanned()
     async def create_session(
         self,
         db: AsyncSession,
@@ -402,6 +408,7 @@ class AuthCoreService:
 
         return SessionResponse.model_validate(session), token
 
+    @spanned()
     async def verify_session(self, db: AsyncSession, token: str) -> Session | None:
         """
         Verify session token and return session if valid.
@@ -442,6 +449,7 @@ class AuthCoreService:
         require_at_commit(db, session.user_id, still_there)
         return session
 
+    @spanned()
     async def logout(self, db: AsyncSession, token: str) -> bool:
         """
         Logout user by deleting session.
@@ -474,6 +482,7 @@ class AuthCoreService:
 
         return False
 
+    @spanned()
     async def end_held_session(
         self,
         db: AsyncSession,
@@ -501,6 +510,7 @@ class AuthCoreService:
                 db, self.hash_token(token), lock_wait_ms=self.LOGIN_LOCK_WAIT_MS
             )
         except DBAPIError as exc:
+            record_exception_in_span(exc)
             if not _lock_wait_ran_out(exc):
                 raise
             logger.warning(
@@ -528,6 +538,7 @@ class AuthCoreService:
             },
         )
 
+    @spanned()
     async def get_user_sessions(
         self, db: AsyncSession, user_id: UUID
     ) -> list[SessionResponse]:
@@ -546,6 +557,7 @@ class AuthCoreService:
             for s in await SessionCRUD.list_active_for_user(db, user_id)
         ]
 
+    @spanned()
     async def logout_all_sessions(
         self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
     ) -> int:
@@ -582,6 +594,7 @@ class AuthCoreService:
         )
         return count
 
+    @spanned()
     async def cleanup_expired_sessions(self, db: AsyncSession) -> int:
         """
         Delete all expired sessions (background task).
@@ -602,6 +615,7 @@ class AuthCoreService:
 
         return count
 
+    @spanned()
     async def change_password(
         self, db: AsyncSession, user_id: UUID, current_password: str, new_password: str
     ) -> bool:
@@ -650,6 +664,7 @@ class AuthCoreService:
                 db, user_id, lock_wait_ms=self.LOGIN_LOCK_WAIT_MS
             )
         except DBAPIError as exc:
+            record_exception_in_span(exc)
             if not _lock_wait_ran_out(exc):
                 raise
             # Security: the refusal costs a bcrypt check like any other answer.
@@ -747,6 +762,7 @@ class AuthCoreService:
 
         return True
 
+    @spanned()
     async def reset_password(
         self,
         db: AsyncSession,

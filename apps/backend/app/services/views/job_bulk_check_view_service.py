@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.query_params import split_csv
+from app.core.telemetry import spanned
 from app.schemas.check_schema import BulkCheckCreateSummary
 from app.services.core.job_to_check_core_service import (
     BulkCheckParams,
@@ -24,6 +25,7 @@ class JobBulkCheckViewService:
     """View-layer wrapper for bulk check creation from jobs."""
 
     @staticmethod
+    @spanned()
     async def _parse_bulk_form_data(
         db: AsyncSession, form_data: dict[str, Any]
     ) -> tuple[BulkCheckParams | None, str | None]:
@@ -77,6 +79,7 @@ class JobBulkCheckViewService:
         return params, None
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_ping_checks_from_job(
         db: AsyncSession, job_id: UUID, form_data: dict[str, Any]
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -92,6 +95,7 @@ class JobBulkCheckViewService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_web_checks_from_job(
         db: AsyncSession, job_id: UUID, form_data: dict[str, Any]
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -107,6 +111,7 @@ class JobBulkCheckViewService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_ssh_checks_from_job(
         db: AsyncSession, job_id: UUID, form_data: dict[str, Any]
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -122,6 +127,7 @@ class JobBulkCheckViewService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_database_checks_from_job(
         db: AsyncSession, job_id: UUID, form_data: dict[str, Any]
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -137,6 +143,7 @@ class JobBulkCheckViewService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_other_checks_from_job(
         db: AsyncSession, job_id: UUID, form_data: dict[str, Any]
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -152,6 +159,7 @@ class JobBulkCheckViewService:
         )
 
     @staticmethod
+    @spanned()
     async def quick_create_check(
         db: AsyncSession, form_data: dict[str, Any]
     ) -> tuple[bool, str | None]:

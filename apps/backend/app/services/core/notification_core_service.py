@@ -27,6 +27,7 @@ from app.core.exceptions import NotFoundException, ValidationException
 from app.core.http_header import HeaderRefusedError
 from app.core.job_output import output_to_send
 from app.core.target_origin import masked_error, target_origin, without_target
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
@@ -193,6 +194,7 @@ class NotificationCoreService:
     """Service for notification provider operations."""
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def get_provider(
         db: AsyncSession,
         provider_id: UUID,
@@ -209,6 +211,7 @@ class NotificationCoreService:
         return NotificationProviderInDB.model_validate(provider)
 
     @staticmethod
+    @spanned()
     async def existing_provider_ids(
         db: AsyncSession, provider_ids: list[UUID]
     ) -> set[UUID]:
@@ -216,6 +219,7 @@ class NotificationCoreService:
         return set(await NotificationProviderCRUD.get_by_ids(db, provider_ids))
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def get_provider_by_id(
         db: AsyncSession,
         provider_id: UUID,
@@ -245,6 +249,7 @@ class NotificationCoreService:
         return provider
 
     @staticmethod
+    @spanned()
     async def list_providers(
         db: AsyncSession,
         skip: int = 0,
@@ -275,6 +280,7 @@ class NotificationCoreService:
         return [NotificationProviderInDB.model_validate(p) for p in providers], total
 
     @staticmethod
+    @spanned()
     async def _validate_config(
         db: AsyncSession, provider_type: str | None, config: dict[str, Any]
     ) -> dict[str, Any]:
@@ -304,12 +310,14 @@ class NotificationCoreService:
                     block_private_networks=network.block_private_networks,
                 )
         except Exception as e:
+            record_exception_in_span(e)
             raise ValidationException(
                 f"Invalid provider configuration: {str(e)}"
             ) from e
         return instance.config
 
     @staticmethod
+    @spanned()
     async def create_provider(
         db: AsyncSession,
         data: NotificationProviderCreate,
@@ -363,6 +371,7 @@ class NotificationCoreService:
         return NotificationProviderInDB.model_validate(provider)
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def update_provider(
         db: AsyncSession,
         provider_id: UUID,
@@ -432,6 +441,7 @@ class NotificationCoreService:
         return NotificationProviderInDB.model_validate(provider)
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def delete_provider(
         db: AsyncSession,
         provider_id: UUID,
@@ -464,6 +474,7 @@ class NotificationCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _checks_own_news(db: AsyncSession, check_id: UUID) -> NotificationContext:
         """What a notification about the check's latest result says.
 
@@ -482,6 +493,7 @@ class NotificationCoreService:
         return check_notification(check, result)
 
     @staticmethod
+    @spanned(ids=("check_id", "provider_id"))
     async def test_provider(
         provider_id: UUID,
         test_message: str | None = None,
@@ -545,13 +557,15 @@ class NotificationCoreService:
                 )
         # swallowed-exceptions: the test was sent, or not, whether or not that could be
         # kept: whoever asked is told which.
-        except Exception:
+        except Exception as exc:
+            record_exception_in_span(exc)
             logger.exception(
                 "Test send not recorded", extra={"provider_id": str(provider_id)}
             )
         return sent, error
 
     @staticmethod
+    @spanned()
     async def _send_test(
         provider: NotificationProvider,
         context: NotificationContext,
@@ -585,6 +599,7 @@ class NotificationCoreService:
                 return False, "Provider returned failure status"
 
         except Exception as e:
+            record_exception_in_span(e)
             # The summary, not the traceback: the error's text can quote what was sent.
             error_msg = NotificationCoreService._delivery_error(e)
             logger.warning(
@@ -594,6 +609,7 @@ class NotificationCoreService:
             return False, error_msg
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id", "alert_id"))
     async def queue_notifications(
         db: AsyncSession,
         provider_ids: Sequence[UUID],
@@ -699,6 +715,7 @@ class NotificationCoreService:
         return summary
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def deliver(
         provider_type: str,
         provider_id: UUID,
@@ -719,6 +736,7 @@ class NotificationCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def deliver_mail(
         provider_id: UUID,
         config: dict[str, Any],
@@ -745,6 +763,7 @@ class NotificationCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def _attempt(
         provider_type: str,
         provider_id: UUID,
@@ -780,6 +799,7 @@ class NotificationCoreService:
                 retryable=True,
             )
         except Exception as e:
+            record_exception_in_span(e)
             # The summary, not the traceback: the error's text can quote what was sent.
             error_msg = NotificationCoreService._delivery_error(e)
             logger.warning(
@@ -805,6 +825,7 @@ class NotificationCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def check_rate_limit(
         db: AsyncSession,
         provider: NotificationProvider,

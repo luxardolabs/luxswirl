@@ -24,6 +24,7 @@ from app.core.clock_lead import (
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException
 from app.core.ssl_expiry import ssl_expiry_fields
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import (
@@ -105,6 +106,7 @@ class CheckResultCoreService:
     """Service for check result operations and analytics."""
 
     @staticmethod
+    @spanned()
     async def certificate_warning_days(db: AsyncSession) -> tuple[int, int]:
         """The days before a certificate's expiry at which it is shown as a warning, and
         as critical, as the operator set them. Read once for a whole report."""
@@ -204,6 +206,7 @@ class CheckResultCoreService:
         return ReportDelivery(late_through=_in_utc(sent_at) - LATE_UNSAID)
 
     @staticmethod
+    @spanned()
     async def process_agent_submission(
         db: AsyncSession,
         submission: AgentReportSubmission,
@@ -234,6 +237,7 @@ class CheckResultCoreService:
         return result
 
     @staticmethod
+    @spanned()
     async def process_agent_report(
         db: AsyncSession,
         report: AgentReportRequest,
@@ -431,7 +435,8 @@ class CheckResultCoreService:
                 if check_data.result_id:
                     try:
                         result_id = UUID(check_data.result_id)
-                    except ValueError, AttributeError:
+                    except (ValueError, AttributeError) as exc:
+                        record_exception_in_span(exc)
                         logger.warning(
                             "Invalid result_id, generating new UUID",
                             extra={"invalid_result_id": str(check_data.result_id)},
@@ -474,7 +479,8 @@ class CheckResultCoreService:
                 if check_data.traceparent is not None:
                     traces[result_id] = check_data.traceparent
 
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.exception("Error processing check result")
                 results_failed += 1
 
@@ -578,7 +584,8 @@ class CheckResultCoreService:
                 )
             # swallowed-exceptions: per-result metrics update — the results are
             # stored, so one failed gauge must not drop the rest.
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.exception("Error updating Prometheus metrics")
 
         # The agent's row is written once the results are in, so a report holds no
@@ -644,6 +651,7 @@ class CheckResultCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def _reused_ids(db: AsyncSession, rows: list[dict[str, Any]]) -> set[int]:
         """Which of `rows` have the id of a result of another check or time, by their
         place: one stored within `REUSED_ID_WITHIN` of the report's results, or one
@@ -716,6 +724,7 @@ class CheckResultCoreService:
         return None if kept == agent.clock_behind_seconds else _ClockNote(kept)
 
     @staticmethod
+    @spanned()
     async def purge_expired_future_refusals(db: AsyncSession) -> int:
         """Forget at most `FUTURE_REFUSAL_PURGE_BATCH` ids of results refused
         longer ago than the lost-results window (`FUTURE_REFUSAL_SHOWN_FOR`);
@@ -731,11 +740,13 @@ class CheckResultCoreService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def get_search_text(db: AsyncSession) -> SearchText:
         """What a search of the checks in use matches. Delegates to CRUD."""
         return await CheckResultCRUD.get_search_text(db)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_checks_with_agents_filtered(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -783,6 +794,7 @@ class CheckResultCoreService:
         ], total
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def filtered_check_ids(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -816,6 +828,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_latest_results_batch(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -827,6 +840,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_24h_stats_batch(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -835,6 +849,7 @@ class CheckResultCoreService:
         return await CheckResultCRUD.get_24h_stats_batch(db, check_ids)
 
     @staticmethod
+    @spanned()
     async def get_current_results_batch(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -847,6 +862,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_minute_bars_results(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -861,6 +877,7 @@ class CheckResultCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_status_summary_data(
         db: AsyncSession,
     ) -> dict[str, Any]:
@@ -870,6 +887,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_with_agent(
         db: AsyncSession,
         check_id: UUID,
@@ -882,6 +900,7 @@ class CheckResultCoreService:
         return CheckStatusInfo.model_validate(check), AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_bucketed_history(
         db: AsyncSession,
         check_id: UUID,
@@ -896,6 +915,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_raw_results_for_status_bar(
         db: AsyncSession,
         check_id: UUID,
@@ -910,6 +930,7 @@ class CheckResultCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_detail_stats(
         db: AsyncSession,
         check_id: UUID,
@@ -924,6 +945,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_latest_result_for_check(
         db: AsyncSession,
         check_id: UUID,
@@ -933,6 +955,7 @@ class CheckResultCoreService:
         return None if result is None else RecentCheckResult.model_validate(result)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def count_deleted_with_agent(db: AsyncSession, agent_id: UUID) -> int | None:
         """How many stored results deleting the agent removes; None where there are too
         many to count while somebody waits."""
@@ -941,6 +964,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_artifacts_for_result(
         db: AsyncSession,
         check_id: UUID,
@@ -961,6 +985,7 @@ class CheckResultCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_results_page(
         db: AsyncSession,
         check_id: UUID,
@@ -978,6 +1003,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_result_of_check(
         db: AsyncSession, check_id: UUID, check_result_id: UUID
     ) -> CheckResult | None:
@@ -985,6 +1011,7 @@ class CheckResultCoreService:
         return await CheckResultCRUD.get_result_of_check(db, check_id, check_result_id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_recent_runs(
         db: AsyncSession, check_id: UUID, since: datetime, keep: Collection[UUID]
     ) -> list[CheckRun]:
@@ -1012,6 +1039,7 @@ class CheckResultCoreService:
         return sorted(runs, key=lambda run: run.timestamp, reverse=True)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_latest_kept_answer(
         db: AsyncSession, check_id: UUID, since: datetime
     ) -> KeptAnswer | None:
@@ -1020,6 +1048,7 @@ class CheckResultCoreService:
         return await CheckResultCRUD.get_latest_kept_answer(db, check_id, since)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_latest_result_row(
         db: AsyncSession, check_id: UUID
     ) -> CheckResult | None:
@@ -1027,6 +1056,7 @@ class CheckResultCoreService:
         return await CheckResultCRUD.get_latest_result_for_check(db, check_id)
 
     @staticmethod
+    @spanned()
     async def get_check_result_by_id(
         db: AsyncSession,
         check_result_id: UUID,
@@ -1035,6 +1065,7 @@ class CheckResultCoreService:
         return await CheckResultCRUD.get_check_result_by_id(db, check_result_id)
 
     @staticmethod
+    @spanned()
     async def get_uptime_counts_bulk(
         db: AsyncSession,
         check_ids: Sequence[UUID],
@@ -1046,6 +1077,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_last_failure_timestamps_bulk(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -1057,6 +1089,7 @@ class CheckResultCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_results_for_status_bars_bulk(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -1083,6 +1116,7 @@ class CheckResultCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_bucketed_status_bars_bulk(
         db: AsyncSession,
         check_ids: list[UUID],

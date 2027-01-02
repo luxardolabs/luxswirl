@@ -13,6 +13,7 @@ from app.core.exceptions import (
     UserNotFoundException,
     ValidationException,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.user_crud import UserCRUD
 from app.db import settle
 from app.models.enum_model import UserRole
@@ -45,6 +46,7 @@ class UserCoreService:
         """Initialize user service."""
         self.auth_service = AuthCoreService()
 
+    @spanned()
     async def create_user(
         self, db: AsyncSession, user_data: UserCreate, created_by: str | None = None
     ) -> UserResponse:
@@ -108,6 +110,7 @@ class UserCoreService:
             )
             return UserResponse.model_validate(user)
         except IntegrityError as e:
+            record_exception_in_span(e)
             # The database's own text is not repeated: it carries the row's
             # values, the password hash among them.
             if "username" in str(e):
@@ -116,6 +119,7 @@ class UserCoreService:
                 ) from e
             raise ValidationException("The user could not be created") from e
 
+    @spanned()
     async def get_user(self, db: AsyncSession, user_id: UUID) -> UserResponse | None:
         """The user as the web seam holds it — a DTO, not the ORM row.
 
@@ -125,6 +129,7 @@ class UserCoreService:
         return UserResponse.model_validate(user) if user else None
 
     @staticmethod
+    @spanned()
     async def is_active_editor(db: AsyncSession, user_id: UUID | None) -> bool:
         """Whether `user_id` is, right now, an active editor or admin."""
         if user_id is None:
@@ -133,11 +138,13 @@ class UserCoreService:
         return role in (UserRole.EDITOR, UserRole.ADMIN)
 
     @staticmethod
+    @spanned()
     async def is_active_admin(db: AsyncSession, user_id: UUID | None) -> bool:
         """Whether `user_id` is, right now, an active admin (a job's owner, say)."""
         return await is_active_admin(db, user_id)
 
     @staticmethod
+    @spanned()
     async def require_active_admin(db: AsyncSession, actor_id: UUID) -> None:
         """Refuse unless `actor_id` is, now, an active admin.
 
@@ -146,6 +153,7 @@ class UserCoreService:
         """
         await require_active_admin(db, actor_id)
 
+    @spanned()
     async def get_user_by_id(self, db: AsyncSession, user_id: UUID) -> User | None:
         """
         Get user by ID.
@@ -159,6 +167,7 @@ class UserCoreService:
         """
         return await UserCRUD.get_by_id(db, user_id)
 
+    @spanned()
     async def list_users(
         self,
         db: AsyncSession,
@@ -192,6 +201,7 @@ class UserCoreService:
         )
         return [UserResponse.model_validate(u) for u in users], total
 
+    @spanned()
     async def update_user(
         self,
         db: AsyncSession,
@@ -293,9 +303,11 @@ class UserCoreService:
             )
             return UserResponse.model_validate(user)
         except IntegrityError as e:
+            record_exception_in_span(e)
             raise ValidationException("The user could not be updated") from e
 
     @staticmethod
+    @spanned()
     async def _assert_an_active_admin_remains(db: AsyncSession, user: User) -> None:
         """Refuse to stop `user` being an active admin when no other is left to sign
         in and manage users. The caller holds `UserCRUD.hold_admin_removal`.
@@ -312,6 +324,7 @@ class UserCoreService:
                 "active admin first"
             )
 
+    @spanned()
     async def delete_user(
         self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
     ) -> bool:
@@ -351,6 +364,7 @@ class UserCoreService:
         )
         return True
 
+    @spanned()
     async def get_user_stats(self, db: AsyncSession) -> UserStatsResponse:
         """
         Get user statistics.
@@ -377,6 +391,7 @@ class UserCoreService:
             locked_accounts=locked_accounts,
         )
 
+    @spanned()
     async def unlock_user(
         self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
     ) -> UserResponse:
@@ -416,6 +431,7 @@ class UserCoreService:
         return UserResponse.model_validate(user)
 
     @staticmethod
+    @spanned()
     async def get_active_user_count(db: AsyncSession) -> int:
         """
         Get count of active users.

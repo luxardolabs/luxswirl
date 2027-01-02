@@ -287,11 +287,21 @@ accessors = ["check.{field}", "Check.{field}"]
 [target.observability]
 # luxswirl exports metrics (the /metrics endpoint, and the same registry as OTLP:
 # app/core/otlp_metrics.py) and traces (app/core/telemetry.py): requests, statements,
-# an alert's decision, a notification's delivery, a scheduled job. Not every service
-# method opens a span yet, which the `traces` signal asks for, so it is not claimed
-# until they do.
+# every service method, an alert's decision, a notification's delivery, a scheduled job.
 enabled = true
-signals = ["metrics"]
+signals = ["traces", "metrics"]
+# What a span may say a method was asked about: each is exported as a UUID alone
+# (app/shared/tracing.py). Never who asked: user_id, actor_id and token_id are left out.
+entity_id_params = [
+  "agent_id", "alert_id", "check_id", "group_id", "job_id", "provider_id", "report_id",
+  "run_id", "script_id", "secret_id", "status_page_id", "window_id",
+]
+
+[target.observability.markers]
+# The marker takes one name, and a signed-in route names its user by one of nine
+# (app/web/deps.py, app/api/deps.py). This is the most used;
+# tests/telemetry/test_service_spans.py holds the routes of all nine.
+current_user_type = "EditorUserWeb"
 
 [target.design]
 # The written decisions, and what each token below is for.
@@ -410,11 +420,10 @@ source_client = ["agent/reporter.py"]
 
 [target.observability]
 # The agent ships traces (app/core/telemetry.py): a check's run, a report, a heartbeat,
-# and its requests to the server, whose clients app/core/tracing.py instruments one by
-# one, never a check's. It ships no metrics of its own: its figures ride its heartbeats,
-# and the server exports them. The rules are off, not exempt, so the guard says they are
-# not evaluated: the CLIENT-span rule does not read a client instrumented by itself.
-enabled = false
+# and each request it makes. It ships no metrics of its own: its figures ride its
+# heartbeats, and the server exports them.
+enabled = true
+signals = ["traces"]
 
 [shared]
 paths = ["apps/shared"]

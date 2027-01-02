@@ -20,6 +20,7 @@ from app.core.long_reading import takes_a_turn
 from app.core.maintenance_schedule import read_time_zone
 from app.core.outage_span import OutageSpan
 from app.core.recurrence import MIN_REPEATS, Schedule, find_schedule
+from app.core.telemetry import spanned
 from app.models.enum_model import CheckType
 from app.schemas.recurring_outage_schema import (
     MAX_RECURRING,
@@ -120,6 +121,7 @@ class RecurringOutageCoreService:
     """Names the checks that fail on a schedule."""
 
     @staticmethod
+    @spanned()
     @takes_a_turn
     async def find(db: AsyncSession, asked: RecurringOutagesQuery) -> RecurringOutages:
         """The enabled checks whose outages of the last days repeat on a schedule. It

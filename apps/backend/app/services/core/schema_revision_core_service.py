@@ -14,6 +14,7 @@ from alembic.script import ScriptDirectory
 from alembic.util import CommandError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.crud.schema_revision_crud import SchemaRevisionCRUD
 from app.shared.logger import get_logger
 
@@ -53,6 +54,7 @@ class SchemaRevisionCoreService:
         return set(SchemaRevisionCoreService._scripts().get_heads())
 
     @staticmethod
+    @spanned()
     async def require_postgres(db: AsyncSession, major: int | None) -> None:
         """Refuse to migrate a database that has yet to move to PostgreSQL `major`.
 
@@ -88,6 +90,7 @@ class SchemaRevisionCoreService:
         return bool(stored)
 
     @staticmethod
+    @spanned()
     async def is_ahead(db: AsyncSession) -> bool:
         """Whether a newer release migrated the database: the server starts on it, and
         no migration of this build can run there."""
@@ -96,6 +99,7 @@ class SchemaRevisionCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def require_current(db: AsyncSession) -> None:
         """Refuse a database behind this build's migrations: no migration ran,
         or it is at a revision this build knows that is not its head.

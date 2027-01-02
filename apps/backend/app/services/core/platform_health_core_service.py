@@ -41,6 +41,7 @@ from app.core.alert_state import OUTAGE_TRIGGERS
 from app.core.clock_lead import FUTURE_REFUSAL_SHOWN_FOR
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live
+from app.core.telemetry import spanned
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.platform_problem_crud import PlatformProblemCRUD
@@ -111,6 +112,7 @@ class PlatformHealthCoreService:
     """Reads what is wrong with LuxSwirl itself."""
 
     @staticmethod
+    @spanned()
     async def findings(db: AsyncSession, now: datetime) -> list[Finding]:
         """Everything wrong now, or in between, one a kind and subject."""
         found: list[Finding] = []
@@ -260,6 +262,7 @@ class PlatformHealthCoreService:
     # ── Providers ────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def sends_of(
         db: AsyncSession, provider: NotificationProvider
     ) -> ProviderSends:
@@ -313,6 +316,7 @@ class PlatformHealthCoreService:
         return ProviderSends(received, test_error=test_error)
 
     @staticmethod
+    @spanned()
     async def an_outage_would_be_told(db: AsyncSession) -> bool:
         """Whether an alert that is on would tell of a check that goes down, through a
         provider that is on and works. The alert must cover a check that is on, where
@@ -375,6 +379,7 @@ class PlatformHealthCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def _policies(db: AsyncSession) -> list[Finding]:
         """The jobs of the database's own: what TimescaleDB deletes, compresses and
         brings up to date by itself."""
@@ -396,6 +401,7 @@ class PlatformHealthCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def stuck(db: AsyncSession, now: datetime) -> list[Finding]:
         """What keeps alerts from being decided, or sent."""
         kind = PlatformProblemKind.ALERTING_STUCK

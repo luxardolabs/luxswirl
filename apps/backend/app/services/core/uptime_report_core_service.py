@@ -22,6 +22,7 @@ from app.core.datetime_utils import utc_now
 from app.core.long_reading import takes_a_turn
 from app.core.outage_span import OutageSpan
 from app.core.percent import shown_percent
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.models.enum_model import UptimeGroupBy
 from app.schemas.admin_status_page_schema import (
@@ -98,6 +99,7 @@ class UptimeReportCoreService:
     """Reports how long checks were up."""
 
     @staticmethod
+    @spanned()
     @takes_a_turn
     async def report(db: AsyncSession, asked: UptimeReportQuery) -> UptimeReport:
         """Uptime, outages and downtime of each group over the last days, the lowest
@@ -150,6 +152,7 @@ class UptimeReportCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _pages(
         db: AsyncSession, prefix: str | None, names: Mapping[UUID, str]
     ) -> list[_Group]:
@@ -173,6 +176,7 @@ class UptimeReportCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def _checks_on(db: AsyncSession, page: StatusPageInDB) -> set[UUID]:
         """The checks a page shows, its groups' filters read as the page reads them
         (`DashboardRender.get_checks_matching_filter`): each within the page's own, and
@@ -205,6 +209,7 @@ class UptimeReportCoreService:
         return found
 
     @staticmethod
+    @spanned()
     async def _figures(
         db: AsyncSession,
         ids: Collection[UUID],
@@ -243,6 +248,7 @@ class UptimeReportCoreService:
         return figures, known
 
     @staticmethod
+    @spanned()
     async def compared(
         db: AsyncSession,
         ids: Collection[UUID],
@@ -285,6 +291,7 @@ class UptimeReportCoreService:
         return ComparedUptime(since, before, figures, earlier, known)
 
     @staticmethod
+    @spanned()
     async def checks_on_page(db: AsyncSession, page_id: UUID) -> set[UUID]:
         """The checks a status page shows."""
         return await UptimeReportCoreService._checks_on(
@@ -301,6 +308,7 @@ class UptimeReportCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _add_outages(
         db: AsyncSession,
         figures: Mapping[UUID, CheckFigures],

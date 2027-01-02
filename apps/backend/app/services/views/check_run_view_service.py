@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.check_config import UNSET_RUNS_AS
 from app.core.exceptions import NotFoundException
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.check_run_schema import CheckRunResponse
@@ -35,6 +36,7 @@ class CheckRunViewService:
     """The runs a person asks for from the check form and panel, and their progress."""
 
     @staticmethod
+    @spanned()
     async def try_form(
         db: AsyncSession,
         request: Request,
@@ -75,6 +77,7 @@ class CheckRunViewService:
         return await asked_response(request, current_user, ask)
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id"))
     async def run_now(
         db: AsyncSession,
         request: Request,
@@ -101,6 +104,7 @@ class CheckRunViewService:
         )
 
     @staticmethod
+    @spanned(ids=("run_id",))
     async def status(
         db: AsyncSession, request: Request, current_user: AuthedUser, run_id: UUID
     ) -> Response:
@@ -113,6 +117,7 @@ class CheckRunViewService:
                 reader_id=current_user.id,
                 reads_any=current_user.role == UserRole.ADMIN,
             )
-        except NotFoundException:
+        except NotFoundException as exc:
+            record_exception_in_span(exc)
             return refusal_response(request, current_user, _GONE)
         return run_response(request, current_user, run)

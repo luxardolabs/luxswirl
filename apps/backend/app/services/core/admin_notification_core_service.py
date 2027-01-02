@@ -21,6 +21,7 @@ from app.core.http_header import without_framing
 from app.core.provider_config_mask import shown_provider_config, with_stored_secrets
 from app.core.synthetic_result import UNREAD_FAILED
 from app.core.target_origin import shown_target
+from app.core.telemetry import spanned
 from app.models.enum_model import NotificationStatus, UserRole
 from app.schemas.admin_notification_schema import (
     AdminNotificationLog,
@@ -147,6 +148,7 @@ class AdminNotificationCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_providers(
         db: AsyncSession,
         role: UserRole,
@@ -168,6 +170,7 @@ class AdminNotificationCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def get_provider(
         db: AsyncSession, role: UserRole, provider_id: UUID
     ) -> AdminProvider:
@@ -241,6 +244,7 @@ class AdminNotificationCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def create_provider(
         db: AsyncSession, role: UserRole, data: AdminProviderCreate
     ) -> AdminProvider:
@@ -249,6 +253,7 @@ class AdminNotificationCoreService:
         return AdminNotificationCoreService._provider(provider, role)
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def update_provider(
         db: AsyncSession,
         role: UserRole,
@@ -264,6 +269,7 @@ class AdminNotificationCoreService:
         return AdminNotificationCoreService._provider(provider, role)
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def set_enabled(
         db: AsyncSession, role: UserRole, provider_id: UUID, *, enabled: bool
     ) -> AdminProvider:
@@ -272,11 +278,13 @@ class AdminNotificationCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def delete_provider(db: AsyncSession, provider_id: UUID) -> None:
         """Soft-delete the provider, as the web UI does: it is sent nothing again."""
         await NotificationCoreService.delete_provider(db, provider_id)
 
     @staticmethod
+    @spanned(ids=("check_id", "provider_id"))
     async def test_provider(
         provider_id: UUID, check_id: UUID | None = None
     ) -> ProviderTestResult:
@@ -288,6 +296,7 @@ class AdminNotificationCoreService:
         return ProviderTestResult(success=success, error=mask_url_paths(error))
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def list_logs(
         db: AsyncSession,
         role: UserRole,

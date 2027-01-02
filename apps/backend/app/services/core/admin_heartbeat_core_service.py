@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNotFoundException
 from app.core.route_urls import route_path
+from app.core.telemetry import spanned
 from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.models.check_model import Check
@@ -51,6 +52,7 @@ class AdminHeartbeatCoreService:
     """List, read, make, change and delete heartbeats."""
 
     @staticmethod
+    @spanned()
     async def _served(
         db: AsyncSession,
         rows: Sequence[tuple[Check, bool | None]],
@@ -135,6 +137,7 @@ class AdminHeartbeatCoreService:
         return served
 
     @staticmethod
+    @spanned()
     async def list_heartbeats(
         db: AsyncSession,
         role: UserRole,
@@ -166,6 +169,7 @@ class AdminHeartbeatCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_heartbeat(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> HeartbeatResponse:
@@ -184,6 +188,7 @@ class AdminHeartbeatCoreService:
         return served[0]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def export_heartbeat(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> HeartbeatCreate:
@@ -216,6 +221,7 @@ class AdminHeartbeatCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_calls(
         db: AsyncSession,
         role: UserRole,
@@ -232,6 +238,7 @@ class AdminHeartbeatCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_call(
         db: AsyncSession, role: UserRole, check_id: UUID, call_id: UUID
     ) -> HeartbeatCallDetail:
@@ -240,6 +247,7 @@ class AdminHeartbeatCoreService:
         return await HeartbeatActivityCoreService.get_call(db, role, check_id, call_id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_runs(
         db: AsyncSession, check_id: UUID, *, page: int, per_page: int
     ) -> HeartbeatRunPage:
@@ -250,11 +258,13 @@ class AdminHeartbeatCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _require(db: AsyncSession, check_id: UUID) -> None:
         if await HeartbeatCRUD.get(db, check_id) is None:
             raise CheckNotFoundException("heartbeats", str(check_id))
 
     @staticmethod
+    @spanned()
     async def create_heartbeat(
         db: AsyncSession, role: UserRole, data: HeartbeatCreate
     ) -> HeartbeatResponse:
@@ -262,6 +272,7 @@ class AdminHeartbeatCoreService:
         return await AdminHeartbeatCoreService.get_heartbeat(db, role, check.id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def update_heartbeat(
         db: AsyncSession, role: UserRole, check_id: UUID, data: HeartbeatUpdate
     ) -> HeartbeatResponse:
@@ -269,6 +280,7 @@ class AdminHeartbeatCoreService:
         return await AdminHeartbeatCoreService.get_heartbeat(db, role, check_id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def replace_address(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> HeartbeatResponse:
@@ -277,6 +289,7 @@ class AdminHeartbeatCoreService:
         return await AdminHeartbeatCoreService.get_heartbeat(db, role, check_id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def delete_heartbeat(db: AsyncSession, check_id: UUID) -> None:
         """Delete the heartbeat and its results."""
         await AdminHeartbeatCoreService.get_heartbeat(db, UserRole.VIEWER, check_id)

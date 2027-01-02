@@ -10,6 +10,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.telemetry import spanned
 from app.models.enum_model import AgentRunState
 from app.schemas.agent_run_schema import (
     RUNS_KEPT,
@@ -95,6 +96,7 @@ class AgentRunViewService:
     """Context of the panel that shows an agent's runs."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_runs_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> dict[str, Any]:

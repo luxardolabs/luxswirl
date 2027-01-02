@@ -27,6 +27,7 @@ from app.core.check_target_validator import validate_check_target
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.target_origin import target_origin
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.outside_watch_crud import OutsideWatchCRUD
 from app.crud.platform_problem_crud import PlatformProblemCRUD
 from app.db import worker_session
@@ -83,10 +84,12 @@ class AliveCallCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def state(db: AsyncSession) -> OutsideWatchState:
         return AliveCallCoreService._state(await OutsideWatchCRUD.get(db))
 
     @staticmethod
+    @spanned()
     async def configure(
         db: AsyncSession, data: OutsideWatchUpdate
     ) -> OutsideWatchState:
@@ -101,6 +104,7 @@ class AliveCallCoreService:
             try:
                 provider_url({"url": url}, "url")
             except ConfigFieldError as e:
+                record_exception_in_span(e)
                 raise ValidationException(str(e)) from None
             network = await SettingsCoreService.get_network_protection(db)
             await asyncio.to_thread(
@@ -127,6 +131,7 @@ class AliveCallCoreService:
         return AliveCallCoreService._state(watch)
 
     @staticmethod
+    @spanned()
     async def forget(db: AsyncSession) -> None:
         """Forget the address: nobody is called.
 
@@ -140,6 +145,7 @@ class AliveCallCoreService:
     # ── Whether to call ──────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def why_not(db: AsyncSession, now: datetime) -> list[str]:
         """What keeps the server from saying that it would tell of an outage; nothing
         when it would."""
@@ -180,6 +186,7 @@ class AliveCallCoreService:
     # ── The call ─────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def call_when_due(now: datetime | None = None) -> bool:
         """Make the call that is due, unless something keeps the server from telling
         anybody anything; whether one was made."""
@@ -208,6 +215,7 @@ class AliveCallCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def _call_and_note(
         url: str, network: NetworkProtection, called_at: datetime
     ) -> str | None:
@@ -230,6 +238,7 @@ class AliveCallCoreService:
         return error
 
     @staticmethod
+    @spanned()
     async def call_now() -> OutsideCallResult:
         """Call the address because somebody asked, whatever `why_not` says.
 

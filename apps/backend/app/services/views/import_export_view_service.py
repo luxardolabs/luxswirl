@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.content_disposition import content_disposition
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import AgentNotFoundException, ValidationException
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import ImportMode
 from app.schemas.auth_schema import AuthedUser
 from app.services.core.agent_core_service import AgentCoreService
@@ -33,6 +34,7 @@ class ImportExportViewService:
     """Service for check import/export operations."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_panel_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, agent_id: UUID
     ) -> dict[str, Any]:
@@ -65,6 +67,7 @@ class ImportExportViewService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_export_download(
         db: AsyncSession, agent_id: UUID, *, with_credentials: bool = False
     ) -> StreamingResponse:
@@ -102,6 +105,7 @@ class ImportExportViewService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def handle_import(
         db: AsyncSession,
         request: Request,
@@ -124,6 +128,7 @@ class ImportExportViewService:
             # ValueError: no JSON, no UTF-8, or a number past Python's digit
             # limit. RecursionError: arrays or objects nested past reading.
             except (ValueError, RecursionError) as e:
+                record_exception_in_span(e)
                 return ImportExportViewService._import_result_response(
                     request, current_user, f"Invalid JSON file: {e}", 400
                 )
@@ -146,17 +151,20 @@ class ImportExportViewService:
                 "partials/maintenance/job_status.html",
                 build_job_status_context(request, current_user, job),
             )
-        except AgentNotFoundException:
+        except AgentNotFoundException as exc:
+            record_exception_in_span(exc)
             return ImportExportViewService._import_result_response(
                 request, current_user, f"Agent '{agent_id}' not found", 404
             )
         except ValidationException as e:
+            record_exception_in_span(e)
             return ImportExportViewService._import_result_response(
                 request, current_user, e.message, 400
             )
         # swallowed-exceptions: the import surface renders the failure back to
         # the operator with the reason, which is the handling.
         except Exception as e:
+            record_exception_in_span(e)
             logger.exception("Error during import")
             return ImportExportViewService._import_result_response(
                 request, current_user, str(e), 500

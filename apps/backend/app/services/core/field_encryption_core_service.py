@@ -23,6 +23,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import timedelta
 from functools import partial
 from uuid import UUID
@@ -44,6 +45,7 @@ from app.core.exceptions import (
     UnreadableEncryptedValuesException,
     ValidationException,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.database_role_crud import DatabaseRoleCRUD
 from app.crud.encrypted_value_crud import (
     COLUMN_LIMITS,
@@ -128,6 +130,7 @@ def _read_under(keys: list[str], stored: str) -> tuple[str, int]:
     return value, layers
 
 
+@dataclass
 class _Tally:
     """The values the configured key decrypted, and the tokens it could not.
 
@@ -136,9 +139,8 @@ class _Tally:
     this database's.
     """
 
-    def __init__(self) -> None:
-        self.decrypted = 0
-        self.unreadable: list[str] = []
+    decrypted: int = 0
+    unreadable: list[str] = field(default_factory=list)
 
     def judge(self, table: str, columns: tuple[str, ...], row: StoredRow) -> None:
         for column, stored in zip(columns, row.values, strict=True):
@@ -261,6 +263,7 @@ class FieldEncryptionCoreService:
         _refuse_unreadable(tally)
 
     @staticmethod
+    @spanned()
     async def require_readable_before_migrating(
         db: AsyncSession, *, wait: timedelta = _LOCK_WAIT
     ) -> None:
@@ -277,6 +280,7 @@ class FieldEncryptionCoreService:
                 await FieldEncryptionCoreService.require_readable(db)
 
     @staticmethod
+    @spanned()
     async def require_readable_before_preparing(
         url: str, *, wait: timedelta = _LOCK_WAIT
     ) -> None:
@@ -307,6 +311,7 @@ class FieldEncryptionCoreService:
         _refuse_unreadable(tally)
 
     @staticmethod
+    @spanned()
     async def _tables_in(db: AsyncSession, schema: str) -> list[str]:
         """The tables with encrypted values that are there; none in a database older
         than the encryption."""
@@ -318,19 +323,22 @@ class FieldEncryptionCoreService:
         return [table for table in ENCRYPTED_TABLES if table in found]
 
     @staticmethod
+    @spanned()
     async def _judge_table(
         db: AsyncSession, schema: str, table: str, tally: _Tally
     ) -> None:
         judge = partial(tally.judge, table, ENCRYPTED_TABLES[table])
         try:
             await EncryptedValueCRUD.copy_rows(db, schema, table, judge)
-        except ValueError:
+        except ValueError as exc:
+            record_exception_in_span(exc)
             raise KeyNotJudgedError(
                 f"a row of {schema}.{table} has an id that is no UUID, so that table is "
                 "not the one LuxSwirl made"
             ) from None
 
     @staticmethod
+    @spanned()
     async def reencrypt_from(
         db: AsyncSession, other_keys: Sequence[str]
     ) -> ReencryptionReport:

@@ -18,6 +18,7 @@ from app.core.exceptions import (
     validation_message,
     value_error_message,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import UserRole, options_for
 from app.schemas.admin_user_schema import AdminPasswordReset
 from app.schemas.auth_schema import AuthedUser
@@ -94,6 +95,7 @@ class WebUsersViewService:
         self.user_service = UserCoreService()
         self.auth_service = AuthCoreService()
 
+    @spanned()
     async def list_users(
         self,
         db: AsyncSession,
@@ -131,6 +133,7 @@ class WebUsersViewService:
 
         return user_rows, total
 
+    @spanned()
     async def create_user(
         self,
         db: AsyncSession,
@@ -162,16 +165,20 @@ class WebUsersViewService:
                 }
             )
         except ValidationError as exc:
+            record_exception_in_span(exc)
             return None, validation_message(exc)
         try:
             await self.user_service.require_active_admin(db, actor_id)
             user = await self.user_service.create_user(db, user_data, created_by)
             return user, None
         except ValueError as e:
+            record_exception_in_span(e)
             return None, value_error_message(e)
         except LuxSwirlException as e:
+            record_exception_in_span(e)
             return None, e.message
 
+    @spanned()
     async def update_user(
         self,
         db: AsyncSession,
@@ -206,10 +213,13 @@ class WebUsersViewService:
                 return None, "User not found"
             return user, None
         except ValueError as e:
+            record_exception_in_span(e)
             return None, value_error_message(e)
         except LuxSwirlException as e:
+            record_exception_in_span(e)
             return None, e.message
 
+    @spanned()
     async def delete_user(
         self, db: AsyncSession, user_id: UUID, actor_id: UUID
     ) -> tuple[bool, str | None]:
@@ -228,9 +238,11 @@ class WebUsersViewService:
             await self.user_service.require_active_admin(db, actor_id)
             await self.user_service.delete_user(db, user_id, actor_id=actor_id)
         except LuxSwirlException as e:
+            record_exception_in_span(e)
             return False, e.message
         return True, None
 
+    @spanned()
     async def reset_password(
         self,
         db: AsyncSession,
@@ -260,6 +272,7 @@ class WebUsersViewService:
                 new_password=new_password, must_change=must_change
             )
         except ValidationError as exc:
+            record_exception_in_span(exc)
             return None, validation_message(exc)
         try:
             await self.user_service.require_active_admin(db, actor_id)
@@ -272,10 +285,13 @@ class WebUsersViewService:
             )
             return user, None
         except ValueError as e:
+            record_exception_in_span(e)
             return None, value_error_message(e)
         except LuxSwirlException as e:
+            record_exception_in_span(e)
             return None, e.message
 
+    @spanned()
     async def unlock_user(
         self, db: AsyncSession, user_id: UUID, *, actor_id: UUID
     ) -> tuple[UserResponse | None, str | None]:
@@ -297,10 +313,13 @@ class WebUsersViewService:
             user = await self.user_service.unlock_user(db, user_id, actor_id=actor_id)
             return user, None
         except ValueError as e:
+            record_exception_in_span(e)
             return None, value_error_message(e)
         except LuxSwirlException as e:
+            record_exception_in_span(e)
             return None, e.message
 
+    @spanned()
     async def build_users_page_context(
         self,
         db: AsyncSession,
@@ -349,6 +368,7 @@ class WebUsersViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_user_create_form_context(
         db: AsyncSession, *, request: Request, user: AuthedUser
     ) -> dict[str, Any]:
@@ -382,6 +402,7 @@ class WebUsersViewService:
             "password_requirements": password_requirements,
         }
 
+    @spanned()
     async def build_user_edit_panel_context(
         self,
         db: AsyncSession,
@@ -406,6 +427,7 @@ class WebUsersViewService:
             password_requirements=policy.requirements,
         )
 
+    @spanned()
     async def build_users_table_partial_context(
         self,
         db: AsyncSession,

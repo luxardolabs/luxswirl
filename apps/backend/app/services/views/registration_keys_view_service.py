@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.registration_key_schema import (
     RegistrationKeyCreate,
@@ -36,6 +37,7 @@ class RegistrationKeysViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create_key(
         db: AsyncSession,
         request: Request,
@@ -65,6 +67,7 @@ class RegistrationKeysViewService:
         }
 
     @staticmethod
+    @spanned()
     async def revoke_key(
         db: AsyncSession, current_user: AuthedUser, key_id: UUID, reason: str | None
     ) -> None:
@@ -81,6 +84,7 @@ class RegistrationKeysViewService:
         )
 
     @staticmethod
+    @spanned()
     async def delete_key(
         db: AsyncSession, current_user: AuthedUser, key_id: UUID
     ) -> None:

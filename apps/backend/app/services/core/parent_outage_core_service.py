@@ -40,6 +40,7 @@ from app.core.liveness import (
     silent_after,
 )
 from app.core.missed_call import missed_call_due
+from app.core.telemetry import spanned
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.heartbeat_crud import HeartbeatCRUD
 from app.crud.parent_outage_crud import (
@@ -142,6 +143,7 @@ class ParentOutageCoreService:
     """Reads what the checks above another say of its outage, or of an agent's."""
 
     @staticmethod
+    @spanned()
     async def of_result(
         db: AsyncSession, check: Check, result: CheckResult, ends_run: EndsRun = _passed
     ) -> DownAncestor | None:
@@ -194,6 +196,7 @@ class ParentOutageCoreService:
         return replace(down, of_missed_call=True)
 
     @staticmethod
+    @spanned()
     async def _down_since(
         db: AsyncSession,
         above: Sequence[Check],
@@ -216,6 +219,7 @@ class ParentOutageCoreService:
         return await ParentOutageCoreService._still_or_back_since(db, stood, since, at)
 
     @staticmethod
+    @spanned()
     async def _still_or_back_since(
         db: AsyncSession, stood: Sequence[_Holder], since: datetime, now: datetime
     ) -> list[_Holder]:
@@ -237,6 +241,7 @@ class ParentOutageCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def _without_returned(
         db: AsyncSession,
         holders: list[_Holder],
@@ -278,6 +283,7 @@ class ParentOutageCoreService:
         return failed[min(max(near, _FAILURES_LEAST), len(failed)) - 1]
 
     @staticmethod
+    @spanned()
     async def _failures(
         db: AsyncSession,
         results: Results,
@@ -304,6 +310,7 @@ class ParentOutageCoreService:
         return failed
 
     @staticmethod
+    @spanned()
     async def _not_returned(
         db: AsyncSession,
         holders: list[_Holder],
@@ -326,6 +333,7 @@ class ParentOutageCoreService:
         return [holder for holder in holders if returns[_key(holder)] < RETURNS_HELD]
 
     @staticmethod
+    @spanned()
     async def of_silence(
         db: AsyncSession, agent: Agent, now: datetime
     ) -> DownAncestor | None:
@@ -397,6 +405,7 @@ class ParentOutageCoreService:
         return DownAncestor(last.check, through=above[0], is_back=is_back)
 
     @staticmethod
+    @spanned()
     async def _standings(
         db: AsyncSession,
         above: Sequence[Check],

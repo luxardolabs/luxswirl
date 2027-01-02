@@ -20,6 +20,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationException
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.dry_run_crud import DryRunCRUD
@@ -116,6 +117,7 @@ class CheckDryRunCoreService:
             logger.info("Dry run ended, nothing changed", extra={"action": action})
 
     @staticmethod
+    @spanned()
     async def _changed(
         db: AsyncSession, check_ids: Sequence[UUID], outcome: DryRunOutcome
     ) -> list[DryRunCheck]:
@@ -130,6 +132,7 @@ class CheckDryRunCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def set_enabled(
         db: AsyncSession,
         data: AdminBulkChecks,
@@ -153,6 +156,7 @@ class CheckDryRunCoreService:
         return _told(result, checks, listed=listed)
 
     @staticmethod
+    @spanned()
     async def delete(
         db: AsyncSession,
         data: AdminBulkChecks,
@@ -174,6 +178,7 @@ class CheckDryRunCoreService:
         return _told(result, checks, listed=listed)
 
     @staticmethod
+    @spanned()
     async def modify(
         db: AsyncSession,
         data: AdminBulkModify,
@@ -208,6 +213,7 @@ class CheckDryRunCoreService:
         return _told(result, checks, listed=listed)
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession, data: AdminBulkCreate, *, listed: int = BULK_MAX
     ) -> BulkCheckResult:
@@ -239,6 +245,7 @@ class CheckDryRunCoreService:
         return _told(result, checks, listed=listed)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def import_checks(
         db: AsyncSession,
         agent_id: UUID,

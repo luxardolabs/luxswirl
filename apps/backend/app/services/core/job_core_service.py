@@ -26,6 +26,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.job_result import read_result
+from app.core.telemetry import spanned
 from app.crud.check_run_crud import CheckRunCRUD
 from app.crud.job_crud import HELD_OUT_JOB_ERROR, JobCRUD
 from app.models.enum_model import (
@@ -69,6 +70,7 @@ class JobCoreService:
     """Service for job operations."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def fail_jobs_of_held_agent(
         db: AsyncSession, agent_id: UUID, *, pending_too: bool = False
     ) -> None:
@@ -119,6 +121,7 @@ class JobCoreService:
         return parsed.model_dump(mode="json")
 
     @staticmethod
+    @spanned()
     async def create_job(
         db: AsyncSession,
         data: JobCreate,
@@ -190,6 +193,7 @@ class JobCoreService:
         return job
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def get_job(db: AsyncSession, job_id: UUID) -> Job | None:
         """
         Get job by ID.
@@ -223,6 +227,7 @@ class JobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def get_job_detail(db: AsyncSession, job_id: UUID) -> JobDetail | None:
         """The job as the detail panel needs it — enriched, and a DTO.
 
@@ -246,6 +251,7 @@ class JobCoreService:
         return detail
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_jobs(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -283,6 +289,7 @@ class JobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_pending_jobs_for_agent(
         db: AsyncSession,
         agent_id: UUID,
@@ -319,6 +326,7 @@ class JobCoreService:
         return jobs
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def no_longer_wanted(
         db: AsyncSession, agent_id: UUID, running: Sequence[UUID]
     ) -> list[UUID]:
@@ -335,6 +343,7 @@ class JobCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def update_job_status(
         db: AsyncSession,
         job_id: UUID,
@@ -373,6 +382,7 @@ class JobCoreService:
         return job
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def submit_job_result(
         db: AsyncSession,
         job_id: UUID,
@@ -431,6 +441,7 @@ class JobCoreService:
         return moved
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def cancel_job(db: AsyncSession, job_id: UUID) -> Job | None:
         """
         Cancel a job.
@@ -458,6 +469,7 @@ class JobCoreService:
         return cancelled
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def delete_job(db: AsyncSession, job_id: UUID) -> None:
         """
         Delete a job from the database.
@@ -478,6 +490,7 @@ class JobCoreService:
         logger.info("Job deleted", extra={"job_id": str(job_id)})
 
     @staticmethod
+    @spanned()
     async def fail_overdue_jobs(db: AsyncSession) -> int:
         """Fail the jobs an agent was handed and can no longer be working on
         (`JobCRUD.fail_overdue`): past the longest a job of the type runs, plus
@@ -499,6 +512,7 @@ class JobCoreService:
         return failed
 
     @staticmethod
+    @spanned()
     async def purge_expired_jobs(db: AsyncSession) -> int:
         """
         Delete expired jobs that have passed their retention period.
@@ -534,6 +548,7 @@ class JobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_jobs_for_dispatch(
         db: AsyncSession, agent_id: UUID
     ) -> list[dict[str, Any]]:
@@ -559,6 +574,7 @@ class JobCoreService:
         return [job.model_dump() for job in jobs_dispatch]
 
     @staticmethod
+    @spanned()
     async def get_agents_with_jobs(db: AsyncSession) -> list[AgentOption]:
         """
         Get distinct agents that have jobs (excluding pending/rejected).
@@ -575,6 +591,7 @@ class JobCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_distinct_job_types(db: AsyncSession) -> list[str]:
         """
         Get all distinct job types ordered alphabetically.
@@ -589,6 +606,7 @@ class JobCoreService:
         return [t for t in await JobCRUD.get_distinct_job_types(db) if t in valid]
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_jobs_with_agents(
         db: AsyncSession,
         status: str | None = None,
@@ -648,6 +666,7 @@ class JobCoreService:
         ], total
 
     @staticmethod
+    @spanned()
     async def get_job_status_summary(db: AsyncSession) -> dict[str, Any]:
         """
         Get job status summary counts.

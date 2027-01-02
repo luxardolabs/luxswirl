@@ -16,6 +16,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
+from app.core.telemetry import spanned
 from app.models.enum_model import AuditOutcome, AuditSurface
 from app.schemas.api_activity_schema import (
     ActivityCaller,
@@ -98,6 +99,7 @@ class ApiActivityViewService:
     """Builds the API activity page, its call detail, and My Account's section."""
 
     @staticmethod
+    @spanned()
     async def build_page_context(
         db: AsyncSession,
         request: Request,
@@ -185,6 +187,7 @@ class ApiActivityViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_mcp_call_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, call_id: UUID
     ) -> dict[str, Any]:
@@ -203,6 +206,7 @@ class ApiActivityViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_own_activity_context(
         db: AsyncSession,
         request: Request,

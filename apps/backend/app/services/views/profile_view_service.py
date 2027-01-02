@@ -19,6 +19,7 @@ from app.core.exceptions import (
     NotFoundException,
     value_error_message,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import ApiTokenAccess
 from app.schemas.api_token_schema import ApiTokenCreate
 from app.schemas.auth_schema import AuthedUser
@@ -36,6 +37,7 @@ class ProfileViewService:
     """View-layer wrapper for /profile endpoints."""
 
     @staticmethod
+    @spanned()
     async def build_panel_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -54,6 +56,7 @@ class ProfileViewService:
         }
 
     @staticmethod
+    @spanned()
     async def api_tokens_context(
         db: AsyncSession,
         request: Request,
@@ -86,6 +89,7 @@ class ProfileViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create_api_token(
         db: AsyncSession,
         request: Request,
@@ -101,7 +105,8 @@ class ProfileViewService:
                 expires_in_days=int(expires_in_days) if expires_in_days else None,
                 scopes=ApiTokenCoreService.scopes_for(access),
             )
-        except ValidationError, ValueError:
+        except (ValidationError, ValueError) as exc:
+            record_exception_in_span(exc)
             return await ProfileViewService.api_tokens_context(
                 db,
                 request,
@@ -113,6 +118,7 @@ class ProfileViewService:
                 db, current_user.id, data
             )
         except ApiTokenLimitException as e:
+            record_exception_in_span(e)
             return await ProfileViewService.api_tokens_context(
                 db, request, current_user, error=e.message
             )
@@ -121,19 +127,22 @@ class ProfileViewService:
         )
 
     @staticmethod
+    @spanned()
     async def revoke_api_token(
         db: AsyncSession, request: Request, current_user: AuthedUser, token_id: UUID
     ) -> dict[str, Any]:
         """Revoke one of the user's tokens (an admin's: anyone's); the section."""
         try:
             await ApiTokenCoreService.revoke_token(db, token_id, current_user.id)
-        except NotFoundException:
+        except NotFoundException as exc:
+            record_exception_in_span(exc)
             return await ProfileViewService.api_tokens_context(
                 db, request, current_user, error="That API token no longer exists"
             )
         return await ProfileViewService.api_tokens_context(db, request, current_user)
 
     @staticmethod
+    @spanned()
     async def update_profile(
         db: AsyncSession,
         user: AuthedUser,
@@ -152,6 +161,7 @@ class ProfileViewService:
                 db, user.id, update_data, actor_id=user.id
             )
         except ValueError as e:
+            record_exception_in_span(e)
             return "error", value_error_message(e)
         if not updated_user:
             return "error", "User not found"
@@ -162,6 +172,7 @@ class ProfileViewService:
         return "success", "Profile updated successfully"
 
     @staticmethod
+    @spanned()
     async def change_password(
         db: AsyncSession,
         user: AuthedUser,
@@ -185,6 +196,7 @@ class ProfileViewService:
                 db, user.id, current_password, new_password
             )
         except ValueError as e:
+            record_exception_in_span(e)
             return "error", value_error_message(e)
 
         logger.info(

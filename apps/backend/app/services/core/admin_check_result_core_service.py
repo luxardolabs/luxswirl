@@ -37,6 +37,7 @@ from app.core.target_origin import (
     is_synthetic_result,
     masked_metrics,
 )
+from app.core.telemetry import spanned
 from app.models.check_model import Check
 from app.models.check_result_model import CheckResult
 from app.models.enum_model import UserRole
@@ -165,6 +166,7 @@ class AdminCheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_results(
         db: AsyncSession,
         role: UserRole,
@@ -210,6 +212,7 @@ class AdminCheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_result(
         db: AsyncSession, role: UserRole, check_id: UUID, result_id: UUID
     ) -> AdminCheckResultDetail:
@@ -256,6 +259,7 @@ class AdminCheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_artifact(
         db: AsyncSession, check_id: UUID, result_id: UUID, artifact_id: UUID
     ) -> CheckArtifactContent:
@@ -281,6 +285,7 @@ class AdminCheckResultCoreService:
         return found
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def history(
         db: AsyncSession,
         role: UserRole,
@@ -324,6 +329,7 @@ class AdminCheckResultCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def summary(
         db: AsyncSession,
         role: UserRole,

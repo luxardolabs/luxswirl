@@ -11,6 +11,8 @@ the notification log (`notification_logs`), a notification to send as a
 (`NotificationDeliveryCoreService`). Nothing here waits on a provider.
 """
 
+# file-size: one domain, what one alert says of one result; firing, resending, recovery, suppression and the keys of its states are steps of that one decision, with no entity, actor or representation of their own, and the largest of them (evaluate_check_result, _fire_alert) is a tenth of it — 1506
+
 import hashlib
 from collections.abc import Collection, Mapping
 from dataclasses import replace
@@ -43,6 +45,7 @@ from app.core.certificate import (
 from app.core.datetime_utils import utc_now
 from app.core.default_settings import MIN_RETENTION_DAYS
 from app.core.latency_threshold import latency_breaches, threshold_for
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -119,6 +122,7 @@ class AlertEvaluationCoreService:
     """Evaluates check results against alerts and queues their notifications."""
 
     @staticmethod
+    @spanned()
     async def evaluate_check_result(
         db: AsyncSession,
         check_result: CheckResult,
@@ -261,7 +265,8 @@ class AlertEvaluationCoreService:
                         await AlertEvaluationCoreService._note_maintenance(
                             db, alert, check, check_result, view, cover, held
                         )
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.exception(
                     "Alert evaluation failed",
                     extra={
@@ -272,6 +277,7 @@ class AlertEvaluationCoreService:
                 )
 
     @staticmethod
+    @spanned()
     async def _note_maintenance(
         db: AsyncSession,
         alert: Alert,
@@ -308,6 +314,7 @@ class AlertEvaluationCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def _tell_end_in(
         db: AsyncSession,
         alert: Alert,
@@ -369,6 +376,7 @@ class AlertEvaluationCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def _already_judged(
         db: AsyncSession,
         alert: Alert,
@@ -517,6 +525,7 @@ class AlertEvaluationCoreService:
         return f"{trigger_type}:active"
 
     @staticmethod
+    @spanned()
     async def _should_fire_alert(
         db: AsyncSession,
         alert: Alert,
@@ -564,6 +573,7 @@ class AlertEvaluationCoreService:
             return False
 
     @staticmethod
+    @spanned()
     async def _evaluate_status_change(
         db: AsyncSession,
         alert: Alert,
@@ -620,6 +630,7 @@ class AlertEvaluationCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def _breach_row(
         db: AsyncSession, alert: Alert, check: Check
     ) -> NotificationLog | None:
@@ -638,6 +649,7 @@ class AlertEvaluationCoreService:
         return last if state in (breach, told_before(breach)) else None
 
     @staticmethod
+    @spanned()
     async def _ends_breach(db: AsyncSession, alert: Alert, check: Check) -> bool:
         """Whether the alert's last word on the check, a parent's outage over it
         aside, was its outage or breach, and it reached somebody or still may: a
@@ -651,6 +663,7 @@ class AlertEvaluationCoreService:
     @staticmethod
     # dropped-input: one of the _evaluate_* family, dispatched by trigger type on a
     # shared signature; a threshold reads its alert, the view and its history.
+    @spanned()
     async def _evaluate_threshold(
         db: AsyncSession,
         alert: Alert,
@@ -672,6 +685,7 @@ class AlertEvaluationCoreService:
         return await AlertEvaluationCoreService._ends_breach(db, alert, check)
 
     @staticmethod
+    @spanned()
     async def _evaluate_repeated_failure(
         db: AsyncSession,
         alert: Alert,
@@ -694,6 +708,7 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _evaluate_ssl_cert_expiry(
         db: AsyncSession,
         alert: Alert,
@@ -744,6 +759,7 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _fire_alert(
         db: AsyncSession,
         alert: Alert,
@@ -960,6 +976,7 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id", "alert_id"))
     async def queue_for_providers(
         db: AsyncSession,
         alert_id: UUID,
@@ -1005,6 +1022,7 @@ class AlertEvaluationCoreService:
         return len(rows)
 
     @staticmethod
+    @spanned()
     async def _note_cleared(
         db: AsyncSession,
         alert: Alert,
@@ -1076,6 +1094,7 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def start_afresh(
         db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None = None
     ) -> int:
@@ -1119,6 +1138,7 @@ class AlertEvaluationCoreService:
         return len(open_rows)
 
     @staticmethod
+    @spanned()
     async def _open_outages(
         db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None
     ) -> tuple[list[NotificationLog], str]:
@@ -1164,6 +1184,7 @@ class AlertEvaluationCoreService:
         ], breach_key
 
     @staticmethod
+    @spanned()
     async def _open_agent_outages(
         db: AsyncSession, alert: Alert, check_ids: Collection[UUID] | None
     ) -> list[NotificationLog]:
@@ -1205,6 +1226,7 @@ class AlertEvaluationCoreService:
         return [row for row in offline if row.agent_id in gained - kept]
 
     @staticmethod
+    @spanned()
     async def _handle_parent_suppression(
         db: AsyncSession,
         alert: Alert,
@@ -1278,6 +1300,7 @@ class AlertEvaluationCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def _stays_held(
         db: AsyncSession, alert: Alert, check: Check, check_result: CheckResult
     ) -> bool:
@@ -1307,6 +1330,7 @@ class AlertEvaluationCoreService:
         return lambda passed, _latency_ms: passed
 
     @staticmethod
+    @spanned()
     async def _should_log_suppression(
         db: AsyncSession,
         alert: Alert,
@@ -1331,6 +1355,7 @@ class AlertEvaluationCoreService:
         return last_notification.notification_hash != state_key
 
     @staticmethod
+    @spanned()
     async def _certificate_decision(
         db: AsyncSession, alert: Alert, check: Check, news: CertificateNews
     ) -> SendDecision:
@@ -1343,6 +1368,7 @@ class AlertEvaluationCoreService:
         return decision if news.is_worst else decision.first_notices()
 
     @staticmethod
+    @spanned()
     async def _should_send_notification(
         db: AsyncSession,
         alert: Alert,
@@ -1387,6 +1413,7 @@ class AlertEvaluationCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _is_snoozed(db: AsyncSession, alert: Alert, check: Check) -> bool:
         """Whether this alert-check pair is snoozed right now."""
         mapping = await AlertCRUD.get_check_mapping(db, alert.id, check.id)
@@ -1418,6 +1445,7 @@ class AlertEvaluationCoreService:
         return False
 
     @staticmethod
+    @spanned()
     async def _state_changed_since(
         db: AsyncSession,
         alert: Alert,

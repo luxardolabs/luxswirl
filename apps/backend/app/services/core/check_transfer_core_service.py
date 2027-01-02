@@ -29,6 +29,7 @@ from app.core.exceptions import (
 )
 from app.core.latency_limits import require_limits
 from app.core.synthetic_guard import SYNTHETIC
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.dry_run_crud import DryRunCRUD
@@ -195,6 +196,7 @@ class CheckTransferCoreService:
     """Export, import and bulk-create an agent's checks."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def export_document(
         db: AsyncSession, agent_id: UUID, *, with_credentials: bool = False
     ) -> CheckExportDocument:
@@ -222,6 +224,7 @@ class CheckTransferCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _judged_import(
         db: AsyncSession,
         agent_id: UUID,
@@ -245,11 +248,13 @@ class CheckTransferCoreService:
         try:
             require_assertions_bounded(checks)
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(str(e)) from e
         await CheckCoreService.get_admitted_agent(db, agent_id)
         return {"agent_id": str(agent_id), "mode": mode.value, "checks": checks}
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enqueue_import(
         db: AsyncSession,
         owner_id: UUID,
@@ -303,6 +308,7 @@ class CheckTransferCoreService:
         return [check.model_dump(mode="json", exclude_unset=True) for check in checks]
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enqueue_import_checks(
         db: AsyncSession,
         owner_id: UUID,
@@ -323,6 +329,7 @@ class CheckTransferCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def judge_import_checks(
         db: AsyncSession, agent_id: UUID, mode: ImportMode, checks: list[CheckExport]
     ) -> dict[str, Any]:
@@ -333,6 +340,7 @@ class CheckTransferCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def judge_bulk_create(
         db: AsyncSession,
         agent_id: UUID,
@@ -361,7 +369,8 @@ class CheckTransferCoreService:
         for alert_id in alerts:
             try:
                 await AlertCoreService.get_alert_by_id(db, alert_id)
-            except NotFoundException:
+            except NotFoundException as exc:
+                record_exception_in_span(exc)
                 raise ValidationException(f"No alert has the id {alert_id}") from None
         return {
             "agent_id": str(agent_id),
@@ -373,6 +382,7 @@ class CheckTransferCoreService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enqueue_bulk_create(
         db: AsyncSession,
         owner_id: UUID,
@@ -431,6 +441,7 @@ class CheckTransferCoreService:
         return names
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _looked_up(
         db: AsyncSession,
         agent_id: UUID,
@@ -453,6 +464,7 @@ class CheckTransferCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def bulk_import_checks(
         db: AsyncSession,
         agent_id: UUID,
@@ -597,6 +609,7 @@ class CheckTransferCoreService:
                         vetted=vetted,
                     )
             except Exception as e:
+                record_exception_in_span(e)
                 DryRunCRUD.end_if_busy(db, e)
                 errors.append({"check": name, "error": error_summary(e)})
                 logger.exception("Error importing check", extra={"check_name": name})
@@ -627,6 +640,7 @@ class CheckTransferCoreService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _import_one(
         db: AsyncSession,
         agent_id: UUID,
@@ -710,6 +724,7 @@ class CheckTransferCoreService:
         return {parent_id for parent_id in by_id if parent_id is not None} | by_name
 
     @staticmethod
+    @spanned()
     async def _link_parents(
         db: AsyncSession,
         entries: Sequence[CheckExport],

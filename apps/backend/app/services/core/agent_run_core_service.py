@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_offline
+from app.core.telemetry import spanned
 from app.crud.agent_run_crud import AgentRunCRUD
 from app.models.agent_model import Agent
 from app.models.agent_run_model import AgentRun
@@ -41,6 +42,7 @@ class AgentRunCoreService:
     """The history of an agent's runs."""
 
     @staticmethod
+    @spanned()
     async def settle_at_start(db: AsyncSession) -> None:
         """At a start: a release that keeps no runs went on hearing the agents after the
         migration recorded the one each was in. Record each agent's run as its row has
@@ -49,6 +51,7 @@ class AgentRunCoreService:
         await AgentRunCRUD.end_unfollowed(db)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def history(
         db: AsyncSession, agent_id: UUID, *, limit: int
     ) -> AgentRunHistory:

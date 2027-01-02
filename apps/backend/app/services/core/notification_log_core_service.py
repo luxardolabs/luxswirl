@@ -8,6 +8,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.models.enum_model import NotificationStatus
 from app.schemas.notification_log_schema import NotificationLogEntry, NotificationNews
@@ -20,6 +21,7 @@ class NotificationLogCoreService:
     """Service for notification log operations."""
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_logs_paginated(
         db: AsyncSession,
         status: str | None = None,
@@ -68,6 +70,7 @@ class NotificationLogCoreService:
         ], total
 
     @staticmethod
+    @spanned()
     async def outage_news(
         db: AsyncSession,
         since: datetime,
@@ -84,6 +87,7 @@ class NotificationLogCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_log_by_id(
         db: AsyncSession, log_id: UUID
     ) -> NotificationLogEntry | None:
@@ -94,6 +98,7 @@ class NotificationLogCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_all_alerts_for_dropdown(db: AsyncSession) -> list[tuple[str, str]]:
         """
         Get all alerts for filter dropdown.
@@ -105,6 +110,7 @@ class NotificationLogCoreService:
         return [(str(row[0]), str(row[1])) for row in rows]
 
     @staticmethod
+    @spanned()
     async def get_all_providers_for_dropdown(db: AsyncSession) -> list[tuple[str, str]]:
         """
         Get all notification providers for filter dropdown.
@@ -116,6 +122,7 @@ class NotificationLogCoreService:
         return [(str(row[0]), str(row[1])) for row in rows]
 
     @staticmethod
+    @spanned()
     async def get_status_counts(db: AsyncSession) -> dict[str, int]:
         """
         Get notification log counts by status.

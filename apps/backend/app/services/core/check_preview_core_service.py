@@ -21,6 +21,7 @@ from app.core.check_target_validator import (
     validate_check_target,
 )
 from app.core.exceptions import ValidationException
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import DATABASE_CHECK_TYPES, CheckType
 from app.schemas.setting_schema import NetworkProtection
 from app.services.core._check_bulk_names import bulk_display_name, unused_name
@@ -127,6 +128,7 @@ class CheckPreviewCoreService:
     """The preview a bulk import shows before any check is saved."""
 
     @staticmethod
+    @spanned()
     async def bulk_preview_checks(
         db: AsyncSession, urls: list[str]
     ) -> list[dict[str, Any]]:
@@ -188,6 +190,7 @@ class CheckPreviewCoreService:
         return previews
 
     @staticmethod
+    @spanned()
     async def _preview_bulk_url(
         url_str: str,
         protection: NetworkProtection | None,
@@ -228,6 +231,7 @@ class CheckPreviewCoreService:
         # result, returned as an error row the operator sees before importing.
         # The name is fixed: a URL that does not parse is no shape a mask can read.
         except Exception as e:
+            record_exception_in_span(e)
             return {
                 "url": url_str,
                 "generated_name": INVALID_NAME,
@@ -237,6 +241,7 @@ class CheckPreviewCoreService:
             }
 
     @staticmethod
+    @spanned()
     async def _probe_target(
         check_type: str,
         full_url: str,
@@ -291,29 +296,39 @@ class CheckPreviewCoreService:
                     return "unknown", "", None
                 async with client.stream("GET", full_url) as response:
                     status_code = response.status_code
-        except PrivateTargetError:
+        except PrivateTargetError as exc:
+            record_exception_in_span(exc)
             return "unknown", NOT_PROBED_PRIVATE, None
         except CheckTargetBlockedError as e:
+            record_exception_in_span(e)
             return "error", str(e), None
         except UnallowableTargetError as e:
+            record_exception_in_span(e)
             return "error", str(e), None
         except SsrfBlockedError as e:
+            record_exception_in_span(e)
             return (
                 "error",
                 f"{e} Adjust SSRF protection under Settings > Security to allow it.",
                 None,
             )
-        except TimeoutError, httpx.TimeoutException:
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            record_exception_in_span(exc)
             return "error", f"Timeout ({PROBE_SECONDS}s)", None
         except httpx.ConnectError as e:
+            record_exception_in_span(e)
             return CheckPreviewCoreService._connect_failure(e)
-        except httpx.ProtocolError:
+        except httpx.ProtocolError as exc:
+            record_exception_in_span(exc)
             return "error", "The target did not answer HTTP", None
-        except httpx.InvalidURL, httpx.UnsupportedProtocol, UnicodeError:
+        except (httpx.InvalidURL, httpx.UnsupportedProtocol, UnicodeError) as exc:
+            record_exception_in_span(exc)
             return "error", "The URL could not be parsed", None
-        except httpx.TransportError:
+        except httpx.TransportError as exc:
+            record_exception_in_span(exc)
             return "error", "Connection failed", None
         except Exception as e:
+            record_exception_in_span(e)
             return "error", f"The probe failed ({type(e).__name__})", None
 
         status = "success" if 200 <= status_code < 400 else "warning"

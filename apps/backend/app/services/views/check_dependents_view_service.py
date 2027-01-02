@@ -7,6 +7,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.target_origin import shown_target
+from app.core.telemetry import spanned
 from app.models.enum_model import CheckType, UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.services.core.check_api_core_service import CheckApiCoreService
@@ -23,6 +24,7 @@ class CheckDependentsViewService:
     """The dependents panel: what it shows, and what saving it changes."""
 
     @staticmethod
+    @spanned()
     async def build_panel_context(
         db: AsyncSession,
         request: Request,
@@ -129,6 +131,7 @@ class CheckDependentsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def set_dependents(
         db: AsyncSession,
         parent_check_id: UUID,

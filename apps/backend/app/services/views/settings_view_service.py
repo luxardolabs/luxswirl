@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import ValidationException, value_error_message
+from app.core.telemetry import record_exception_in_span, spanned
 from app.schemas.alert_schema import AlertRow, AlertUrls
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_window_schema import CheckMaintenance
@@ -139,6 +140,7 @@ class SettingsViewService:
     """Service for settings web UI with web-specific logic."""
 
     @staticmethod
+    @spanned()
     async def update_setting_with_parsing(
         db: AsyncSession,
         key: str,
@@ -166,6 +168,7 @@ class SettingsViewService:
                 value, stored_value_type(setting.value)
             )
         except ValueError as e:
+            record_exception_in_span(e)
             return None, f"Invalid value format: {value_error_message(e)}"
         try:
             # Set it; the core applies what the setting governs.
@@ -173,6 +176,7 @@ class SettingsViewService:
                 db, key, parsed_value
             )
         except ValidationException as e:
+            record_exception_in_span(e)
             return None, e.message
         return updated_setting, None
 
@@ -208,6 +212,7 @@ class SettingsViewService:
             return value
 
     @staticmethod
+    @spanned()
     async def get_grouped_security_settings(
         db: AsyncSession,
     ) -> dict[str, list[SettingResponse]]:
@@ -230,6 +235,7 @@ class SettingsViewService:
         return dict(sorted(security_groups.items()))
 
     @staticmethod
+    @spanned()
     async def reset_setting_card(
         db: AsyncSession,
         request: Request,
@@ -261,6 +267,7 @@ class SettingsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def build_landing_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -282,6 +289,7 @@ class SettingsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_notifications_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -319,6 +327,7 @@ class SettingsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_alerts_context(
         db: AsyncSession,
         request: Request,
@@ -368,6 +377,7 @@ class SettingsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_registration_keys_context(
         db: AsyncSession,
         request: Request,
@@ -472,6 +482,7 @@ class SettingsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_defaults_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -576,6 +587,7 @@ class SettingsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def render_new_metrics_token(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> Response:
@@ -590,6 +602,7 @@ class SettingsViewService:
         )
 
     @staticmethod
+    @spanned()
     async def toggle_metrics_enabled(db: AsyncSession) -> dict[str, Any]:
         """Toggle metrics endpoint on/off; return updated metrics_settings."""
         current_value = await SettingsCoreService.get_setting(
@@ -601,6 +614,7 @@ class SettingsViewService:
         return await SettingsCoreService.get_metrics_settings(db)
 
     @staticmethod
+    @spanned()
     async def toggle_metrics_auth(db: AsyncSession) -> dict[str, Any]:
         """Toggle metrics auth on/off; return updated metrics_settings."""
         current_value = await SettingsCoreService.get_setting(

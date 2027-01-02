@@ -25,6 +25,7 @@ from app.core.display_settings import update_display_settings
 from app.core.exceptions import NotFoundException, ValidationException
 from app.core.rate_limit import current_rate_limits, update_rate_limits
 from app.core.rate_limit_format import check_rate_limit
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.scheduler_crud import JobConfigurationCRUD
 from app.crud.setting_crud import SettingCRUD
 from app.crud.timescale_crud import TimescaleCRUD
@@ -251,6 +252,7 @@ class SettingsCoreService:
     async def get_setting(db: AsyncSession, key: str, default: _T) -> _T: ...
 
     @staticmethod
+    @spanned()
     async def get_setting(
         db: AsyncSession,
         key: str,
@@ -287,6 +289,7 @@ class SettingsCoreService:
         return cast("SettingScalar | _T", setting.typed_value)
 
     @staticmethod
+    @spanned()
     async def get_setting_response(
         db: AsyncSession,
         key: str,
@@ -305,6 +308,7 @@ class SettingsCoreService:
         return None if setting is None else _response(setting)
 
     @staticmethod
+    @spanned()
     async def list_settings(
         db: AsyncSession, category: str | None = None
     ) -> list[SettingResponse]:
@@ -317,6 +321,7 @@ class SettingsCoreService:
         return [_response(setting) for setting in rows if _in_force(setting)]
 
     @staticmethod
+    @spanned()
     async def get_settings_by_category(
         db: AsyncSession,
         category: str,
@@ -338,6 +343,7 @@ class SettingsCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def update_setting(
         db: AsyncSession,
         key: str,
@@ -375,6 +381,7 @@ class SettingsCoreService:
         return _response(setting)
 
     @staticmethod
+    @spanned()
     async def set_setting(
         db: AsyncSession, key: str, new_value: SettingScalar
     ) -> SettingResponse:
@@ -403,10 +410,12 @@ class SettingsCoreService:
             # leaves the setting as it was.
             await SettingsCoreService._apply(db, key, new_value)
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(str(e)) from None
         return await SettingsCoreService.update_setting(db, key, new_value)
 
     @staticmethod
+    @spanned()
     async def _apply(db: AsyncSession, key: str, value: SettingScalar) -> None:
         """Make what the setting governs follow its new value."""
         preference = _DISPLAY_KEYS.get(key)
@@ -439,6 +448,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def reset_setting(
         db: AsyncSession,
         key: str,
@@ -472,6 +482,7 @@ class SettingsCoreService:
         try:
             await SettingsCoreService._apply(db, key, default_value)
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(str(e)) from None
         setting.set_typed_value(default_value)
         setting = await SettingCRUD.save_setting(db, setting)
@@ -480,6 +491,7 @@ class SettingsCoreService:
         return _response(setting)
 
     @staticmethod
+    @spanned()
     async def create_setting(
         db: AsyncSession,
         key: str,
@@ -594,6 +606,7 @@ class SettingsCoreService:
                 raise ValueError(f"Invalid timezone format: {str(e)}") from e
 
     @staticmethod
+    @spanned()
     async def get_network_protection(db: AsyncSession) -> NetworkProtection:
         """The SSRF settings that decide which addresses a check may reach."""
         return NetworkProtection(
@@ -606,6 +619,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_password_policy(db: AsyncSession) -> PasswordPolicy:
         """The password rules every path that sets a password holds it to.
 
@@ -622,6 +636,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_check_defaults(db: AsyncSession) -> CheckDefaults:
         """
         Get all check defaults as their typed bundle.
@@ -656,6 +671,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_alert_defaults(db: AsyncSession) -> AlertDefaults:
         """
         Get all alert defaults as their typed bundle.
@@ -684,6 +700,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def ensure_default_settings(db: AsyncSession) -> None:
         """
         Seed all default settings from the single source of truth
@@ -717,6 +734,7 @@ class SettingsCoreService:
         logger.info("Default settings ensured", extra={"count": len(DEFAULT_SETTINGS)})
 
     @staticmethod
+    @spanned()
     async def _refresh_from_code(
         db: AsyncSession, setting: Setting, entry: dict[str, Any]
     ) -> None:
@@ -740,6 +758,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _set_maintenance_interval(db: AsyncSession, hours: int) -> None:
         """Have the maintenance job run every `hours`, or, with 0, as often as the
         server's configuration says."""
@@ -751,6 +770,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def apply_maintenance_interval(db: AsyncSession) -> None:
         """At a start, give the maintenance job its interval: the one an admin set,
         else the server's configuration's."""
@@ -758,6 +778,7 @@ class SettingsCoreService:
         await SettingsCoreService._set_maintenance_interval(db, hours)
 
     @staticmethod
+    @spanned()
     async def apply_retention_settings(db: AsyncSession) -> None:
         """Bring an existing database's retention to its settings, at startup.
 
@@ -783,6 +804,7 @@ class SettingsCoreService:
             await SettingsCoreService._hold_retention(db, HOURLY_DAYS, UPTIME_DAYS)
 
     @staticmethod
+    @spanned()
     async def _show_results_kept(db: AsyncSession) -> None:
         """Give a results' retention setting left at the old default the days the
         policy keeps them.
@@ -814,6 +836,7 @@ class SettingsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _hold_retention(db: AsyncSession, key: str, days: int) -> None:
         """Make the retention policy the setting `key` governs `days` long, if it
         is not."""
@@ -823,6 +846,7 @@ class SettingsCoreService:
             await TimescaleCoreService.update_retention_policy(db, relation, days)
 
     @staticmethod
+    @spanned()
     async def load_rate_limits(db: AsyncSession) -> None:
         """Put the stored rate-limit settings in effect, at startup.
 
@@ -852,13 +876,15 @@ class SettingsCoreService:
                 if not isinstance(value, str):
                     raise ValueError(f"{value!r} is not a rate limit")
                 update_rate_limits(**{limit: value})
-            except ValueError:
+            except ValueError as exc:
+                record_exception_in_span(exc)
                 logger.warning(
                     "Stored rate limit is not a limit; the environment's applies",
                     extra={"setting_key": key},
                 )
 
     @staticmethod
+    @spanned()
     async def get_security_settings(db: AsyncSession) -> dict[str, Any]:
         """
         Get all security settings as a convenient dict.
@@ -888,6 +914,7 @@ class SettingsCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def get_general_settings(db: AsyncSession) -> dict[str, Any]:
         """
         Get all general settings as a convenient dict.
@@ -917,6 +944,7 @@ class SettingsCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def get_metrics_settings(db: AsyncSession) -> dict[str, Any]:
         """
         Get all metrics settings as a convenient dict.
@@ -937,6 +965,7 @@ class SettingsCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def generate_metrics_token(db: AsyncSession) -> str:
         """
         Generate a new bearer token for Prometheus metrics.

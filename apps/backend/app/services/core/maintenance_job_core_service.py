@@ -21,6 +21,7 @@ from app.core.exceptions import (
     MaintenanceTargetBusyException,
     NotFoundException,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.maintenance_job_crud import MaintenanceJobCRUD
 from app.models.enum_model import MaintenanceJobKind, MaintenanceJobStatus
 from app.models.maintenance_job_model import MaintenanceJob
@@ -58,6 +59,7 @@ _SQL_DETAIL = re.compile(r"\[SQL: |\[parameters: ")
 
 class MaintenanceJobCoreService:
     @staticmethod
+    @spanned(ids=("job_id",))
     async def get_by_id(db: AsyncSession, job_id: UUID) -> MaintenanceJobResponse:
         job = await MaintenanceJobCRUD.get_by_id(db, job_id)
         if job is None:
@@ -65,6 +67,7 @@ class MaintenanceJobCoreService:
         return MaintenanceJobResponse.model_validate(job)
 
     @staticmethod
+    @spanned()
     async def enqueue(
         db: AsyncSession,
         *,
@@ -144,6 +147,7 @@ class MaintenanceJobCoreService:
             try:
                 queued = await MaintenanceJobCRUD.get_params(db, existing.id) or {}
             except DatabaseException as unreadable:
+                record_exception_in_span(unreadable)
                 # The rights it was queued with sit in its params, which the
                 # configured key cannot read: refused, as a job with other
                 # rights is, rather than a 500.
@@ -169,6 +173,7 @@ class MaintenanceJobCoreService:
         return MaintenanceJobResponse.model_validate(existing)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def cancel(
         db: AsyncSession, job_id: UUID, actor_id: UUID, *, actor_is_admin: bool
     ) -> MaintenanceJobResponse:
@@ -232,14 +237,17 @@ class MaintenanceJobCoreService:
         return MaintenanceJobResponse.model_validate(cancelled)
 
     @staticmethod
+    @spanned()
     async def claim_next(db: AsyncSession) -> UUID | None:
         return await MaintenanceJobCRUD.claim_next(db)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def mark_running(db: AsyncSession, job_id: UUID) -> MaintenanceJob | None:
         return await MaintenanceJobCRUD.mark_running(db, job_id)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def mark_done(db: AsyncSession, job_id: UUID) -> None:
         await MaintenanceJobCRUD.mark_done(db, job_id)
 
@@ -261,18 +269,21 @@ class MaintenanceJobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def mark_failed(db: AsyncSession, job_id: UUID, error: str) -> None:
         """Fail the job with `error` as anyone who polls it may read it."""
         summary = MaintenanceJobCoreService.readable_error(error)
         await MaintenanceJobCRUD.mark_failed(db, job_id, summary or "Job failed")
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def update_progress(
         db: AsyncSession, job_id: UUID, progress: dict[str, Any]
     ) -> None:
         await MaintenanceJobCRUD.update_progress(db, job_id, progress)
 
     @staticmethod
+    @spanned()
     async def mark_interrupted_on_restart(db: AsyncSession) -> int:
         count = await MaintenanceJobCRUD.mark_interrupted_on_restart(db)
         if count:
@@ -283,6 +294,7 @@ class MaintenanceJobCoreService:
         return count
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def mark_claim_interrupted(
         db: AsyncSession, job_id: UUID, started_at: datetime
     ) -> None:
@@ -295,5 +307,6 @@ class MaintenanceJobCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def delete_old_terminal(db: AsyncSession, cutoff: datetime) -> int:
         return await MaintenanceJobCRUD.delete_old_terminal(db, cutoff)

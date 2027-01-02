@@ -24,6 +24,7 @@ from sqlalchemy import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.database_role_crud import DatabaseRoleCRUD, Place, Relation
 from app.crud.timescale_update_crud import TimescaleUpdateCRUD
 from app.db.database import one_off_session, one_off_transaction
@@ -84,6 +85,7 @@ class DatabaseRoleCoreService:
     """Makes the server's role, and LuxSwirl's tables its own."""
 
     @staticmethod
+    @spanned()
     async def prepare(
         owner_url: str, app_url: str, *, wait: timedelta = timedelta(minutes=2)
     ) -> None:
@@ -164,11 +166,13 @@ class DatabaseRoleCoreService:
         return role, password
 
     @staticmethod
+    @spanned()
     async def _require_same_database(app_url: str, role: str, place: Place) -> None:
         try:
             async with one_off_session(app_url) as db:
                 there = await DatabaseRoleCRUD.signed_in_as(db)
         except (DBAPIError, asyncpg.PostgresError, OSError) as error:
+            record_exception_in_span(error)
             raise DatabaseRoleRefusedError(
                 f"nobody can sign in at DATABASE__APP_URL ({_why(error)}). It is "
                 f"DATABASE__URL with another role and password alone ({role})"
@@ -180,6 +184,7 @@ class DatabaseRoleCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def _hand_over(
         owner_url: str, role: str, relation: Relation, wait: timedelta
     ) -> None:
@@ -194,6 +199,7 @@ class DatabaseRoleCoreService:
                         _LOCK_WAIT if tried % 3 else _PAST_DEADLOCK_TIMEOUT,
                     )
             except DBAPIError as error:
+                record_exception_in_span(error)
                 if _sqlstate(error) not in _TRY_AGAIN:
                     raise
                 if time.monotonic() >= until:

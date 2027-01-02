@@ -2,7 +2,7 @@
 Check service - business logic for check operations.
 """
 
-# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names), who may change which checks in bulk (_check_bulk_permitted) and the rules of its own settings (its latency limits in core/latency_limits) — 1578
+# file-size: one domain, the check aggregate; clone, alerts and agent are facets of the check (its copy, its alert links, its owning agent) with no entity of their own, and the size sits in bulk_modify, update_check and create_check, which also call the check's name rules (one name per agent; one series per agent, in _check_series_names), who may change which checks in bulk (_check_bulk_permitted) and the rules of its own settings (its latency limits in core/latency_limits) — 1596
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
@@ -37,6 +37,7 @@ from app.core.synthetic_guard import (
     validate_script,
 )
 from app.core.target_origin import target_origin
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.dry_run_crud import DryRunCRUD
@@ -110,6 +111,7 @@ class CheckCoreService:
     """Service for check operations."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_admitted_agent(db: AsyncSession, agent_id: UUID) -> Agent:
         """The agent, if it takes checks: the agents the web UI's picker offers. Its
         checks are not read: many are made in one run, each asking this.
@@ -128,6 +130,7 @@ class CheckCoreService:
         return agent
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def hold_check_names(db: AsyncSession, agent_id: UUID) -> None:
         """Hold the agent's check names to the transaction's end, and judge
         that it still takes checks: what every writer that reads an agent's
@@ -156,6 +159,7 @@ class CheckCoreService:
             raise ValidationException(f"The agent is {status}: it takes no checks")
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def mark_checks_changed(db: AsyncSession, agent_id: UUID) -> None:
         """Stamp the agent's checks as changed, so it reloads them at its next
         heartbeat. A writer of many checks stamps once, after the last: the
@@ -168,6 +172,7 @@ class CheckCoreService:
         attributes.flag_modified(agent, "checks_updated_at")
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_by_id(
         db: AsyncSession, check_id: UUID, include_script_code: bool = False
     ) -> Check:
@@ -223,6 +228,7 @@ class CheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _require_placement_held(
         db: AsyncSession, check: Check, update_data: Mapping[str, Any]
     ) -> None:
@@ -240,6 +246,7 @@ class CheckCoreService:
             raise CheckBusyException()
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _get_check_to_change(
         db: AsyncSession,
         check_id: UUID,
@@ -299,6 +306,7 @@ class CheckCoreService:
         return held
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_nameserver(db: AsyncSession, check_id: UUID) -> str | None:
         """The check's DNS nameserver, or None (no such check, or none set).
 
@@ -309,6 +317,7 @@ class CheckCoreService:
         return check.nameserver if check else None
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def create_check(
         db: AsyncSession,
         agent_id: UUID,
@@ -444,6 +453,7 @@ class CheckCoreService:
         return check
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id"))
     async def clone_check(
         db: AsyncSession,
         check_id: UUID,
@@ -561,6 +571,7 @@ class CheckCoreService:
         return cloned_check
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def free_name(db: AsyncSession, agent_id: UUID, display_name: str) -> str:
         """`display_name`, numbered when another check of the agent has it (as
         bulk names are), so a form can suggest a name the agent will take."""
@@ -568,6 +579,7 @@ class CheckCoreService:
         return unused_name(display_name, taken, {})
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _require_name_free(
         db: AsyncSession,
         agent_id: UUID,
@@ -603,6 +615,7 @@ class CheckCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id"))
     async def update_check(
         db: AsyncSession,
         check_id: UUID,
@@ -819,6 +832,7 @@ class CheckCoreService:
         return check
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_checks(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -857,6 +871,7 @@ class CheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_checks_with_health(
         db: AsyncSession,
         *,
@@ -893,6 +908,7 @@ class CheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_all_checks(db: AsyncSession) -> Sequence[Check]:
         """
         Get all enabled checks, heartbeats too (for alert assignment).
@@ -906,6 +922,7 @@ class CheckCoreService:
         return checks
 
     @staticmethod
+    @spanned()
     async def check_counts_by_agent(
         db: AsyncSession, agent_ids: Sequence[UUID]
     ) -> dict[UUID, AgentCheckCounts]:
@@ -920,6 +937,7 @@ class CheckCoreService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_agent_checks(db: AsyncSession, agent_id: UUID) -> list[CheckInDB]:
         """An agent's checks as the web seam holds them — schemas, not ORM rows.
 
@@ -932,6 +950,7 @@ class CheckCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_checks_for_agent(
         db: AsyncSession, agent_id: UUID
     ) -> Sequence[Check]:
@@ -942,6 +961,7 @@ class CheckCoreService:
         return await CheckCRUD.list_for_agent(db, agent.id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def delete_check(
         db: AsyncSession, check_id: UUID, *, actor_is_admin: bool = False
     ) -> None:
@@ -987,6 +1007,7 @@ class CheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def bulk_set_enabled(
         db: AsyncSession, check_ids: list[UUID], *, enabled: bool, actor_is_admin: bool
     ) -> dict[str, Any]:
@@ -1010,6 +1031,7 @@ class CheckCoreService:
                 success_count = await CheckCRUD.bulk_set_enabled(db, check_ids, enabled)
                 await touch_agents_of(db, check_ids)
         except SQLAlchemyError as e:
+            record_exception_in_span(e)
             DryRunCRUD.end_if_busy(db, e)
             logger.exception("Failed to bulk-toggle checks", extra={"enabled": enabled})
             return bulk_failed(asked, e)
@@ -1020,6 +1042,7 @@ class CheckCoreService:
         return with_refused(bulk_outcome(check_ids, success_count), refused)
 
     @staticmethod
+    @spanned()
     async def bulk_delete(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -1107,6 +1130,7 @@ class CheckCoreService:
                 )
                 success_count = await delete(db, check_ids, held)
         except SQLAlchemyError as e:
+            record_exception_in_span(e)
             DryRunCRUD.end_if_busy(db, e)
             logger.exception("Failed to bulk-delete checks")
             return bulk_failed(asked, e)
@@ -1116,6 +1140,7 @@ class CheckCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def bulk_modify(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -1204,9 +1229,11 @@ class CheckCoreService:
         if new_agent_id:
             try:
                 new_agent = await CheckCoreService.get_admitted_agent(db, new_agent_id)
-            except AgentNotFoundException:
+            except AgentNotFoundException as exc:
+                record_exception_in_span(exc)
                 new_agent_error = f"Target agent {new_agent_id} not found"
             except ValidationException as e:
+                record_exception_in_span(e)
                 new_agent_error = e.message
 
         for check_id in check_ids:
@@ -1290,6 +1317,7 @@ class CheckCoreService:
                 changed.append(check_id)
 
             except Exception as e:
+                record_exception_in_span(e)
                 DryRunCRUD.end_if_busy(db, e)
                 logger.warning(
                     "Failed to modify check",
@@ -1346,6 +1374,7 @@ class CheckCoreService:
                 setattr(check, field, value)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def bulk_create_checks(
         db: AsyncSession,
         agent_id: UUID,
@@ -1400,6 +1429,7 @@ class CheckCoreService:
                 succeeded += 1
 
             except Exception as e:
+                record_exception_in_span(e)
                 DryRunCRUD.end_if_busy(db, e)
                 # Record failure
                 logger.warning(
@@ -1438,6 +1468,7 @@ class CheckCoreService:
     bulk_display_name = staticmethod(bulk_display_name)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def create_check_with_alerts(
         db: AsyncSession,
         agent_id: UUID,
@@ -1459,6 +1490,7 @@ class CheckCoreService:
         return CheckView.model_validate(check)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def update_check_with_alerts(
         db: AsyncSession,
         check_id: UUID,
@@ -1480,6 +1512,7 @@ class CheckCoreService:
         return CheckView.model_validate(check)
 
     @staticmethod
+    @spanned()
     async def clone_check_with_alerts(
         db: AsyncSession,
         source_check_id: UUID,
@@ -1505,6 +1538,7 @@ class CheckCoreService:
         return CheckView.model_validate(cloned_check)
 
     @staticmethod
+    @spanned()
     async def get_distinct_check_types(db: AsyncSession) -> list[str]:
         """
         Get all unique check types from checks.
@@ -1519,6 +1553,7 @@ class CheckCoreService:
         return [t for t in await CheckCRUD.get_distinct_check_types(db) if t in valid]
 
     @staticmethod
+    @spanned()
     async def get_all_check_tags(db: AsyncSession) -> list[str]:
         """
         Get all unique tags from all checks.
@@ -1532,6 +1567,7 @@ class CheckCoreService:
         return await CheckCRUD.get_all_check_tags(db)
 
     @staticmethod
+    @spanned()
     async def get_all_tags_combined(db: AsyncSession) -> list[str]:
         """
         Get all distinct tags from both checks (array) and agents (comma-separated).
@@ -1545,6 +1581,7 @@ class CheckCoreService:
         return await CheckCRUD.get_all_tags_combined(db)
 
     @staticmethod
+    @spanned()
     async def get_checks_by_ids(db: AsyncSession, check_ids: list[UUID]) -> list[Check]:
         """
         Get multiple checks by their IDs with agent relationship loaded.

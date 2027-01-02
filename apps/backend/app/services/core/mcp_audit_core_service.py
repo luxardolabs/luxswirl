@@ -42,6 +42,7 @@ from app.core.provider_config_mask import (
     endpoint_origin,
 )
 from app.core.target_origin import target_origin
+from app.core.telemetry import spanned
 from app.crud.mcp_tool_call_crud import MCPToolCallCRUD
 from app.models.enum_model import MCPDenialCode
 from app.models.mcp_tool_call_model import MCPToolCall
@@ -328,6 +329,7 @@ class MCPAuditCoreService:
     """Record and prune MCP tool calls."""
 
     @staticmethod
+    @spanned()
     async def log_call(
         db: AsyncSession,
         *,
@@ -359,6 +361,7 @@ class MCPAuditCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def log_interrupted_call(
         db: AsyncSession,
         *,
@@ -394,6 +397,7 @@ class MCPAuditCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def purge_expired(db: AsyncSession) -> int:
         """Delete the calls older than the retention; how many were deleted."""
         return await MCPToolCallCRUD.delete_older_than(db, utc_now() - AUDIT_RETENTION)
@@ -401,6 +405,7 @@ class MCPAuditCoreService:
     # ── Reads (the activity screens) ──────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def list_calls(
         db: AsyncSession, filters: ActivityFilters, limit: int
     ) -> list[McpCallRow]:
@@ -419,6 +424,7 @@ class MCPAuditCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_call(db: AsyncSession, call_id: UUID) -> McpCallRow | None:
         """One call, its arguments masked again on the way out; None when none."""
         found = await MCPToolCallCRUD.get_call(db, call_id)
@@ -438,6 +444,7 @@ class MCPAuditCoreService:
         return _row(call, username, token_name, arguments, kept)
 
     @staticmethod
+    @spanned()
     async def tool_names(
         db: AsyncSession, days: int, user_id: UUID | None
     ) -> list[str]:
@@ -445,6 +452,7 @@ class MCPAuditCoreService:
         return list(await MCPToolCallCRUD.tool_names(db, window_start(days), user_id))
 
     @staticmethod
+    @spanned()
     async def callers(db: AsyncSession, days: int) -> list[ActivityCaller]:
         """Each user and token pair with calls in the window."""
         return [

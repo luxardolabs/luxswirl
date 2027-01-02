@@ -30,6 +30,7 @@ from app.core.exceptions import (
 )
 from app.core.long_reading import takes_a_turn
 from app.core.report_schedule import hours_since, usual_hours
+from app.core.telemetry import spanned
 from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.crud.summary_report_crud import SummaryReportCRUD
 from app.db import worker_session
@@ -83,6 +84,7 @@ class SummaryReportSendCoreService:
     # ── Asked for by a person ────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("report_id",))
     @takes_a_turn
     async def preview(db: AsyncSession, report_id: UUID) -> SummaryReportText:
         """What the report would say now. Nothing is stored or sent."""
@@ -94,6 +96,7 @@ class SummaryReportSendCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("report_id",))
     @takes_a_turn
     async def send_now(
         db: AsyncSession, report_id: UUID, username: str
@@ -128,6 +131,7 @@ class SummaryReportSendCoreService:
         return shown_send(send)
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def last(db: AsyncSession, report_id: UUID) -> SummaryReportRead:
         """The last one made, by hand or when it was due: what it said and how it went.
 
@@ -152,6 +156,7 @@ class SummaryReportSendCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def _require_free(db: AsyncSession, report_id: UUID) -> SummaryReport:
         report = await SummaryReportCoreService.find(db, report_id)
         if await SummaryReportCRUD.is_under_way(db, report_id):
@@ -159,6 +164,7 @@ class SummaryReportSendCoreService:
         return report
 
     @staticmethod
+    @spanned()
     async def _provider(
         db: AsyncSession, report: SummaryReport
     ) -> NotificationProvider | None:
@@ -179,6 +185,7 @@ class SummaryReportSendCoreService:
             return None
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def _store(
         db: AsyncSession,
         report_id: UUID,
@@ -209,6 +216,7 @@ class SummaryReportSendCoreService:
     # ── The scheduler's pass ─────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def make_due(db: AsyncSession, report_id: UUID, now: datetime) -> bool:
         """Make the report that is due, unless it was changed, switched off or made
         meanwhile; whether it was."""
@@ -235,6 +243,7 @@ class SummaryReportSendCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def claim(
         db: AsyncSession, now: datetime
     ) -> tuple[list[ClaimedReport], NetworkProtection, int]:
@@ -275,6 +284,7 @@ class SummaryReportSendCoreService:
         return claimed, await SettingsCoreService.get_network_protection(db), ended
 
     @staticmethod
+    @spanned()
     async def deliver(
         claimed: ClaimedReport, network: NetworkProtection
     ) -> DeliveryOutcome:
@@ -288,6 +298,7 @@ class SummaryReportSendCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def record(
         db: AsyncSession,
         claimed: ClaimedReport,

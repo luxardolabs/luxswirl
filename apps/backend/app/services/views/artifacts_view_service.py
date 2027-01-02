@@ -13,6 +13,7 @@ from fastapi import Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.content_disposition import content_disposition
+from app.core.telemetry import spanned
 from app.schemas.auth_schema import AuthedUser
 from app.services.core.artifact_core_service import (
     NO_LONGER_KEPT,
@@ -37,6 +38,7 @@ class ArtifactsViewService:
     """View-layer wrapper for artifact endpoints."""
 
     @staticmethod
+    @spanned()
     async def build_artifact_download_response(
         db: AsyncSession, artifact_id: UUID
     ) -> Response:
@@ -58,6 +60,7 @@ class ArtifactsViewService:
         )
 
     @staticmethod
+    @spanned()
     async def build_trace_viewer_context(
         db: AsyncSession,
         artifact_id: UUID,

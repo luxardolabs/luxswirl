@@ -26,6 +26,7 @@ from app.core.exceptions import (
 )
 from app.core.shown_digest import shown_digest
 from app.core.synthetic_guard import require_admin_actor, validate_script
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.shared_script_crud import SharedScriptCRUD
@@ -64,6 +65,7 @@ class SharedScriptCoreService:
     """List, read, make, change and delete shared scripts."""
 
     @staticmethod
+    @spanned()
     async def _agents_reached(
         db: AsyncSession, checks: Collection[Check]
     ) -> dict[UUID, set[UUID]]:
@@ -82,6 +84,7 @@ class SharedScriptCoreService:
         return reached
 
     @staticmethod
+    @spanned()
     async def _views(
         db: AsyncSession, scripts: Sequence[SharedScript]
     ) -> list[SharedScriptView]:
@@ -107,6 +110,7 @@ class SharedScriptCoreService:
         return views
 
     @staticmethod
+    @spanned()
     async def list_scripts(
         db: AsyncSession, *, page: int, per_page: int
     ) -> SharedScriptPage:
@@ -121,6 +125,7 @@ class SharedScriptCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def settle_links(db: AsyncSession) -> None:
         """At a start: a check changed on an earlier release, which knows no shared
         script and leaves the link, runs what it was given there; and one that a
@@ -140,11 +145,13 @@ class SharedScriptCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def names(db: AsyncSession) -> list[str]:
         """Every shared script's name, for a check form."""
         return await SharedScriptCRUD.names(db)
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def get_script(db: AsyncSession, script_id: UUID) -> SharedScriptView:
         """Raises ScriptNotFoundException."""
         script = await SharedScriptCRUD.get(db, script_id)
@@ -159,6 +166,7 @@ class SharedScriptCoreService:
         return shown_digest([f"code {script_code}", f"description {description!r}"])
 
     @staticmethod
+    @spanned()
     async def create_script(
         db: AsyncSession,
         username: str,
@@ -189,6 +197,7 @@ class SharedScriptCoreService:
         return await SharedScriptCoreService.get_script(db, script.id)
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def _held(
         db: AsyncSession, script_id: UUID
     ) -> tuple[SharedScript, set[UUID]]:
@@ -218,6 +227,7 @@ class SharedScriptCoreService:
         return script, owners.union(*reached.values())
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def update_script(
         db: AsyncSession,
         username: str,
@@ -272,6 +282,7 @@ class SharedScriptCoreService:
         return await SharedScriptCoreService.get_script(db, script_id)
 
     @staticmethod
+    @spanned(ids=("script_id",))
     async def delete_script(
         db: AsyncSession, script_id: UUID, *, actor_is_admin: bool
     ) -> None:

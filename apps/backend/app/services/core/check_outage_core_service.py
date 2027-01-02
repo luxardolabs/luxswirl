@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.latency_threshold import latency_breaches
 from app.core.liveness import silent_after
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -36,6 +37,7 @@ class CheckOutageCoreService:
     """Reads a check's state across the agents that run it."""
 
     @staticmethod
+    @spanned()
     async def view(
         db: AsyncSession,
         check: Check,
@@ -118,6 +120,7 @@ class CheckOutageCoreService:
         return replace(view, heard=frozenset(each.agent_id for each in heard))
 
     @staticmethod
+    @spanned()
     async def first_up_between(
         db: AsyncSession,
         check: Check,
@@ -184,6 +187,7 @@ class CheckOutageCoreService:
         return None
 
     @staticmethod
+    @spanned()
     async def reporting(
         db: AsyncSession, check: Check, judged: CheckResult, view: CheckView
     ) -> list[CheckResult]:

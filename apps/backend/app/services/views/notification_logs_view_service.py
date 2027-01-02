@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import CheckType, NotificationStatus
 from app.schemas.auth_schema import CurrentUserDTO
 from app.schemas.notification_log_schema import NotificationLogEntry
@@ -148,6 +149,7 @@ class NotificationLogsViewService:
     """Service for notification logs page."""
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_notification_logs(
         db: AsyncSession,
         request: Request,
@@ -190,6 +192,7 @@ class NotificationLogsViewService:
         return log_rows, total
 
     @staticmethod
+    @spanned()
     async def get_log_row_by_id(
         db: AsyncSession, request: Request, log_id: UUID
     ) -> NotificationLogRow | None:
@@ -200,6 +203,7 @@ class NotificationLogsViewService:
         return _log_row(request, row)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def build_logs_page_context(
         db: AsyncSession,
         *,

@@ -14,6 +14,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import MaintenanceJobKind
 from app.schemas.admin_agent_schema import (
     AdminAgentReason,
@@ -47,6 +48,7 @@ class AdminAgentCoreService:
     """List, read, change, act on and delete agents, and manage their keys."""
 
     @staticmethod
+    @spanned()
     async def list_agents(
         db: AsyncSession,
         *,
@@ -71,10 +73,12 @@ class AdminAgentCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_agent(db: AsyncSession, agent_id: UUID) -> AgentResponse:
         return await AgentCoreService.get_agent(db, agent_id)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_runs(
         db: AsyncSession, agent_id: UUID, *, limit: int
     ) -> AgentRunHistory:
@@ -82,6 +86,7 @@ class AdminAgentCoreService:
         return await AgentRunCoreService.history(db, agent_id, limit=limit)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def update_agent(
         db: AsyncSession,
         agent_id: UUID,
@@ -95,6 +100,7 @@ class AdminAgentCoreService:
         return await AgentCoreService.get_agent(db, agent_id)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def act(
         db: AsyncSession,
         agent_id: UUID,
@@ -131,6 +137,7 @@ class AdminAgentCoreService:
         return await AgentCoreService.get_agent(db, agent_id)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enqueue_delete(
         db: AsyncSession, owner_id: UUID, agent_id: UUID, *, actor_is_admin: bool
     ) -> MaintenanceJobResponse:
@@ -148,18 +155,21 @@ class AdminAgentCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def generate_key(db: AsyncSession, agent_id: UUID) -> AgentKey:
         """A first key for an agent with none."""
         agent, api_key = await AgentKeyCoreService.generate_agent_key(db, agent_id)
         return AgentKey(agent_id=agent.id, api_key=api_key)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def regenerate_key(db: AsyncSession, agent_id: UUID) -> AgentKey:
         """A new key in place of the agent's current one, which stops working."""
         agent, api_key = await AgentKeyCoreService.regenerate_agent_key(db, agent_id)
         return AgentKey(agent_id=agent.id, api_key=api_key)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def revoke_key(db: AsyncSession, agent_id: UUID) -> None:
         """Clear the agent's key and recovery secret: that install must register again."""
         await AgentKeyCoreService.revoke_agent_key(db, agent_id)

@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import AgentApprovalStatus
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.stored_secret_schema import (
@@ -27,6 +28,7 @@ class StoredSecretsViewService:
     """Context and form handling for stored secrets."""
 
     @staticmethod
+    @spanned()
     async def _agents(db: AsyncSession, chosen: set[UUID]) -> list[dict[str, Any]]:
         """Every agent that takes checks, as a box to tick: the name, and what tells
         two agents of one name apart."""
@@ -52,6 +54,7 @@ class StoredSecretsViewService:
         ]
 
     @staticmethod
+    @spanned()
     async def build_page_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -84,6 +87,7 @@ class StoredSecretsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def _form(
         db: AsyncSession, action: str, secret: StoredSecretView | None
     ) -> dict[str, Any]:
@@ -102,6 +106,7 @@ class StoredSecretsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_new_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -114,6 +119,7 @@ class StoredSecretsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("secret_id",))
     async def build_edit_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, secret_id: UUID
     ) -> dict[str, Any]:
@@ -127,6 +133,7 @@ class StoredSecretsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession, current_user: AuthedUser, name: str, form: dict[str, Any]
     ) -> None:
@@ -136,6 +143,7 @@ class StoredSecretsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("secret_id",))
     async def update(
         db: AsyncSession,
         current_user: AuthedUser,
@@ -160,6 +168,7 @@ class StoredSecretsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("secret_id",))
     async def delete(
         db: AsyncSession, current_user: AuthedUser, secret_id: UUID
     ) -> None:

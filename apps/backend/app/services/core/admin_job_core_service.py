@@ -17,6 +17,7 @@ from app.core.exceptions import (
     JobNotFoundException,
     ValidationException,
 )
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import CheckType, JobStatus, JobType, ScanCheckKind, UserRole
@@ -64,6 +65,7 @@ class AdminJobCoreService:
     """Agent jobs for the admin API."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_jobs(
         db: AsyncSession,
         role: UserRole,
@@ -107,6 +109,7 @@ class AdminJobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_job_summaries(
         db: AsyncSession,
         role: UserRole,
@@ -175,6 +178,7 @@ class AdminJobCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def get_job(db: AsyncSession, role: UserRole, job_id: UUID) -> JobResponse:
         """One job, as `role` may read it (`JobCoreService.read_by`). A scan's hosts
         are grouped and named as they would be today, whatever release stored them.
@@ -190,6 +194,7 @@ class AdminJobCoreService:
         return JobCoreService.read_by(job, role)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def get_job_one_listing(
         db: AsyncSession, role: UserRole, job_id: UUID
     ) -> JobResponse:
@@ -204,6 +209,7 @@ class AdminJobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def _get_job(db: AsyncSession, job_id: UUID) -> JobResponse:
         """One job as stored, for an editor's change to answer with."""
         job = await JobApiCoreService.get_job(db, job_id)
@@ -212,6 +218,7 @@ class AdminJobCoreService:
         return job
 
     @staticmethod
+    @spanned()
     async def create_job(
         db: AsyncSession, username: str, data: AdminJobCreate
     ) -> JobResponse:
@@ -221,6 +228,7 @@ class AdminJobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def cancel_job(db: AsyncSession, job_id: UUID) -> JobResponse:
         """Cancel an unfinished job.
 
@@ -234,10 +242,12 @@ class AdminJobCoreService:
         return await AdminJobCoreService._get_job(db, job_id)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def delete_job(db: AsyncSession, job_id: UUID) -> None:
         await JobCoreService.delete_job(db, job_id)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_checks(
         db: AsyncSession, job_id: UUID, data: AdminJobChecks
     ) -> JobChecksCreated:
@@ -260,6 +270,7 @@ class AdminJobCoreService:
         return made
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def _made_and_named(
         db: AsyncSession, job_id: UUID, data: AdminJobChecks
     ) -> JobChecksCreated:
@@ -291,6 +302,7 @@ class AdminJobCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def _make_checks(
         db: AsyncSession, job_id: UUID, data: AdminJobChecks
     ) -> tuple[JobChecksCreated, list[str]]:

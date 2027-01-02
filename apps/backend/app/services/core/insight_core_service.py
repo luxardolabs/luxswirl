@@ -32,6 +32,7 @@ from app.core.datetime_utils import utc_now
 from app.core.liveness import agent_live, stopped_at
 from app.core.long_reading import takes_a_turn
 from app.core.outage_span import OutageSpan
+from app.core.telemetry import spanned
 from app.core.usual_time import much_longer
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
@@ -201,6 +202,7 @@ class InsightCoreService:
     # ── What happened ───────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     @takes_a_turn
     async def what_happened(
         db: AsyncSession,
@@ -217,6 +219,7 @@ class InsightCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _what_happened(
         db: AsyncSession,
         role: UserRole,
@@ -332,6 +335,7 @@ class InsightCoreService:
         )
 
     @staticmethod
+    @spanned()
     @takes_a_turn
     async def what_happened_unless_cut_off(
         db: AsyncSession, role: UserRole, hours: int, *, limit: int, stop: float | None
@@ -371,6 +375,7 @@ class InsightCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _tell_older(
         db: AsyncSession,
         older: Sequence[tuple[_Outage, datetime]],
@@ -431,6 +436,7 @@ class InsightCoreService:
         return len(read)
 
     @staticmethod
+    @spanned()
     async def _last_up(
         db: AsyncSession,
         asked: Mapping[int, tuple[OutageSpan, datetime]],
@@ -487,6 +493,7 @@ class InsightCoreService:
         return last_up
 
     @staticmethod
+    @spanned()
     async def _notices(
         db: AsyncSession, role: UserRole, log_ids: Collection[UUID]
     ) -> dict[UUID, SentNotice]:
@@ -564,6 +571,7 @@ class InsightCoreService:
     # ── How the fleet is ────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     @takes_a_turn
     async def fleet_health(
         db: AsyncSession, *, reads_notifications: bool = True
@@ -680,6 +688,7 @@ class InsightCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _enabled(db: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, Check]:
         return {
             check.id: check
@@ -688,6 +697,7 @@ class InsightCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def _flapping(
         db: AsyncSession, now: datetime
     ) -> tuple[list[FlappingCheck], bool]:
@@ -708,6 +718,7 @@ class InsightCoreService:
         return found, known.known_since == since
 
     @staticmethod
+    @spanned()
     async def _slow(db: AsyncSession, now: datetime) -> list[SlowCheck]:
         """The checks answering slower than usual, the furthest from it first."""
         slower = {
@@ -780,6 +791,7 @@ class InsightCoreService:
     # ── Why an alert would tell ─────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def explain_alerts(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> ExplainedAlerts:
@@ -851,6 +863,7 @@ class InsightCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def _held_for_every_alert(
         db: AsyncSession,
         check: Check,
@@ -907,6 +920,7 @@ class InsightCoreService:
         return held
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _result_of(
         db: AsyncSession, check_id: UUID, row: AggregateRow
     ) -> CheckResult | None:
@@ -918,6 +932,7 @@ class InsightCoreService:
         return found[0]
 
     @staticmethod
+    @spanned()
     async def _runners(db: AsyncSession, check: Check) -> list[Agent]:
         """The active agents that run the check now."""
         if check.assignment_mode == AssignmentMode.MANUAL:
@@ -932,6 +947,7 @@ class InsightCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _explain(
         db: AsyncSession,
         role: UserRole,
@@ -983,6 +999,7 @@ class InsightCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def _providers(
         db: AsyncSession, alert_id: UUID, now: datetime
     ) -> list[NotifiedProvider]:

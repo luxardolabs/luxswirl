@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.telemetry import spanned
 from app.crud.api_call_crud import ApiCallCRUD
 from app.models.api_call_model import ApiCall
 from app.models.enum_model import HttpMethod
@@ -32,6 +33,7 @@ class ApiAuditCoreService:
     """Record, read and prune admin API calls."""
 
     @staticmethod
+    @spanned()
     async def log_call(
         db: AsyncSession,
         *,
@@ -60,11 +62,13 @@ class ApiAuditCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def purge_expired(db: AsyncSession) -> int:
         """Delete the calls older than the retention; how many were deleted."""
         return await ApiCallCRUD.delete_older_than(db, utc_now() - AUDIT_RETENTION)
 
     @staticmethod
+    @spanned()
     async def list_calls(
         db: AsyncSession, filters: ActivityFilters, limit: int
     ) -> list[ApiCallRow]:
@@ -94,11 +98,13 @@ class ApiAuditCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def routes(db: AsyncSession, days: int, user_id: UUID | None) -> list[str]:
         """Every route called in the window (by `user_id`'s tokens, when set)."""
         return list(await ApiCallCRUD.routes(db, window_start(days), user_id))
 
     @staticmethod
+    @spanned()
     async def callers(db: AsyncSession, days: int) -> list[ActivityCaller]:
         """Each user and token pair with calls in the window."""
         return [

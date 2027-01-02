@@ -27,6 +27,7 @@ from app.core.datetime_utils import utc_now
 from app.core.latency_limits import over_limit
 from app.core.liveness import agent_live, seen_live
 from app.core.target_origin import target_origin
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD, SeriesName
 from app.crud.check_result_crud import CheckResultCRUD
@@ -257,19 +258,21 @@ agent_container_process_limit = Gauge(
 )
 
 
+@dataclass(eq=False)
 class _AgentTotals(Collector):
     """A counter per agent whose value the agent keeps: its heartbeat carries the
     running total since its process started, so the value is set, never added to.
     It falls back when the agent restarts, which Prometheus reads as a reset."""
 
-    def __init__(self, name: str, documentation: str) -> None:
-        self._name = name
-        self._documentation = documentation
-        self._totals: dict[str, int] = {}
+    name: str
+    documentation: str
+    _totals: dict[str, int] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
         registry.register(self)
 
     def collect(self) -> Iterator[CounterMetricFamily]:
-        family = CounterMetricFamily(self._name, self._documentation, labels=["agent"])
+        family = CounterMetricFamily(self.name, self.documentation, labels=["agent"])
         for label, total in self._totals.items():
             family.add_metric([label], total)
         yield family
@@ -785,6 +788,7 @@ class MetricsCollectorCoreService:
             agent_warnings_total.labels(**labels).inc(metric.warnings_count)
 
     @staticmethod
+    @spanned()
     async def refresh_agent_status(db: AsyncSession) -> None:
         """
         Refresh agent up/down status based on current time vs last_seen, and drop
@@ -829,6 +833,7 @@ class MetricsCollectorCoreService:
         await MetricsCollectorCoreService._follow_checks(db, labels, written)
 
     @staticmethod
+    @spanned()
     async def _follow_checks(
         db: AsyncSession,
         agent_labels: Mapping[UUID, str],
@@ -966,6 +971,7 @@ class MetricsCollectorCoreService:
             notifications_total.labels(status=status).set(count)
 
     @staticmethod
+    @spanned()
     async def can_refresh(db: AsyncSession) -> bool:
         """Whether `db` has its connection, waited for no longer than a scrape can. When
         not, the pool's figures alone are told: the rest could not be brought up to date,
@@ -1001,6 +1007,7 @@ class MetricsCollectorCoreService:
         return list(registry.collect())
 
     @staticmethod
+    @spanned()
     async def rebuild_from_database(
         db: AsyncSession, lookback_minutes: int = 10
     ) -> None:

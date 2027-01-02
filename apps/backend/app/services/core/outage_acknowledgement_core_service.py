@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import CheckNotFoundException, OutageNotOngoingException
 from app.core.outage_span import OutageSpan
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.outage_acknowledgement_crud import OutageAcknowledgementCRUD
 from app.models.outage_acknowledgement_model import OutageAcknowledgement
@@ -31,6 +32,7 @@ class OutageAcknowledgementCoreService:
     """Gives, reads and takes back acknowledgements."""
 
     @staticmethod
+    @spanned()
     async def _of_each(
         db: AsyncSession, spans: Mapping[UUID, Sequence[OutageSpan]]
     ) -> dict[int, list[OutageAcknowledgement]]:
@@ -59,6 +61,7 @@ class OutageAcknowledgementCoreService:
         return found
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _going_on(
         db: AsyncSession, check_id: UUID, started_at: datetime, stop: float | None
     ) -> OutageSpan:
@@ -80,6 +83,7 @@ class OutageAcknowledgementCoreService:
         return span
 
     @staticmethod
+    @spanned()
     async def of_outages(
         db: AsyncSession,
         spans: Mapping[UUID, Sequence[OutageSpan]],
@@ -96,11 +100,13 @@ class OutageAcknowledgementCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def version(db: AsyncSession) -> tuple[int, datetime | None]:
         """What changes whenever one is given or taken back."""
         return await OutageAcknowledgementCRUD.version(db)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def acknowledge(
         db: AsyncSession,
         username: str,
@@ -142,6 +148,7 @@ class OutageAcknowledgementCoreService:
         return OutageAcknowledged.model_validate(made)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def withdraw(
         db: AsyncSession,
         username: str,

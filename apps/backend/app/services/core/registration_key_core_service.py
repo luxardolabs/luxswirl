@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.bcrypt_secret import bcrypt_matches
 from app.core.exceptions import NotFoundException, ValidationException
+from app.core.telemetry import spanned
 from app.crud.registration_key_crud import RegistrationKeyCRUD
 from app.models.registration_key_model import RegistrationKey
 from app.schemas.registration_key_schema import (
@@ -90,6 +91,7 @@ class RegistrationKeyCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def create_key(
         db: AsyncSession,
         data: RegistrationKeyCreate,
@@ -134,6 +136,7 @@ class RegistrationKeyCoreService:
         return RegistrationKeyResponse.model_validate(key), plaintext_key
 
     @staticmethod
+    @spanned()
     async def list_keys(
         db: AsyncSession,
         skip: int = 0,
@@ -158,6 +161,7 @@ class RegistrationKeyCoreService:
         return [RegistrationKeyResponse.model_validate(k) for k in keys], total
 
     @staticmethod
+    @spanned()
     async def get_key(db: AsyncSession, key_id: UUID) -> RegistrationKeyResponse:
         """One registration key's metadata, usage and status; never the key.
 
@@ -170,6 +174,7 @@ class RegistrationKeyCoreService:
         return RegistrationKeyResponse.model_validate(key)
 
     @staticmethod
+    @spanned()
     async def revoke_key(
         db: AsyncSession,
         key_id: UUID,
@@ -213,6 +218,7 @@ class RegistrationKeyCoreService:
         return RegistrationKeyResponse.model_validate(revoked)
 
     @staticmethod
+    @spanned()
     async def delete_key(
         db: AsyncSession,
         key_id: UUID,
@@ -260,6 +266,7 @@ class RegistrationKeyCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def verify_key_and_update_usage(
         db: AsyncSession,
         plaintext_key: str,

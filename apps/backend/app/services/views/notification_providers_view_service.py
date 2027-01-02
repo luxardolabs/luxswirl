@@ -16,6 +16,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import NotificationProviderType, StarterAlert
 from app.schemas.alerting_health_schema import StarterAlertsCreate
 from app.schemas.auth_schema import AuthedUser
@@ -147,6 +148,7 @@ class NotificationProvidersViewService:
     """View-layer wrapper for /notification-providers endpoints."""
 
     @staticmethod
+    @spanned()
     async def build_create_form_context(
         db: AsyncSession,
         request: Request,
@@ -180,6 +182,7 @@ class NotificationProvidersViewService:
         }
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def build_edit_form_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, provider_id: UUID
     ) -> dict[str, Any]:
@@ -201,6 +204,7 @@ class NotificationProvidersViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create_provider(
         db: AsyncSession,
         form: dict[str, Any],
@@ -235,6 +239,7 @@ class NotificationProvidersViewService:
         return provider
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def update_provider(
         db: AsyncSession, provider_id: UUID, form: dict[str, Any]
     ) -> NotificationProviderInDB:
@@ -275,6 +280,7 @@ class NotificationProvidersViewService:
         return provider
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def delete_provider(db: AsyncSession, provider_id: UUID) -> None:
         """Soft-delete a provider — pure delegation."""
         await NotificationCoreService.delete_provider(
@@ -286,6 +292,7 @@ class NotificationProvidersViewService:
         )
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def toggle_provider(
         db: AsyncSession, provider_id: UUID
     ) -> NotificationProviderInDB:
@@ -306,6 +313,7 @@ class NotificationProvidersViewService:
         return provider
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def test_provider(provider_id: UUID) -> HTMLResponse:
         """Send a test notification and report the outcome as a toast."""
         success, error_msg = await NotificationCoreService.test_provider(provider_id)

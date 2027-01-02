@@ -6,6 +6,7 @@ combining agent, check, and result data.
 """
 
 from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,7 @@ from app.core.query_params import split_csv
 from app.core.security import ROLE_REFUSALS
 from app.core.shown_digest import shown_digest
 from app.core.target_origin import reads_full_target
+from app.core.telemetry import spanned
 from app.models.enum_model import CheckHealthStatus, CheckType
 from app.schemas.admin_check_schema import BULK_MAX
 from app.schemas.auth_schema import AuthedUser
@@ -47,66 +49,43 @@ from app.shared.logger import get_logger
 logger = get_logger("luxswirl.web.services.status")
 
 
+@dataclass(eq=False, repr=False)
 class StatusRow:
     """Represents a single check status row for UI display."""
 
-    def __init__(
-        self,
-        check_id: UUID,
-        agent_id: UUID,
-        check_name: str,
-        check_type: CheckType,
-        target: str,
-        agent_name: str,
-        success: bool | None,
-        latency_ms: float | None,
-        last_check: datetime | None,
-        uptime_24h: float | None,
-        enabled: bool,
-        fully_qualified_name: str,
-        check_tags: list[str] | None = None,
-        agent_tags: list[str] | None = None,
-        minute_bars: list[dict[str, Any]] | None = None,
-        depends_on_check_id: UUID | None = None,
-        dependent_count: int = 0,
-        maintenance: CheckMaintenance | None = None,
-        slow_ms: float | None = None,
-        latency_warn_ms: int | None = None,
-        late: bool = False,
-    ):
-        self.check_id = check_id
-        # Carried so the dashboard can name the agent without a second
-        # round-trip to the ORM for a row this one already describes.
-        self.agent_id = agent_id
-        self.check_name = check_name
-        self.check_type = check_type
-        self.target = target
-        self.agent_name = agent_name
-        self.success = success
-        self.latency_ms = latency_ms
-        self.last_check = last_check
-        # None when the check has no results in the last 24 hours: no data,
-        # never 0 % (every result failed) or 100 %.
-        self.uptime_24h = uptime_24h
-        self.enabled = enabled
-        self.fully_qualified_name = fully_qualified_name
-        self.check_tags = check_tags or []
-        self.agent_tags = agent_tags or []
-        self.minute_bars = minute_bars or []
-        self.depends_on_check_id = depends_on_check_id
-        self.dependent_count = dependent_count
-        # The maintenance window that covers the check now.
-        self.maintenance = maintenance
-        # The latency that degrades a check that is up, and the limit it is over.
-        self.slow_ms = slow_ms
-        self.latency_warn_ms = latency_warn_ms
-        # A heartbeat that is up, whose call is due and still within its grace.
-        self.late = late
-        # Set by attach_row_urls() when these rows are headed for a template.
-        # Rows built purely for status lookup (DashboardRender) never render, so
-        # they legitimately have no URL — hence the loud property below rather
-        # than a default that would silently emit an empty hx-get.
-        self._detail_url: str | None = None
+    check_id: UUID
+    # Carried so the dashboard can name the agent without a second
+    # round-trip to the ORM for a row this one already describes.
+    agent_id: UUID
+    check_name: str
+    check_type: CheckType
+    target: str
+    agent_name: str
+    success: bool | None
+    latency_ms: float | None
+    last_check: datetime | None
+    # None when the check has no results in the last 24 hours: no data,
+    # never 0 % (every result failed) or 100 %.
+    uptime_24h: float | None
+    enabled: bool
+    fully_qualified_name: str
+    check_tags: list[str] = field(default_factory=list)
+    agent_tags: list[str] = field(default_factory=list)
+    minute_bars: list[dict[str, Any]] = field(default_factory=list)
+    depends_on_check_id: UUID | None = None
+    dependent_count: int = 0
+    # The maintenance window that covers the check now.
+    maintenance: CheckMaintenance | None = None
+    # The latency that degrades a check that is up, and the limit it is over.
+    slow_ms: float | None = None
+    latency_warn_ms: int | None = None
+    # A heartbeat that is up, whose call is due and still within its grace.
+    late: bool = False
+    # Set by attach_row_urls() when these rows are headed for a template.
+    # Rows built purely for status lookup (DashboardRender) never render, so
+    # they legitimately have no URL — hence the loud property below rather
+    # than a default that would silently emit an empty hx-get.
+    _detail_url: str | None = field(default=None, init=False)
 
     @property
     def detail_url(self) -> str:
@@ -216,6 +195,7 @@ class StatusViewService:
     """Service for status page data aggregation."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_all_checks_status(
         db: AsyncSession,
         agent_id: UUID | None = None,
@@ -464,6 +444,7 @@ class StatusViewService:
         return rows
 
     @staticmethod
+    @spanned()
     async def get_status_summary(db: AsyncSession) -> dict[str, Any]:
         """
         Get summary statistics for status page header.
@@ -506,6 +487,7 @@ class StatusViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_oob_status_context(
         db: AsyncSession,
         request: Request,
@@ -548,6 +530,7 @@ class StatusViewService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def build_dashboard_context(
         db: AsyncSession,
         *,
@@ -634,6 +617,7 @@ class StatusViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_summary_partial_context(
         db: AsyncSession, *, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:

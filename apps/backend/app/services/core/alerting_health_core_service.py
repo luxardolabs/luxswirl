@@ -18,6 +18,7 @@ from app.core.datetime_utils import utc_now
 from app.core.exceptions import NotFoundException
 from app.core.liveness import agent_live, stopped_at
 from app.core.starter_alerts import STARTERS, missing_among
+from app.core.telemetry import spanned
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.crud.monitoring_crud import MonitoringCRUD
@@ -111,6 +112,7 @@ class AlertingHealthCoreService:
     # ── LuxSwirl's own problems ──────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def problems(db: AsyncSession, now: datetime) -> list[PlatformProblemShown]:
         """What is wrong with LuxSwirl itself now: the problems the watch opened that
         still go on, and those begun since its last pass that need no waiting for (all
@@ -139,6 +141,7 @@ class AlertingHealthCoreService:
         return shown
 
     @staticmethod
+    @spanned()
     async def past_problems(
         db: AsyncSession, since: datetime
     ) -> list[PlatformProblemShown]:
@@ -153,6 +156,7 @@ class AlertingHealthCoreService:
         return (going_on + [_shown(problem) for problem in over])[:MAX_NAMED]
 
     @staticmethod
+    @spanned()
     async def snooze(
         db: AsyncSession, problem_id: UUID, minutes: int | None, username: str
     ) -> PlatformProblemShown:
@@ -174,6 +178,7 @@ class AlertingHealthCoreService:
     # ── The reading ──────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def read(db: AsyncSession, role: UserRole | None) -> AlertingHealth:
         """Whether alerting works. The database's size is an admin's to read, as the
         page that says more of it is."""
@@ -297,6 +302,7 @@ class AlertingHealthCoreService:
         return troubles
 
     @staticmethod
+    @spanned()
     async def _providers(db: AsyncSession) -> list[ProviderHealth]:
         rows, _ = await NotificationProviderCRUD.list_paginated(
             db, limit=_PROVIDERS_READ
@@ -349,11 +355,13 @@ class AlertingHealthCoreService:
     # ── The alerts an install should have ────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def missing(db: AsyncSession) -> list[StarterAlert]:
         """The starter alerts there is none of."""
         return missing_among(await AlertingHealthCRUD.triggers(db))
 
     @staticmethod
+    @spanned()
     async def offered(db: AsyncSession) -> list[StarterOffer]:
         """The starter alerts there is none of, as a form offers them."""
         missing = await AlertingHealthCoreService.missing(db)
@@ -369,6 +377,7 @@ class AlertingHealthCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def add_starters(
         db: AsyncSession, data: StarterAlertsCreate
     ) -> StarterAlertsMade:

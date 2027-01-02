@@ -32,7 +32,7 @@ from app.core.clock_lead import RESULT_CLOCK_TOLERANCE
 from app.core.datetime_utils import utc_now
 from app.core.liveness import GRACE_SECONDS
 from app.core.maintenance_schedule import MAX_ONCE
-from app.core.telemetry import spanned
+from app.core.telemetry import record_exception_in_span, spanned
 from app.core.tracing import exporting, following, taken_over
 from app.crud.alert_crud import AlertCRUD
 from app.crud.alert_decision_crud import AgentResult, AlertDecisionCRUD
@@ -103,6 +103,7 @@ class AlertDecisionCoreService:
         return zlib.crc32(check_id.bytes) - 2**31
 
     @staticmethod
+    @spanned()
     async def queue_report_results(
         db: AsyncSession,
         result_keys: Sequence[tuple[UUID, datetime]],
@@ -195,11 +196,13 @@ class AlertDecisionCoreService:
         return len(in_time) + len(late)
 
     @staticmethod
+    @spanned()
     async def checks_awaiting_decision(db: AsyncSession, limit: int) -> list[UUID]:
         """Up to `limit` checks with results queued, the longest waiting first."""
         return await AlertDecisionCRUD.checks_with_queued(db, limit, utc_now())
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def decide_check(db: AsyncSession, check_id: UUID, limit: int) -> int:
         """Decide the alerts of a check's oldest `limit` queued results, in
         the caller's transaction, which the caller commits.
@@ -284,7 +287,8 @@ class AlertDecisionCoreService:
                         db, check_id
                     )
                 evaluated += 1
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.exception(
                     "Error evaluating alerts for check result",
                     extra={"check_result_id": str(check_result.id)},
@@ -323,6 +327,7 @@ class AlertDecisionCoreService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def judge_again(db: AsyncSession, check_id: UUID) -> bool:
         """Judge a check's alerts on its newest result once more, in the caller's
         transaction; whether they were judged.
@@ -372,13 +377,14 @@ class AlertDecisionCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def checks_released(db: AsyncSession) -> list[UUID]:
         """The checks with a notification a maintenance window held and no longer
         does, for `judge_released`."""
         return await MaintenanceHoldCoreService.checks_released(db, utc_now())
 
     @staticmethod
-    @spanned()
+    @spanned(ids=("check_id",))
     async def judge_released(db: AsyncSession, check_id: UUID) -> bool:
         """Judge a check's alerts on its newest result once no maintenance window
         holds them any longer, in the caller's transaction; whether they were judged.
@@ -464,6 +470,7 @@ class AlertDecisionCoreService:
         return replace(cut_off, since=min(since, cut_off.since))
 
     @staticmethod
+    @spanned()
     async def _newest_of_each(
         db: AsyncSession, check: Check, now: datetime, since: datetime
     ) -> list[CheckResult]:
@@ -502,6 +509,7 @@ class AlertDecisionCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _cover(
         db: AsyncSession,
         check_id: UUID,
@@ -524,6 +532,7 @@ class AlertDecisionCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _as_it_stands(db: AsyncSession, check: Check) -> CheckResult | None:
         """A heartbeat's last result as its own row keeps it, once retention has
         dropped the stored one; never stored again. None for any other check."""
@@ -546,6 +555,7 @@ class AlertDecisionCoreService:
         return result
 
     @staticmethod
+    @spanned()
     async def _judge_after(
         db: AsyncSession,
         check: Check,
@@ -607,13 +617,15 @@ class AlertDecisionCoreService:
                         settling=MaintenanceHoldCoreService.settling(holds, running),
                         resting=resting,
                     )
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.exception(
                     "Error judging a check again after its late results",
                     extra={"check_id": str(check.id)},
                 )
 
     @staticmethod
+    @spanned()
     async def _sort_agent_results(
         db: AsyncSession, check: Check, running: Collection[UUID]
     ) -> _AgentResults:
@@ -680,6 +692,7 @@ class AlertDecisionCoreService:
         return sorted_out
 
     @staticmethod
+    @spanned()
     async def _undecided(
         db: AsyncSession,
         check: Check,
@@ -715,6 +728,7 @@ class AlertDecisionCoreService:
         return [result for result in results if not stale(result)], decided
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _drop_queue(
         db: AsyncSession, check_id: UUID, running: Collection[UUID]
     ) -> int:

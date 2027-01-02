@@ -17,6 +17,7 @@ from app.core.exceptions import (
 )
 from app.core.rate_limit import CredentialAttempt
 from app.core.recovery_secret import recovery_secret_matches
+from app.core.telemetry import spanned
 from app.crud.agent_crud import APPROVABLE_STATUSES, AgentCRUD
 from app.models.agent_model import Agent
 from app.models.enum_model import AgentApprovalStatus
@@ -42,6 +43,7 @@ class AgentKeyCoreService:
     """Issue, renew, recover and revoke an agent's own key."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def recover_agent_key(
         db: AsyncSession,
         agent_id: UUID,
@@ -120,6 +122,7 @@ class AgentKeyCoreService:
         return new_key, replaced_shown
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def can_recover_key(db: AsyncSession, agent_id: UUID) -> bool:
         """Whether the agent's install can fetch a key the server issues it
         now: only an active agent holding a recovery secret the server still
@@ -136,6 +139,7 @@ class AgentKeyCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def generate_agent_key(
         db: AsyncSession, agent_id: UUID
     ) -> tuple[AgentOption, str]:
@@ -174,6 +178,7 @@ class AgentKeyCoreService:
         return AgentOption.model_validate(agent), new_key
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def regenerate_agent_key(
         db: AsyncSession, agent_id: UUID, *, shown: bool = True
     ) -> tuple[AgentOption, str]:
@@ -216,6 +221,7 @@ class AgentKeyCoreService:
         return AgentOption.model_validate(agent), new_key
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def revoke_agent_key(db: AsyncSession, agent_id: UUID) -> AgentOption:
         """
         Revoke the agent's API key and its recovery secret (clears both hashes).
@@ -264,6 +270,7 @@ class AgentKeyCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def note_key_used(db: AsyncSession, agent_id: UUID) -> None:
         """Note that a request came with the agent's own key, for the pages that show
         when it last did. A request that writes does it last, since it holds the

@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.database_maintenance_crud import (
     CONTINUOUS_AGGREGATES,
     DatabaseMaintenanceCRUD,
@@ -110,6 +111,7 @@ class DatabaseMaintenanceCoreService:
     """The maintenance cycle and its steps."""
 
     @staticmethod
+    @spanned()
     async def measure_bloat(table: str) -> TableBloat:
         """Size, row count and dead/live tuples for `table` (read-only)."""
         async with worker_session() as db:
@@ -125,6 +127,7 @@ class DatabaseMaintenanceCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def vacuum(table: str, *, full: bool) -> VacuumResult:
         """VACUUM (FULL) `table`; a failure is returned, not raised."""
         started = datetime.now(UTC)
@@ -133,6 +136,7 @@ class DatabaseMaintenanceCoreService:
         # swallowed-exceptions: per-table result: the failure is returned in the
         # report so the remaining tables still run.
         except Exception as exc:
+            record_exception_in_span(exc)
             logger.exception("Error vacuuming table", extra={"table_name": table})
             return VacuumResult(
                 table=table,
@@ -149,6 +153,7 @@ class DatabaseMaintenanceCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def refresh_aggregate(name: str) -> None:
         """Refresh one continuous aggregate as far back as it may be: the 5-minute
         one whole, since it is kept only as long as the results."""
@@ -159,6 +164,7 @@ class DatabaseMaintenanceCoreService:
         await DatabaseMaintenanceCRUD.refresh_continuous_aggregate(name, since)
 
     @staticmethod
+    @spanned()
     async def rebuild_hourly_gaps() -> int:
         """Rebuild the hours `check_results_hourly` lacks while their results are
         there; how many spans of them."""
@@ -173,12 +179,14 @@ class DatabaseMaintenanceCoreService:
         return len(gaps)
 
     @staticmethod
+    @spanned()
     async def _measure(report: MaintenanceReport, table: str) -> TableBloat | None:
         """Measure a table into the report; None, and reported, when it failed."""
         try:
             bloat = await DatabaseMaintenanceCoreService.measure_bloat(table)
         # swallowed-exceptions: per-table measurement; reported, the rest still run.
         except Exception as exc:
+            record_exception_in_span(exc)
             logger.exception("Error calculating bloat", extra={"table_name": table})
             report.failures.append(f"bloat:{table}:{type(exc).__name__}")
             return None
@@ -196,6 +204,7 @@ class DatabaseMaintenanceCoreService:
         return bloat
 
     @staticmethod
+    @spanned()
     async def _vacuum_into(
         report: MaintenanceReport, bloat: TableBloat, *, full: bool
     ) -> None:
@@ -218,6 +227,7 @@ class DatabaseMaintenanceCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _full_vacuum_held(now: datetime) -> str | None:
         """Why VACUUM FULL may not run at `now`; None when it may."""
         async with worker_session() as db:
@@ -235,6 +245,7 @@ class DatabaseMaintenanceCoreService:
         return f"outside its hours ({start:02d}:00-{until:02d}:00 {timezone})"
 
     @staticmethod
+    @spanned()
     async def run_full_vacuum() -> MaintenanceReport:
         """VACUUM FULL one table that needs it; the next run, half an hour on, takes
         another. Each run looks in an order of its own, so a table it can never free
@@ -257,13 +268,15 @@ class DatabaseMaintenanceCoreService:
             try:
                 async with asyncio.timeout(FULL_VACUUM_SECONDS):
                     await service._vacuum_into(report, bloat, full=True)
-            except TimeoutError:
+            except TimeoutError as exc:
+                record_exception_in_span(exc)
                 report.failures.append(f"vacuum:{table}:TimeoutError")
                 report.skipped = await service._turn_full_vacuum_off(table)
             break
         return report
 
     @staticmethod
+    @spanned()
     async def _turn_full_vacuum_off(table: str) -> str:
         """Turn the job off for a table it could not finish: the next try would lock
         it as long, for nothing. Why, as the run's report says it."""
@@ -278,6 +291,7 @@ class DatabaseMaintenanceCoreService:
         return f"turned itself off: {table} was not done within its time"
 
     @staticmethod
+    @spanned()
     async def run_cycle() -> MaintenanceReport:
         """One maintenance cycle (see the module docstring)."""
         report = MaintenanceReport(started_at=datetime.now(UTC))
@@ -297,6 +311,7 @@ class DatabaseMaintenanceCoreService:
         # swallowed-exceptions: one step; reported, and each refresh below still
         # finds its own start.
         except Exception as exc:
+            record_exception_in_span(exc)
             logger.exception("Error fitting the aggregates' refresh policies")
             report.failures.append(f"refresh_policies:{type(exc).__name__}")
 
@@ -305,6 +320,7 @@ class DatabaseMaintenanceCoreService:
                 await DatabaseMaintenanceCoreService.refresh_aggregate(name)
             # swallowed-exceptions: one aggregate; reported, the others still refresh.
             except Exception as exc:
+                record_exception_in_span(exc)
                 logger.warning(
                     "Error refreshing continuous aggregate",
                     exc_info=True,
@@ -318,6 +334,7 @@ class DatabaseMaintenanceCoreService:
             await DatabaseMaintenanceCoreService.rebuild_hourly_gaps()
         # swallowed-exceptions: one step; reported, the next cycle tries again.
         except Exception as exc:
+            record_exception_in_span(exc)
             logger.exception("Error rebuilding hours of the hourly aggregate")
             report.failures.append(f"rebuild:{HOURLY}:{type(exc).__name__}")
 

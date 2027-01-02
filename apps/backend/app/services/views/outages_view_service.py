@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.display_settings import current_display_settings
 from app.core.exceptions import ReportsBusyException, StoredListUnreadException
 from app.core.render_cache import RenderCache
+from app.core.telemetry import record_exception_in_span, spanned
 from app.db import end_request_transaction
 from app.models.enum_model import OutageState
 from app.schemas.auth_schema import AuthedUser
@@ -98,6 +99,7 @@ class OutagesViewService:
         }
 
     @staticmethod
+    @spanned()
     async def draw_list(
         db: AsyncSession,
         request: Request,
@@ -162,6 +164,7 @@ class OutagesViewService:
         )
 
     @staticmethod
+    @spanned()
     async def build_context(
         db: AsyncSession,
         request: Request,
@@ -187,6 +190,7 @@ class OutagesViewService:
         }
 
     @staticmethod
+    @spanned()
     async def _list_after(
         db: AsyncSession,
         request: Request,
@@ -210,10 +214,12 @@ class OutagesViewService:
                 db, request, current_user, hours, draw, stop=stop
             )
         except (TimeoutError, ReportsBusyException, SQLAlchemyError) as exc:
+            record_exception_in_span(exc)
             logger.warning("The outages could not be read again", exc_info=True)
             raise StoredListUnreadException(said) from exc
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def acknowledge(
         db: AsyncSession,
         request: Request,
@@ -241,6 +247,7 @@ class OutagesViewService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def withdraw(
         db: AsyncSession,
         request: Request,

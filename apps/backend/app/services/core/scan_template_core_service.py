@@ -8,7 +8,7 @@ dns check, which an editor makes.
 """
 
 import asyncio
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -26,6 +26,7 @@ from app.core.scan_check_names import (
     port_check_names,
     web_url,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import AssignmentMode, CheckType, DnsRecordType, JobType
@@ -96,7 +97,13 @@ class _Plan:
             if rule.category:
                 self._of_category.setdefault(rule.category, (number, rule))
 
-    def take(self, host: dict[str, Any]) -> None:
+    @spanned()
+    def take(self, hosts: Iterable[dict[str, Any]]) -> None:
+        """Plan the checks of each host."""
+        for host in hosts:
+            self._take(host)
+
+    def _take(self, host: dict[str, Any]) -> None:
         """Plan the checks of one host."""
         name = one_host(host["hostname"])
         if self._template.named_by == "address" or not (
@@ -231,6 +238,7 @@ class ScanTemplateCoreService:
     """Make a scan's checks by template."""
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession,
         result: Mapping[str, Any] | None,
@@ -267,7 +275,8 @@ class ScanTemplateCoreService:
             judged = await CheckLookupCoreService.look_up(
                 db, [ask for asks in plan.asks for ask in asks], in_request=True
             )
-        except SlowNamesException:
+        except SlowNamesException as exc:
+            record_exception_in_span(exc)
             raise ValidationException(
                 "The hosts' names took too long to look up, and no check was made. Name "
                 'fewer of the hosts, or have the checks go by address (named_by "address")'
@@ -314,8 +323,7 @@ def _planned(
         read_result(JobType.NETWORK_SCAN, result or {})
     )
     plan = _Plan(data, template, defaults, HostNames(hosts), running, taken)
-    for host in _asked(hosts, template):
-        plan.take(host)
+    plan.take(_asked(hosts, template))
     return plan
 
 

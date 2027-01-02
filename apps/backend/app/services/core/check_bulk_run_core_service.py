@@ -15,6 +15,7 @@ from app.core.exceptions import (
     NothingCreatedException,
     ValidationException,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import BulkCheckOutcome
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
@@ -68,6 +69,7 @@ class CheckBulkRunCoreService:
     """Do what a bulk create or modify was queued for."""
 
     @staticmethod
+    @spanned()
     async def run_modify(
         db: AsyncSession, params: dict[str, Any], *, actor_is_admin: bool
     ) -> dict[str, Any]:
@@ -99,6 +101,7 @@ class CheckBulkRunCoreService:
         return {**result, "alert_error": alert_error}
 
     @staticmethod
+    @spanned()
     async def run_create(
         db: AsyncSession, params: dict[str, Any], *, in_request: bool = False
     ) -> dict[str, Any]:
@@ -129,8 +132,10 @@ class CheckBulkRunCoreService:
                     db, UUID(str(params["agent_id"])), requests, vetted
                 )
             except AgentNotFoundException as e:
+                record_exception_in_span(e)
                 raise NothingCreatedException("The agent no longer exists") from e
             except ValidationException as e:
+                record_exception_in_span(e)
                 raise NothingCreatedException(e.message) from e
         results |= dict(zip(entries, made.results, strict=True))
         alert_errors: list[str] = []

@@ -14,6 +14,7 @@ from app.core.datetime_utils import utc_now
 from app.core.display_settings import current_display_settings
 from app.core.exceptions import ValidationException, value_error_message
 from app.core.maintenance_schedule import read_time_zone, time_zone_names
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.enum_model import (
     MaintenanceWindowKind,
     MaintenanceWindowState,
@@ -120,6 +121,7 @@ class MaintenanceWindowsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_list_context(
         db: AsyncSession,
         request: Request,
@@ -193,6 +195,7 @@ class MaintenanceWindowsViewService:
             raise ValueError(f"{field} is not a date and a time") from None
 
     @staticmethod
+    @spanned()
     async def _choices(
         db: AsyncSession,
         tags: Iterable[str],
@@ -229,6 +232,7 @@ class MaintenanceWindowsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_new_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -262,6 +266,7 @@ class MaintenanceWindowsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def build_edit_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, window_id: UUID
     ) -> dict[str, Any]:
@@ -300,6 +305,7 @@ class MaintenanceWindowsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def _sent(db: AsyncSession, form: dict[str, Any]) -> dict[str, Any]:
         """The posted form as the fields of a window, but for a check or agent deleted
         since it was opened."""
@@ -310,6 +316,7 @@ class MaintenanceWindowsViewService:
         try:
             read_time_zone(zone)
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValueError(f"The time zone {e}") from None
         sent: dict[str, Any] = {
             "name": form["name"],
@@ -344,6 +351,7 @@ class MaintenanceWindowsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession, current_user: AuthedUser, form: dict[str, Any]
     ) -> str:
@@ -357,6 +365,7 @@ class MaintenanceWindowsViewService:
                 **await MaintenanceWindowsViewService._sent(db, form)
             )
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(value_error_message(e)) from None
         window = await MaintenanceWindowCoreService.create_window(
             db, data, current_user.username
@@ -366,6 +375,7 @@ class MaintenanceWindowsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def update(
         db: AsyncSession,
         current_user: AuthedUser,
@@ -393,6 +403,7 @@ class MaintenanceWindowsViewService:
                     del sent[name]
             changes = MaintenanceWindowUpdate(**sent)
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(value_error_message(e)) from None
         window = await MaintenanceWindowCoreService.update_window(
             db, window_id, changes, current_user.username, drawn=version
@@ -402,6 +413,7 @@ class MaintenanceWindowsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def end(db: AsyncSession, current_user: AuthedUser, window_id: UUID) -> str:
         """Close it now; what to say of it."""
         window = await MaintenanceWindowCoreService.end_window(
@@ -412,6 +424,7 @@ class MaintenanceWindowsViewService:
         return "Window closed"
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def delete(
         db: AsyncSession, current_user: AuthedUser, window_id: UUID
     ) -> None:

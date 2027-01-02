@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.alert_coverage_crud import SILENCE_TRIGGERS
 from app.crud.check_crud import CheckCRUD
@@ -73,6 +74,7 @@ class MaintenanceHoldCoreService:
     """Records what windows held and finds what is due to be judged again."""
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id", "alert_id"))
     async def note(
         db: AsyncSession,
         alert_id: UUID,
@@ -112,6 +114,7 @@ class MaintenanceHoldCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def keep_for(
         db: AsyncSession, holds: Sequence[MaintenanceHold], agent_ids: Collection[UUID]
     ) -> None:
@@ -137,6 +140,7 @@ class MaintenanceHoldCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def end_for(db: AsyncSession, alert_id: UUID, check_id: UUID) -> None:
         """End what is held of an alert about a check: it is over, and nobody is owed
         a word of it."""
@@ -144,6 +148,7 @@ class MaintenanceHoldCoreService:
         await MaintenanceHoldCRUD.release(db, [hold.id for hold in holds], utc_now())
 
     @staticmethod
+    @spanned()
     async def due(
         db: AsyncSession, holds: Sequence[MaintenanceHold], now: datetime
     ) -> list[MaintenanceHold]:
@@ -217,6 +222,7 @@ class MaintenanceHoldCoreService:
         return [*silences, *(hold for hold in waited if ready(hold))]
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def of_check(
         db: AsyncSession, check_id: UUID
     ) -> tuple[list[MaintenanceHold], frozenset[UUID]]:
@@ -229,6 +235,7 @@ class MaintenanceHoldCoreService:
         return awake, frozenset(hold.alert_id for hold in holds if hold not in awake)
 
     @staticmethod
+    @spanned()
     async def _awake(
         db: AsyncSession, holds: Sequence[MaintenanceHold], now: datetime
     ) -> list[MaintenanceHold]:
@@ -239,11 +246,13 @@ class MaintenanceHoldCoreService:
         return [hold for hold in holds if hold.id not in snoozed]
 
     @staticmethod
+    @spanned()
     async def of_silences(db: AsyncSession) -> Sequence[MaintenanceHold]:
         """What is still held of the alerts a silence pass judges."""
         return await MaintenanceHoldCRUD.open_holds(db, SILENCE_TRIGGERS)
 
     @staticmethod
+    @spanned()
     async def checks_released(db: AsyncSession, now: datetime) -> list[UUID]:
         """The checks with a notification that was held and no longer is."""
         # The silence pass, each minute, judges its own: seen here, their wait begins now.
@@ -266,6 +275,7 @@ class MaintenanceHoldCoreService:
         return list(dict.fromkeys(hold.check_id for hold in awake if hold.check_id))
 
     @staticmethod
+    @spanned()
     async def spoken_for(db: AsyncSession, check: Check) -> SpokenFor | None:
         """Whose results say how the check is now, and since when: those of the active
         agents that run it, measured since it was last changed (moved, enabled, given
@@ -307,6 +317,7 @@ class MaintenanceHoldCoreService:
             return None
 
     @staticmethod
+    @spanned()
     async def holding_row(
         db: AsyncSession, row: NotificationLog, cover: Cover, now: datetime
     ) -> str | None:
@@ -351,6 +362,7 @@ class MaintenanceHoldCoreService:
         return None
 
     @staticmethod
+    @spanned()
     async def over(db: AsyncSession, row: NotificationLog) -> bool:
         """Whether what a held row tells of ended, or gave way to other news, before
         the row could be delivered. A recovery stays true."""
@@ -393,6 +405,7 @@ class MaintenanceHoldCoreService:
         return agent.last_seen is not None and agent.last_seen > row.sent_at
 
     @staticmethod
+    @spanned()
     async def held_since(db: AsyncSession, since: datetime) -> list[HeldByWindow]:
         """What windows held at `since` or after, the newest first."""
         return [
@@ -403,6 +416,7 @@ class MaintenanceHoldCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def described(
         db: AsyncSession, holds: Sequence[HeldByWindow]
     ) -> list[HeldNotice]:
@@ -431,6 +445,7 @@ class MaintenanceHoldCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def release(
         db: AsyncSession, holds: Collection[MaintenanceHold], now: datetime
     ) -> None:

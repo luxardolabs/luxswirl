@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.exceptions import ValidationException
+from app.core.telemetry import spanned
 from app.models.enum_model import (
     AlertingFinding,
     NotificationStatus,
@@ -100,6 +101,7 @@ class AlertingViewService:
     # ── The page ─────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def build_page_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -245,6 +247,7 @@ class AlertingViewService:
     # ── An alert about LuxSwirl itself ───────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _providers_to_tick(db: AsyncSession) -> list[dict[str, Any]]:
         providers, _ = await NotificationCoreService.list_providers(db, limit=1000)
         return [
@@ -258,6 +261,7 @@ class AlertingViewService:
         ]
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def build_platform_alert_form(
         db: AsyncSession,
         request: Request,
@@ -298,6 +302,7 @@ class AlertingViewService:
         }
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def save_platform_alert(
         db: AsyncSession,
         *,
@@ -339,12 +344,14 @@ class AlertingViewService:
         return "Alert saved"
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def delete_platform_alert(db: AsyncSession, alert_id: UUID) -> None:
         await PlatformAlertCoreService.delete_alert(db, alert_id)
 
     # ── The alerts an install lacks ──────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def build_starter_form(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -359,6 +366,7 @@ class AlertingViewService:
         }
 
     @staticmethod
+    @spanned()
     async def add_starters(
         db: AsyncSession,
         alerts: list[StarterAlert] | None,
@@ -385,6 +393,7 @@ class AlertingViewService:
     # ── What is left so on purpose ───────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def accept_finding(
         db: AsyncSession,
         finding: AlertingFinding,
@@ -400,6 +409,7 @@ class AlertingViewService:
         return "Accepted: it comes back if it gets worse"
 
     @staticmethod
+    @spanned()
     async def take_back_finding(
         db: AsyncSession, finding: AlertingFinding, current_user: AuthedUser
     ) -> str:
@@ -409,6 +419,7 @@ class AlertingViewService:
     # ── A problem ────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def snooze_problem(
         db: AsyncSession, problem_id: UUID, current_user: AuthedUser, *, on: bool
     ) -> str:
@@ -420,6 +431,7 @@ class AlertingViewService:
     # ── The outside address ──────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def build_outside_form(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -432,6 +444,7 @@ class AlertingViewService:
         }
 
     @staticmethod
+    @spanned()
     async def save_outside_watch(
         db: AsyncSession, *, url: str, interval_minutes: int, is_enabled: bool
     ) -> str:
@@ -446,6 +459,7 @@ class AlertingViewService:
         return "Outside watch saved"
 
     @staticmethod
+    @spanned()
     async def call_outside() -> tuple[str, bool]:
         """Call the address now: what the toast says, and whether it went."""
         result = await AliveCallCoreService.call_now()
@@ -460,5 +474,6 @@ class AlertingViewService:
         return "The address took the call", True
 
     @staticmethod
+    @spanned()
     async def forget_outside(db: AsyncSession) -> None:
         await AliveCallCoreService.forget(db)

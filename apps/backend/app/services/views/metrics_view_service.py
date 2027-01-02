@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.services.core.metrics_collector_core_service import MetricsCollectorCoreService
 from app.services.core.settings_core_service import SettingsCoreService
 
@@ -67,6 +68,7 @@ class MetricsViewService:
     """Builds the /metrics answer."""
 
     @staticmethod
+    @spanned()
     async def build_exposition(
         db: AsyncSession, authorization: str | None
     ) -> bytes | None:

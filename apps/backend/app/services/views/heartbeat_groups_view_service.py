@@ -9,6 +9,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.heartbeat_words import allowed_text
+from app.core.telemetry import spanned
 from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.heartbeat_group_schema import (
@@ -70,6 +71,7 @@ class HeartbeatGroupsViewService:
         return f"{when}, up to {allowed_text(group.defaults.grace_seconds)} late"
 
     @staticmethod
+    @spanned()
     async def build_page_context(
         db: AsyncSession,
         request: Request,
@@ -171,6 +173,7 @@ class HeartbeatGroupsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def build_panel_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, group_id: UUID
     ) -> dict[str, Any]:
@@ -184,6 +187,7 @@ class HeartbeatGroupsViewService:
         )
 
     @staticmethod
+    @spanned()
     async def _form(
         db: AsyncSession,
         request: Request,
@@ -207,6 +211,7 @@ class HeartbeatGroupsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_new_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -222,6 +227,7 @@ class HeartbeatGroupsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def build_edit_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, group_id: UUID
     ) -> dict[str, Any]:
@@ -255,6 +261,7 @@ class HeartbeatGroupsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession,
         request: Request,
@@ -281,6 +288,7 @@ class HeartbeatGroupsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def update(db: AsyncSession, group_id: UUID, form: dict[str, Any]) -> None:
         """Save the form.
 
@@ -300,6 +308,7 @@ class HeartbeatGroupsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def replace_key(
         db: AsyncSession, request: Request, current_user: AuthedUser, group_id: UUID
     ) -> dict[str, Any]:
@@ -316,6 +325,7 @@ class HeartbeatGroupsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def revoke_key(
         db: AsyncSession, request: Request, current_user: AuthedUser, group_id: UUID
     ) -> dict[str, Any]:
@@ -328,6 +338,7 @@ class HeartbeatGroupsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("group_id",))
     async def delete(db: AsyncSession, group_id: UUID) -> str:
         """Delete it, and say what became of its heartbeats (raises
         NotFoundException)."""

@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.db import Conditions
 from app.schemas.scheduler_schema import SchedulerJobResponse, SchedulerJobUrls
 from app.services.core.scheduler_core_service import scheduler_service
@@ -99,6 +100,7 @@ class SchedulerViewService:
     """View service for scheduler admin UI."""
 
     @staticmethod
+    @spanned()
     async def get_list_context(request: Request) -> dict[str, Any]:
         """
         Build template context for the scheduler list page.
@@ -122,6 +124,7 @@ class SchedulerViewService:
         }
 
     @staticmethod
+    @spanned()
     async def toggle_job(
         request: Request, db: AsyncSession, job_key: str
     ) -> dict[str, Any]:
@@ -135,6 +138,7 @@ class SchedulerViewService:
         return _job_row(request, job)
 
     @staticmethod
+    @spanned()
     async def run_job(
         request: Request, job_key: str, *, let_in_by: Conditions
     ) -> dict[str, Any]:
@@ -150,6 +154,7 @@ class SchedulerViewService:
         return {"row": _job_row(request, result.job), "toast": result.toast}
 
     @staticmethod
+    @spanned()
     async def reset_job(
         request: Request, db: AsyncSession, job_key: str
     ) -> dict[str, Any]:
@@ -163,6 +168,7 @@ class SchedulerViewService:
         return _job_row(request, job)
 
     @staticmethod
+    @spanned()
     async def get_job_history(job_key: str, limit: int = 50) -> dict[str, Any]:
         """
         Get job details and execution history for the history panel.

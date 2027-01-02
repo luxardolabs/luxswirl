@@ -20,6 +20,7 @@ from app.core.check_reach import HostNames, is_address, reach_of
 from app.core.dependency_chain import DependencyLinks
 from app.core.job_result import read_result
 from app.core.synthetic_guard import SYNTHETIC
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.job_crud import JobCRUD
@@ -67,6 +68,7 @@ class ParentSuggestionCoreService:
     """Suggest parents, and tell of dependents that no longer fit theirs."""
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def suggest(
         db: AsyncSession, *, agent_id: UUID | None = None
     ) -> ParentSuggestions:

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import report_words as words
 from app.core.exceptions import StatusPageNotFoundException
 from app.core.outage_span import OutageSpan
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.alerting_health_crud import AlertingHealthCRUD
 from app.crud.check_result_crud import CheckResultCRUD
 from app.crud.heartbeat_activity_crud import HeartbeatActivityCRUD
@@ -95,6 +96,7 @@ class SummaryReportContentCoreService:
     # ── Which checks ─────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _about(
         db: AsyncSession, report: SummaryReport
     ) -> tuple[Collection[UUID], str]:
@@ -108,7 +110,8 @@ class SummaryReportContentCoreService:
                     page = await StatusPageCoreService.get_status_page(
                         db, report.status_page_id
                     )
-                except StatusPageNotFoundException:
+                except StatusPageNotFoundException as exc:
+                    record_exception_in_span(exc)
                     return (), "a status page that was deleted"
                 shown = await UptimeReportCoreService.checks_on_page(db, page.id)
                 return shown, f"the status page {one_line(page.name)}"
@@ -126,6 +129,7 @@ class SummaryReportContentCoreService:
     # ── How they stand ───────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _standings(
         db: AsyncSession, ids: Collection[UUID], time_zone: str
     ) -> dict[UUID, _Standing]:
@@ -164,6 +168,7 @@ class SummaryReportContentCoreService:
         return found
 
     @staticmethod
+    @spanned()
     async def _unheard(
         db: AsyncSession, checks: Sequence[Check], time_zone: str
     ) -> dict[UUID, _Standing]:
@@ -201,6 +206,7 @@ class SummaryReportContentCoreService:
     # ── What needs a person ──────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _down(
         db: AsyncSession,
         down: Sequence[_Standing],
@@ -255,6 +261,7 @@ class SummaryReportContentCoreService:
         return said
 
     @staticmethod
+    @spanned()
     async def _uncovered(
         db: AsyncSession, standings: Mapping[UUID, _Standing]
     ) -> list[NamedForALook]:
@@ -281,6 +288,7 @@ class SummaryReportContentCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def _needs_a_look(
         db: AsyncSession,
         standings: Mapping[UUID, _Standing],
@@ -367,6 +375,7 @@ class SummaryReportContentCoreService:
         return "nothing needs a look"
 
     @staticmethod
+    @spanned()
     async def make(
         db: AsyncSession, report: SummaryReport, now: datetime, hours: int
     ) -> ReportContent:

@@ -20,6 +20,7 @@ from app.core.exceptions import (
     value_error_message,
 )
 from app.core.report_schedule import ReportSchedule
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.notification_provider_crud import NotificationProviderCRUD
 from app.crud.status_page_crud import StatusPageCRUD
 from app.crud.summary_report_crud import SummaryReportCRUD
@@ -117,6 +118,7 @@ class SummaryReportCoreService:
         return None
 
     @staticmethod
+    @spanned()
     async def _served(
         db: AsyncSession, reports: Sequence[SummaryReport]
     ) -> list[SummaryReportResponse]:
@@ -164,6 +166,7 @@ class SummaryReportCoreService:
         return served
 
     @staticmethod
+    @spanned()
     async def troubles(db: AsyncSession) -> list[str]:
         """What keeps each report that is on from arriving, for the Alerting page."""
         reports = await SummaryReportCRUD.list_all(db)
@@ -178,6 +181,7 @@ class SummaryReportCoreService:
     # ── Reads ────────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def list_reports(db: AsyncSession) -> SummaryReportList:
         """Every report, by name."""
         reports = await SummaryReportCRUD.list_all(db)
@@ -186,6 +190,7 @@ class SummaryReportCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def find(
         db: AsyncSession, report_id: UUID, *, lock: bool = False
     ) -> SummaryReport:
@@ -200,6 +205,7 @@ class SummaryReportCoreService:
         return report
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def get_report(db: AsyncSession, report_id: UUID) -> SummaryReportResponse:
         report = await SummaryReportCoreService.find(db, report_id)
         return (await SummaryReportCoreService._served(db, [report]))[0]
@@ -207,6 +213,7 @@ class SummaryReportCoreService:
     # ── Writes ───────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("provider_id",))
     async def _require_named(
         db: AsyncSession, provider_id: UUID | None, page_id: UUID | None
     ) -> None:
@@ -261,6 +268,7 @@ class SummaryReportCoreService:
             report.next_due_at = schedule.next_after(utc_now())
 
     @staticmethod
+    @spanned()
     async def create_report(
         db: AsyncSession, data: SummaryReportCreate, username: str
     ) -> SummaryReportResponse:
@@ -281,6 +289,7 @@ class SummaryReportCoreService:
         return await SummaryReportCoreService.get_report(db, report.id)
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def update_report(
         db: AsyncSession, report_id: UUID, changes: SummaryReportUpdate, username: str
     ) -> SummaryReportResponse:
@@ -315,6 +324,7 @@ class SummaryReportCoreService:
         try:
             data = SummaryReportCreate(**whole)
         except ValueError as e:
+            record_exception_in_span(e)
             raise ValidationException(value_error_message(e)) from None
         # One whose page was deleted is about no check until it is told which, never about
         # every check because its name was changed.
@@ -335,6 +345,7 @@ class SummaryReportCoreService:
         return await SummaryReportCoreService.get_report(db, report.id)
 
     @staticmethod
+    @spanned(ids=("report_id",))
     async def delete_report(db: AsyncSession, report_id: UUID, username: str) -> None:
         """Delete a report, with the ones made of it."""
         report = await SummaryReportCoreService.find(db, report_id, lock=True)

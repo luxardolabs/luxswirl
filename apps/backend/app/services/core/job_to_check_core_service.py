@@ -36,6 +36,7 @@ from app.core.scan_check_names import (
     port_check_names,
     web_url,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.dry_run_crud import DryRunCRUD
 from app.models.enum_model import CheckType, DnsRecordType, JobStatus, JobType
@@ -134,6 +135,7 @@ class JobToCheckCoreService:
     """Materialize monitoring checks from a completed network scan's hosts."""
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def _scan_result(
         db: AsyncSession, job_id: UUID
     ) -> tuple[dict[str, Any] | None, str | None]:
@@ -247,6 +249,7 @@ class JobToCheckCoreService:
         return build
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def _create_new(
         db: AsyncSession,
         job_id: UUID,
@@ -301,13 +304,15 @@ class JobToCheckCoreService:
                     skip_config_update=True,
                     vetted=vetted,
                 )
-            except CheckSharesSeriesException:
+            except CheckSharesSeriesException as exc:
+                record_exception_in_span(exc)
                 # A check placed by selector already runs on the agent under
                 # this name, type and target: the host is covered, so it is
                 # skipped as a name the agent has is. Refused before any write.
                 skipped_count += 1
                 continue
             except (ValidationError, CheckTargetBlockedError) as e:
+                record_exception_in_span(e)
                 refusal = _host_refusal(e)
                 if refusal is None:
                     raise
@@ -337,6 +342,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_ping_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -371,6 +377,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_web_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -403,6 +410,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_ssh_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -420,6 +428,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_database_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -437,6 +446,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_tcp_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -461,6 +471,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_dns_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -479,6 +490,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def create_other_checks_from_job(
         db: AsyncSession, job_id: UUID, params: BulkCheckParams
     ) -> tuple[BulkCheckCreateSummary | None, str | None]:
@@ -512,6 +524,7 @@ class JobToCheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def create_single_check(
         db: AsyncSession, params: QuickCheckParams
     ) -> tuple[bool, str | None]:

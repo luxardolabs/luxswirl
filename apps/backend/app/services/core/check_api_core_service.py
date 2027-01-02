@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import CheckNotFoundException
+from app.core.telemetry import spanned
 from app.crud.shared_script_crud import SharedScriptCRUD
 from app.models.check_model import Check
 from app.schemas.check_schema import (
@@ -91,6 +92,7 @@ class CheckApiCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_view(
         db: AsyncSession, check_id: UUID, *, include_script_code: bool = False
     ) -> CheckView:
@@ -107,6 +109,7 @@ class CheckApiCoreService:
         return CheckView.model_validate(check)
 
     @staticmethod
+    @spanned()
     async def list_potential_dependent_views(
         db: AsyncSession, parent_check_id: UUID
     ) -> list[CheckView]:
@@ -119,6 +122,7 @@ class CheckApiCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def list_all_check_views(db: AsyncSession) -> list[CheckView]:
         """Every check, for pickers that list them with their agent."""
         return [
@@ -144,6 +148,7 @@ class CheckApiCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def check_list_for_agent(
         db: AsyncSession,
         agent_id: UUID,

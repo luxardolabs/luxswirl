@@ -36,6 +36,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
+from app.core.telemetry import spanned
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import (
     NotificationLogCRUD,
@@ -73,6 +74,7 @@ class AlertResendCoreService:
     """Decides which providers are told now of what the alert last told of."""
 
     @staticmethod
+    @spanned()
     async def decide(
         db: AsyncSession,
         alert: Alert,
@@ -150,6 +152,7 @@ class AlertResendCoreService:
         return SendDecision(send=True, told=told)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def with_room(
         db: AsyncSession, alert_id: UUID, decision: SendDecision
     ) -> SendDecision:
@@ -176,6 +179,7 @@ class AlertResendCoreService:
         return SendDecision(send=True, told=told) if told else _SILENT
 
     @staticmethod
+    @spanned()
     async def _providers(
         db: AsyncSession, alert: Alert
     ) -> Collection[NotificationProvider]:
@@ -213,6 +217,7 @@ class AlertResendCoreService:
         return told.late_at(_LATE) or told.decided_at
 
     @staticmethod
+    @spanned()
     async def _with_room(
         db: AsyncSession, providers: Collection[NotificationProvider], now: datetime
     ) -> set[UUID]:
@@ -268,6 +273,7 @@ class _Failures:
             self._times = check.resend_notification_after or 0
         self._newest: list[CheckResult] | None = None
 
+    @spanned()
     async def enough_since(self, told: Telling) -> bool:
         """Whether the result's agent has failed as often as the check asks since
         `told`, this result the newest."""

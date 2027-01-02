@@ -21,6 +21,7 @@ from app.core.check_target_validator import (
     validate_check_target,
 )
 from app.core.exceptions import SlowNamesException
+from app.core.telemetry import record_exception_in_span, spanned
 from app.models.check_model import Check
 from app.schemas.check_schema import (
     BulkCheckCreateRequest,
@@ -47,6 +48,7 @@ class CheckLookupCoreService:
     """Say what many checks will connect to, and have it looked up."""
 
     @staticmethod
+    @spanned()
     async def look_up(
         db: AsyncSession, endpoints: Iterable[Endpoint], *, in_request: bool
     ) -> Vetted:
@@ -82,7 +84,8 @@ class CheckLookupCoreService:
                     ),
                     return_exceptions=True,
                 )
-        except TimeoutError:
+        except TimeoutError as exc:
+            record_exception_in_span(exc)
             raise SlowNamesException(
                 "The hosts' names took too long to look up, and no check was made. Send "
                 "fewer at once, or addresses in place of the names"

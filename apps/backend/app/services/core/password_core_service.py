@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.bcrypt_secret import MAX_SECRET_BYTES, bcrypt_matches
 from app.core.common_passwords import is_common_password
 from app.core.storable_text import storable_text
+from app.core.telemetry import spanned
 from app.schemas.setting_schema import PASSWORD_SPECIAL_CHARACTERS
 from app.services.core.settings_core_service import SettingsCoreService
 
@@ -86,6 +87,7 @@ class PasswordCoreService:
     PASSWORD_BCRYPT_ROUNDS = 12
 
     @staticmethod
+    @spanned()
     async def validate_password_complexity(
         db: AsyncSession, password: str
     ) -> tuple[bool, str]:
@@ -203,6 +205,7 @@ class PasswordCoreService:
         return normalized != password and bcrypt_matches(password, password_hash)
 
     @staticmethod
+    @spanned()
     async def hash_password_threaded(password: str) -> str:
         """`hash_password` on a worker thread.
 
@@ -213,6 +216,7 @@ class PasswordCoreService:
         return await asyncio.to_thread(PasswordCoreService.hash_password, password)
 
     @staticmethod
+    @spanned()
     async def verify_password_threaded(password: str, password_hash: str) -> bool:
         """`verify_password` on a worker thread (see `hash_password_threaded`)."""
         return await asyncio.to_thread(

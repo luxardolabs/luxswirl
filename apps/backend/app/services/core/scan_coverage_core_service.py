@@ -11,7 +11,7 @@ import asyncio
 import ipaddress
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from datetime import datetime
 from itertools import chain, islice
 from typing import Any, Literal, NamedTuple
@@ -23,6 +23,7 @@ from app.core.check_reach import HostNames, LikeNames, one_host, reach_of
 from app.core.exceptions import JobNotFoundException, ValidationException
 from app.core.job_result import read_result
 from app.core.scan_check_names import port_category
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import CheckType, JobStatus, JobType, UserRole
@@ -81,11 +82,14 @@ class _Watcher:
 type _Near = dict[int | None, list[NearCheck]]
 
 
+@dataclass(eq=False, repr=False)
 class _Watched:
     """The checks by where they connect, looked up by host and by port: no host of a
     scan is compared with every check."""
 
-    def __init__(self, watchers: Iterable[tuple[str, _Watcher]]) -> None:
+    watchers: InitVar[Iterable[tuple[str, _Watcher]]]
+
+    def __post_init__(self, watchers: Iterable[tuple[str, _Watcher]]) -> None:
         self._at: dict[str, list[_Watcher]] = defaultdict(list)
         # By host and port, and by host alone under None.
         self._not_counted: dict[tuple[str, int | None], list[NearCheck]] = defaultdict(
@@ -292,6 +296,7 @@ class ScanCoverageCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def coverage(
         db: AsyncSession, role: UserRole, job_id: UUID, *, limit: int
     ) -> ScanCoverage:

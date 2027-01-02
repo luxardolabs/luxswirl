@@ -29,6 +29,7 @@ from app.core.check_placement import Placement
 from app.core.exceptions import CheckNotFoundException, ValidationException
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
 from app.core.target_origin import reads_full_target, target_origin
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.models.check_model import Check
 from app.models.enum_model import (
@@ -109,6 +110,7 @@ class AdminCheckCoreService:
         return response
 
     @staticmethod
+    @spanned()
     async def _responses(
         db: AsyncSession, rows: Sequence[CheckWithCurrent], role: UserRole
     ) -> list[CheckResponse]:
@@ -145,6 +147,7 @@ class AdminCheckCoreService:
         return responses
 
     @staticmethod
+    @spanned()
     async def _with_current(
         db: AsyncSession, checks: Sequence[Check]
     ) -> list[CheckWithCurrent]:
@@ -162,6 +165,7 @@ class AdminCheckCoreService:
         return rows
 
     @staticmethod
+    @spanned()
     async def _served(
         db: AsyncSession, checks: Sequence[Check], role: UserRole
     ) -> list[CheckResponse]:
@@ -171,6 +175,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _an_agents_check(
         db: AsyncSession, check_id: UUID, *, include_script_code: bool = False
     ) -> Check:
@@ -188,6 +193,7 @@ class AdminCheckCoreService:
         return check
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _reloaded(
         db: AsyncSession, check_id: UUID, role: UserRole
     ) -> CheckResponse:
@@ -198,6 +204,7 @@ class AdminCheckCoreService:
         return response
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def list_checks(
         db: AsyncSession,
         role: UserRole,
@@ -237,6 +244,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def count_checks(
         db: AsyncSession,
         role: UserRole,
@@ -271,12 +279,14 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> CheckResponse:
         return await AdminCheckCoreService._reloaded(db, check_id, role)
 
     @staticmethod
+    @spanned()
     async def create_check(
         db: AsyncSession,
         role: UserRole,
@@ -293,6 +303,7 @@ class AdminCheckCoreService:
         return await AdminCheckCoreService._reloaded(db, check.id, role)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def update_check(
         db: AsyncSession,
         role: UserRole,
@@ -312,6 +323,7 @@ class AdminCheckCoreService:
         return await AdminCheckCoreService._reloaded(db, check_id, role)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def set_enabled(
         db: AsyncSession,
         role: UserRole,
@@ -329,6 +341,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def clone_check(
         db: AsyncSession,
         role: UserRole,
@@ -356,6 +369,7 @@ class AdminCheckCoreService:
         return await AdminCheckCoreService._reloaded(db, clone.id, role)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def delete_check(
         db: AsyncSession, check_id: UUID, *, actor_is_admin: bool
     ) -> None:
@@ -365,6 +379,7 @@ class AdminCheckCoreService:
     # ── Bulk ────────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _matching_ids(
         db: AsyncSession, filters: AdminCheckFilters, expected: int
     ) -> list[UUID]:
@@ -403,6 +418,7 @@ class AdminCheckCoreService:
         return found
 
     @staticmethod
+    @spanned()
     async def judged_selection(
         db: AsyncSession, data: AdminBulkChecks, *, actor_is_admin: bool
     ) -> list[UUID]:
@@ -426,6 +442,7 @@ class AdminCheckCoreService:
         return check_ids
 
     @staticmethod
+    @spanned()
     async def bulk_set_enabled(
         db: AsyncSession,
         data: AdminBulkChecks,
@@ -447,6 +464,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def judge_bulk_delete(
         db: AsyncSession, data: AdminBulkChecks, *, actor_is_admin: bool
     ) -> list[UUID]:
@@ -466,6 +484,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def enqueue_bulk_delete(
         db: AsyncSession,
         owner_id: UUID,
@@ -487,6 +506,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def judge_bulk_modify(
         db: AsyncSession, data: AdminBulkModify, *, actor_is_admin: bool
     ) -> dict[str, Any]:
@@ -510,6 +530,7 @@ class AdminCheckCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def enqueue_bulk_modify(
         db: AsyncSession,
         owner_id: UUID,
@@ -530,6 +551,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _require_scripts(
         db: AsyncSession, check_ids: list[UUID], script_ref: str | None
     ) -> None:
@@ -554,6 +576,7 @@ class AdminCheckCoreService:
     # ── Dependents ──────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def list_dependents(
         db: AsyncSession, role: UserRole, check_id: UUID
     ) -> list[CheckResponse]:
@@ -566,6 +589,7 @@ class AdminCheckCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def set_dependents(
         db: AsyncSession,
         check_id: UUID,

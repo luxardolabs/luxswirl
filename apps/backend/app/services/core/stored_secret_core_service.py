@@ -21,6 +21,7 @@ from app.core.exceptions import (
     StaleFormException,
     ValidationException,
 )
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.stored_secret_crud import StoredSecretCRUD
 from app.models.enum_model import UNADMITTED_AGENT_STATUSES
@@ -65,6 +66,7 @@ class StoredSecretCoreService:
     """List, read, make, change and delete stored secrets."""
 
     @staticmethod
+    @spanned()
     async def _views(
         db: AsyncSession, secrets: Sequence[StoredSecret]
     ) -> list[StoredSecretView]:
@@ -92,6 +94,7 @@ class StoredSecretCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def list_secrets(
         db: AsyncSession, *, page: int, per_page: int
     ) -> StoredSecretPage:
@@ -106,6 +109,7 @@ class StoredSecretCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def agents_to_choose(
         db: AsyncSession, named: Collection[UUID] = ()
     ) -> list[AgentOption]:
@@ -117,16 +121,19 @@ class StoredSecretCoreService:
         return [*offered, *(AgentOption.model_validate(agent) for agent in kept)]
 
     @staticmethod
+    @spanned()
     async def names_for(db: AsyncSession, *, actor_is_admin: bool) -> list[str]:
         """The names a check form offers: the secrets the person may refer to."""
         return await StoredSecretCRUD.names(db, for_editors=not actor_is_admin)
 
     @staticmethod
+    @spanned()
     async def names_for_scripts(db: AsyncSession) -> list[str]:
         """The secrets a script may be given."""
         return await StoredSecretCRUD.names(db, for_editors=False, for_scripts=True)
 
     @staticmethod
+    @spanned(ids=("secret_id",))
     async def get_secret(db: AsyncSession, secret_id: UUID) -> StoredSecretView:
         """Raises SecretNotFoundException."""
         secret = await StoredSecretCRUD.get(db, secret_id)
@@ -136,6 +143,7 @@ class StoredSecretCoreService:
         return view
 
     @staticmethod
+    @spanned()
     async def _hold_agents(
         db: AsyncSession,
         named: Collection[UUID],
@@ -178,6 +186,7 @@ class StoredSecretCoreService:
             agent.checks_updated_at = now
 
     @staticmethod
+    @spanned()
     async def create_secret(
         db: AsyncSession, username: str, data: StoredSecretCreate
     ) -> StoredSecretView:
@@ -217,6 +226,7 @@ class StoredSecretCoreService:
         return await StoredSecretCoreService.get_secret(db, secret.id)
 
     @staticmethod
+    @spanned(ids=("secret_id",))
     async def update_secret(
         db: AsyncSession,
         username: str,
@@ -279,6 +289,7 @@ class StoredSecretCoreService:
         return await StoredSecretCoreService.get_secret(db, secret_id)
 
     @staticmethod
+    @spanned(ids=("secret_id",))
     async def delete_secret(db: AsyncSession, username: str, secret_id: UUID) -> None:
         """Delete a secret no check refers to.
 

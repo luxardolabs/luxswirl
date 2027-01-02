@@ -6,6 +6,7 @@ import copy
 import json
 import math
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -26,6 +27,7 @@ from app.core.target_origin import (
     masked_metrics,
     reads_full_target,
 )
+from app.core.telemetry import spanned
 from app.models.enum_model import CheckType, UserRole
 from app.schemas.check_result_schema import CheckRun, RecentCheckResult
 from app.services.core.admin_heartbeat_core_service import AdminHeartbeatCoreService
@@ -180,36 +182,28 @@ def _complete_certificate(
     cert["tone"] = SSL_CERT_TONES[cert["state"]]
 
 
+@dataclass(eq=False, repr=False)
 class ResultProxy:
     """One bucket of history, shaped like a result for the panel's template."""
 
-    def __init__(
-        self,
-        timestamp: datetime,
-        success: bool | None,
-        latency_ms: float | None,
-        error: str | None,
-        metrics: dict[str, Any] | str | None,
-        check_id: UUID | None = None,
-    ) -> None:
-        self.timestamp = timestamp
-        self.success = success
-        self.latency_ms = latency_ms
-        self.error = error
-        self._metrics = metrics
-        self.check_id = check_id
+    timestamp: datetime
+    success: bool | None
+    latency_ms: float | None
+    error: str | None
+    metrics: dict[str, Any] | str | None
+    check_id: UUID | None = None
 
     def get_metrics(self) -> dict[str, Any]:
         """The bucket's metrics as a dict; JSON text is decoded, junk is {}."""
-        if not self._metrics:
+        if not self.metrics:
             return {}
-        if isinstance(self._metrics, str):
+        if isinstance(self.metrics, str):
             try:
-                decoded = json.loads(self._metrics)
+                decoded = json.loads(self.metrics)
             except json.JSONDecodeError, TypeError:
                 return {}
             return decoded if isinstance(decoded, dict) else {}
-        return self._metrics
+        return self.metrics
 
 
 def build_check_urls(request: Request, check_id: UUID, hours: int) -> dict[str, str]:
@@ -239,6 +233,7 @@ class CheckDetailViewService:
     """Service for check detail data."""
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _chosen_run(
         db: AsyncSession, check_id: UUID, result_id: UUID | None
     ) -> RecentCheckResult | None:
@@ -255,6 +250,7 @@ class CheckDetailViewService:
         return RecentCheckResult.model_validate(row)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _run_artifacts(
         db: AsyncSession, request: Request, check_id: UUID, run: RecentCheckResult
     ) -> list[dict[str, Any]]:
@@ -318,6 +314,7 @@ class CheckDetailViewService:
         return 4
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_check_detail(
         db: AsyncSession,
         request: Request,
@@ -685,6 +682,7 @@ class CheckDetailViewService:
         }
 
     @staticmethod
+    @spanned()
     async def resolve_default_chart_hours(db: AsyncSession) -> int:
         """Hours of history the detail chart shows when the caller didn't pick a range.
 

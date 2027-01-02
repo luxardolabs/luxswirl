@@ -21,6 +21,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.storable_text import storable_text
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.status_page_crud import StatusPageCRUD
 from app.models.status_page_model import StatusPage
 from app.schemas.admin_status_page_schema import (
@@ -129,6 +130,7 @@ class StatusPageCoreService:
     """Service for status page operations."""
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def get_status_page_by_id(
         db: AsyncSession, status_page_id: UUID
     ) -> StatusPage:
@@ -151,6 +153,7 @@ class StatusPageCoreService:
         return status_page
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def get_status_page_for_update(
         db: AsyncSession, status_page_id: UUID, *, wait: bool = False
     ) -> StatusPage:
@@ -170,6 +173,7 @@ class StatusPageCoreService:
                 db, status_page_id, nowait=not wait
             )
         except DBAPIError as exc:
+            record_exception_in_span(exc)
             if _LOCK_NOT_AVAILABLE not in (
                 getattr(exc.orig, "sqlstate", None),
                 getattr(exc.orig, "pgcode", None),
@@ -184,6 +188,7 @@ class StatusPageCoreService:
         return status_page
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def require_drawn_version(
         db: AsyncSession, status_page_id: UUID, drawn: datetime | None
     ) -> None:
@@ -208,6 +213,7 @@ class StatusPageCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def get_status_page(db: AsyncSession, status_page_id: UUID) -> StatusPageInDB:
         """The status page as the web seam holds it — a DTO, not the ORM row.
 
@@ -219,12 +225,14 @@ class StatusPageCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_page_by_slug(db: AsyncSession, slug: str) -> StatusPageInDB | None:
         """The slug lookup, as a DTO for the seam."""
         page = await StatusPageCoreService.get_status_page_by_slug(db, slug)
         return StatusPageInDB.model_validate(page) if page else None
 
     @staticmethod
+    @spanned()
     async def get_status_page_by_slug(db: AsyncSession, slug: str) -> StatusPage | None:
         """
         Get status page by slug.
@@ -242,6 +250,7 @@ class StatusPageCoreService:
         return await StatusPageCRUD.get_by_slug(db, slug)
 
     @staticmethod
+    @spanned()
     async def create_status_page(
         db: AsyncSession, data: StatusPageCreate
     ) -> StatusPageInDB:
@@ -276,6 +285,7 @@ class StatusPageCoreService:
         try:
             status_page = await StatusPageCRUD.add_page(db, status_page)
         except IntegrityError as e:
+            record_exception_in_span(e)
             # Another request took the slug between the check and the insert.
             raise _slug_taken(data.slug) from e
 
@@ -286,6 +296,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_status_page(
         db: AsyncSession, status_page_id: UUID, data: StatusPageUpdate
     ) -> StatusPageInDB:
@@ -320,6 +331,7 @@ class StatusPageCoreService:
         try:
             status_page = await StatusPageCRUD.update_page(db, status_page, changes)
         except IntegrityError as e:
+            record_exception_in_span(e)
             # Another request took the slug between the check and the write.
             raise _slug_taken(data.slug or "") from e
 
@@ -330,6 +342,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def delete_status_page(
         db: AsyncSession, status_page_id: UUID, *, wait: bool = False
     ) -> None:
@@ -359,6 +372,7 @@ class StatusPageCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_status_pages(
         db: AsyncSession,
         is_public: bool | None = None,
@@ -383,6 +397,7 @@ class StatusPageCoreService:
         return [StatusPageInDB.model_validate(p) for p in pages], total
 
     @staticmethod
+    @spanned(ids=("check_id", "status_page_id"))
     async def add_check_to_page(
         db: AsyncSession, status_page_id: UUID, check_id: UUID, order: int | None = None
     ) -> StatusPageInDB:
@@ -432,6 +447,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def add_group_to_page(
         db: AsyncSession,
         status_page_id: UUID,
@@ -485,6 +501,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def remove_item_from_page(
         db: AsyncSession, status_page_id: UUID, index: int
     ) -> StatusPageInDB:
@@ -521,6 +538,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def reorder_item(
         db: AsyncSession, status_page_id: UUID, from_index: int, to_index: int
     ) -> StatusPageInDB:
@@ -559,6 +577,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned()
     async def get_public_count(db: AsyncSession) -> int:
         """
         Get count of public status pages.
@@ -572,6 +591,7 @@ class StatusPageCoreService:
         return await StatusPageCRUD.count_public(db)
 
     @staticmethod
+    @spanned()
     async def get_private_count(db: AsyncSession) -> int:
         """
         Get count of private status pages.
@@ -639,6 +659,7 @@ class StatusPageCoreService:
             raise ValidationException("A check is on the page more than once")
 
     @staticmethod
+    @spanned()
     async def require_agents(db: AsyncSession, agent_ids: Iterable[UUID]) -> None:
         """Refuse a filter whose agent does not exist.
 
@@ -648,10 +669,12 @@ class StatusPageCoreService:
         for agent_id in dict.fromkeys(agent_ids):
             try:
                 await AgentCoreService.get_agent_by_id(db, agent_id)
-            except AgentNotFoundException:
+            except AgentNotFoundException as exc:
+                record_exception_in_span(exc)
                 raise ValidationException(f"No agent has the id {agent_id}") from None
 
     @staticmethod
+    @spanned()
     async def config_with(
         db: AsyncSession,
         stored: dict[str, Any] | None,
@@ -683,6 +706,7 @@ class StatusPageCoreService:
         return config
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def reorder_all_items(
         db: AsyncSession, status_page_id: UUID, client_items: list[dict[str, Any]]
     ) -> StatusPageInDB:
@@ -806,6 +830,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def rename_group(
         db: AsyncSession, status_page_id: UUID, item_index: int, new_name: str
     ) -> StatusPageInDB:
@@ -851,6 +876,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_group_filters(
         db: AsyncSession, status_page_id: UUID, item_index: int, filter: dict[str, Any]
     ) -> StatusPageInDB:
@@ -903,6 +929,7 @@ class StatusPageCoreService:
         return StatusPageInDB.model_validate(status_page)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_group_sort(
         db: AsyncSession,
         status_page_id: UUID,

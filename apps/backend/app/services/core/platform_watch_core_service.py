@@ -39,6 +39,7 @@ from app.core.alert_state import (
     RECOVERY_NOT_ANNOUNCED,
 )
 from app.core.datetime_utils import utc_now
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.alert_crud import AlertCRUD
 from app.crud.notification_log_crud import NotificationLogCRUD
 from app.crud.platform_problem_crud import PlatformProblemCRUD
@@ -122,6 +123,7 @@ class PlatformWatchCoreService:
     # ── What is wrong ────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def observe(db: AsyncSession, now: datetime) -> PlatformWatchCounts:
         """Write what is wrong now: begin, open, and end problems."""
         counts = PlatformWatchCounts()
@@ -165,6 +167,7 @@ class PlatformWatchCoreService:
         return counts
 
     @staticmethod
+    @spanned()
     async def _is_old_news(db: AsyncSession, finding: Finding) -> bool:
         """Whether nothing has got worse since the last problem of this kind of the
         subject's was over: its agent was away for a while, and shows the same again."""
@@ -176,6 +179,7 @@ class PlatformWatchCoreService:
         return ended_at is not None and finding.latest <= ended_at
 
     @staticmethod
+    @spanned()
     async def _goes_on(
         db: AsyncSession,
         problem: PlatformProblem,
@@ -216,6 +220,7 @@ class PlatformWatchCoreService:
     # ── Who is told ──────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def decide(
         db: AsyncSession, now: datetime, counts: PlatformWatchCounts
     ) -> list[PlatformNotice]:
@@ -258,7 +263,8 @@ class PlatformWatchCoreService:
                     notices += await PlatformWatchCoreService._decide_alert(
                         db, alert, free, now
                     )
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 counts.failed += 1
                 logger.exception(
                     "Platform alert not decided", extra={"alert_id": str(alert.id)}
@@ -290,6 +296,7 @@ class PlatformWatchCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def _decide_alert(
         db: AsyncSession,
         alert: Alert,
@@ -321,6 +328,7 @@ class PlatformWatchCoreService:
         return notices
 
     @staticmethod
+    @spanned()
     async def _start_of(
         db: AsyncSession,
         alert: Alert,
@@ -357,6 +365,7 @@ class PlatformWatchCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _end_of(
         db: AsyncSession,
         alert: Alert,
@@ -446,6 +455,7 @@ class PlatformWatchCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def record(
         db: AsyncSession, notice: PlatformNotice, counts: PlatformWatchCounts
     ) -> None:

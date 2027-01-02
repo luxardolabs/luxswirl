@@ -68,6 +68,7 @@ from app.core.liveness import (
     offline_at,
     silent_after,
 )
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -160,6 +161,7 @@ class SilenceAlertCoreService:
     """Evaluates the no_data and agent_offline alerts."""
 
     @staticmethod
+    @spanned()
     async def evaluate(db: AsyncSession) -> SilencePassCounts:
         """One pass over every enabled silence alert, on one session."""
         counts = SilencePassCounts()
@@ -171,6 +173,7 @@ class SilenceAlertCoreService:
         return counts
 
     @staticmethod
+    @spanned()
     async def _end_unwatched_holds(db: AsyncSession) -> None:
         """End the holds of every alert that no longer watches their check."""
         if await AlertCoverageCRUD.all_holds(db):
@@ -179,6 +182,7 @@ class SilenceAlertCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def _decide(db: AsyncSession, counts: SilencePassCounts) -> list[_Notice]:
         """What this pass should record, reading only.
 
@@ -212,7 +216,8 @@ class SilenceAlertCoreService:
                         notices += await SilenceAlertCoreService._decide_agent_offline(
                             db, alert, assigned, now, counts, cover, before
                         )
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 counts.failed += 1
                 logger.exception(
                     "Silence alert evaluation failed",
@@ -221,6 +226,7 @@ class SilenceAlertCoreService:
         return notices
 
     @staticmethod
+    @spanned()
     async def _held_before(db: AsyncSession, now: datetime) -> _HeldBefore:
         """What windows held at the last pass."""
         holds = await MaintenanceHoldCoreService.of_silences(db)
@@ -239,6 +245,7 @@ class SilenceAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _end_holds(db: AsyncSession, notices: Sequence[_Notice]) -> None:
         """End what earlier passes held and this one does not."""
         held = {
@@ -257,6 +264,7 @@ class SilenceAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _record(
         db: AsyncSession, notice: _Notice, counts: SilencePassCounts
     ) -> None:
@@ -328,6 +336,7 @@ class SilenceAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _has_live_provider(db: AsyncSession, alert: Alert) -> bool:
         mappings = await AlertCRUD.list_active_notif_mappings_for_alert(db, alert.id)
         return bool(mappings)
@@ -335,6 +344,7 @@ class SilenceAlertCoreService:
     # ── no_data ──────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _decide_no_data(
         db: AsyncSession,
         alert: Alert,
@@ -553,6 +563,7 @@ class SilenceAlertCoreService:
         return notices
 
     @staticmethod
+    @spanned()
     async def _end_of(
         db: AsyncSession,
         alert: Alert,
@@ -567,6 +578,7 @@ class SilenceAlertCoreService:
         return replace(recovery, suppressed=RECOVERY_NOT_ANNOUNCED)
 
     @staticmethod
+    @spanned()
     async def _tells_recovery(
         db: AsyncSession, alert: Alert, last_row: NotificationLog
     ) -> bool:
@@ -577,6 +589,7 @@ class SilenceAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _episode_open(
         db: AsyncSession,
         check: Check,
@@ -630,6 +643,7 @@ class SilenceAlertCoreService:
     # ── agent_offline ────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def _decide_agent_offline(
         db: AsyncSession,
         alert: Alert,

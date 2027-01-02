@@ -21,6 +21,7 @@ from app.core.exceptions import (
     ValidationException,
     value_error_message,
 )
+from app.core.telemetry import spanned
 from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
 from app.models.enum_model import (
     MaintenanceWindowKind,
@@ -74,6 +75,7 @@ class MaintenanceWindowCoreService:
         return MaintenanceWindowState.OVER, None, None
 
     @staticmethod
+    @spanned()
     async def _served(
         db: AsyncSession, windows: Sequence[MaintenanceWindow], now: datetime
     ) -> list[MaintenanceWindowResponse]:
@@ -118,6 +120,7 @@ class MaintenanceWindowCoreService:
         return served
 
     @staticmethod
+    @spanned()
     async def list_windows(
         db: AsyncSession,
         *,
@@ -165,6 +168,7 @@ class MaintenanceWindowCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def get_window(
         db: AsyncSession, window_id: UUID
     ) -> MaintenanceWindowResponse:
@@ -176,6 +180,7 @@ class MaintenanceWindowCoreService:
     # ── Writes ───────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def still_there(
         db: AsyncSession, check_ids: Collection[UUID], agent_ids: Collection[UUID]
     ) -> tuple[list[UUID], list[UUID]]:
@@ -192,6 +197,7 @@ class MaintenanceWindowCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _require_named(
         db: AsyncSession, check_ids: Collection[UUID], agent_ids: Collection[UUID]
     ) -> None:
@@ -207,6 +213,7 @@ class MaintenanceWindowCoreService:
             raise ValidationException(f"No agent has the id {unknown[0]}")
 
     @staticmethod
+    @spanned()
     async def _require_room(db: AsyncSession, now: datetime) -> None:
         """One more window that is not over fits, held until the transaction ends."""
         await MaintenanceWindowCRUD.hold_limit(db)
@@ -241,6 +248,7 @@ class MaintenanceWindowCoreService:
         window.public_text = data.public_text
 
     @staticmethod
+    @spanned()
     async def create_window(
         db: AsyncSession, data: MaintenanceWindowCreate, username: str
     ) -> MaintenanceWindowResponse:
@@ -263,6 +271,7 @@ class MaintenanceWindowCoreService:
         return await MaintenanceWindowCoreService.get_window(db, window.id)
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def _locked(db: AsyncSession, window_id: UUID) -> MaintenanceWindow:
         window = await MaintenanceWindowCRUD.lock(db, window_id)
         if window is None:
@@ -270,6 +279,7 @@ class MaintenanceWindowCoreService:
         return window
 
     @staticmethod
+    @spanned()
     async def _stored(db: AsyncSession, window: MaintenanceWindow) -> dict[str, Any]:
         """A window as the body that would make it."""
         checks = await MaintenanceWindowCRUD.named_checks(db, [window.id])
@@ -313,6 +323,7 @@ class MaintenanceWindowCoreService:
             raise ValidationException(value_error_message(e)) from None
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def update_window(
         db: AsyncSession,
         window_id: UUID,
@@ -362,6 +373,7 @@ class MaintenanceWindowCoreService:
         return await MaintenanceWindowCoreService.get_window(db, window.id)
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def end_window(
         db: AsyncSession, window_id: UUID, username: str
     ) -> MaintenanceWindowResponse:
@@ -387,6 +399,7 @@ class MaintenanceWindowCoreService:
         return await MaintenanceWindowCoreService.get_window(db, window.id)
 
     @staticmethod
+    @spanned(ids=("window_id",))
     async def delete_window(db: AsyncSession, window_id: UUID, username: str) -> None:
         """Delete a window: what an open one held is told of, if it still goes on."""
         window = await MaintenanceWindowCoreService._locked(db, window_id)
@@ -399,6 +412,7 @@ class MaintenanceWindowCoreService:
     # ── What the pages say ───────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def of_checks(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> dict[UUID, CheckMaintenance]:
@@ -420,12 +434,14 @@ class MaintenanceWindowCoreService:
         return found
 
     @staticmethod
+    @spanned()
     async def shown_version(db: AsyncSession) -> tuple[int, datetime | None]:
         """What changes with any window marked for the status pages: a page's kept
         render is of one version."""
         return await MaintenanceWindowCRUD.marked_version(db)
 
     @staticmethod
+    @spanned()
     async def announced(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> list[PublicMaintenance]:

@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationException
+from app.core.telemetry import spanned
 from app.models.enum_model import MaintenanceJobKind
 from app.schemas.admin_status_page_schema import (
     AdminStatusPage,
@@ -87,6 +88,7 @@ class AdminStatusPageCoreService:
     """List, read, create, change and delete status pages, and their items."""
 
     @staticmethod
+    @spanned()
     async def _require_references(
         db: AsyncSession, items: list[StatusPageItem]
     ) -> None:
@@ -106,12 +108,14 @@ class AdminStatusPageCoreService:
         await StatusPageCoreService.require_agents(db, agent_ids)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def get_page(db: AsyncSession, status_page_id: UUID) -> AdminStatusPage:
         return _response(
             await StatusPageCoreService.get_status_page(db, status_page_id)
         )
 
     @staticmethod
+    @spanned()
     async def list_pages(
         db: AsyncSession, *, page: int, per_page: int, is_public: bool | None
     ) -> StatusPagePage:
@@ -126,6 +130,7 @@ class AdminStatusPageCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def create_page(
         db: AsyncSession, data: AdminStatusPageCreate
     ) -> AdminStatusPage:
@@ -146,6 +151,7 @@ class AdminStatusPageCoreService:
         return _response(created)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_page(
         db: AsyncSession, status_page_id: UUID, data: AdminStatusPageUpdate
     ) -> AdminStatusPage:
@@ -171,6 +177,7 @@ class AdminStatusPageCoreService:
         return _response(updated)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def replace_items(
         db: AsyncSession, status_page_id: UUID, data: AdminStatusPageItems
     ) -> AdminStatusPage:
@@ -192,6 +199,7 @@ class AdminStatusPageCoreService:
         return _response(updated)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def delete_page(
         db: AsyncSession, status_page_id: UUID, owner_id: UUID
     ) -> MaintenanceJobResponse:

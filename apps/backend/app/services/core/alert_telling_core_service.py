@@ -25,6 +25,7 @@ from app.core.alert_state import (
     told_as,
     told_before,
 )
+from app.core.telemetry import spanned
 from app.crud.notification_log_crud import NotificationLogCRUD, ProviderStanding
 from app.models.alert_model import Alert
 from app.models.enum_model import AlertTriggerType
@@ -35,6 +36,7 @@ class AlertTellingCoreService:
     """Reads whether an outage was told, and to whom."""
 
     @staticmethod
+    @spanned()
     async def was_told(db: AsyncSession, alert: Alert, outage: NotificationLog) -> bool:
         """Whether the outage `outage` is the newest row of reached somebody, or
         may have, or still may; before the alert was switched on again, too."""
@@ -53,6 +55,7 @@ class AlertTellingCoreService:
         return state is not None and row.notification_hash in recorded_as(state)
 
     @staticmethod
+    @spanned()
     async def standings(
         db: AsyncSession, alert: Alert, row: NotificationLog
     ) -> dict[UUID, ProviderStanding]:
@@ -65,6 +68,7 @@ class AlertTellingCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def ends_untold_outage(db: AsyncSession, recovery: NotificationLog) -> bool:
         """Whether the recovery row `recovery`, about to be delivered, tells of
         the end of an outage that reached nobody. One with no outage recorded

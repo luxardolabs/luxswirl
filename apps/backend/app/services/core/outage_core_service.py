@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.liveness import silent_after
 from app.core.outage_span import OutageSpan, going_on_before, outage_spans
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.long_read_crud import LongReadCRUD
 from app.crud.outage_history_crud import (
@@ -101,6 +102,7 @@ class OutageCoreService:
         return max(0.0, stop - time.monotonic())
 
     @staticmethod
+    @spanned()
     async def begun_since(
         db: AsyncSession,
         since: datetime,
@@ -173,6 +175,7 @@ class OutageCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _read_part(
         db: AsyncSession,
         start: datetime,
@@ -208,6 +211,7 @@ class OutageCoreService:
         return [run for run in runs if run.last_failed_at > cut], cut + _NEXT
 
     @staticmethod
+    @spanned()
     async def down_since_before(
         db: AsyncSession,
         spans: Mapping[UUID, list[OutageSpan]],
@@ -262,6 +266,7 @@ class OutageCoreService:
         return found
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def going_on(
         db: AsyncSession, check_id: UUID, now: datetime, *, stop: float | None = None
     ) -> OutageSpan | None:
@@ -286,6 +291,7 @@ class OutageCoreService:
         return newest
 
     @staticmethod
+    @spanned()
     async def began_after(
         db: AsyncSession, asked: Sequence[tuple[OutageSpan, datetime]]
     ) -> list[bool]:
@@ -330,6 +336,7 @@ class OutageCoreService:
         return later
 
     @staticmethod
+    @spanned()
     async def last_up(
         db: AsyncSession,
         check_ids: Collection[UUID],
@@ -368,6 +375,7 @@ class OutageCoreService:
         return found, left
 
     @staticmethod
+    @spanned()
     async def _date_by_last_success(
         db: AsyncSession,
         spans: Sequence[OutageSpan],
@@ -409,6 +417,7 @@ class OutageCoreService:
         return dated, {id(span): span.check.id in found for span in dated}
 
     @staticmethod
+    @spanned()
     async def _judge_starts(
         db: AsyncSession,
         spans: Sequence[OutageSpan],
@@ -462,6 +471,7 @@ class OutageCoreService:
         return unsure, told is not None
 
     @staticmethod
+    @spanned()
     async def judge_starts(
         db: AsyncSession, of_checks: Sequence[Sequence[OutageSpan]], stop: float
     ) -> datetime | None:
@@ -494,6 +504,7 @@ class OutageCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def find_starts(
         db: AsyncSession,
         known: KnownOutages,

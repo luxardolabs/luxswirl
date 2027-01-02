@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.default_settings import STATEMENTS_COUNTED_SINCE
 from app.core.exceptions import StatementStatsUnavailableException
 from app.core.statement_text import shown_statement
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.setting_crud import SettingCRUD
 from app.crud.statement_stats_crud import (
     CountedStatement,
@@ -81,6 +82,7 @@ class StatementStatsCoreService:
     """What the database's statements cost it."""
 
     @staticmethod
+    @spanned()
     async def overview(
         db: AsyncSession, sort: StatementSort, limit: int = SHOWN
     ) -> StatementStats:
@@ -95,7 +97,8 @@ class StatementStatsCoreService:
                 rows = await StatementStatsCRUD.slowest(db, support, sort, limit)
                 counted = await StatementStatsCRUD.counted_since(db, support)
                 since = await _since(db, support, counted.reset_at)
-        except DBAPIError:
+        except DBAPIError as exc:
+            record_exception_in_span(exc)
             logger.warning("Could not read the statement figures", exc_info=True)
             return StatementStats(state=StatementStatsState.REFUSED)
         return StatementStats(
@@ -108,6 +111,7 @@ class StatementStatsCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def start_afresh(db: AsyncSession, username: str) -> None:
         """Drop this database's figures and count from now on.
 

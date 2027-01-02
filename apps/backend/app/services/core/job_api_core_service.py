@@ -9,6 +9,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import JobStatus
 from app.models.job_model import Job
 from app.schemas.job_schema import (
@@ -52,6 +53,7 @@ class JobApiCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _with_hostname(db: AsyncSession, job: Job) -> JobResponse:
         hostnames = (
             await AgentCoreService.get_hostnames_by_ids(db, [job.agent_id])
@@ -63,6 +65,7 @@ class JobApiCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def create_job(
         db: AsyncSession, data: JobCreate, *, created_by: str
     ) -> JobResponse:
@@ -75,12 +78,14 @@ class JobApiCoreService:
         return await JobApiCoreService._with_hostname(db, job)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def get_job(db: AsyncSession, job_id: UUID) -> JobResponse | None:
         """One job, or None if there is no such job."""
         job = await JobCoreService.get_job(db, job_id)
         return None if job is None else await JobApiCoreService._with_hostname(db, job)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _judge_owner(
         db: AsyncSession, agent_id: UUID | None, verified_key_hash: str | None
     ) -> None:
@@ -94,11 +99,13 @@ class JobApiCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _note_owners_key(db: AsyncSession, agent_id: UUID | None) -> None:
         if agent_id is not None:
             await AgentKeyCoreService.note_key_used(db, agent_id)
 
     @staticmethod
+    @spanned(ids=("agent_id", "job_id"))
     async def mark_job_started(
         db: AsyncSession,
         job_id: UUID,
@@ -121,6 +128,7 @@ class JobApiCoreService:
         return None if job is None else await JobApiCoreService._with_hostname(db, job)
 
     @staticmethod
+    @spanned(ids=("agent_id", "job_id"))
     async def submit_job_result(
         db: AsyncSession,
         job_id: UUID,
@@ -139,6 +147,7 @@ class JobApiCoreService:
         return None if job is None else await JobApiCoreService._with_hostname(db, job)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def cancel_job(db: AsyncSession, job_id: UUID) -> bool:
         """Cancel an unfinished job; False if there is no such job or it is finished."""
         return await JobCoreService.cancel_job(db, job_id) is not None

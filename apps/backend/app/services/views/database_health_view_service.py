@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.db import pool_figures
 from app.models.enum_model import StatementSort, options_for
 from app.schemas.auth_schema import AuthedUser
@@ -125,6 +126,7 @@ class DatabaseHealthViewService:
     """View-layer wrapper for the database-health admin endpoints."""
 
     @staticmethod
+    @spanned()
     async def build_health_page_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -144,6 +146,7 @@ class DatabaseHealthViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_health_refresh_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -161,6 +164,7 @@ class DatabaseHealthViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_growth_chart_context(
         db: AsyncSession, request: Request, hours: int
     ) -> dict[str, Any]:
@@ -177,6 +181,7 @@ class DatabaseHealthViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_statements_context(
         db: AsyncSession, request: Request, sort: StatementSort
     ) -> dict[str, Any]:
@@ -206,6 +211,7 @@ class DatabaseHealthViewService:
         }
 
     @staticmethod
+    @spanned()
     async def reset_statements(
         db: AsyncSession, request: Request, sort: StatementSort, user: AuthedUser
     ) -> dict[str, Any]:

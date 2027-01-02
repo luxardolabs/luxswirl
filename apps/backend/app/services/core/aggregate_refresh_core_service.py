@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.datetime_utils import utc_now
 from app.core.default_settings import RESULTS_DROPPED_BEFORE
+from app.core.telemetry import spanned
 from app.crud.setting_crud import SettingCRUD
 from app.crud.timescale_crud import TimescaleCRUD
 from app.models.enum_model import SettingCategory
@@ -93,6 +94,7 @@ class AggregateRefreshCoreService:
     """The span each refresh of the hourly and daily aggregates covers."""
 
     @staticmethod
+    @spanned()
     async def record_results_kept(db: AsyncSession) -> None:
         """Record since when the results are whole, under the retention in force:
         at every fit, and before the retention changes. The recorded moment only
@@ -121,6 +123,7 @@ class AggregateRefreshCoreService:
             await SettingCRUD.save_setting(db, row)
 
     @staticmethod
+    @spanned()
     async def results_whole_from(db: AsyncSession) -> datetime:
         """Since when every result kept is there: a refresh from here on deletes no
         bucket whose results retention dropped, now or while it runs."""
@@ -133,6 +136,7 @@ class AggregateRefreshCoreService:
         return max((b for b in bounds if b is not None), default=utc_now())
 
     @staticmethod
+    @spanned()
     async def results_known_from(db: AsyncSession) -> datetime:
         """Since when no result was dropped, for what is told of them: before then some
         are gone, or there were none yet."""
@@ -145,6 +149,7 @@ class AggregateRefreshCoreService:
         return max((b for b in bounds if b is not None), default=utc_now())
 
     @staticmethod
+    @spanned()
     async def refresh_from(db: AsyncSession, aggregate: str) -> datetime:
         """Where a refresh of `aggregate` starts: where the results are whole, and no
         earlier than the aggregate itself is kept."""
@@ -153,6 +158,7 @@ class AggregateRefreshCoreService:
         return whole_from if own is None else max(whole_from, own.cutoff)
 
     @staticmethod
+    @spanned()
     async def fit_refresh_policies(db: AsyncSession) -> None:
         """Set how far back the hourly and daily refresh policies look, by the
         retention of the results in force and what earlier ones dropped."""
@@ -183,6 +189,7 @@ class AggregateRefreshCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def fit(db: AsyncSession) -> None:
         """Record since when the results are whole, and fit the refresh policies to
         it. Safe from several server processes at once; does nothing on a database
@@ -194,6 +201,7 @@ class AggregateRefreshCoreService:
         await AggregateRefreshCoreService.fit_refresh_policies(db)
 
     @staticmethod
+    @spanned()
     async def hourly_gaps(db: AsyncSession) -> list[tuple[datetime, datetime]]:
         """The spans of settled hours that hold results but no hourly row, each
         [start, end): what a shorter retention of the aggregate dropped while the

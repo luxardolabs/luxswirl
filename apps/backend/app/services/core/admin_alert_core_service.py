@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationException
+from app.core.telemetry import record_exception_in_span, spanned
 from app.schemas.admin_alert_schema import (
     AdminAlertChecks,
     AdminAlertCreate,
@@ -36,6 +37,7 @@ class AdminAlertCoreService:
     """List, read, create, change and delete alerts, and their mappings."""
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_alert(db: AsyncSession, alert_id: UUID) -> AdminAlertDetail:
         alert = await AlertCoreService.get_alert_response(db, alert_id)
         provider_ids, check_ids = await AlertCoreService.get_mapped_ids(db, alert_id)
@@ -46,6 +48,7 @@ class AdminAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_alerts(
         db: AsyncSession,
         *,
@@ -67,6 +70,7 @@ class AdminAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def create_alert(
         db: AsyncSession, data: AdminAlertCreate, *, actor_is_admin: bool
     ) -> AdminAlertDetail:
@@ -85,6 +89,7 @@ class AdminAlertCoreService:
         return await AdminAlertCoreService.get_alert(db, alert.id)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def update_alert(
         db: AsyncSession, alert_id: UUID, data: AdminAlertUpdate
     ) -> AdminAlertDetail:
@@ -96,12 +101,14 @@ class AdminAlertCoreService:
                     AlertCoreService.known_trigger_type(alert), data.trigger_config
                 )
             except ValueError as e:
+                record_exception_in_span(e)
                 raise ValidationException(str(e)) from None
             data = data.model_copy(update={"trigger_config": config})
         await AlertCoreService.update_alert_response(db, alert_id, data)
         return await AdminAlertCoreService.get_alert(db, alert_id)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def set_enabled(
         db: AsyncSession, alert_id: UUID, *, enabled: bool
     ) -> AdminAlertDetail:
@@ -111,11 +118,13 @@ class AdminAlertCoreService:
         return await AdminAlertCoreService.get_alert(db, alert_id)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def delete_alert(db: AsyncSession, alert_id: UUID) -> None:
         """Soft-delete the alert, as the web UI does: it notifies no one again."""
         await AlertCoreService.delete_alert(db, alert_id)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def set_providers(
         db: AsyncSession, alert_id: UUID, data: AdminAlertProviders
     ) -> AlertMappingChange:
@@ -127,6 +136,7 @@ class AdminAlertCoreService:
         return AlertMappingChange(added=added, removed=removed)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def set_checks(
         db: AsyncSession,
         alert_id: UUID,
@@ -140,6 +150,7 @@ class AdminAlertCoreService:
         return AlertMappingChange(added=added, removed=removed)
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def snooze(
         db: AsyncSession,
         username: str,
@@ -163,6 +174,7 @@ class AdminAlertCoreService:
         return snooze
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def unsnooze(
         db: AsyncSession, username: str, alert_id: UUID, check_id: UUID
     ) -> None:

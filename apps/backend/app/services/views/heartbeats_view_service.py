@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.heartbeat_schema import (
@@ -31,6 +32,7 @@ class HeartbeatsViewService:
     """Context and form handling for heartbeats."""
 
     @staticmethod
+    @spanned()
     async def _form(
         db: AsyncSession,
         request: Request,
@@ -53,6 +55,7 @@ class HeartbeatsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_new_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -78,6 +81,7 @@ class HeartbeatsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_edit_context(
         db: AsyncSession,
         request: Request,
@@ -122,6 +126,7 @@ class HeartbeatsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def create(
         db: AsyncSession, current_user: AuthedUser, form: dict[str, Any]
     ) -> dict[str, Any]:
@@ -143,6 +148,7 @@ class HeartbeatsViewService:
         )
 
     @staticmethod
+    @spanned()
     async def update(
         db: AsyncSession, heartbeat_id: UUID, form: dict[str, Any]
     ) -> None:
@@ -160,6 +166,7 @@ class HeartbeatsViewService:
         )
 
     @staticmethod
+    @spanned()
     async def replace_address(
         db: AsyncSession, current_user: AuthedUser, heartbeat_id: UUID
     ) -> dict[str, Any]:

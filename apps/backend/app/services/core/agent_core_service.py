@@ -28,6 +28,7 @@ from app.core.exceptions import (
 from app.core.liveness import agent_live, stopped_at
 from app.core.recovery_secret import recovery_secret_digest
 from app.core.synthetic_guard import require_admin_actor
+from app.core.telemetry import spanned
 from app.crud.agent_crud import APPROVABLE_STATUSES, AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_run_crud import CheckRunCRUD
@@ -151,6 +152,7 @@ class AgentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_hostnames_by_ids(
         db: AsyncSession, agent_ids: Sequence[UUID]
     ) -> dict[UUID, str]:
@@ -170,12 +172,14 @@ class AgentCoreService:
         return await AgentCRUD.get_hostnames_by_ids(db, agent_ids)
 
     @staticmethod
+    @spanned()
     async def _counted(db: AsyncSession, agent: Agent) -> AgentResponse:
         """One agent in its API shape, its checks counted."""
         counts = await CheckCRUD.count_by_agent(db, [agent.id])
         return AgentCoreService.to_response(agent, counts.get(agent.id, (0, 0))[0])
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_agent(db: AsyncSession, agent_id: UUID) -> AgentResponse:
         """The agent as the web seam holds it — a DTO, not the ORM row.
 
@@ -192,6 +196,7 @@ class AgentCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def get_agent_by_id(db: AsyncSession, agent_id: UUID) -> Agent:
         """
         Get agent by UUID.
@@ -214,6 +219,7 @@ class AgentCoreService:
         return agent
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def require_still_admitted(
         db: AsyncSession, agent_id: UUID, verified_key_hash: str | None
     ) -> None:
@@ -258,6 +264,7 @@ class AgentCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def resolve_for_assignment(
         db: AsyncSession, agent_id: UUID | None, assignment_mode: str
     ) -> AgentOption:
@@ -298,6 +305,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agents[0])
 
     @staticmethod
+    @spanned()
     async def get_agent_by_name(db: AsyncSession, agent_name: str) -> Agent | None:
         """
         Get agent by agent name.
@@ -312,6 +320,7 @@ class AgentCoreService:
         return await AgentCRUD.get_by_name(db, agent_name)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def update_agent_response(
         db: AsyncSession, agent_id: UUID, data: AgentUpdate, *, actor_is_admin: bool
     ) -> AgentResponse:
@@ -324,6 +333,7 @@ class AgentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_agent_options(db: AsyncSession) -> list[AgentOption]:
         """Every admitted agent as a picker option (pending and rejected excluded)."""
         agents, _ = await AgentCoreService.list_agents(
@@ -332,6 +342,7 @@ class AgentCoreService:
         return [AgentOption.model_validate(agent) for agent in agents]
 
     @staticmethod
+    @spanned()
     async def list_agent_tags(db: AsyncSession) -> list[str]:
         """The distinct tags carried by admitted agents, sorted."""
         agents, _ = await AgentCoreService.list_agents(
@@ -343,6 +354,7 @@ class AgentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def list_agent_responses(
         db: AsyncSession,
         *,
@@ -372,6 +384,7 @@ class AgentCoreService:
         ], total
 
     @staticmethod
+    @spanned()
     async def create_agent(db: AsyncSession, data: AgentCreate) -> Agent:
         """
         Create a new agent.
@@ -418,6 +431,7 @@ class AgentCoreService:
         return agent
 
     @staticmethod
+    @spanned()
     async def register_agent(
         db: AsyncSession,
         hostname: str,
@@ -473,6 +487,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent), recovery_secret
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def update_agent(
         db: AsyncSession, agent_id: UUID, data: AgentUpdate, *, actor_is_admin: bool
     ) -> Agent:
@@ -521,6 +536,7 @@ class AgentCoreService:
         return agent
 
     @staticmethod
+    @spanned()
     async def list_agents(
         db: AsyncSession,
         active_only: bool = False,
@@ -563,6 +579,7 @@ class AgentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_pending_count(db: AsyncSession) -> int:
         """
         Get count of agents with pending approval status.
@@ -576,6 +593,7 @@ class AgentCoreService:
         return await AgentCRUD.count_pending(db)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def update_from_heartbeat(
         db: AsyncSession, agent_id: UUID, heartbeat: AgentHeartbeat
     ) -> Agent:
@@ -630,6 +648,7 @@ class AgentCoreService:
         return agent
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def process_heartbeat(
         db: AsyncSession,
         agent_id: UUID,
@@ -777,6 +796,7 @@ class AgentCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def require_may_delete(
         db: AsyncSession, agent_id: UUID, *, actor_is_admin: bool
     ) -> None:
@@ -793,6 +813,7 @@ class AgentCoreService:
             require_admin_actor(actor_is_admin=actor_is_admin)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def delete_agent(
         db: AsyncSession, agent_id: UUID, *, actor_is_admin: bool
     ) -> None:
@@ -859,6 +880,7 @@ class AgentCoreService:
     # ====================================================================
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def approve_agent(
         db: AsyncSession,
         agent_id: UUID,
@@ -945,6 +967,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent), api_key
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def reject_agent(
         db: AsyncSession, agent_id: UUID, reason: str | None = None
     ) -> AgentOption:
@@ -980,6 +1003,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def pause_agent(
         db: AsyncSession, agent_id: UUID, reason: str | None = None
     ) -> AgentOption:
@@ -1015,6 +1039,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def resume_agent(db: AsyncSession, agent_id: UUID) -> AgentOption:
         """
         Resume a paused agent.
@@ -1046,6 +1071,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def disable_agent(
         db: AsyncSession, agent_id: UUID, reason: str | None = None
     ) -> AgentOption:
@@ -1080,6 +1106,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def enable_agent(db: AsyncSession, agent_id: UUID) -> AgentOption:
         """
         Re-enable a disabled agent.
@@ -1109,6 +1136,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def archive_agent(db: AsyncSession, agent_id: UUID) -> AgentOption:
         """
         Archive an admitted agent: it gets no checks and is hidden from lists,
@@ -1142,6 +1170,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def restore_agent(db: AsyncSession, agent_id: UUID) -> AgentOption:
         """
         Restore an archived agent as disabled, so it runs nothing until enabled.
@@ -1172,6 +1201,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def force_reload(db: AsyncSession, agent_id: UUID) -> AgentOption:
         """
         Force agent config reload by updating checks_updated_at.
@@ -1199,6 +1229,7 @@ class AgentCoreService:
         return AgentOption.model_validate(agent)
 
     @staticmethod
+    @spanned()
     async def get_pending_agents(db: AsyncSession) -> list[PendingAgent]:
         """
         Get all agents with pending approval status, each with how many
@@ -1220,6 +1251,7 @@ class AgentCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_all_tags(db: AsyncSession) -> list[str]:
         """
         Get all unique tags from all agents.
@@ -1247,6 +1279,7 @@ class AgentCoreService:
         return sorted(tags_set)
 
     @staticmethod
+    @spanned()
     async def get_admitted_agents(db: AsyncSession) -> list[AgentOption]:
         """
         Get all admitted agents (active, paused, or disabled).
@@ -1266,6 +1299,7 @@ class AgentCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_active_agent_count(db: AsyncSession, minutes: int = 10) -> int:
         """
         Get count of agents seen within the given time window.
@@ -1280,6 +1314,7 @@ class AgentCoreService:
         return await AgentCRUD.get_active_agent_count(db, minutes)
 
     @staticmethod
+    @spanned()
     async def get_agent_metrics(
         db: AsyncSession, agent_ids: Sequence[UUID], cutoff_time: datetime
     ) -> dict[UUID, list[AgentMetricSample]]:

@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.alert_state import RECOVERY_NOT_ANNOUNCED, news_in
-from app.core.telemetry import set_span_attribute
+from app.core.telemetry import record_exception_in_span, set_span_attribute, spanned
 from app.core.tracing import fail_span, following
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
@@ -80,6 +80,7 @@ class NotificationDeliveryCoreService:
     """Claims, delivers and records queued alert notifications."""
 
     @staticmethod
+    @spanned()
     async def claim_due(
         db: AsyncSession,
         now: datetime,
@@ -140,6 +141,7 @@ class NotificationDeliveryCoreService:
         return ClaimedBatch(deliveries=deliveries, network=network, ended=ended)
 
     @staticmethod
+    @spanned()
     async def _cover(
         db: AsyncSession, rows: Collection[NotificationLog], now: datetime
     ) -> Cover:
@@ -170,6 +172,7 @@ class NotificationDeliveryCoreService:
         row.lease_expires_at = None
 
     @staticmethod
+    @spanned()
     async def _judge(
         db: AsyncSession, row: NotificationLog, now: datetime, cover: Cover
     ) -> ClaimedDelivery | tuple[NotificationStatus, str] | str:
@@ -193,10 +196,12 @@ class NotificationDeliveryCoreService:
             if refusal is not None:
                 return refusal
             return await NotificationDeliveryCoreService._claim(db, row, context, now)
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
+            record_exception_in_span(exc)
             raise
         # swallowed-exceptions: the failure is the row's outcome, recorded on it.
-        except Exception:
+        except Exception as exc:
+            record_exception_in_span(exc)
             logger.exception(
                 "Queued notification cannot be prepared for delivery",
                 extra={"notification_log_id": str(row.id)},
@@ -204,6 +209,7 @@ class NotificationDeliveryCoreService:
             return NotificationStatus.FAILED, "Could not be prepared"
 
     @staticmethod
+    @spanned()
     async def release(
         db: AsyncSession, claimed: list[ClaimedDelivery], now: datetime
     ) -> int:
@@ -233,6 +239,7 @@ class NotificationDeliveryCoreService:
             return NotificationStatus.FAILED, "Unreadable payload"
 
     @staticmethod
+    @spanned()
     async def _claim(
         db: AsyncSession,
         row: NotificationLog,
@@ -270,6 +277,7 @@ class NotificationDeliveryCoreService:
         return replace(context, news=news)
 
     @staticmethod
+    @spanned()
     async def _refusal(
         db: AsyncSession, row: NotificationLog, now: datetime, cover: Cover
     ) -> tuple[NotificationStatus, str] | str | None:
@@ -323,6 +331,7 @@ class NotificationDeliveryCoreService:
         return None
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _check_refusal(
         db: AsyncSession, alert: Alert, check_id: UUID, now: datetime
     ) -> str | None:
@@ -359,6 +368,7 @@ class NotificationDeliveryCoreService:
         row.lease_expires_at = None
 
     @staticmethod
+    @spanned()
     async def deliver(
         claimed: ClaimedDelivery, network: NetworkProtection
     ) -> DeliveryOutcome:
@@ -390,6 +400,7 @@ class NotificationDeliveryCoreService:
             return outcome
 
     @staticmethod
+    @spanned()
     async def record(
         db: AsyncSession,
         claimed: ClaimedDelivery,

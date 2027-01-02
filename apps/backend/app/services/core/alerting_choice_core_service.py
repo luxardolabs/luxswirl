@@ -30,6 +30,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.starter_alerts import STARTERS, missing_among
+from app.core.telemetry import spanned
 from app.crud.accepted_finding_crud import AcceptedFindingCRUD
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alerting_health_crud import AlertingHealthCRUD
@@ -67,6 +68,7 @@ class AlertingChoiceCoreService:
     # ── What is so ───────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def coverage(
         db: AsyncSession,
         alerts: Sequence[Alert],
@@ -108,6 +110,7 @@ class AlertingChoiceCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _now(
         db: AsyncSession, *, enabled_only: bool = True
     ) -> tuple[Coverage, list[StarterAlert]]:
@@ -121,6 +124,7 @@ class AlertingChoiceCoreService:
     # ── What of it is accepted ───────────────────────────────────────────────
 
     @staticmethod
+    @spanned()
     async def choices(
         db: AsyncSession,
         uncovered: Sequence[NamedCheck],
@@ -166,6 +170,7 @@ class AlertingChoiceCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def accept(
         db: AsyncSession, finding: AlertingFinding, data: FindingAccept, username: str
     ) -> AcceptedFindingShown:
@@ -208,6 +213,7 @@ class AlertingChoiceCoreService:
         return next(each for each in choices.accepted if each.finding == finding)
 
     @staticmethod
+    @spanned()
     async def take_back(
         db: AsyncSession, finding: AlertingFinding, username: str
     ) -> None:
@@ -224,6 +230,7 @@ class AlertingChoiceCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def settle(db: AsyncSession) -> None:
         """Forget what was accepted and is no longer so, so that it is a finding should
         it be so again. A check that is only switched off stays accepted. Run by the

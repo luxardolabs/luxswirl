@@ -23,6 +23,7 @@ from app.core.exceptions import (
     ValidationException,
 )
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.alert_coverage_crud import AlertCoverageCRUD
 from app.crud.alert_crud import AlertCRUD
 from app.crud.check_crud import CheckCRUD
@@ -68,6 +69,7 @@ class AlertCoreService:
     """Service for alert configuration operations."""
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_alert_by_id(
         db: AsyncSession,
         alert_id: UUID,
@@ -94,6 +96,7 @@ class AlertCoreService:
         return alert
 
     @staticmethod
+    @spanned()
     async def list_alerts(
         db: AsyncSession,
         skip: int = 0,
@@ -169,6 +172,7 @@ class AlertCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_alert_response(db: AsyncSession, alert_id: UUID) -> AlertResponse:
         """One alert in its API shape, with its provider and check counts.
 
@@ -183,6 +187,7 @@ class AlertCoreService:
         return AlertCoreService._to_response(alert, covered, providers)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def update_alert_response(
         db: AsyncSession, alert_id: UUID, data: AlertUpdate
     ) -> AlertResponse:
@@ -196,6 +201,7 @@ class AlertCoreService:
         return await AlertCoreService.get_alert_response(db, alert_id)
 
     @staticmethod
+    @spanned()
     async def list_alert_responses(
         db: AsyncSession,
         *,
@@ -215,6 +221,7 @@ class AlertCoreService:
         ], total
 
     @staticmethod
+    @spanned()
     async def create_alert_response(
         db: AsyncSession, data: AlertCreate
     ) -> AlertResponse:
@@ -228,6 +235,7 @@ class AlertCoreService:
         return await AlertCoreService.get_alert_response(db, alert.id)
 
     @staticmethod
+    @spanned()
     async def require_providers(db: AsyncSession, provider_ids: list[UUID]) -> None:
         """Every notification provider exists.
 
@@ -256,6 +264,7 @@ class AlertCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def require_checks(
         db: AsyncSession, check_ids: list[UUID], *, actor_is_admin: bool
     ) -> None:
@@ -276,6 +285,7 @@ class AlertCoreService:
         try:
             checks = await CheckCRUD.share_lock_checks(db, check_ids)
         except DBAPIError as exc:
+            record_exception_in_span(exc)
             if _LOCK_NOT_AVAILABLE not in (
                 getattr(exc.orig, "sqlstate", None),
                 getattr(exc.orig, "pgcode", None),
@@ -290,6 +300,7 @@ class AlertCoreService:
             require_admin_actor(actor_is_admin=actor_is_admin)
 
     @staticmethod
+    @spanned()
     async def list_alert_options(db: AsyncSession) -> list[AlertOption]:
         """Every alert as a picker option."""
         alerts, _ = await AlertCoreService.list_alerts(db, limit=1000)
@@ -301,6 +312,7 @@ class AlertCoreService:
         return options
 
     @staticmethod
+    @spanned()
     async def count_alerts(db: AsyncSession) -> int:
         """How many alerts exist (soft-deleted excluded)."""
         _, total = await AlertCoreService.list_alerts(db, skip=0, limit=1)
@@ -322,6 +334,7 @@ class AlertCoreService:
             raise ValidationException(str(e)) from None
 
     @staticmethod
+    @spanned()
     async def create_alert(
         db: AsyncSession,
         data: AlertCreate,
@@ -379,6 +392,7 @@ class AlertCoreService:
         return alert
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def update_alert(
         db: AsyncSession,
         alert_id: UUID,
@@ -430,6 +444,7 @@ class AlertCoreService:
         return alert
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def delete_alert(
         db: AsyncSession,
         alert_id: UUID,
@@ -462,6 +477,7 @@ class AlertCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_mapped_ids(
         db: AsyncSession, alert_id: UUID
     ) -> tuple[list[UUID], list[UUID]]:
@@ -477,6 +493,7 @@ class AlertCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def set_providers(
         db: AsyncSession, alert_id: UUID, provider_ids: list[UUID]
     ) -> tuple[int, int]:
@@ -485,6 +502,7 @@ class AlertCoreService:
         return await AlertCRUD.replace_provider_mappings(db, alert_id, provider_ids)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def set_checks(
         db: AsyncSession,
         alert_id: UUID,
@@ -521,6 +539,7 @@ class AlertCoreService:
         return changed
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def add_check(
         db: AsyncSession,
         alert_id: UUID,
@@ -542,6 +561,7 @@ class AlertCoreService:
         return mapping.id
 
     @staticmethod
+    @spanned()
     async def copy_check_mappings(
         db: AsyncSession,
         source_check_id: UUID,
@@ -585,6 +605,7 @@ class AlertCoreService:
             await AlertCRUD.save_check_mapping(db, mapping)
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def remove_check(
         db: AsyncSession,
         alert_id: UUID,
@@ -594,6 +615,7 @@ class AlertCoreService:
         await AlertCRUD.delete_check_mapping(db, alert_id, check_id)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def get_alert_ids_for_check(
         db: AsyncSession,
         check_id: UUID,
@@ -603,11 +625,13 @@ class AlertCoreService:
         return await AlertCoverageCoreService.alert_ids_on_check(db, check_id)
 
     @staticmethod
+    @spanned()
     async def get_alert_ids_for_new_check(db: AsyncSession) -> set[UUID]:
         """The alerts ticked for a check not made yet: every global one."""
         return await AlertCoverageCRUD.list_global_alert_ids(db)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def sync_check_alerts(
         db: AsyncSession,
         check_id: UUID,
@@ -662,6 +686,7 @@ class AlertCoreService:
             await AlertCoreService.add_check(db, alert_id, check_id)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def bulk_assign_to_checks(
         db: AsyncSession,
         alert_id: UUID,
@@ -711,6 +736,7 @@ class AlertCoreService:
         return len(check_ids)
 
     @staticmethod
+    @spanned()
     async def bulk_clear_from_checks(
         db: AsyncSession,
         check_ids: list[UUID],
@@ -734,6 +760,7 @@ class AlertCoreService:
         return len(check_ids)
 
     @staticmethod
+    @spanned()
     async def switch_off_for_checks(
         db: AsyncSession, alert_ids: Collection[UUID], check_ids: Collection[UUID]
     ) -> None:
@@ -742,6 +769,7 @@ class AlertCoreService:
         await AlertCoverageCRUD.switch_off(db, alert_ids, check_ids)
 
     @staticmethod
+    @spanned()
     async def _switch_on(
         db: AsyncSession, alert_ids: Collection[UUID], check_ids: Collection[UUID]
     ) -> None:
@@ -758,6 +786,7 @@ class AlertCoreService:
                 await AlertEvaluationCoreService.start_afresh(db, alert, checks)
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def _give_global_pair_a_row(
         db: AsyncSession, alert_id: UUID, check_id: UUID
     ) -> None:
@@ -772,6 +801,7 @@ class AlertCoreService:
             await AlertCoverageCRUD.ensure_pair(db, alert_id, check_id)
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def snooze_alert_check(
         db: AsyncSession, alert_id: UUID, check_id: UUID, minutes: int = 15
     ) -> AlertCheckSnooze:
@@ -841,6 +871,7 @@ class AlertCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id", "alert_id"))
     async def unsnooze_alert_check(
         db: AsyncSession, alert_id: UUID, check_id: UUID
     ) -> None:

@@ -20,6 +20,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.crud.alert_coverage_crud import AlertCoverageCRUD, CheckFacts, mapped_pairs
 from app.crud.alert_crud import AlertCRUD
 from app.models.alert_check_mapping_model import AlertCheckMapping
@@ -92,6 +93,7 @@ class AlertCoverageCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def alerts_on_check(
         db: AsyncSession, check: Check
     ) -> list[tuple[Alert, datetime | None]]:
@@ -109,6 +111,7 @@ class AlertCoverageCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def checks_with_result_alerts(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> set[UUID]:
@@ -186,6 +189,7 @@ class AlertCoverageCoreService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def covers(db: AsyncSession, alert: Alert, check_id: UUID) -> bool:
         """Whether the alert covers the check now, enabled or not: the pair not
         switched off, and the check one it reaches."""
@@ -199,6 +203,7 @@ class AlertCoverageCoreService:
         return any(AlertCoverageCoreService.matches(filters, fact) for fact in facts)
 
     @staticmethod
+    @spanned()
     async def covered_by_global(
         db: AsyncSession, alerts: Sequence[Alert]
     ) -> dict[UUID, list[UUID]]:
@@ -224,6 +229,7 @@ class AlertCoverageCoreService:
         }
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def alert_ids_on_check(db: AsyncSession, check_id: UUID) -> set[UUID]:
         """The alerts ticked for a check: those mapped to it, and every global
         one not switched off for it. A global alert whose filters leave the

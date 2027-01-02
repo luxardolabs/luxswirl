@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.timescale_crud import TimescaleCRUD
 from app.services.core.aggregate_refresh_core_service import (
     REFRESH_MARGIN,
@@ -76,6 +77,7 @@ class TimescaleCoreService:
     """Service for managing TimescaleDB policies and health."""
 
     @staticmethod
+    @spanned()
     async def update_retention_policy(
         db: AsyncSession,
         hypertable_name: str,
@@ -111,7 +113,8 @@ class TimescaleCoreService:
                     "retention_days": retention_days,
                 },
             )
-        except Exception:
+        except Exception as exc:
+            record_exception_in_span(exc)
             # get_db() owns the transaction and rolls back on the re-raised error.
             logger.exception(
                 "Failed to update retention policy",
@@ -120,6 +123,7 @@ class TimescaleCoreService:
             raise
 
     @staticmethod
+    @spanned()
     async def update_compression_policy(
         db: AsyncSession,
         hypertable_name: str,
@@ -141,7 +145,8 @@ class TimescaleCoreService:
                     "compress_after_days": compress_after_days,
                 },
             )
-        except Exception:
+        except Exception as exc:
+            record_exception_in_span(exc)
             # get_db() owns the transaction and rolls back on the re-raised error.
             logger.exception(
                 "Failed to update compression policy",
@@ -150,6 +155,7 @@ class TimescaleCoreService:
             raise
 
     @staticmethod
+    @spanned()
     async def get_database_size(db: AsyncSession) -> dict[str, Any]:
         """Get database size information."""
         row = await TimescaleCRUD.get_database_size(db)
@@ -158,6 +164,7 @@ class TimescaleCoreService:
         return {"total_size_bytes": row[0], "total_size_pretty": row[1]}
 
     @staticmethod
+    @spanned()
     async def get_hypertable_stats(db: AsyncSession) -> list[dict[str, Any]]:
         """Get statistics for all hypertables."""
         rows = await TimescaleCRUD.get_hypertable_stats(db)
@@ -172,6 +179,7 @@ class TimescaleCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_compression_stats(db: AsyncSession) -> dict[str, Any]:
         """Get compression statistics for check_results hypertable."""
         row = await TimescaleCRUD.get_compression_stats_for_check_results(db)
@@ -193,6 +201,7 @@ class TimescaleCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def get_retention_info(db: AsyncSession) -> list[dict[str, Any]]:
         """Get current retention policies."""
         rows = await TimescaleCRUD.get_retention_policies(db)
@@ -201,6 +210,7 @@ class TimescaleCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_table_row_counts(db: AsyncSession) -> dict[str, Any]:
         """Get row counts and sizes for major tables."""
         rows = await TimescaleCRUD.get_table_row_counts(db)
@@ -216,6 +226,7 @@ class TimescaleCoreService:
         return counts
 
     @staticmethod
+    @spanned()
     async def get_daily_growth_rate(
         db: AsyncSession, days: int = 7
     ) -> list[dict[str, Any]]:
@@ -225,6 +236,7 @@ class TimescaleCoreService:
         return [{"date": date, "row_count": count} for date, count in rows]
 
     @staticmethod
+    @spanned()
     async def get_growth_chart_data(
         db: AsyncSession, hours: int = 168
     ) -> list[dict[str, Any]]:
@@ -264,6 +276,7 @@ class TimescaleCoreService:
         return growth
 
     @staticmethod
+    @spanned()
     async def get_health_summary(db: AsyncSession) -> dict[str, Any]:
         """Get comprehensive database health summary."""
         return {

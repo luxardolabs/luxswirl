@@ -46,6 +46,7 @@ from app.core.latency_limits import require_limits
 from app.core.liveness import handed_off, heartbeat_interval
 from app.core.rate_limit import count_check_run
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor, validate_script
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_run_crud import CheckRunCRUD
@@ -229,6 +230,7 @@ class CheckRunCoreService:
     # ── Asking ────────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def ask_to_test(
         db: AsyncSession,
         agent_id: UUID,
@@ -295,6 +297,7 @@ class CheckRunCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id"))
     async def ask_to_run(
         db: AsyncSession,
         check_id: UUID,
@@ -344,6 +347,7 @@ class CheckRunCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def agents_to_choose(db: AsyncSession, check_id: UUID) -> dict[UUID, str]:
         """The agents that run a saved check, by name, when one is to be named to run
         it now; none when only one does, or there is no such check."""
@@ -378,6 +382,7 @@ class CheckRunCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def _runner(db: AsyncSession, check: Check, agent_id: UUID | None) -> Agent:
         """The agent to run a saved check on: the one named, which must be one that
         runs it, or the only one that does."""
@@ -395,6 +400,7 @@ class CheckRunCoreService:
         return await AgentCoreService.get_agent_by_id(db, agent_id)
 
     @staticmethod
+    @spanned()
     async def _require_ready(
         db: AsyncSession,
         agent: Agent,
@@ -435,6 +441,7 @@ class CheckRunCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def _ask(
         db: AsyncSession,
         agent: Agent,
@@ -483,6 +490,7 @@ class CheckRunCoreService:
         return CheckRunCoreService._response(run, now)
 
     @staticmethod
+    @spanned()
     async def _given_up_at(
         db: AsyncSession, agent: Agent, asker_id: UUID, now: datetime
     ) -> datetime:
@@ -508,6 +516,7 @@ class CheckRunCoreService:
     # ── Reading ───────────────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("run_id",))
     async def read(
         db: AsyncSession, run_id: UUID, *, reader_id: UUID, reads_any: bool
     ) -> CheckRunResponse:
@@ -523,6 +532,7 @@ class CheckRunCoreService:
         return CheckRunCoreService._response(run, utc_now())
 
     @staticmethod
+    @spanned(ids=("run_id",))
     async def wait_for(
         run_id: UUID,
         seconds: float,
@@ -557,6 +567,7 @@ class CheckRunCoreService:
                 await asyncio.sleep(min(LOOK_AGAIN_SECONDS, left))
 
     @staticmethod
+    @spanned()
     async def _require_still_reads(
         db: AsyncSession, reader_id: UUID, token_id: UUID, *, reads_any: bool
     ) -> None:
@@ -606,6 +617,7 @@ class CheckRunCoreService:
     # ── The agent's side ──────────────────────────────────────────────────────
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def claim(
         agent_id: UUID,
         verified_key_hash: str | None,
@@ -640,6 +652,7 @@ class CheckRunCoreService:
         return CheckRunClaim()
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def take(
         db: AsyncSession, agent_id: UUID, verified_key_hash: str | None, limit: int
     ) -> CheckRunClaim:
@@ -666,8 +679,10 @@ class CheckRunCoreService:
                         )
                     )
                 except ValidationException as e:
+                    record_exception_in_span(e)
                     refusal = f"Not run: {e.message}"
                 except DatabaseException as e:
+                    record_exception_in_span(e)
                     logger.warning(
                         "A check run could not be read",
                         extra={"run_id": str(run.id), "error_type": type(e).__name__},
@@ -688,6 +703,7 @@ class CheckRunCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _saved_form(
         db: AsyncSession, run: CheckRun, check_id: UUID
     ) -> dict[str, Any] | None:
@@ -718,6 +734,7 @@ class CheckRunCoreService:
         return form and _with_secrets(form, given.get(check.id, []))
 
     @staticmethod
+    @spanned()
     async def _with_script(
         db: AsyncSession, form: dict[str, Any]
     ) -> dict[str, Any] | None:
@@ -729,6 +746,7 @@ class CheckRunCoreService:
         return None if code is None else form | {"script_code": code}
 
     @staticmethod
+    @spanned()
     async def _tried_form(db: AsyncSession, run: CheckRun) -> dict[str, Any] | None:
         """The body that was asked for, for the agent to run, with the secrets it refers
         to as they may be given now; None when there is no such body.
@@ -757,7 +775,8 @@ class CheckRunCoreService:
             )
             refers = bool(use.uses())
         # swallowed-exceptions: a body nobody can read is this run's failure (LOST), which its caller says
-        except KeyError, ValueError:
+        except (KeyError, ValueError) as exc:
+            record_exception_in_span(exc)
             return None
         if refers and not can_judge(agent.features, frozenset({FEATURE_SECRETS})):
             raise ValidationException(f"Agent {_name(agent)} takes no secrets now")
@@ -768,6 +787,7 @@ class CheckRunCoreService:
         return form and _with_secrets(form, given)
 
     @staticmethod
+    @spanned()
     async def _still_allowed(db: AsyncSession, run: CheckRun) -> bool:
         """Whether who asked could ask again: their role, and the token they used."""
         if run.token_id is not None and not await ApiTokenCoreService.is_live(
@@ -779,12 +799,14 @@ class CheckRunCoreService:
         return await UserCoreService.is_active_editor(db, run.requested_by)
 
     @staticmethod
+    @spanned(ids=("run_id",))
     async def agent_of(db: AsyncSession, run_id: UUID) -> UUID | None:
         """The agent a run was handed to; None when there is no such run."""
         run = await CheckRunCRUD.get(db, run_id)
         return run.agent_id if run else None
 
     @staticmethod
+    @spanned(ids=("agent_id", "run_id"))
     async def answer(
         db: AsyncSession,
         run_id: UUID,
@@ -805,6 +827,7 @@ class CheckRunCoreService:
         try:
             read = CheckResultCreate.model_validate(data.result)
         except ValidationError as exc:
+            record_exception_in_span(exc)
             logger.warning(
                 "Invalid answer for a check run",
                 extra={"run_id": str(run_id), "error_count": exc.error_count()},

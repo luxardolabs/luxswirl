@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.exceptions import value_error_message
 from app.core.safe_redirect import safe_redirect_target
+from app.core.telemetry import record_exception_in_span, spanned
 from app.schemas.auth_schema import AuthedUser, ChangePasswordRequest, CurrentUserDTO
 from app.services.core.admin_bootstrap_core_service import DEVICE_COOKIE_NAME
 from app.services.core.auth_core_service import AuthCoreService
@@ -49,6 +50,7 @@ class WebAuthViewService:
         """What the request's client calls itself, as an audit row keeps it."""
         return storable_user_agent(request.headers.get("user-agent"))
 
+    @spanned()
     async def authenticate_user(
         self,
         db: AsyncSession,
@@ -89,11 +91,13 @@ class WebAuthViewService:
         )
 
     @staticmethod
+    @spanned()
     async def device_cookie_user(db: AsyncSession, user_id: UUID) -> object:
         """The user who just signed in, as the device cookie is minted for them
         (`AdminBootstrapViewService().set_device_cookie`); None when gone."""
         return await UserCoreService().get_user_by_id(db, user_id)
 
+    @spanned()
     async def create_session(
         self,
         db: AsyncSession,
@@ -136,6 +140,7 @@ class WebAuthViewService:
         )
         return token
 
+    @spanned()
     async def logout_response(
         self, db: AsyncSession, request: Request, user: AuthedUser | None
     ) -> RedirectResponse:
@@ -164,6 +169,7 @@ class WebAuthViewService:
         return response
 
     @staticmethod
+    @spanned()
     async def change_password_page_context(
         db: AsyncSession,
         user: AuthedUser,
@@ -185,6 +191,7 @@ class WebAuthViewService:
             "password_requirements": policy.requirements,
         }
 
+    @spanned()
     async def change_password(
         self,
         db: AsyncSession,
@@ -222,8 +229,10 @@ class WebAuthViewService:
         # A schema refusal is shown as field and reason, never pydantic's own
         # text, which quotes the typed password.
         except ValueError as e:
+            record_exception_in_span(e)
             return False, value_error_message(e)
 
+    @spanned()
     async def get_user_sessions(
         self, db: AsyncSession, user: AuthedUser
     ) -> list[dict[str, Any]]:
@@ -256,6 +265,7 @@ class WebAuthViewService:
         ]
 
     @staticmethod
+    @spanned()
     async def get_session_cookie_max_age(db: AsyncSession) -> int:
         """Session cookie Max-Age in seconds, from the configured lifetime in days.
 

@@ -10,6 +10,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.schemas.admin_registration_key_schema import (
     AdminRegistrationKeyCreate,
     AdminRegistrationKeyRevoke,
@@ -25,6 +26,7 @@ class AdminRegistrationKeyCoreService:
     """List, read, create and revoke agent registration keys."""
 
     @staticmethod
+    @spanned()
     async def list_keys(
         db: AsyncSession, *, page: int, per_page: int, include_revoked: bool
     ) -> RegistrationKeyPage:
@@ -41,10 +43,12 @@ class AdminRegistrationKeyCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_key(db: AsyncSession, key_id: UUID) -> RegistrationKeyResponse:
         return await RegistrationKeyCoreService.get_key(db, key_id)
 
     @staticmethod
+    @spanned()
     async def create_key(
         db: AsyncSession, username: str, data: AdminRegistrationKeyCreate
     ) -> RegistrationKeyCreated:
@@ -55,6 +59,7 @@ class AdminRegistrationKeyCoreService:
         return RegistrationKeyCreated(**key.model_dump(), key=plaintext)
 
     @staticmethod
+    @spanned()
     async def revoke_key(
         db: AsyncSession,
         username: str,

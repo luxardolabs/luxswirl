@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import UserNotFoundException
+from app.core.telemetry import spanned
 from app.models.enum_model import UserRole
 from app.schemas.admin_user_schema import (
     AdminPasswordReset,
@@ -31,6 +32,7 @@ class AdminUserCoreService:
     """List, read, create, change and delete users; reset and unlock them."""
 
     @staticmethod
+    @spanned()
     async def list_users(
         db: AsyncSession,
         *,
@@ -54,6 +56,7 @@ class AdminUserCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def get_user(db: AsyncSession, user_id: UUID) -> UserResponse:
         user = await UserCoreService().get_user(db, user_id)
         if user is None:
@@ -61,6 +64,7 @@ class AdminUserCoreService:
         return user
 
     @staticmethod
+    @spanned()
     async def create_user(
         db: AsyncSession, actor_id: UUID, actor_name: str, data: AdminUserCreate
     ) -> UserResponse:
@@ -69,6 +73,7 @@ class AdminUserCoreService:
         return await UserCoreService().create_user(db, data, created_by=actor_name)
 
     @staticmethod
+    @spanned()
     async def update_user(
         db: AsyncSession, actor_id: UUID, user_id: UUID, data: AdminUserUpdate
     ) -> UserResponse:
@@ -76,10 +81,12 @@ class AdminUserCoreService:
         return await UserCoreService().update_user(db, user_id, data, actor_id=actor_id)
 
     @staticmethod
+    @spanned()
     async def delete_user(db: AsyncSession, actor_id: UUID, user_id: UUID) -> None:
         await UserCoreService().delete_user(db, user_id, actor_id=actor_id)
 
     @staticmethod
+    @spanned()
     async def reset_password(
         db: AsyncSession, actor_id: UUID, user_id: UUID, data: AdminPasswordReset
     ) -> UserResponse:
@@ -90,6 +97,7 @@ class AdminUserCoreService:
         return await AdminUserCoreService.get_user(db, user_id)
 
     @staticmethod
+    @spanned()
     async def unlock_user(
         db: AsyncSession, actor_id: UUID, user_id: UUID
     ) -> UserResponse:

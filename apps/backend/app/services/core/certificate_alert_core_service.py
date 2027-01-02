@@ -29,6 +29,7 @@ from app.core.certificate import (
     warned_of,
 )
 from app.core.liveness import silent_after
+from app.core.telemetry import spanned
 from app.crud.alert_crud import AlertCRUD
 from app.models.alert_model import Alert
 from app.models.check_model import Check
@@ -102,6 +103,7 @@ class CertificateAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def view(
         db: AsyncSession,
         alert: Alert,
@@ -144,6 +146,7 @@ class CertificateAlertCoreService:
         return CheckView(speaking, [], waiting=across.waiting, away=away)
 
     @staticmethod
+    @spanned()
     async def _seen_by(
         db: AsyncSession, check: Check, latest: CheckResult
     ) -> list[CheckResult]:
@@ -161,6 +164,7 @@ class CertificateAlertCoreService:
         return [] if last is None or last.timestamp < since else [last]
 
     @staticmethod
+    @spanned()
     async def _last_certificate(
         db: AsyncSession, before: CheckResult
     ) -> CheckResult | None:
@@ -195,6 +199,7 @@ class CertificateAlertCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def judge(
         db: AsyncSession,
         alert: Alert,
@@ -251,6 +256,7 @@ class CertificateAlertCoreService:
         return CertificateNews(row.notification_hash or "", row, is_worst=is_worst)
 
     @staticmethod
+    @spanned()
     async def _before(
         db: AsyncSession,
         alert: Alert,
@@ -289,6 +295,7 @@ class CertificateAlertCoreService:
         return next((each for each in told if each[1].tells_of(now)), None)
 
     @staticmethod
+    @spanned()
     async def _goes_on_as(
         db: AsyncSession,
         row: NotificationLog,

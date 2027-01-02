@@ -24,6 +24,7 @@ from app.core.exceptions import (
 )
 from app.core.liveness import handed_off, handed_off_at
 from app.core.synthetic_guard import SYNTHETIC, require_admin_actor
+from app.core.telemetry import spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.models.agent_model import Agent
@@ -201,6 +202,7 @@ class AgentAssignmentCoreService:
         return able or list(matched)
 
     @staticmethod
+    @spanned(ids=("agent_id", "check_id"))
     async def may_report_for_check(
         db: AsyncSession, agent_id: UUID, check_id: UUID
     ) -> bool:
@@ -218,6 +220,7 @@ class AgentAssignmentCoreService:
         return any(check.id == check_id for check in checks)
 
     @staticmethod
+    @spanned()
     async def synthetic_checks_reaching(db: AsyncSession, agent: Agent) -> set[UUID]:
         """The synthetic checks `agent` is placed to run, as it stands now:
         the checks read as committed, not as the session last loaded them.
@@ -241,6 +244,7 @@ class AgentAssignmentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def apply_agent_change(
         db: AsyncSession,
         agent: Agent,
@@ -298,6 +302,7 @@ class AgentAssignmentCoreService:
         return agent
 
     @staticmethod
+    @spanned()
     async def _hold_parent(db: AsyncSession, agent: Agent, parent_id: UUID) -> None:
         """Hold the check `agent` is to depend on, FOR KEY SHARE, once it may.
 
@@ -321,6 +326,7 @@ class AgentAssignmentCoreService:
             )
 
     @staticmethod
+    @spanned()
     async def placement_candidates(db: AsyncSession, agent: Agent) -> list[Check]:
         """The checks that could run on `agent`, each read as committed now
         (reloaded over what the session holds, the agents they load with too):
@@ -329,6 +335,7 @@ class AgentAssignmentCoreService:
         return await CheckCRUD.list_assignment_candidates(db, agent.id, as_stored=True)
 
     @staticmethod
+    @spanned()
     async def checks_placed_here(db: AsyncSession, agent: Agent) -> list[Check]:
         """The checks `agent` runs as they are placed, whoever owns them, the disabled
         ones and those of a distribute check's whole pool too."""
@@ -342,6 +349,7 @@ class AgentAssignmentCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def runs_scripts(db: AsyncSession, agent: Agent) -> bool:
         """Whether a synthetic check is placed to run on `agent`, as the session holds
         the checks: what a save has changed and not written stays as it is."""
@@ -368,6 +376,7 @@ class AgentAssignmentCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def get_checks_for_agent(
         db: AsyncSession,
         agent: Agent,
@@ -399,6 +408,7 @@ class AgentAssignmentCoreService:
         return checks_to_run
 
     @staticmethod
+    @spanned()
     async def get_reportable_checks(db: AsyncSession, agent: Agent) -> list[Check]:
         """The checks `agent` may post results and artifacts for.
 
@@ -415,6 +425,7 @@ class AgentAssignmentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def _checks_for_agent(
         db: AsyncSession, agent: Agent, *, owned_only: bool
     ) -> list[Check]:
@@ -469,6 +480,7 @@ class AgentAssignmentCoreService:
         return checks_to_run
 
     @staticmethod
+    @spanned()
     async def config_version(
         db: AsyncSession, agent: Agent, checks: Sequence[Check] | None = None
     ) -> str:
@@ -511,6 +523,7 @@ class AgentAssignmentCoreService:
         return [owner] if owner else []
 
     @staticmethod
+    @spanned()
     async def agents_running(db: AsyncSession, check: Check) -> list[UUID]:
         """The agents that currently run `check`, by the rules of
         `get_checks_for_agent`: its own agent for a manual check, its `runners`
@@ -526,6 +539,7 @@ class AgentAssignmentCoreService:
         ]
 
     @staticmethod
+    @spanned(ids=("agent_id",))
     async def count_owned_run_elsewhere(db: AsyncSession, agent_id: UUID) -> int:
         """How many of the checks `agent_id` owns another agent runs now, by the
         rules of `agents_running`: deleting the agent deletes them, so they stop
@@ -547,6 +561,7 @@ class AgentAssignmentCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def count_checks_selecting(
         db: AsyncSession, agents: Sequence[Agent]
     ) -> dict[UUID, int]:
@@ -571,6 +586,7 @@ class AgentAssignmentCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def placement(
         db: AsyncSession, check_ids: Collection[UUID] | None = None
     ) -> Placement:
@@ -613,6 +629,7 @@ class AgentAssignmentCoreService:
         return running
 
     @staticmethod
+    @spanned()
     async def assigned_agents_by_check(
         db: AsyncSession,
     ) -> list[tuple[Check, list[Agent], list[Agent]]]:

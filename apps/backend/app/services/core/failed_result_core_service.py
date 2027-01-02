@@ -21,6 +21,7 @@ from app.core.check_placement import Placement
 from app.core.datetime_utils import utc_now
 from app.core.long_reading import takes_a_turn
 from app.core.target_origin import masked_error, reads_full_target
+from app.core.telemetry import spanned
 from app.crud.check_crud import CheckCRUD
 from app.crud.failed_result_crud import FailedResultCRUD, FailedRow
 from app.crud.outage_history_crud import OutageHistoryCRUD
@@ -116,6 +117,7 @@ class FailedResultCoreService:
     """Finds failed results."""
 
     @staticmethod
+    @spanned()
     @takes_a_turn
     async def search(
         db: AsyncSession, role: UserRole, asked: FailedResultsQuery
@@ -174,6 +176,7 @@ class FailedResultCoreService:
         return parts
 
     @staticmethod
+    @spanned()
     async def _as_stored(
         db: AsyncSession,
         asked: FailedResultsQuery,
@@ -200,6 +203,7 @@ class FailedResultCoreService:
         return found
 
     @staticmethod
+    @spanned()
     async def _as_a_viewer_reads(
         db: AsyncSession,
         asked: FailedResultsQuery,
@@ -249,6 +253,7 @@ class FailedResultCoreService:
         return found, since
 
     @staticmethod
+    @spanned()
     async def _described(
         db: AsyncSession, role: UserRole, found: Sequence[tuple[UUID, _Found]]
     ) -> list[FailedCheck]:

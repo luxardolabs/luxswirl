@@ -41,6 +41,7 @@ from app.core.heartbeat_words import (
 )
 from app.core.missed_call import missed_call_metrics
 from app.core.rate_limit import may_keep_ping_note, may_keep_ping_output
+from app.core.telemetry import record_exception_in_span, spanned
 from app.crud.agent_crud import AgentCRUD
 from app.crud.check_crud import CheckCRUD
 from app.crud.check_result_crud import CheckResultCRUD
@@ -117,6 +118,7 @@ class HeartbeatCoreService:
         return min(int(apart.total_seconds()), MAX_PERIOD_SECONDS)
 
     @staticmethod
+    @spanned()
     async def create(db: AsyncSession, data: HeartbeatCreate) -> tuple[Check, str]:
         """A new heartbeat and its token. Its first call is waited for from now.
 
@@ -170,6 +172,7 @@ class HeartbeatCoreService:
         return check, token
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def update(db: AsyncSession, check_id: UUID, data: HeartbeatUpdate) -> None:
         """Change what `data` sends. A period or grace that differs dates the next
         deadline from what the wait counts from, never sooner than a whole grace from now, so
@@ -234,6 +237,7 @@ class HeartbeatCoreService:
         await HeartbeatCRUD.move_deadline(db, check_id, due)
 
     @staticmethod
+    @spanned()
     async def _set_call_settings(
         db: AsyncSession, heartbeat: Heartbeat, changes: dict[str, Any]
     ) -> None:
@@ -252,6 +256,7 @@ class HeartbeatCoreService:
             )
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def replace_token(db: AsyncSession, check_id: UUID) -> None:
         """Give the heartbeat a new token; the old one is no address from then on.
 
@@ -265,6 +270,7 @@ class HeartbeatCoreService:
         await HeartbeatCRUD.save(db, heartbeat)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _held_to_write(
         db: AsyncSession, check_id: UUID, parent_id: UUID | None = None
     ) -> tuple[Check, Heartbeat]:
@@ -292,6 +298,7 @@ class HeartbeatCoreService:
         return held[check_id], heartbeat
 
     @staticmethod
+    @spanned()
     async def is_address(db: AsyncSession, token: str) -> bool:
         """Whether `token` is in the address of a heartbeat."""
         return (
@@ -300,6 +307,7 @@ class HeartbeatCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def record_call(db: AsyncSession, token: str, call: HeartbeatCall) -> bool:
         """Take the call of the heartbeat whose address holds `token`; whether it is
         one's (see `take_call`)."""
@@ -309,6 +317,7 @@ class HeartbeatCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def take_call(
         db: AsyncSession, heartbeat: Heartbeat, call: HeartbeatCall
     ) -> bool:
@@ -382,6 +391,7 @@ class HeartbeatCoreService:
         return True
 
     @staticmethod
+    @spanned()
     async def overdue(
         db: AsyncSession, now: datetime, *, started_at: datetime
     ) -> list[UUID]:
@@ -389,6 +399,7 @@ class HeartbeatCoreService:
         return await HeartbeatCRUD.overdue(db, now, started_at=started_at)
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def record_missed(db: AsyncSession, check_id: UUID, now: datetime) -> bool:
         """Store that a heartbeat's call did not come, unless it came meanwhile."""
         held = await HeartbeatCoreService._hold(db, check_id)
@@ -432,6 +443,7 @@ class HeartbeatCoreService:
         return True
 
     @staticmethod
+    @spanned(ids=("check_id", "run_id"))
     async def record_overrun(
         db: AsyncSession, run_id: UUID, check_id: UUID, now: datetime
     ) -> bool:
@@ -464,6 +476,7 @@ class HeartbeatCoreService:
         return True
 
     @staticmethod
+    @spanned(ids=("check_id",))
     async def _hold(db: AsyncSession, check_id: UUID) -> tuple[Check, Heartbeat] | None:
         """The check and its heartbeat, held in the order a delete takes them.
 
@@ -472,7 +485,8 @@ class HeartbeatCoreService:
         """
         try:
             held = await CheckCRUD.hold_existing(db, [check_id])
-        except CheckBusyException:
+        except CheckBusyException as exc:
+            record_exception_in_span(exc)
             raise HeartbeatBusyException() from None
         if not held:
             return None
@@ -483,6 +497,7 @@ class HeartbeatCoreService:
         return check, heartbeat
 
     @staticmethod
+    @spanned()
     async def _store(
         db: AsyncSession,
         check: Check,
@@ -522,7 +537,8 @@ class HeartbeatCoreService:
                     result, check, check.agent
                 )
             # swallowed-exceptions: a gauge; the result is stored, and must be told.
-            except Exception:
+            except Exception as exc:
+                record_exception_in_span(exc)
                 logger.exception("Error updating Prometheus metrics")
         await AlertDecisionCoreService.queue_report_results(
             db, [(result.check_id, result.timestamp) for result in stored]

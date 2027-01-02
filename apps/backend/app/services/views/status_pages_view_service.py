@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.query_params import split_csv
 from app.core.render_cache import RenderCache
 from app.core.target_origin import reads_full_target
+from app.core.telemetry import spanned
 from app.models.enum_model import CheckHealthStatus, CheckType, MaintenanceJobKind
 from app.schemas.admin_status_page_schema import (
     NO_AGENT,
@@ -275,6 +276,7 @@ class StatusPagesViewService:
     # ---- list / forms / manage page contexts -------------------------------
 
     @staticmethod
+    @spanned()
     async def build_list_context(
         db: AsyncSession,
         request: Request,
@@ -326,6 +328,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_create_form_context(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> dict[str, Any]:
@@ -340,6 +343,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def build_edit_form_context(
         db: AsyncSession,
         request: Request,
@@ -363,6 +367,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def build_manage_context(
         db: AsyncSession,
         request: Request,
@@ -399,6 +404,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("agent_id", "status_page_id"))
     async def build_available_checks_context(
         db: AsyncSession,
         request: Request,
@@ -434,6 +440,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def require_drawn_version(
         db: AsyncSession, status_page_id: UUID, drawn: datetime | None
     ) -> None:
@@ -442,6 +449,7 @@ class StatusPagesViewService:
         await StatusPageCoreService.require_drawn_version(db, status_page_id, drawn)
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def build_dashboard_items_context(
         db: AsyncSession,
         request: Request,
@@ -464,6 +472,7 @@ class StatusPagesViewService:
     # ---- mutations: create / update / delete -------------------------------
 
     @staticmethod
+    @spanned()
     async def create_status_page(
         db: AsyncSession,
         name: str,
@@ -497,6 +506,7 @@ class StatusPagesViewService:
         return status_page
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_status_page(
         db: AsyncSession,
         status_page_id: UUID,
@@ -562,6 +572,7 @@ class StatusPagesViewService:
         return updated_page
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def enqueue_delete(
         db: AsyncSession, status_page_id: UUID, owner_id: UUID | None = None
     ) -> MaintenanceJobResponse:
@@ -575,6 +586,7 @@ class StatusPagesViewService:
         )
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def delete_status_page(db: AsyncSession, status_page_id: UUID) -> None:
         """Delete a status page."""
         await StatusPageCoreService.delete_status_page(db, status_page_id)
@@ -586,6 +598,7 @@ class StatusPagesViewService:
     # ---- mutations: dashboard items ----------------------------------------
 
     @staticmethod
+    @spanned(ids=("check_id", "status_page_id"))
     async def add_check_to_dashboard(
         db: AsyncSession,
         request: Request,
@@ -625,6 +638,7 @@ class StatusPagesViewService:
         }, None
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def remove_item_from_dashboard(
         db: AsyncSession,
         request: Request,
@@ -650,6 +664,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def reorder_dashboard_items(
         db: AsyncSession,
         request: Request,
@@ -676,6 +691,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def add_group_to_dashboard(
         db: AsyncSession,
         request: Request,
@@ -714,6 +730,7 @@ class StatusPagesViewService:
         }, None
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def rename_group(
         db: AsyncSession,
         request: Request,
@@ -744,6 +761,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_group_filters(
         db: AsyncSession,
         request: Request,
@@ -776,6 +794,7 @@ class StatusPagesViewService:
         }
 
     @staticmethod
+    @spanned(ids=("status_page_id",))
     async def update_group_sort(
         db: AsyncSession,
         request: Request,
@@ -823,6 +842,7 @@ class StatusPagesViewService:
         return f"{login}?{urlencode({'redirect': page})}"
 
     @staticmethod
+    @spanned()
     async def _public_content(
         db: AsyncSession,
         request: Request,
@@ -866,6 +886,7 @@ class StatusPagesViewService:
         )
 
     @staticmethod
+    @spanned()
     async def build_public_view(
         db: AsyncSession,
         request: Request,
@@ -904,6 +925,7 @@ class StatusPagesViewService:
         }, None
 
     @staticmethod
+    @spanned()
     async def build_public_view_partial(
         db: AsyncSession,
         request: Request,

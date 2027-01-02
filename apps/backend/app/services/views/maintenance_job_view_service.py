@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.models.enum_model import UserRole
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.maintenance_job_schema import MaintenanceJobResponse
@@ -29,6 +30,7 @@ class MaintenanceJobViewService:
         return build_job_status_context(request, current_user, job)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def build_status_partial_context(
         db: AsyncSession,
         request: Request,
@@ -39,6 +41,7 @@ class MaintenanceJobViewService:
         return build_job_status_context(request, current_user, job)
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def cancel_and_build_status_context(
         db: AsyncSession,
         request: Request,

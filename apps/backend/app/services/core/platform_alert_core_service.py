@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException, ValidationException
+from app.core.telemetry import spanned
 from app.crud.alert_crud import AlertCRUD
 from app.models.alert_model import Alert
 from app.models.enum_model import AlertTriggerType, PlatformProblemKind
@@ -46,6 +47,7 @@ class PlatformAlertCoreService:
     """List, read, make, change and delete the alerts about LuxSwirl itself."""
 
     @staticmethod
+    @spanned()
     async def _response(db: AsyncSession, alert: Alert) -> PlatformAlertResponse:
         watched = platform_conditions(alert.trigger_config)
         return PlatformAlertResponse(
@@ -65,6 +67,7 @@ class PlatformAlertCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def _get(db: AsyncSession, alert_id: UUID) -> Alert:
         alert = await AlertCRUD.get_by_id(db, alert_id)
         if alert is None or alert.trigger_type != AlertTriggerType.PLATFORM_HEALTH:
@@ -72,6 +75,7 @@ class PlatformAlertCoreService:
         return alert
 
     @staticmethod
+    @spanned()
     async def list_alerts(db: AsyncSession) -> PlatformAlertList:
         alerts = await AlertCRUD.list_platform(db)
         return PlatformAlertList(
@@ -81,12 +85,14 @@ class PlatformAlertCoreService:
         )
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def get_alert(db: AsyncSession, alert_id: UUID) -> PlatformAlertResponse:
         return await PlatformAlertCoreService._response(
             db, await PlatformAlertCoreService._get(db, alert_id)
         )
 
     @staticmethod
+    @spanned()
     async def create_alert(
         db: AsyncSession, data: PlatformAlertCreate
     ) -> PlatformAlertResponse:
@@ -118,6 +124,7 @@ class PlatformAlertCoreService:
         return await PlatformAlertCoreService._response(db, alert)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def update_alert(
         db: AsyncSession, alert_id: UUID, data: PlatformAlertUpdate
     ) -> PlatformAlertResponse:
@@ -142,6 +149,7 @@ class PlatformAlertCoreService:
         return await PlatformAlertCoreService._response(db, alert)
 
     @staticmethod
+    @spanned(ids=("alert_id",))
     async def delete_alert(db: AsyncSession, alert_id: UUID) -> None:
         """Delete it (soft, as any alert): it tells nobody again."""
         alert = await PlatformAlertCoreService._get(db, alert_id)

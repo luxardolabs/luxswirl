@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.telemetry import spanned
 from app.crud.timescale_policy_crud import TimescalePolicyCRUD
 from app.crud.timescale_update_crud import TimescaleUpdateCRUD, TimescaleVersions
 from app.schemas.timescale_policy_schema import FailingPolicy, PolicyTrouble
@@ -83,6 +84,7 @@ class TimescalePolicyCoreService:
     """Reads how TimescaleDB's policies go."""
 
     @staticmethod
+    @spanned()
     async def trouble(db: AsyncSession) -> PolicyTrouble | None:
         """The policies that failed since they last succeeded; None where each works,
         and where the database has none or does not say."""

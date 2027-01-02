@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.datetime_utils import utc_now
 from app.core.dependency_chain import DependencyLinks
 from app.core.maintenance_schedule import WindowSchedule
+from app.core.telemetry import spanned
 from app.crud.check_dependency_crud import CheckDependencyCRUD
 from app.crud.maintenance_window_crud import MaintenanceWindowCRUD
 from app.models.check_result_model import CheckResult
@@ -56,6 +57,7 @@ class MaintenanceCoverCoreService:
     """Works out what windows cover."""
 
     @staticmethod
+    @spanned()
     async def cover(
         db: AsyncSession,
         moments: Collection[datetime],
@@ -102,6 +104,7 @@ class MaintenanceCoverCoreService:
         return held, cover.away(check_result.check_id, now) - {check_result.agent_id}
 
     @staticmethod
+    @spanned()
     async def runners(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> dict[UUID, list[UUID]]:
@@ -111,6 +114,7 @@ class MaintenanceCoverCoreService:
         )
 
     @staticmethod
+    @spanned()
     async def window_rows(
         db: AsyncSession, windows: Sequence[MaintenanceWindow]
     ) -> list[WindowRow]:
@@ -132,6 +136,7 @@ class MaintenanceCoverCoreService:
         ]
 
     @staticmethod
+    @spanned()
     async def reach(
         db: AsyncSession, windows: Sequence[WindowRow]
     ) -> tuple[Mapping[UUID, Reach], set[UUID]]:
@@ -143,6 +148,7 @@ class MaintenanceCoverCoreService:
         return reach, {row.id for row in rows.values() if row.enabled}
 
     @staticmethod
+    @spanned()
     async def _reach(
         db: AsyncSession,
         windows: Sequence[WindowRow],
@@ -177,6 +183,7 @@ class MaintenanceCoverCoreService:
         }, runners
 
     @staticmethod
+    @spanned()
     async def _with_ancestors(
         db: AsyncSession, check_ids: Collection[UUID]
     ) -> set[UUID]:
@@ -194,6 +201,7 @@ class MaintenanceCoverCoreService:
         }
 
     @staticmethod
+    @spanned()
     async def _runners(
         db: AsyncSession, rows: Mapping[UUID, CoverRow]
     ) -> dict[UUID, list[UUID]]:

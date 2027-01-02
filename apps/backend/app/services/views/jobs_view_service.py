@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
 from app.core.scan_panel import build_scan_view, panel_result
+from app.core.telemetry import spanned
 from app.models.enum_model import SERVER_RUNNER, JobStatus, JobType
 from app.schemas.auth_schema import AuthedUser
 from app.schemas.job_schema import JobCreate, JobInDB, JobUrls, ScanActionUrls
@@ -204,6 +205,7 @@ class JobsViewService:
     """Service for jobs page data aggregation."""
 
     @staticmethod
+    @spanned()
     async def list_jobs(
         db: AsyncSession,
         request: Request,
@@ -272,6 +274,7 @@ class JobsViewService:
         return job_rows, total
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def cancel_job(db: AsyncSession, job_id: UUID) -> None:
         """
         Cancel a pending/running job.
@@ -362,6 +365,7 @@ class JobsViewService:
         return job_types
 
     @staticmethod
+    @spanned()
     async def get_merged_form_defaults(
         db: AsyncSession,
         job_type: str | None,
@@ -406,6 +410,7 @@ class JobsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def build_jobs_page_context(
         db: AsyncSession,
         request: Request,
@@ -479,6 +484,7 @@ class JobsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_jobs_table_partial_context(
         db: AsyncSession,
         request: Request,
@@ -512,6 +518,7 @@ class JobsViewService:
         }
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def build_job_detail_context(
         db: AsyncSession, request: Request, current_user: AuthedUser, job_id: UUID
     ) -> dict[str, Any]:
@@ -563,6 +570,7 @@ class JobsViewService:
         }
 
     @staticmethod
+    @spanned()
     async def build_job_create_form_context(
         db: AsyncSession,
         request: Request,
@@ -632,6 +640,7 @@ class JobsViewService:
     # ------------------------------------------------------------------
 
     @staticmethod
+    @spanned()
     async def handle_create_job_form(
         db: AsyncSession, request: Request, current_user: AuthedUser
     ) -> str:
@@ -671,6 +680,7 @@ class JobsViewService:
         return job_type
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def handle_delete_job(db: AsyncSession, job_id: UUID) -> None:
         """Delete a job. Raises NotFoundException (→ 404) if it doesn't exist;
         other failures propagate (→ 500). get_db() owns the transaction."""
@@ -683,6 +693,7 @@ class JobsViewService:
         )
 
     @staticmethod
+    @spanned(ids=("job_id",))
     async def handle_cancel_job(db: AsyncSession, job_id: UUID) -> None:
         """Cancel a job. cancel_job raises NotFoundException (→ 404) if the job
         is missing or already terminal; other failures propagate (→ 500)."""
