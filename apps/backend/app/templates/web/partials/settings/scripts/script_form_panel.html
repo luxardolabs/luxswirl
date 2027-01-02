@@ -1,5 +1,7 @@
-{% from 'macros/buttons.html' import btn_create, btn_save, btn_cancel_text %}
-{% from 'macros/form_fields.html' import input, textarea %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input, textarea %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper(max_width='max-w-3xl') %}
@@ -9,40 +11,28 @@
     {% call panel_content() %}
     <div class="space-y-6">
         {% if script %}
-        <div class="rounded-lg border border-yellow-600 bg-yellow-900/20 p-4 text-sm text-dark-text-secondary">
+        {% call notice('warning' if script.check_count else 'info') %}
             {% if script.check_count %}
-            Saving changes the code of <strong class="text-dark-text-primary">{{ script.check_count }} check{{ '' if script.check_count == 1 else 's' }}</strong>, which may run on <strong class="text-dark-text-primary">{{ script.agent_count }} agent{{ '' if script.agent_count == 1 else 's' }}</strong>, from each agent's next heartbeat.
+            Saving changes the code of <strong>{{ script.check_count }} check{{ '' if script.check_count == 1 else 's' }}</strong>, which may run on <strong>{{ script.agent_count }} agent{{ '' if script.agent_count == 1 else 's' }}</strong>, from each agent's next heartbeat.
             {% else %}
             No check runs this script yet.
             {% endif %}
-        </div>
+        {% endcall %}
+        {{ input('name', label='Name', id='script-name', value=script.name, disabled=true) }}
+        {% else %}
+        {{ input('name', label='Name', id='script-name', required=true, placeholder='dashboard-loads', help='Letters, digits, dots, dashes and underscores. It cannot change later', attrs={'maxlength': '64'}) }}
         {% endif %}
-        <div>
-            <label class="label" for="script-name">Name</label>
-            {% if script %}
-            {{ input(id='script-name', value=script.name, attrs={'disabled': 'disabled'}) }}
-            {% else %}
-            {{ input(name='name', id='script-name', required=true, placeholder='dashboard-loads', attrs={'maxlength': '64'}) }}
-            <p class="text-xs text-dark-text-muted mt-1">Letters, digits, dots, dashes and underscores. It cannot change later</p>
-            {% endif %}
-        </div>
-        <div>
-            <label class="label" for="shared-script-code">Playwright Script Code</label>
-            {{ textarea(name='script_code', id='shared-script-code', rows=18, required=true, class='input font-mono text-sm', placeholder='async def run_check(page, target, params):', value=script.script_code if script else '') }}
-            <p class="text-xs text-dark-text-muted mt-1"><code>target</code> is each check's own target, <code>params</code> its parameters, and <code>params.secrets["name"]</code> a secret it is given. It runs on every agent its checks run on</p>
-        </div>
-        <div>
-            <label class="label" for="script-description">Description</label>
-            {{ textarea(name='description', id='script-description', rows='2', class='input', value=(script.description if script else none) or '') }}
-        </div>
+        {% set code_help %}<code>target</code> is each check's own target, <code>params</code> its parameters, and <code>params.secrets["name"]</code> a secret it is given. It runs on every agent its checks run on{% endset %}
+        {{ textarea('script_code', label='Playwright Script Code', id='shared-script-code', rows=18, required=true, placeholder='async def run_check(page, target, params):', value=script.script_code if script else '', help=code_help, class='[&_textarea]:font-mono') }}
+        {{ textarea('description', label='Description', id='script-description', rows=2, value=(script.description if script else none) or '') }}
     </div>
     {% endcall %}
     {% call panel_footer() %}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1 whitespace-nowrap max-sm:flex-auto', attrs={'data-close-panel': ''}) }}
         {% if script %}
-            {{ btn_save(label='Save', extra_classes='flex-1') }}
+        {{ button('Save', type='submit', icon=busy_icon('check'), class='flex-1 whitespace-nowrap max-sm:flex-auto') }}
         {% else %}
-            {{ btn_create(label='Create Script', extra_classes='flex-1') }}
+        {{ button('Create Script', type='submit', icon=busy_icon('plus'), class='flex-1 whitespace-nowrap max-sm:flex-auto') }}
         {% endif %}
     {% endcall %}
     </form>

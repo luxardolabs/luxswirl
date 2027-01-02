@@ -1,53 +1,44 @@
-{% from 'macros/form_fields.html' import input %}
-<!-- Generated Token Display -->
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input %}
+<!-- A new token, shown once -->
 {% if generated %}
-<div class="p-4 rounded-lg bg-green-500/10 border border-green-500/30 animate-pulse-once">
-    <div class="flex items-start gap-3 mb-3">
-        <span class="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-        <div class="flex-1">
-            <p class="text-sm font-semibold text-green-400 mb-2">Token Generated Successfully!</p>
-            <p class="text-xs text-dark-text-muted mb-3">
-                ⚠️ This token is shown only once. Copy it now and store it securely.
-            </p>
+<div class="space-y-3">
+    {% call notice('success') %}
+        <p class="font-semibold">Token Generated Successfully!</p>
+        <p class="mt-1 text-xs text-warning">⚠️ This token is shown only once. Copy it now and store it securely.</p>
+    {% endcall %}
 
-            <!-- Token with copy and download buttons -->
-            <div>
-                <div class="flex items-center gap-2">
-                    {{ input(id='metrics-token-value', value=token, extra_attrs='readonly',
-                             class='flex-1 px-3 py-2 bg-dark-bg-tertiary border border-dark-border rounded-lg text-sm font-mono text-dark-text-primary focus:outline-none focus:border-brand-500') }}
-                    {% from 'macros/buttons.html' import btn_copy, btn_download %}
-                    {{ btn_copy(label='', extra_classes='px-3 py-2', extra_attrs='id="copy-token-btn" title="Copy to clipboard"', attrs={'data-copy-token': token}) }}
-                    {{ btn_download(type='button', label='', extra_classes='px-3 py-2', style='secondary', extra_attrs='title="Download as file"', attrs={'data-download-token': token}) }}
-                </div>
-                <p id="copy-confirmation" class="text-xs text-green-400 mt-1 opacity-0 transition-opacity">
-                    ✓ Copied to clipboard!
-                </p>
-            </div>
+    <div>
+        <div class="flex items-center gap-2">
+            {{ input('metrics_token', label='Bearer token', hide_label=true, id='metrics-token-value', value=token, readonly=true, class='min-w-0 flex-1 [&_input]:font-mono') }}
+            {{ button(icon=icon('document-duplicate'), title='Copy to clipboard', size='icon_lg', class='shrink-0', id='copy-token-btn', attrs={'data-copy-token': token}) }}
+            {{ button(icon=icon('arrow-down-tray'), title='Download as file', variant='secondary', size='icon_lg', class='shrink-0', attrs={'data-download-token': token}) }}
+        </div>
+        <p id="copy-confirmation" role="status" class="mt-1 text-xs text-success opacity-0 transition-opacity">
+            ✓ Copied to clipboard!
+        </p>
+    </div>
 
-            <!-- Usage Example -->
-            <div class="mt-3 p-3 rounded-lg bg-dark-bg-tertiary">
-                <p class="text-xs text-dark-text-muted mb-2">Save to file for Prometheus:</p>
-                <pre class="text-xs text-dark-text-primary overflow-x-auto"><code># /etc/prometheus/luxswirl-token.txt
+    <div class="rounded-lg bg-canvas p-3">
+        <p class="mb-2 text-xs text-fg-subtle">Save to file for Prometheus:</p>
+        <pre tabindex="0" class="overflow-x-auto text-xs text-fg"><code># /etc/prometheus/luxswirl-token.txt
 {{ token }}</code></pre>
-            </div>
+    </div>
 
-            <div class="mt-3 p-3 rounded-lg bg-dark-bg-tertiary">
-                <p class="text-xs text-dark-text-muted mb-2">Prometheus scrape config:</p>
-                <pre class="text-xs text-dark-text-primary overflow-x-auto"><code>scrape_configs:
+    <div class="rounded-lg bg-canvas p-3">
+        <p class="mb-2 text-xs text-fg-subtle">Prometheus scrape config:</p>
+        <pre tabindex="0" class="overflow-x-auto text-xs text-fg"><code>scrape_configs:
   - job_name: 'luxswirl'
     scheme: https
     static_configs:
       - targets: ['luxswirl.example.com:9000']
     bearer_token_file: /etc/prometheus/luxswirl-token.txt</code></pre>
-            </div>
-        </div>
     </div>
 </div>
-
 {% else %}
-<div class="p-3 rounded-lg bg-dark-bg-tertiary">
-    <p class="text-xs text-dark-text-muted text-center">
-        No token generated yet. Click "Generate Token" to create a new bearer token.
-    </p>
-</div>
+<p class="rounded-lg bg-surface-2 p-3 text-center text-xs text-fg-subtle">
+    No token generated yet. Click "Generate Token" to create a new bearer token.
+</p>
 {% endif %}

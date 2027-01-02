@@ -1,166 +1,95 @@
-{% from 'macros/buttons.html' import icon_reset, btn_save %}
-{% from 'macros/form_fields.html' import checkbox, input, select %}
-<!-- Setting Card - Improved compact card design for defaults -->
-<div id="setting-{{ setting.key|replace('.', '-') }}" class="card p-4 hover:shadow-lg transition-all duration-200">
-    <!-- Header with icon and title -->
-    <div class="flex items-start justify-between gap-3 mb-3">
-        <div class="flex items-start gap-3 flex-1 min-w-0">
-            <!-- Icon based on category -->
-            <div class="flex-shrink-0">
-                {% if setting.category == 'check' %}
-                <!-- Check/Monitor Icon -->
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500/20 to-blue-600/20 border border-blue-500/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/check-circle.svg" %}</span>
-                </div>
-                {% elif setting.category == 'alert' %}
-                <!-- Alert/Bell Icon -->
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-orange-500/20 to-orange-600/20 border border-orange-500/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-orange-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/bell.svg" %}</span>
-                </div>
-                {% elif setting.category == 'job' %}
-                <!-- Job/Task Icon -->
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-500/20 to-purple-600/20 border border-purple-500/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-purple-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/briefcase.svg" %}</span>
-                </div>
-                {% else %}
-                <!-- System/Settings Icon -->
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-dark-surface-muted/20 to-dark-surface-muted/30 border border-dark-surface-muted/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-dark-text-muted inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/cog-6-tooth.svg" %}</span>
-                </div>
+{# One setting: what it is, its value as a form, and its default. Redrawn whole by a save or a reset. #}
+{% from 'macros/actions.html' import confirm_action %}
+{% from 'macros/badges.html' import badge %}
+{% from 'macros/icons.html' import busy_icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import input, select, toggle %}
+{% set card_id = 'setting-' ~ setting.key|replace('.', '-') %}
+{% set field_id = 'value-of-' ~ card_id %}
+{% set current_value = setting.value.value %}
+{% set default_value = setting.default_value.value %}
+{# The form shows the value in effect: a stored value the server ignores
+   (setting.applied false) is named below it, never shown as the setting's value. #}
+{% set shown_value = current_value if setting.applied else setting.in_effect %}
+{% set tile = {
+    'check': ('check-circle', 'blue'),
+    'alert': ('bell', 'orange'),
+    'job': ('briefcase', 'purple'),
+}.get(setting.category, ('cog-6-tooth', 'cyan')) %}
+<div id="{{ card_id }}" class="card flex flex-col p-4">
+    <div class="mb-4 flex flex-1 items-start gap-3">
+        {{ icon_tile(tile[0], tile[1], outlined=true) }}
+        <div class="min-w-0 flex-1">
+            <div class="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h3 class="text-sm font-semibold text-fg">{{ setting.display_name }}</h3>
+                {% if not setting.applied %}
+                {{ badge('Not applied', 'warning') }}
+                {% elif current_value != default_value %}
+                {{ badge('Modified', 'brand') }}
                 {% endif %}
             </div>
-
-            <!-- Title and Description -->
-            <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 mb-1">
-                    <h3 class="font-semibold text-dark-text-primary text-sm">{{ setting.display_name }}</h3>
-
-                    <!-- Modified Badge -->
-                    {% set current_value = setting.value.value %}
-                    {% set default_value = setting.default_value.value %}
-                    {# The form shows the value in effect: a stored value the
-                       server ignores (setting.applied false) is named below it,
-                       never shown as the setting's value. #}
-                    {% set shown_value = current_value if setting.applied else setting.in_effect %}
-                    {% if not setting.applied %}
-                    <span class="px-1.5 py-0.5 text-xs font-medium rounded bg-yellow-500/20 text-yellow-400 border border-yellow-500/30">
-                        Not applied
-                    </span>
-                    {% elif current_value != default_value %}
-                    <span class="px-1.5 py-0.5 text-xs font-medium rounded bg-brand-500/20 text-brand-400 border border-brand-500/30">
-                        Modified
-                    </span>
-                    {% endif %}
-                </div>
-
-                {% if setting.description %}
-                <p class="text-xs text-dark-text-muted leading-relaxed">{{ setting.description }}</p>
-                {% endif %}
-            </div>
+            {% if setting.description %}
+            <p class="break-words text-xs leading-relaxed text-fg-subtle">{{ setting.description }}</p>
+            {% endif %}
         </div>
-
-        <!-- Reset Button (if modified) -->
         {# Two conditions, not one: `current_value != default_value` is a fact
            about the ROW, not about the viewer. Resetting a setting discards the
            operator's configured value and every /settings route is AdminUserWeb,
            so the control needs the role check too. #}
         {% if (current_value != default_value or not setting.applied) and current_user.role == 'admin' %}
-        {# data-setting-reset marks the button for settings.js's two-click
-           confirm; the key rides in the markup, not parsed out of the URL. #}
-        {{ icon_reset(title='Reset to default',
-                      hx_post=setting.urls.reset,
-                      hx_target='#setting-' ~ setting.key|replace('.', '-'),
-                      extra_attrs='data-setting-reset',
-                      attrs={'data-setting-key': setting.key},
-                      extra_classes='flex-shrink-0') }}
+        {{ confirm_action(icon='arrow-path', tone='warning', title='Reset to default', hx_post=setting.urls.reset, hx_target='#' ~ card_id, hx_swap='outerHTML', class='shrink-0') }}
         {% endif %}
     </div>
 
-    <!-- Value Section -->
-    <div class="space-y-2">
-        <!-- Inline Edit Form -->
-        <form
-            hx-post="{{ setting.urls.update }}"
-            hx-target="#setting-{{ setting.key|replace('.', '-') }}"
-            hx-swap="outerHTML"
-            class="flex items-center gap-2"
-        >
-            {% set value_type = setting.value.type %}
-
-            {% if value_type == 'bool' %}
-                <!-- Boolean Toggle -->
-                <label class="flex items-center gap-2 cursor-pointer flex-1">
-                    <span class="text-xs text-dark-text-muted uppercase tracking-wide">Value:</span>
-                    {# An unticked box posts nothing: this says false, and a ticked
-                       box's value, after it, wins. #}
-                    <input type="hidden" name="value" value="false">
-                    {{ checkbox(name="value", value="true", checked=(shown_value), class="sr-only peer", extra_attrs='data-autosubmit') }}
-                    <div class="relative w-11 h-6 bg-dark-bg-tertiary peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-500 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-500"></div>
-                    <span class="text-sm text-dark-text-primary">{% if shown_value %}Enabled{% else %}Disabled{% endif %}</span>
-                </label>
-            {% elif value_type == 'int' or value_type == 'float' %}
-                <!-- Number Input with Unit -->
-                <div class="flex items-center gap-2 flex-1">
-                    <span class="text-xs text-dark-text-muted uppercase tracking-wide">Value:</span>
-                    <div class="relative">
-                        {# undefined-guards: setting.validation is a JSONB blob whose min/max are genuinely optional per setting #}
-                        {%- set min_value = setting.validation.min if setting.validation and setting.validation.min is defined else none -%}
-                        {# undefined-guards: same — max is optional per setting #}
-                        {%- set max_value = setting.validation.max if setting.validation and setting.validation.max is defined else none -%}
-                        {{ input(id=false, name='value', type='number', value=shown_value,
-                                 min=min_value,
-                                 max=max_value,
-                                 class='px-3 py-1.5 pr-12 text-sm bg-dark-bg-tertiary border border-dark-border rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500',
-                                 attrs={'aria-label': setting.display_name ~ ' value', 'step': 'any' if value_type == 'float' else '1'}) }}
-                        <!-- Unit Label -->
-                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-dark-text-muted">
-                            {% if 'minutes' in setting.key %}min{% elif 'days' in setting.key %}days{% endif %}
-                        </span>
-                    </div>
-                </div>
-                {{ btn_save(label='Save', size='sm', extra_classes='flex-shrink-0') }}
-            {% else %}
-                <!-- String Input -->
-                <div class="flex items-center gap-2 flex-1">
-                    <span class="text-xs text-dark-text-muted uppercase tracking-wide">Value:</span>
-                    {% if setting.validation and setting.validation.enum %}
-                        <!-- Dropdown for enum values - auto-saves on change -->
-                        {% call select(id=false, name="value", class="pl-3 pr-8 py-1.5 text-sm bg-dark-bg-tertiary border border-dark-border rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500", extra_attrs='data-autosubmit', attrs={'aria-label': setting.display_name ~ ' value'}) %}
-                            {% for option in setting.validation.enum %}
-                            <option value="{{ option }}" {% if shown_value == option %}selected{% endif %}>{{ option }}</option>
-                            {% endfor %}
-                        {% endcall %}
-                    {% else %}
-                        <!-- Text input for free-form strings -->
-                        {{ input(id=false, name="value", value=shown_value, class="flex-1 px-3 py-1.5 text-sm bg-dark-bg-tertiary border border-dark-border rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500", attrs={'aria-label': setting.display_name ~ ' value'}) }}
-                    {% endif %}
-                </div>
-                {% if not (setting.validation and setting.validation.enum) %}
-                {{ btn_save(label='Save', size='sm', extra_classes='flex-shrink-0') }}
-                {% endif %}
-            {% endif %}
-        </form>
-
-        {% if not setting.applied %}
-        <p class="text-xs text-yellow-400">
-            The stored value <code class="px-1.5 py-0.5 bg-dark-bg-tertiary rounded font-mono">{{ current_value }}</code>
-            is not valid and is ignored; the value shown is the one in effect.
-            Save a valid value or reset to the default.
-        </p>
+    {% set value_type = setting.value.type %}
+    {# undefined-guards: setting.validation is a JSONB blob whose enum, min and max are genuinely optional per setting #}
+    {% set choices = setting.validation.enum if setting.validation and setting.validation.enum is defined else none %}
+    {# undefined-guards: same, min is optional per setting #}
+    {% set min_value = setting.validation.min if setting.validation and setting.validation.min is defined else none %}
+    {# undefined-guards: same, max is optional per setting #}
+    {% set max_value = setting.validation.max if setting.validation and setting.validation.max is defined else none %}
+    {% set unit = 'min' if 'minutes' in setting.key else ('days' if 'days' in setting.key else '') %}
+    {% set says %}<span class="sr-only">{{ setting.display_name }} </span><span class="text-xs font-normal text-fg-subtle">Value{% if unit %} ({{ unit }}){% endif %}</span>{% endset %}
+    <form
+        hx-post="{{ setting.urls.update }}"
+        hx-target="#{{ card_id }}"
+        hx-swap="outerHTML"
+        class="flex items-end gap-2"
+    >
+        {% if value_type == 'bool' %}
+        {# An unticked box posts nothing: this says false, and a ticked box's value,
+           after it, wins. The box lies over its track, so a pointer meets the switch. #}
+        <input type="hidden" name="value" value="false">
+        {% set switch_says %}<span class="sr-only">{{ setting.display_name }}: </span>{{ 'Enabled' if shown_value else 'Disabled' }}{% endset %}
+        {{ toggle('value', switch_says, checked=shown_value, id=field_id, attrs={'data-autosubmit': ''},
+                  class='[&>label]:relative [&>label]:cursor-pointer [&_input]:absolute [&_input]:inset-0 [&_input]:z-10 [&_input]:m-0 [&_input]:h-full [&_input]:w-full [&_input]:cursor-pointer [&_input]:opacity-0 [&_input]:[clip:auto]') }}
+        {% elif value_type in ('int', 'float') %}
+        {{ input('value', label=says, type='number', value=shown_value, id=field_id, min=min_value, max=max_value, step='any' if value_type == 'float' else '1', class='min-w-0 flex-1') }}
+        {{ button('Save', type='submit', size='sm', icon=busy_icon('check'), class='h-[38px] shrink-0') }}
+        {% elif choices %}
+        {% call select('value', label=says, id=field_id, class='min-w-0 flex-1', attrs={'data-autosubmit': ''}) %}
+            {% for option in choices %}
+            <option value="{{ option }}"{% if shown_value == option %} selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+        {% endcall %}
+        {% else %}
+        {{ input('value', label=says, value=shown_value, id=field_id, class='min-w-0 flex-1') }}
+        {{ button('Save', type='submit', size='sm', icon=busy_icon('check'), class='h-[38px] shrink-0') }}
         {% endif %}
+    </form>
 
-        <!-- Default Value and Range Info -->
-        <div class="flex items-center justify-between text-xs">
-            <div class="text-dark-text-muted">
-                <span class="uppercase tracking-wide">Default:</span>
-                <code class="ml-1 px-1.5 py-0.5 bg-dark-bg-tertiary rounded font-mono">{{ default_value }}</code>
-                {# undefined-guards: a range hint only renders for settings that declare one #}
-                {% if setting.validation and setting.validation.min is defined and setting.validation.max is defined %}
-                <span class="ml-2 text-dark-text-muted">
-                    (range: {{ setting.validation.min }} - {{ setting.validation.max }})
-                </span>
-                {% endif %}
-            </div>
-        </div>
-    </div>
+    {% if not setting.applied %}
+    <p class="mt-2 text-xs text-warning">
+        The stored value <code class="break-all rounded bg-surface-2 px-1.5 py-0.5 font-mono">{{ current_value }}</code>
+        is not valid and is ignored; the value shown is the one in effect.
+        Save a valid value or reset to the default.
+    </p>
+    {% endif %}
+
+    <p class="mt-3 text-xs text-fg-subtle">
+        Default: <code class="break-all rounded bg-surface-2 px-1.5 py-0.5 font-mono">{{ default_value }}</code>
+        {% if min_value is not none and max_value is not none %}
+        <span class="ml-1 whitespace-nowrap">(range: {{ min_value }} - {{ max_value }})</span>
+        {% endif %}
+    </p>
 </div>

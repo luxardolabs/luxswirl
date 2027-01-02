@@ -1,13 +1,10 @@
 {% extends "layouts/base.html" %}
 {% from 'macros/icons.html' import icon_tile %}
+{% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/library/navigation.html' import tabs %}
-{% from 'macros/page.html' import page_header %}
 
 {% block content %}
-{{ page_header(
-    title='Settings',
-    description='Configure default values for checks, alerts, jobs, and data retention'
-) }}
+{{ page_header('Settings', description='Configure default values for checks, alerts, jobs, and data retention') }}
 
 {{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
@@ -20,7 +17,7 @@
     {% for section in sections %}
     <div id="{{ section.id }}" class="scroll-mt-20 space-y-4">
         <div>
-            <h2 class="flex items-center gap-2 text-xl font-bold">{{ icon_tile(section.icon, section.tone, outlined=true) }} {{ section.title }}</h2>
+            <h2 class="flex items-center gap-2 text-lg font-semibold text-fg">{{ icon_tile(section.icon, section.tone, outlined=true) }} {{ section.title }}</h2>
             <p class="ml-10 mt-2 text-sm text-fg-subtle">{{ section.description }}</p>
         </div>
 

@@ -5,6 +5,39 @@
 let growthChart = null;
 
 /**
+ * A design token of input.css as a color a canvas can draw with
+ */
+function token(name, alpha = 1) {
+    const channels = getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim();
+    return `rgb(${channels} / ${alpha})`;
+}
+
+// What is drawn of a chart's parts, told apart by these in order: no state's color means a
+// state here. A table's color and marker follow its place among the tables measured, never which
+// of them are drawn, so a table looks the same every day. The marker tells it without color.
+const SERIES_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'];
+const SERIES_MARKERS = ['circle', 'rect', 'triangle', 'rectRot', 'crossRot', 'star', 'rectRounded'];
+
+/**
+ * One kind of storage in the growth chart, stacked on the ones before it
+ */
+function storage(label, data, place) {
+    return {
+        label,
+        data,
+        borderColor: SERIES_COLORS[place],
+        backgroundColor: `${SERIES_COLORS[place]}80`,
+        pointStyle: SERIES_MARKERS[place],
+        borderWidth: 1,
+        tension: 0.3,
+        fill: place === 0 ? 'origin' : '-1',
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        stack: 'storage',
+    };
+}
+
+/**
  * Format timestamp for chart labels based on time range
  */
 function formatChartLabel(timestamp, hours) {
@@ -72,54 +105,10 @@ async function updateGrowthChart(hours) {
             data: {
                 labels: labels,
                 datasets: [
-                    {
-                        label: 'Check Results',
-                        data: resultsData,
-                        borderColor: 'rgba(14, 165, 233, 1)',
-                        backgroundColor: 'rgba(14, 165, 233, 0.5)',
-                        borderWidth: 1,
-                        tension: 0.3,
-                        fill: 'origin',
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        stack: 'storage',
-                    },
-                    {
-                        label: 'Artifacts',
-                        data: artifactsData,
-                        borderColor: 'rgba(168, 85, 247, 1)',
-                        backgroundColor: 'rgba(168, 85, 247, 0.5)',
-                        borderWidth: 1,
-                        tension: 0.3,
-                        fill: '-1',
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        stack: 'storage',
-                    },
-                    {
-                        label: 'Checks',
-                        data: checksData,
-                        borderColor: 'rgba(16, 185, 129, 1)',
-                        backgroundColor: 'rgba(16, 185, 129, 0.5)',
-                        borderWidth: 1,
-                        tension: 0.3,
-                        fill: '-1',
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        stack: 'storage',
-                    },
-                    {
-                        label: 'Agent Metrics',
-                        data: agentMetricsData,
-                        borderColor: 'rgba(251, 191, 36, 1)',
-                        backgroundColor: 'rgba(251, 191, 36, 0.5)',
-                        borderWidth: 1,
-                        tension: 0.3,
-                        fill: '-1',
-                        pointRadius: 0,
-                        pointHoverRadius: 4,
-                        stack: 'storage',
-                    }
+                    storage('Check Results', resultsData, 0),
+                    storage('Artifacts', artifactsData, 1),
+                    storage('Checks', checksData, 2),
+                    storage('Agent Metrics', agentMetricsData, 3)
                 ]
             },
             options: {
@@ -134,7 +123,7 @@ async function updateGrowthChart(hours) {
                         display: true,
                         position: 'top',
                         labels: {
-                            color: '#cbd5e1',
+                            color: token('fg-muted'),
                             padding: 15,
                             font: {
                                 size: 12
@@ -143,10 +132,10 @@ async function updateGrowthChart(hours) {
                         }
                     },
                     tooltip: {
-                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                        titleColor: '#f1f5f9',
-                        bodyColor: '#cbd5e1',
-                        borderColor: 'rgba(14, 165, 233, 0.5)',
+                        backgroundColor: token('canvas', 0.95),
+                        titleColor: token('fg'),
+                        bodyColor: token('fg-muted'),
+                        borderColor: token('border'),
                         borderWidth: 1,
                         padding: 12,
                         displayColors: true,
@@ -163,7 +152,7 @@ async function updateGrowthChart(hours) {
                                 return `Total: ${total.toFixed(2)} MB`;
                             }
                         },
-                        footerColor: '#fbbf24',
+                        footerColor: token('fg'),
                         footerFont: {
                             weight: 'bold',
                             size: 13
@@ -175,11 +164,11 @@ async function updateGrowthChart(hours) {
                         stacked: true,
                         beginAtZero: true,
                         grid: {
-                            color: 'rgba(255, 255, 255, 0.05)',
+                            color: token('border', 0.5),
                             drawBorder: false,
                         },
                         ticks: {
-                            color: '#94a3b8',
+                            color: token('fg-subtle'),
                             callback: function(value) {
                                 return value.toFixed(0) + ' MB';
                             }
@@ -187,7 +176,7 @@ async function updateGrowthChart(hours) {
                         title: {
                             display: true,
                             text: 'Storage (MB)',
-                            color: '#94a3b8',
+                            color: token('fg-subtle'),
                             font: {
                                 size: 12,
                                 weight: 'bold'
@@ -196,11 +185,11 @@ async function updateGrowthChart(hours) {
                     },
                     x: {
                         grid: {
-                            color: 'rgba(255, 255, 255, 0.05)',
+                            color: token('border', 0.5),
                             drawBorder: false,
                         },
                         ticks: {
-                            color: '#94a3b8',
+                            color: token('fg-subtle'),
                             maxRotation: 45,
                             minRotation: 45,
                             autoSkip: true,
@@ -214,11 +203,6 @@ async function updateGrowthChart(hours) {
         console.error('Failed to load growth chart:', error);
     }
 }
-
-// A table's color and marker follow its place among the tables measured, never which of
-// them are drawn, so a table looks the same every day. The marker tells it without color.
-const TABLE_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'];
-const TABLE_MARKERS = ['circle', 'rect', 'triangle', 'rectRot', 'crossRot', 'star', 'rectRounded'];
 
 let trendCharts = [];
 
@@ -237,8 +221,8 @@ function dayLabel(day) {
  * What both maintenance charts share: days across, MB up from zero
  */
 function trendOptions(stacked) {
-    const ink = '#cbd5e1';
-    const hairline = 'rgba(255, 255, 255, 0.05)';
+    const ink = token('fg-muted');
+    const hairline = token('border', 0.5);
     return {
         responsive: true,
         maintainAspectRatio: false,
@@ -249,8 +233,8 @@ function trendOptions(stacked) {
                 labels: { color: ink, padding: 15, usePointStyle: true }
             },
             tooltip: {
-                backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                titleColor: '#f1f5f9',
+                backgroundColor: token('canvas', 0.95),
+                titleColor: token('fg'),
                 bodyColor: ink,
                 padding: 12,
                 usePointStyle: true,
@@ -295,10 +279,10 @@ function drawMaintenanceTrend() {
                 datasets: trend.tables.map(table => ({
                     label: table.table,
                     data: table.wasted_mb,
-                    borderColor: TABLE_COLORS[table.place],
-                    backgroundColor: TABLE_COLORS[table.place],
+                    borderColor: SERIES_COLORS[table.place],
+                    backgroundColor: SERIES_COLORS[table.place],
                     borderWidth: 2,
-                    pointStyle: TABLE_MARKERS[table.place],
+                    pointStyle: SERIES_MARKERS[table.place],
                     pointRadius: 4,
                     pointHoverRadius: 6,
                     // A day nothing ran on is not zero: the line goes on past it.
@@ -317,7 +301,7 @@ function drawMaintenanceTrend() {
             backgroundColor: color,
             pointStyle,
             // The card shows between the two parts of a day's bar.
-            borderColor: '#1e293b',
+            borderColor: token('surface'),
             borderWidth: { top: 2 },
             maxBarThickness: 24
         });
@@ -326,8 +310,8 @@ function drawMaintenanceTrend() {
             data: {
                 labels,
                 datasets: [
-                    bar('Database Maintenance', trend.given_back_mb, TABLE_COLORS[0], 'circle'),
-                    bar('Full Vacuum', trend.given_back_full_mb, TABLE_COLORS[1], 'rect')
+                    bar('Database Maintenance', trend.given_back_mb, SERIES_COLORS[0], 'circle'),
+                    bar('Full Vacuum', trend.given_back_full_mb, SERIES_COLORS[1], 'rect')
                 ]
             },
             options: trendOptions(true)

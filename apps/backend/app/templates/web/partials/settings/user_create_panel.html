@@ -1,5 +1,6 @@
-{% from 'macros/buttons.html' import btn_create, btn_cancel_text %}
-{% from 'macros/form_fields.html' import checkbox, input, select %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content, panel_footer %}
 
 {% call panel_wrapper() %}
@@ -11,60 +12,24 @@
         class="contents">
     {% call panel_content() %}
     <div class="space-y-4">
-            <!-- Result Message -->
-            <div id="user-create-result"></div>
-
-            <!-- Username -->
-            <div>
-                <label class="label text-sm" for="username">Username <span class="text-red-400">*</span></label>
-                {{ input(name="username", placeholder="john_doe", id="username", required=true, class="input font-mono w-full", extra_attrs='pattern="[A-Za-z0-9._\\-]+"') }}
-            </div>
-
-            <!-- Password -->
-            <div>
-                <label class="label text-sm" for="password">Password <span class="text-red-400">*</span></label>
-                {{ input(name="password", type="password", placeholder="••••••••", id="password", required=true, class="input font-mono") }}
-                <p class="text-xs text-dark-text-muted mt-1">{{ password_requirements | join("; ") }}</p>
-            </div>
-
-            <!-- Full Name -->
-            <div>
-                <label class="label text-sm" for="full_name">Full Name</label>
-                {{ input(name="full_name", placeholder="John Doe", id="full_name", class="input") }}
-            </div>
-
-            <!-- Role -->
-            <div>
-                <label class="label text-sm" for="role">Role <span class="text-red-400">*</span></label>
-                {% call select(name="role", id="role", required=true, class="input") %}
-                    {% for opt in role_options %}
-                    <option value="{{ opt.value }}">{{ opt.label }}</option>
-                    {% endfor %}
-                {% endcall %}
-            </div>
-
-            <!-- Checkboxes -->
-            <div class="space-y-2">
-                <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
-                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
-                    <input type="hidden" name="is_active" value="false">
-                    {{ checkbox(name="is_active", value="true", checked=true) }}
-                    Account is active
-                </label>
-
-                <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
-                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
-                    <input type="hidden" name="must_change_password" value="false">
-                    {{ checkbox(name="must_change_password", value="true", checked=true) }}
-                    Require password change on first login
-                </label>
-            </div>
+        <div id="user-create-result" class="empty:hidden"></div>
+        {{ input('username', label='Username', placeholder='john_doe', required=true, class='[&_input]:font-mono', attrs={'pattern': '[A-Za-z0-9._\\-]+'}) }}
+        {{ input('password', label='Password', type='password', placeholder='••••••••', required=true, help=password_requirements | join('; ')) }}
+        {{ input('full_name', label='Full Name', placeholder='John Doe') }}
+        {{ select('role', role_options, label='Role', required=true) }}
+        {# An unticked box posts nothing: the hidden field says so. A ticked one, after it, wins. #}
+        <div class="space-y-3">
+            <input type="hidden" name="is_active" value="false">
+            {{ checkbox('is_active', 'Account is active', checked=true) }}
+            <input type="hidden" name="must_change_password" value="false">
+            {{ checkbox('must_change_password', 'Require password change on first login', checked=true) }}
+        </div>
     </div>
     {% endcall %}
 
     {% call panel_footer() %}
-        {{ btn_create(label='Create User', extra_classes='flex-1') }}
-        {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
+        {{ button('Create User', type='submit', icon=busy_icon('plus'), class='flex-1 whitespace-nowrap max-sm:flex-auto') }}
+        {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1 whitespace-nowrap max-sm:flex-auto', attrs={'data-close-panel': ''}) }}
     {% endcall %}
     </form>
 {% endcall %}

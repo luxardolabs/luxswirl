@@ -1,14 +1,28 @@
-{% from 'macros/form_fields.html' import select %}
+{% from 'macros/icons.html' import icon, icon_tile %}
+{% from 'macros/library/forms.html' import select %}
+{% from 'macros/library/layout.html' import section %}
 {% from 'macros/tables.html' import data_table %}
+{# One store of the database, and what it takes. The call's body says more about it. #}
+{%- macro _store(name, size, icon_name, tone) -%}
+<div class="card flex items-center gap-3 p-4">
+    {{ icon_tile(icon_name, tone, outlined=true) }}
+    <div class="min-w-0 flex-1 text-xs text-fg-subtle">
+        <div class="break-words uppercase tracking-wide">{{ name }}</div>
+        <div class="text-xl font-bold text-fg">{{ size }}</div>
+        {{ caller() }}
+    </div>
+</div>
+{%- endmacro %}
+{%- set link = 'text-accent-text underline hover:text-fg' %}
 <!-- Database Health Dashboard -->
 <div class="space-y-4">
     {% if health.policy_trouble and health.policy_trouble.lasts %}
     <!-- TimescaleDB's own jobs that fail -->
-    <div class="card" id="policy-trouble">
-        <div class="p-4 border-b border-dark-border">
-            <h2 class="font-semibold text-dark-text-primary">Policies That Fail</h2>
-            <p class="text-sm text-red-400">{{ health.policy_trouble.stops }}.</p>
-            <p class="text-sm text-dark-text-secondary">{{ health.policy_trouble.remedy }}.</p>
+    <div class="card relative overflow-hidden" id="policy-trouble">
+        <div class="border-b border-border p-4">
+            <h2 class="text-lg font-semibold text-fg">Policies That Fail</h2>
+            <p class="mt-1 text-sm text-danger-text">{{ health.policy_trouble.stops }}.</p>
+            <p class="text-sm text-fg-muted">{{ health.policy_trouble.remedy }}.</p>
         </div>
         {% call data_table([
             {'label': 'Policy'},
@@ -20,166 +34,102 @@
             {% for policy in policy_rows %}
             <tr>
                 <td class="whitespace-nowrap">{{ policy.does }}</td>
-                <td class="font-mono text-xs">{{ policy.relation }}</td>
+                <td class="font-mono !text-xs">{{ policy.relation }}</td>
                 <td class="text-right font-mono">{{ policy.failures }}</td>
                 <td class="whitespace-nowrap">{{ policy.since | format_datetime(include_date=True) }}</td>
-                <td class="text-xs break-words">{{ policy.error }}</td>
+                <td class="min-w-48 break-words !text-xs">{{ policy.error }}</td>
             </tr>
             {% endfor %}
         {% endcall %}
     </div>
     {% endif %}
-    <!-- Storage Breakdown Grid - All Hypertables -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- All Hypertables -->
+
+    <!-- What each table takes -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {% for ht in health.hypertables %}
-        <div class="card p-4">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500/20 to-blue-600/20 border border-blue-500/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-blue-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span>
-                </div>
-                <div class="flex-1 min-w-0">
-                    <div class="text-xs text-dark-text-muted uppercase tracking-wide">{{ ht.name }}</div>
-                    <div class="text-xl font-bold text-dark-text-primary">{{ ht.total_size }}</div>
-                    <div class="text-xs text-dark-text-muted">
-                        {{ ht.chunk_count }} chunks •
-                        {% if ht.compression_enabled %}
-                        <span class="text-green-400">Compressed</span>
-                        {% else %}
-                        <span class="text-dark-text-muted">Uncompressed</span>
-                        {% endif %}
-                    </div>
-                </div>
+        {% call _store(ht.name, ht.total_size, 'circle-stack', 'blue') %}
+        <div>{{ ht.chunk_count }} chunks • {% if ht.compression_enabled %}<span class="text-success">Compressed</span>{% else %}Uncompressed{% endif %}</div>
+        {% endcall %}
+        {% endfor %}
+
+        {# What each check's newest passing run recorded (check_artifacts is a hypertable, above) #}
+        {# undefined-guards: row_counts only carries the tables that exist #}
+        {% set artifacts_size = health.row_counts.get('latest_pass_artifacts', {}) %}
+        {% call _store('latest_pass_artifacts', artifacts_size.get('size_pretty', '0 kB') if artifacts_size else '0 kB', 'photo', 'purple') %}
+        <div>Regular table</div>
+        {% endcall %}
+
+        {% call _store('Total Database', health.database_size.total_size_pretty, 'circle-stack', 'green') %}
+        <div>Compression: {{ health.compression.compression_ratio }}%</div>
+        <div>Connections in use: {{ connections }}</div>
+        {% endcall %}
+    </div>
+
+    {% call section('Active Retention Policies') %}
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {% for policy in health.retention_policies %}
+        <div class="flex items-center gap-3 rounded-lg border border-border bg-surface-2 p-3">
+            {{ icon('clock', 'h-5 w-5 shrink-0 text-accent-text') }}
+            <div class="min-w-0 flex-1">
+                <div class="truncate font-mono text-sm text-fg" title="{{ policy.hypertable }}">{{ policy.hypertable }}</div>
+                <div class="text-xs text-fg-subtle">Retain: {{ policy.drop_after }}</div>
             </div>
         </div>
         {% endfor %}
-
-        <!-- What each check's newest passing run recorded (check_artifacts is a hypertable, above) -->
-        <div class="card p-4">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-purple-500/20 to-purple-600/20 border border-purple-500/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-purple-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/photo.svg" %}</span>
-                </div>
-                <div class="flex-1 min-w-0">
-                    <div class="text-xs text-dark-text-muted uppercase tracking-wide">latest_pass_artifacts</div>
-                    <div class="text-xl font-bold text-dark-text-primary">
-                        {# undefined-guards: row_counts only carries the tables that exist #}
-                        {% set artifacts_size = health.row_counts.get('latest_pass_artifacts', {}) %}
-                        {% if artifacts_size %}
-                        {{ artifacts_size.get('size_pretty', '0 kB') }}
-                        {% else %}
-                        0 kB
-                        {% endif %}
-                    </div>
-                    <div class="text-xs text-dark-text-muted">Regular table</div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Total Database -->
-        <div class="card p-4">
-            <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-green-500/20 to-green-600/20 border border-green-500/30 flex items-center justify-center">
-                    <span class="w-5 h-5 text-green-400 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/circle-stack.svg" %}</span>
-                </div>
-                <div class="flex-1 min-w-0">
-                    <div class="text-xs text-dark-text-muted uppercase tracking-wide">Total Database</div>
-                    <div class="text-xl font-bold text-dark-text-primary">{{ health.database_size.total_size_pretty }}</div>
-                    <div class="text-xs text-dark-text-muted">
-                        Compression: {{ health.compression.compression_ratio }}%
-                    </div>
-                    <div class="text-xs text-dark-text-muted">Connections in use: {{ connections }}</div>
-                </div>
-            </div>
-        </div>
     </div>
+    {% endcall %}
 
-    <!-- Retention Policies -->
-    <div class="card">
-        <div class="p-4 border-b border-dark-border">
-            <h2 class="font-semibold text-dark-text-primary">Active Retention Policies</h2>
-        </div>
-        <div class="p-4">
-            <div class="grid grid-cols-4 gap-4">
-                {% for policy in health.retention_policies %}
-                <div class="flex items-center gap-3 p-3 rounded-lg bg-dark-bg-tertiary border border-dark-border">
-                    <span class="w-5 h-5 text-brand-500 flex-shrink-0 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/clock.svg" %}</span>
-                    <div class="flex-1 min-w-0">
-                        <div class="text-sm font-mono text-dark-text-primary truncate">{{ policy.hypertable }}</div>
-                        <div class="text-xs text-dark-text-muted">Retain: {{ policy.drop_after }}</div>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </div>
+    {% call section() %}
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-lg font-semibold text-fg">Data Growth Over Time</h2>
+        {{ select('growth_hours', [
+            {'value': '24', 'label': 'Last 24 Hours'},
+            {'value': '168', 'label': 'Last 7 Days'},
+            {'value': '720', 'label': 'Last 30 Days'},
+            {'value': '2160', 'label': 'Last 90 Days'},
+            {'value': '8760', 'label': 'Last Year'},
+        ], label='Data growth time range', hide_label=true, value='168', id='growth-time-range') }}
     </div>
-
-    <!-- Data Growth Chart -->
-    <div class="card">
-        <div class="p-4 border-b border-dark-border">
-            <div class="flex items-center justify-between">
-                <h2 class="font-semibold text-dark-text-primary">Data Growth Over Time</h2>
-                {% call select(id="growth-time-range", class="px-3 py-1.5 bg-dark-bg-tertiary border border-dark-border rounded-lg text-sm text-dark-text-primary focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500", extra_attrs='aria-label="Data growth time range"') %}
-                    <option value="24">Last 24 Hours</option>
-                    <option value="168" selected>Last 7 Days</option>
-                    <option value="720">Last 30 Days</option>
-                    <option value="2160">Last 90 Days</option>
-                    <option value="8760">Last Year</option>
-                {% endcall %}
-            </div>
-        </div>
-        <div class="p-6">
-            <div class="relative h-[300px]">
-                <canvas id="database-growth-chart" data-url="{{ chart_data_url }}"></canvas>
-            </div>
-        </div>
+    <div class="relative h-[300px]">
+        <canvas id="database-growth-chart" data-url="{{ chart_data_url }}"></canvas>
     </div>
+    {% endcall %}
 
     <!-- What the maintenance jobs' stored runs say of each day -->
     {% if trend.days %}
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4" id="maintenance-trend" data-points="{{ trend_points | tojson | forceescape }}">
-        <div class="card">
-            <div class="p-4 border-b border-dark-border">
-                <h2 class="font-semibold text-dark-text-primary">Wasted Space Over Time</h2>
-                <p class="text-xs text-dark-text-muted mt-1">What each table's dead rows took, estimated, as the day's maintenance found it before it vacuumed</p>
-            </div>
-            <div class="p-6">
-                {% if trend.tables %}
-                <div class="relative h-[300px]">
-                    <canvas id="wasted-space-chart" role="img" aria-label="Line chart of the space each table's dead rows took each day. The figures are in the table below."></canvas>
-                </div>
-                {% else %}
-                <p class="text-sm text-dark-text-muted">No table had space to show for its dead rows.</p>
-                {% endif %}
-            </div>
+        {% call section('Wasted Space Over Time', class='min-w-0') %}
+        <p class="mb-4 text-xs text-fg-subtle">What each table's dead rows took, estimated, as the day's maintenance found it before it vacuumed</p>
+        {% if trend.tables %}
+        <div class="relative h-[300px]">
+            <canvas id="wasted-space-chart" role="img" aria-label="Line chart of the space each table's dead rows took each day. The figures are in the table below."></canvas>
         </div>
-        <div class="card">
-            <div class="p-4 border-b border-dark-border">
-                <h2 class="font-semibold text-dark-text-primary">Space Given Back</h2>
-                <p class="text-xs text-dark-text-muted mt-1">What each day's runs returned to the disk. Maintenance lets a table use its space again and returns little; a full vacuum returns it all</p>
-            </div>
-            <div class="p-6">
-                <div class="relative h-[300px]">
-                    <canvas id="given-back-chart" role="img" aria-label="Bar chart of the space each day's maintenance and full vacuum returned to the disk. The figures are in the table below."></canvas>
-                </div>
-            </div>
+        {% else %}
+        <p class="text-sm text-fg-subtle">No table had space to show for its dead rows.</p>
+        {% endif %}
+        {% endcall %}
+        {% call section('Space Given Back', class='min-w-0') %}
+        <p class="mb-4 text-xs text-fg-subtle">What each day's runs returned to the disk. Maintenance lets a table use its space again and returns little; a full vacuum returns it all</p>
+        <div class="relative h-[300px]">
+            <canvas id="given-back-chart" role="img" aria-label="Bar chart of the space each day's maintenance and full vacuum returned to the disk. The figures are in the table below."></canvas>
         </div>
+        {% endcall %}
     </div>
     {% endif %}
-    <div class="card p-4 space-y-3">
-        <p class="text-sm text-dark-text-secondary">
-            {% if maintenance_hours is none %}Database maintenance is off: turn it on on the <a href="{{ scheduler_url }}" class="text-brand-400 underline hover:text-brand-300">Scheduler page</a>.
-            {% else %}Database maintenance runs every {{ maintenance_hours }} hour{{ '' if maintenance_hours == 1 else 's' }}. <a href="{{ settings_url }}" class="text-brand-400 underline hover:text-brand-300">Change how often</a>, or run it now on the <a href="{{ scheduler_url }}" class="text-brand-400 underline hover:text-brand-300">Scheduler page</a>.{% endif %}
+    <div class="card space-y-3 p-4">
+        <p class="text-sm text-fg-muted">
+            {% if maintenance_hours is none %}Database maintenance is off: turn it on on the <a href="{{ scheduler_url }}" class="{{ link }}">Scheduler page</a>.
+            {% else %}Database maintenance runs every {{ maintenance_hours }} hour{{ '' if maintenance_hours == 1 else 's' }}. <a href="{{ settings_url }}" class="{{ link }}">Change how often</a>, or run it now on the <a href="{{ scheduler_url }}" class="{{ link }}">Scheduler page</a>.{% endif %}
             {% if not trend.days %}Its first run draws two charts here: the space each table wastes, and the space given back.{% endif %}
         </p>
         {% if trend_rows %}
-        <details>
-            <summary class="text-sm text-dark-text-secondary cursor-pointer">The charts' figures, in MB</summary>
+        <details class="relative">
+            <summary class="cursor-pointer text-sm text-fg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">The charts' figures, in MB</summary>
             <div class="mt-3">
                 {% call data_table(trend_columns) %}
                 {% for row in trend_rows %}
                 <tr>
-                    <th scope="row" class="font-normal text-left whitespace-nowrap">{{ row.day }}</th>
+                    <th scope="row" class="whitespace-nowrap text-left !font-normal">{{ row.day }}</th>
                     {% for mb in row.wasted %}<td class="text-right font-mono">{{ '-' if mb is none else '%.2f'|format(mb) }}</td>{% endfor %}
                     <td class="text-right font-mono">{{ '%.2f'|format(row.given_back) }}</td>
                 </tr>
@@ -192,6 +142,6 @@
 
     <!-- Slowest Statements: fetched on their own, so a database that is slow to say costs the page nothing -->
     <div id="slowest-statements" class="card" hx-get="{{ statements_url }}" hx-trigger="load" hx-swap="outerHTML">
-        <p class="p-4 text-xs text-dark-text-muted">Loading…</p>
+        <p class="p-4 text-xs text-fg-subtle">Loading…</p>
     </div>
 </div>

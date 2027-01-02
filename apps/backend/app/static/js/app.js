@@ -52,7 +52,7 @@ function closePanel() {
 }
 
 /**
- * Send the request a confirm_action_btn describes in its data-* attributes, at
+ * Send the request a button of two clicks (macros/actions.html) describes in its data-* attributes, at
  * its confirming click. The source carries htmx's in-flight state: the button,
  * unless data-ajax-source names another element. data-ajax-target may be
  * `closest <selector>`, resolved from the button. data-page-version-from names
@@ -81,21 +81,26 @@ function showToast(message, type = 'success') {
     const toast = document.createElement('div');
     toast.id = 'toast-' + Date.now();
 
-    const bgColor = type === 'success' ? 'bg-green-500/10 border-green-600/30' : 'bg-red-900/20 border-red-700';
-    const textColor = type === 'success' ? 'text-green-400' : 'text-red-400';
-    const icon = type === 'success'
+    // A solid card, since a toast lies over whatever the page shows there.
+    const worked = type === 'success';
+    const tone = worked
+        ? ['border-success/40', 'bg-success/10', 'text-success']
+        : ['border-danger-text/40', 'bg-danger/20', 'text-danger-text'];
+    toast.setAttribute('role', worked ? 'status' : 'alert');
+    const icon = worked
         ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>'
         : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>';
 
-    toast.className = 'p-4 ' + bgColor + ' border rounded-lg shadow-lg min-w-[300px] max-w-md opacity-0 transition-opacity duration-300';
+    toast.className = 'w-96 max-w-[calc(100vw-2rem)] rounded-lg bg-surface shadow-lg opacity-0 transition-opacity duration-300';
     toast.innerHTML = `
-        <div class="flex items-center gap-3">
-            <svg class="w-5 h-5 ${textColor} flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <div class="flex items-start gap-3 rounded-lg border p-4">
+            <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 ${icon}
             </svg>
-            <p class="text-sm ${textColor} flex-1"></p>
+            <p class="min-w-0 flex-1 break-words text-sm"></p>
         </div>
     `;
+    toast.firstElementChild.classList.add(...tone);
     // The message can carry user input (a username, a refused value): text, never markup.
     toast.querySelector('p').textContent = message;
 

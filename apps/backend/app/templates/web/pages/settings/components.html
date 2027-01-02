@@ -1,10 +1,10 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/page.html' import page_header %}
+{% from 'macros/library/layout.html' import page_header %}
 {% from 'macros/library/navigation.html' import tabs %}
 
 {% block content %}
 {{ page_header(
-    title='Component Library',
+    'Component Library',
     description='Canonical reference for all LuxSwirl UI macros and design tokens. Every component on this page is rendered using macros only.'
 ) }}
 

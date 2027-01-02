@@ -1,22 +1,24 @@
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/form_fields.html' import input %}
-{% from 'macros/buttons.html' import text_btn, btn_save, toggle_switch %}
+{% from 'macros/cards.html' import notice %}
+{% from 'macros/icons.html' import busy_icon, icon_tile %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import toggle %}
+{# A switch sends nothing of itself: the server turns the setting over, and the card is
+   drawn again. Its box lies over the track, so a pointer meets the switch. #}
+{%- macro _switch(name, label, note, on, url) -%}
+{{ toggle(name, label, checked=on, help=note, id='metrics-' ~ name, hx_post=url, hx_target='#metrics-card', hx_swap='outerHTML', hx_trigger='change', attrs={'hx-params': 'none'},
+          class='[&>label]:relative [&>label]:cursor-pointer [&_input]:absolute [&_input]:inset-0 [&_input]:z-10 [&_input]:m-0 [&_input]:h-full [&_input]:w-full [&_input]:cursor-pointer [&_input]:opacity-0 [&_input]:[clip:auto]') }}
+{%- endmacro %}
 <!-- Prometheus Metrics Card -->
-<div id="metrics-card" class="card p-4 hover:border-brand-500/30 transition-all">
-    <div class="flex items-start justify-between mb-3">
-        <div class="flex items-center gap-3">
-            <!-- Metrics Icon -->
-            <div class="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                <span class="w-6 h-6 text-purple-500 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/chart-bar.svg" %}</span>
-            </div>
-
-            <div class="flex-1">
-                <h3 class="font-semibold text-dark-text-primary">Prometheus Metrics</h3>
-                <p class="text-xs text-dark-text-muted">Endpoint at /metrics</p>
+<div id="metrics-card" class="card space-y-4 p-4">
+    <div class="flex items-start justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+            {{ icon_tile('chart-bar', 'purple') }}
+            <div class="min-w-0">
+                <h3 class="font-semibold text-fg">Prometheus Metrics</h3>
+                <p class="text-xs text-fg-subtle">Endpoint at /metrics</p>
             </div>
         </div>
-
-        <!-- Status Badge -->
         {% if not metrics_settings.enabled %}
         {{ badge('Disabled', 'danger') }}
         {% elif metrics_settings.auth_required %}
@@ -26,69 +28,39 @@
         {% endif %}
     </div>
 
-    <!-- Controls Row -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-4">
-        <!-- Endpoint Enabled Toggle -->
-        <div class="flex flex-col">
-            <label class="text-sm font-medium text-dark-text-primary mb-2">Enable Endpoint</label>
-            {{ toggle_switch(metrics_settings.enabled, size='md',
-                             hx_post=metrics_urls.toggle_enabled,
-                             hx_target='#metrics-card', hx_swap='outerHTML',
-                             title='Enable or disable /metrics endpoint') }}
-            <p class="text-xs text-dark-text-muted mt-1">Enable or disable /metrics</p>
-        </div>
-
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {{ _switch('enabled', 'Enable Endpoint', 'Enable or disable /metrics', metrics_settings.enabled, metrics_urls.toggle_enabled) }}
         {% if metrics_settings.enabled %}
-        <!-- Authentication Required Toggle -->
-        <div class="flex flex-col">
-            <label class="text-sm font-medium text-dark-text-primary mb-2">Require Authentication</label>
-            {{ toggle_switch(metrics_settings.auth_required, size='md',
-                             hx_post=metrics_urls.toggle_auth,
-                             hx_target='#metrics-card', hx_swap='outerHTML',
-                             title='Toggle bearer token requirement on /metrics') }}
-            <p class="text-xs text-dark-text-muted mt-1">Public or bearer token required</p>
-        </div>
-
+        {{ _switch('auth_required', 'Require Authentication', 'Public or bearer token required', metrics_settings.auth_required, metrics_urls.toggle_auth) }}
         {% endif %}
     </div>
 
     {% if metrics_settings.enabled %}
-
-    <!-- Token Display Area -->
-    <div id="token-display" class="mb-4">
-        {% if metrics_settings.bearer_token and not metrics_settings.auth_required %}
-        <div class="p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/30">
-            <div class="flex items-start gap-2">
-                <span class="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/exclamation-triangle.svg" %}</span>
-                <p class="text-xs text-dark-text-muted">
-                    Token configured but authentication is disabled.
-                </p>
-            </div>
-        </div>
-        {% endif %}
+    <!-- Where a new token is shown, once -->
+    <div id="token-display" class="empty:hidden">
+        {%- if metrics_settings.bearer_token and not metrics_settings.auth_required %}
+        {% call notice('warning') %}Token configured but authentication is disabled.{% endcall %}
+        {% endif -%}
     </div>
 
-    <!-- Generate Token Button -->
-    <div class="pt-3 border-t border-dark-border">
-        {% set key_svg %}<span class="w-4 h-4 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/key.svg" %}</span>{% endset %}
-        {{ text_btn(key_svg, 'Generate Bearer Token', hx_post=metrics_urls.generate_token, hx_target='#token-display', hx_swap='innerHTML', extra_classes='w-full text-sm py-2') }}
+    <div class="border-t border-border pt-4">
+        {{ button('Generate Bearer Token', icon=busy_icon('key'), full_width=true, hx_post=metrics_urls.generate_token, hx_target='#token-display', hx_swap='innerHTML', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
     </div>
 
-    <!-- Prometheus Config Example -->
-    <details class="mt-4">
-        <summary class="text-xs text-dark-text-muted cursor-pointer hover:text-dark-text-primary">
+    <details>
+        <summary class="cursor-pointer text-xs text-fg-subtle hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
             Show Prometheus config example
         </summary>
-        <div class="mt-2 p-3 rounded-lg bg-dark-bg-tertiary">
+        <div class="mt-2 rounded-lg bg-canvas p-3">
             {% if metrics_settings.auth_required and metrics_settings.bearer_token %}
-            <pre class="text-xs text-dark-text-muted overflow-x-auto"><code>scrape_configs:
+            <pre tabindex="0" class="overflow-x-auto text-xs text-fg-muted"><code>scrape_configs:
   - job_name: 'luxswirl'
     scheme: https
     static_configs:
       - targets: ['luxswirl.example.com:9000']
     bearer_token_file: /etc/prometheus/luxswirl-token.txt</code></pre>
             {% else %}
-            <pre class="text-xs text-dark-text-muted overflow-x-auto"><code>scrape_configs:
+            <pre tabindex="0" class="overflow-x-auto text-xs text-fg-muted"><code>scrape_configs:
   - job_name: 'luxswirl'
     scheme: https
     static_configs:

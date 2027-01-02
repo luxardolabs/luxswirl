@@ -1,9 +1,9 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/library/navigation.html' import tabs %}
-{% from 'macros/page.html' import page_header %}
+{% from 'macros/actions.html' import icon_action %}
 {% from 'macros/badges.html' import badge %}
-{% from 'macros/buttons.html' import icon_view %}
-{% from 'macros/filters.html' import filter_card, filter_select %}
+{% from 'macros/library/forms.html' import select %}
+{% from 'macros/library/layout.html' import page_header %}
+{% from 'macros/library/navigation.html' import tabs %}
 {% from 'macros/tables.html' import data_table %}
 
 {# API activity (admin only): every user's MCP tool calls or admin API requests.
@@ -14,16 +14,13 @@
          list_url. #}
 
 {% block content %}
-{{ page_header(
-    title='Settings',
-    description='Every call made with a user\'s API token, over MCP and the admin API'
-) }}
+{{ page_header('Settings', description='Every call made with a user\'s API token, over MCP and the admin API') }}
 
 {{ tabs(navigation.groups.settings, label='Settings', class='mb-6') }}
 
 <div class="mb-4">
-    <h2 class="text-lg font-semibold">API Activity</h2>
-    <p class="text-sm text-dark-text-muted mt-1">
+    <h2 class="text-lg font-semibold text-fg">API Activity</h2>
+    <p class="text-sm text-fg-subtle mt-1">
         {{ row_count }} call{{ '' if row_count == 1 else 's' }} shown{% if truncated %}, the newest {{ row_limit }}: narrow the filters to see further back{% endif %}.
         Calls are kept for 90 days.
     </p>
@@ -31,54 +28,31 @@
 
 {{ tabs(surface_tabs, label='Activity surfaces', class='mb-6') }}
 
-{% call filter_card(list_url) %}
+<!-- Filters: each change asks for the page again, with what the others say -->
+<div class="card mb-6 flex flex-wrap items-end gap-4 p-4" role="search" aria-label="Filter calls"
+     hx-get="{{ list_url }}"
+     hx-trigger="change, keyup[key=='Enter']"
+     hx-include="this"
+     hx-vals='{"page": "1"}'
+     hx-push-url="true"
+     hx-target="body">
     <input type="hidden" name="surface" value="{{ surface }}">
-
-    {% call filter_select('days', 'Window', extra_classes='w-36') %}
+    {% call select('days', label='Window', id='filter-days', class='w-full sm:w-40') %}
         {% for d in filter_options.days %}
-        <option value="{{ d }}" {% if filters.days == d %}selected{% endif %}>Last {{ d }} day{{ '' if d == 1 else 's' }}</option>
+        <option value="{{ d }}"{% if filters.days == d %} selected{% endif %}>Last {{ d }} day{{ '' if d == 1 else 's' }}</option>
         {% endfor %}
     {% endcall %}
-
     {% if surface == 'mcp' %}
-    {% call filter_select('tool', 'Tool', extra_classes='w-48') %}
-        <option value="">All tools</option>
-        {% for opt in filter_options.operations %}
-        <option value="{{ opt.value }}" {% if filters.tool == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-    {% endcall %}
+    {{ select('tool', filter_options.operations, label='Tool', id='filter-tool', value=filters.tool, placeholder='All tools', class='w-full sm:w-52') }}
     {% else %}
-    {% call filter_select('route', 'Route', extra_classes='w-72') %}
-        <option value="">All routes</option>
-        {% for opt in filter_options.operations %}
-        <option value="{{ opt.value }}" {% if filters.route == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-    {% endcall %}
+    {{ select('route', filter_options.operations, label='Route', id='filter-route', value=filters.route, placeholder='All routes', class='w-full sm:w-72') }}
     {% endif %}
+    {{ select('user_id', filter_options.users, label='User', id='filter-user_id', value=filters.user_id, placeholder='All users', class='w-full sm:w-44') }}
+    {{ select('api_token_id', filter_options.api_tokens, label='Token', id='filter-api_token_id', value=filters.api_token_id, placeholder='All tokens', class='w-full sm:w-56') }}
+    {{ select('outcome', filter_options.outcomes, label='Outcome', id='filter-outcome', value=filters.outcome, placeholder='All outcomes', class='w-full sm:w-44') }}
+</div>
 
-    {% call filter_select('user_id', 'User', extra_classes='w-44') %}
-        <option value="">All users</option>
-        {% for opt in filter_options.users %}
-        <option value="{{ opt.value }}" {% if filters.user_id == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-    {% endcall %}
-
-    {% call filter_select('api_token_id', 'Token', extra_classes='w-56') %}
-        <option value="">All tokens</option>
-        {% for opt in filter_options.api_tokens %}
-        <option value="{{ opt.value }}" {% if filters.api_token_id == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-    {% endcall %}
-
-    {% call filter_select('outcome', 'Outcome', extra_classes='w-36') %}
-        <option value="">All outcomes</option>
-        {% for opt in filter_options.outcomes %}
-        <option value="{{ opt.value }}" {% if filters.outcome == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-        {% endfor %}
-    {% endcall %}
-{% endcall %}
-
-<div class="card overflow-hidden">
+<div class="card relative overflow-hidden [&_td]:px-4 [&_th]:px-4">
     {% if surface == 'mcp' %}
     {% call data_table([
         {'label': 'Time'},
@@ -94,26 +68,26 @@
         {% for row in rows %}
         {% set call = row.call %}
         <tr data-call-id="{{ call.id }}">
-            <td><span class="font-mono text-dark-text-muted whitespace-nowrap">{{ call.created_at|format_datetime('%m/%d %I:%M:%S%p') }}</span></td>
+            <td><span class="font-mono text-fg-subtle whitespace-nowrap">{{ call.created_at|format_datetime('%m/%d %I:%M:%S%p') }}</span></td>
             <td>{{ call.username or '(deleted user)' }}</td>
             <td>{{ call.token_name or '(deleted token)' }}</td>
             <td><span class="font-mono text-sm">{{ call.tool_name }}</span></td>
             <td>{{ badge(row.outcome_label, row.outcome_variant) }}</td>
-            <td>{% if call.denial_code %}<span class="font-mono text-xs text-warning">{{ call.denial_code.value }}</span>{% else %}<span class="text-dark-text-muted/50">—</span>{% endif %}</td>
-            <td class="text-right font-mono">{% if call.duration_ms is not none %}{{ call.duration_ms }} ms{% else %}—{% endif %}</td>
+            <td>{% if call.denial_code %}<span class="font-mono text-xs text-warning">{{ call.denial_code.value }}</span>{% else %}<span class="text-fg-subtle">—</span>{% endif %}</td>
+            <td class="whitespace-nowrap text-right font-mono">{% if call.duration_ms is not none %}{{ call.duration_ms }} ms{% else %}—{% endif %}</td>
             <td>
                 <span class="font-mono text-xs">{{ call.ip_address or 'not recorded' }}</span>
-                {% if call.user_agent %}<p class="text-xs text-dark-text-muted truncate max-w-[12rem]" title="{{ call.user_agent }}">{{ call.user_agent }}</p>{% endif %}
+                {% if call.user_agent %}<p class="text-xs text-fg-subtle truncate max-w-[12rem]" title="{{ call.user_agent }}">{{ call.user_agent }}</p>{% endif %}
             </td>
             <td class="text-right">
-                {{ icon_view(title='Arguments and error', hx_get=row.detail_url, hx_target='#panel-container') }}
+                {{ icon_action('eye', 'Arguments and error', hx_get=row.detail_url, hx_target='#panel-container') }}
             </td>
         </tr>
         {% endfor %}
     {% endcall %}
     {% if not rows %}
     <div class="p-12 text-center">
-        <p class="text-dark-text-muted">No MCP tool calls match these filters in this window.</p>
+        <p class="text-fg-subtle">No MCP tool calls match these filters in this window.</p>
     </div>
     {% endif %}
     {% else %}
@@ -130,23 +104,23 @@
         {% for row in rows %}
         {% set call = row.call %}
         <tr data-call-id="{{ call.id }}">
-            <td><span class="font-mono text-dark-text-muted whitespace-nowrap">{{ call.created_at|format_datetime('%m/%d %I:%M:%S%p') }}</span></td>
+            <td><span class="font-mono text-fg-subtle whitespace-nowrap">{{ call.created_at|format_datetime('%m/%d %I:%M:%S%p') }}</span></td>
             <td>{{ call.username or '(deleted user)' }}</td>
             <td>{{ call.token_name or '(deleted token)' }}</td>
-            <td><span class="font-mono text-sm"><span class="text-brand-300">{{ call.method.value }}</span> {{ call.route }}</span></td>
+            <td><span class="break-words font-mono text-sm [overflow-wrap:anywhere]"><span class="text-accent-text">{{ call.method.value }}</span> {{ call.route }}</span></td>
             <td>{{ badge(row.outcome_label, row.outcome_variant) }}</td>
-            <td class="text-right font-mono">{{ call.status_code }}</td>
-            <td class="text-right font-mono">{% if call.duration_ms is not none %}{{ call.duration_ms }} ms{% else %}—{% endif %}</td>
+            <td class="whitespace-nowrap text-right font-mono">{{ call.status_code }}</td>
+            <td class="whitespace-nowrap text-right font-mono">{% if call.duration_ms is not none %}{{ call.duration_ms }} ms{% else %}—{% endif %}</td>
             <td>
                 <span class="font-mono text-xs">{{ call.ip_address or 'not recorded' }}</span>
-                {% if call.user_agent %}<p class="text-xs text-dark-text-muted truncate max-w-[12rem]" title="{{ call.user_agent }}">{{ call.user_agent }}</p>{% endif %}
+                {% if call.user_agent %}<p class="text-xs text-fg-subtle truncate max-w-[12rem]" title="{{ call.user_agent }}">{{ call.user_agent }}</p>{% endif %}
             </td>
         </tr>
         {% endfor %}
     {% endcall %}
     {% if not rows %}
     <div class="p-12 text-center">
-        <p class="text-dark-text-muted">No admin API requests match these filters in this window.</p>
+        <p class="text-fg-subtle">No admin API requests match these filters in this window.</p>
     </div>
     {% endif %}
     {% endif %}

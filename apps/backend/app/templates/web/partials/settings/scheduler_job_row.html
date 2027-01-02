@@ -1,96 +1,81 @@
 {# Single job row - used in scheduler table and returned by HTMX actions #}
-{% from 'macros/buttons.html' import icon_run, icon_reset, icon_toggle_on, icon_toggle_off, icon_history %}
+{% from 'macros/actions.html' import icon_action %}
 {% from 'macros/badges.html' import badge, category_badge %}
 {# Both callers pass `row`: the scheduler page loops over job_rows and includes
    this, and the run/reset/toggle routes re-render one row with the same shape. #}
 {% set job = row.job %}
 {% set urls = row.urls %}
-{% set schedule_display = row.schedule_display %}
-{% set category_color = row.category_color %}
-{% set status_variant = row.status_variant %}
-{% set is_running = row.is_running %}
-{% set avg_duration = row.avg_duration %}
-{% set now = row.now %}
+{% set this_row = '#job-row-' ~ job.job_key %}
 
-<tr id="job-row-{{ job.job_key }}" class="hover:bg-dark-bg-secondary/50 transition-colors duration-150">
+<tr id="job-row-{{ job.job_key }}" class="[&>td]:py-3">
     <!-- Job Name -->
-    <td class="px-4 py-3">
-        <div>
-            <p class="text-sm font-medium text-dark-text-primary">{{ job.display_name }}</p>
-            <p class="text-xs text-dark-text-muted font-mono">{{ job.function_name }}</p>
-        </div>
+    <td>
+        <p class="font-medium text-fg">{{ job.display_name }}</p>
+        <p class="font-mono text-xs text-fg-subtle">{{ job.function_name }}</p>
     </td>
 
     <!-- Category -->
-    <td class="px-4 py-3">
-        {{ category_badge(job.category) }}
-    </td>
+    <td>{{ category_badge(job.category) }}</td>
 
     <!-- Schedule -->
-    <td class="px-4 py-3">
-        <span class="text-sm text-dark-text-secondary font-mono">{{ schedule_display }}</span>
-    </td>
+    <td class="whitespace-nowrap font-mono !text-fg-muted">{{ row.schedule_display }}</td>
 
     <!-- Last Run -->
-    <td class="px-4 py-3">
+    <td class="whitespace-nowrap">
         {% if job.last_run_at %}
-        <span class="text-sm text-dark-text-secondary" title="{{ job.last_run_at | format_datetime(include_date=True) }}">
-            {{ job.last_run_at | timeago }}
-        </span>
+        <span class="text-fg-muted" title="{{ job.last_run_at | format_datetime(include_date=True) }}">{{ job.last_run_at | timeago }}</span>
         {% else %}
-        <span class="text-sm text-dark-text-muted">Never</span>
+        <span class="text-fg-subtle">Never</span>
         {% endif %}
     </td>
 
     <!-- Next Run -->
-    <td class="px-4 py-3">
-        {% if is_running %}
+    <td class="whitespace-nowrap">
+        {% if row.is_running %}
         {{ badge("Running", "info") }}
         {% elif job.next_run_at and job.enabled %}
-        <span class="text-sm text-dark-text-secondary" title="{{ job.next_run_at | format_datetime(include_date=True) }}">
-            {{ job.next_run_at | timeuntil }}
-        </span>
+        <span class="text-fg-muted" title="{{ job.next_run_at | format_datetime(include_date=True) }}">{{ job.next_run_at | timeuntil }}</span>
         {% elif not job.enabled %}
-        <span class="text-sm text-dark-text-muted">Disabled</span>
+        <span class="text-fg-subtle">Disabled</span>
         {% else %}
-        <span class="text-sm text-dark-text-muted">-</span>
+        <span class="text-fg-subtle">-</span>
         {% endif %}
     </td>
 
     <!-- Status -->
-    <td class="px-4 py-3">
+    <td>
         {% if job.last_status %}
-        {{ badge(job.last_status, status_variant) }}
+        {{ badge(job.last_status, row.status_variant) }}
         {% else %}
-        <span class="text-sm text-dark-text-muted">-</span>
+        <span class="text-fg-subtle">-</span>
         {% endif %}
     </td>
 
     <!-- Stats -->
-    <td class="px-4 py-3">
-        <div class="text-xs text-dark-text-secondary space-y-0.5">
-            <div>{{ job.total_runs }} runs{% if job.failed_runs > 0 %}, <span class="text-red-400">{{ job.failed_runs }} failed</span>{% endif %}</div>
+    <td class="whitespace-nowrap">
+        <div class="space-y-0.5 text-xs text-fg-muted">
+            <div>{{ job.total_runs }} runs{% if job.failed_runs > 0 %}, <span class="text-danger-text">{{ job.failed_runs }} failed</span>{% endif %}</div>
             {% if job.retry_count > 0 %}
-            <div class="text-yellow-400">{{ job.retry_count }}/{{ job.retry_limit or '∞' }} retries</div>
+            <div class="text-warning">{{ job.retry_count }}/{{ job.retry_limit or '∞' }} retries</div>
             {% endif %}
-            <div class="text-dark-text-muted">avg {{ avg_duration }}</div>
+            <div class="text-fg-subtle">avg {{ row.avg_duration }}</div>
         </div>
     </td>
 
     <!-- Actions -->
-    <td class="px-4 py-3 text-right">
+    <td class="text-right">
         <div class="flex items-center justify-end gap-1">
-            {{ icon_history(hx_get=urls.history) }}
-            {{ icon_run(hx_post=urls.run, hx_target='#job-row-' ~ job.job_key) }}
+            {{ icon_action('clock', 'View history', hx_get=urls.history, hx_target='#panel-container') }}
+            {{ icon_action('play-circle', 'Run now', tone='success', hx_post=urls.run, hx_target=this_row, hx_swap='outerHTML') }}
             {# Resetting a scheduler job discards its retry state. The whole
                scheduler surface is AdminUserWeb; gate the control to match. #}
             {% if current_user.role == 'admin' %}
-            {{ icon_reset(title='Reset retries and re-enable', hx_post=urls.reset, hx_target='#job-row-' ~ job.job_key) }}
+            {{ icon_action('arrow-path', 'Reset retries and re-enable', tone='warning', hx_post=urls.reset, hx_target=this_row, hx_swap='outerHTML') }}
             {% endif %}
             {% if job.enabled %}
-            {{ icon_toggle_off(hx_post=urls.toggle, hx_target='#job-row-' ~ job.job_key) }}
+            {{ icon_action('pause-circle', 'Disable', tone='caution', hx_post=urls.toggle, hx_target=this_row, hx_swap='outerHTML') }}
             {% else %}
-            {{ icon_toggle_on(hx_post=urls.toggle, hx_target='#job-row-' ~ job.job_key) }}
+            {{ icon_action('power', 'Enable', tone='success', hx_post=urls.toggle, hx_target=this_row, hx_swap='outerHTML') }}
             {% endif %}
         </div>
     </td>

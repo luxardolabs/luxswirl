@@ -466,4 +466,4 @@ async def test_the_settings_page_shows_the_limit_in_effect_not_the_ignored_one(
     assert 'value="10/15mins"' not in card
     # The ignored stored value is named, and Reset is offered.
     assert "10/15mins" in card
-    assert "data-setting-reset" in card
+    assert 'data-ajax-url="/settings/security.api_rate_limit/reset"' in card

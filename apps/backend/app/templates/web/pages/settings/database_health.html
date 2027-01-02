@@ -1,17 +1,12 @@
 {% extends "layouts/base.html" %}
-{% from 'macros/page.html' import page_header %}
-{% from 'macros/buttons.html' import btn_refresh %}
+{% from 'macros/icons.html' import busy_icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/layout.html' import page_header %}
 
 {% block content %}
-{% set actions_html %}
-{{ btn_refresh(hx_get=refresh_url, hx_target='#health-metrics', hx_swap='innerHTML') }}
-{% endset %}
-
-{{ page_header(
-    title='Database Health & Metrics',
-    description='TimescaleDB performance, compression, and retention metrics',
-    actions=actions_html
-) }}
+{% call page_header('Database Health & Metrics', description='TimescaleDB performance, compression, and retention metrics') -%}
+    {{ button('Refresh', variant='secondary', icon=busy_icon('arrow-path'), hx_get=refresh_url, hx_target='#health-metrics', hx_swap='innerHTML', attrs={'hx-indicator': 'find .btn-busy-only'}) }}
+{%- endcall %}
 
 <!-- Health Metrics -->
 <div id="health-metrics">

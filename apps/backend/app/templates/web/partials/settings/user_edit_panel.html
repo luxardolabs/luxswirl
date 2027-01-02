@@ -1,139 +1,86 @@
-{% from 'macros/buttons.html' import btn_save, btn_enable, btn_delete_text, btn_cancel_text, btn_password, confirm_action_btn %}
-{% from 'macros/form_fields.html' import checkbox, input, select %}
-{%- set ICO_TRASH %}<span class="w-3.5 h-3.5 mr-1.5 inline-flex [&>svg]:w-full [&>svg]:h-full">{% include "icons/hero/outline/trash.svg" %}</span>{% endset %}
+{% from 'macros/actions.html' import confirm_action %}
+{% from 'macros/icons.html' import busy_icon, icon %}
+{% from 'macros/library/buttons.html' import button %}
+{% from 'macros/library/forms.html' import checkbox, input, select %}
 {% from 'macros/panels.html' import panel_wrapper, panel_header, panel_content %}
 
 {% call panel_wrapper() %}
     {{ panel_header('Edit User', subtitle='Update account details and permissions') }}
     {% call panel_content() %}
-        <!-- User Info Card -->
-        <div class="mb-4 p-3 bg-dark-bg-tertiary rounded-lg border border-dark-border">
-            <div class="space-y-1 text-xs">
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">User ID:</span>
-                    <span class="font-mono text-dark-text-secondary">{{ user.id }}</span>
-                </div>
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">Created:</span>
-                    <span class="text-dark-text-secondary">{{ user.created_at|format_datetime("%b %d, %Y %I:%M%p") }}</span>
-                </div>
-                {% if user.last_login_at %}
-                <div class="flex justify-between">
-                    <span class="text-dark-text-muted">Last Login:</span>
-                    <span class="text-dark-text-secondary">{{ user.last_login_at|format_datetime("%b %d, %Y %I:%M%p") }}</span>
-                </div>
-                {% endif %}
-            </div>
-        </div>
+    <div class="space-y-6">
+        <dl class="space-y-2 rounded-lg border border-border bg-surface-2 p-3 text-xs [&>div]:flex [&>div]:items-center [&>div]:justify-between [&>div]:gap-4 [&_dd]:min-w-0 [&_dd]:break-all [&_dd]:text-right [&_dd]:text-fg-muted [&_dt]:shrink-0 [&_dt]:text-fg-subtle">
+            <div><dt>User ID:</dt><dd class="font-mono max-sm:tracking-tighter">{{ user.id }}</dd></div>
+            <div><dt>Created:</dt><dd>{{ user.created_at|format_datetime("%b %d, %Y %I:%M%p") }}</dd></div>
+            {% if user.last_login_at %}
+            <div><dt>Last Login:</dt><dd>{{ user.last_login_at|format_datetime("%b %d, %Y %I:%M%p") }}</dd></div>
+            {% endif %}
+        </dl>
 
+        {# An unticked box posts nothing: the hidden field before it says so. A ticked one, after it, wins. #}
         <form
             hx-post="{{ user_urls.update }}"
             hx-target="#user-edit-result"
             hx-swap="innerHTML"
             class="space-y-4">
-
-            <!-- Result Message -->
-            <div id="user-edit-result"></div>
-
-            <!-- Full Name -->
-            <div>
-                <label class="label text-sm" for="full_name">Full Name</label>
-                {{ input(name="full_name", value=user.full_name or '', placeholder="John Doe", id="full_name", class="input w-full") }}
+            <div id="user-edit-result" class="empty:hidden"></div>
+            {{ input('full_name', label='Full Name', value=user.full_name or '', placeholder='John Doe') }}
+            {{ select('role', role_options, label='Role', value=user.role, required=true) }}
+            <div class="space-y-3">
+                <input type="hidden" name="is_active" value="false">
+                {{ checkbox('is_active', 'Account is active', checked=user.is_active) }}
+                <input type="hidden" name="must_change_password" value="false">
+                {{ checkbox('must_change_password', 'Require password change on next login', checked=user.must_change_password) }}
             </div>
-
-            <!-- Role -->
-            <div>
-                <label class="label text-sm" for="role">Role <span class="text-red-400">*</span></label>
-                {% call select(name="role", id="role", required=true, class="input") %}
-                    {% for opt in role_options %}
-                    <option value="{{ opt.value }}" {% if user.role == opt.value %}selected{% endif %}>{{ opt.label }}</option>
-                    {% endfor %}
-                {% endcall %}
-            </div>
-
-            <!-- Checkboxes -->
-            <div class="space-y-2">
-                <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
-                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
-                    <input type="hidden" name="is_active" value="false">
-                    {{ checkbox(name="is_active", value="true", checked=(user.is_active)) }}
-                    Account is active
-                </label>
-
-                <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
-                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
-                    <input type="hidden" name="must_change_password" value="false">
-                    {{ checkbox(name="must_change_password", value="true", checked=(user.must_change_password)) }}
-                    Require password change on next login
-                </label>
-            </div>
-
-
-            <!-- Action Buttons -->
-            <div class="flex items-center gap-2 pt-2 border-t border-dark-border">
-                {{ btn_save(extra_classes='flex-1') }}
-                {{ btn_cancel_text(extra_classes='flex-1', extra_attrs='data-close-panel') }}
+            <div class="flex items-center gap-3">
+                {{ button('Save Changes', type='submit', icon=busy_icon('check'), class='flex-1 whitespace-nowrap max-sm:flex-auto') }}
+                {{ button('Cancel', variant='secondary', icon=icon('x-circle'), class='flex-1 whitespace-nowrap max-sm:flex-auto', attrs={'data-close-panel': ''}) }}
             </div>
         </form>
 
-        <!-- Danger Zone -->
-        <div class="mt-6 pt-4 border-t border-dark-border space-y-3">
-            <h3 class="text-sm font-medium text-dark-text-secondary mb-2">Danger Zone</h3>
+        <section class="space-y-3 border-t border-border pt-6">
+            <h3 class="text-base font-semibold text-fg">Danger Zone</h3>
 
-            <!-- Unlock Account -->
             {% if user.is_locked %}
-            <div class="p-3 bg-yellow-500/5 border border-yellow-500/30 rounded-lg">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-yellow-300">Account Locked</p>
-                        <p class="text-xs text-dark-text-muted">Failed attempts: {{ user.failed_login_attempts }}</p>
-                    </div>
-                    <form hx-post="{{ user_urls.unlock }}" hx-swap="none" class="inline">
-                        {{ btn_enable(label='Unlock') }}
-                    </form>
+            <div class="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/5 p-4">
+                <div>
+                    <p class="text-sm font-medium text-warning">Account Locked</p>
+                    <p class="text-xs text-fg-subtle">Failed attempts: {{ user.failed_login_attempts }}</p>
                 </div>
+                <form hx-post="{{ user_urls.unlock }}" hx-swap="none">
+                    {{ button('Unlock', type='submit', variant='success', size='sm', icon=busy_icon('lock-open')) }}
+                </form>
             </div>
             {% endif %}
 
-            <!-- Reset Password -->
             <form
                 hx-post="{{ user_urls.reset_password }}"
                 hx-target="#user-reset-result"
                 hx-swap="innerHTML"
-                class="p-3 bg-yellow-500/5 border border-yellow-500/30 rounded-lg space-y-3">
+                class="space-y-4 rounded-lg border border-warning/30 bg-warning/5 p-4">
                 <div>
-                    <p class="text-sm font-medium text-yellow-300">Reset Password</p>
-                    <p class="text-xs text-dark-text-muted">Ends the user's sessions and API tokens: they sign in again with the new password.</p>
+                    <p class="text-sm font-medium text-warning">Reset Password</p>
+                    <p class="text-xs text-fg-subtle">Ends the user's sessions and API tokens: they sign in again with the new password.</p>
                 </div>
-                <div id="user-reset-result"></div>
+                <div id="user-reset-result" class="empty:hidden"></div>
+                {{ input('new_password', label='New Password', type='password', required=true, autocomplete='new-password', help=password_requirements | join('; ')) }}
                 <div>
-                    <label class="label text-sm" for="new_password">New Password <span class="text-red-400">*</span></label>
-                    {{ input(name="new_password", type="password", id="new_password", required=true, autocomplete="new-password", class="input font-mono w-full") }}
-                    <p class="text-xs text-dark-text-muted mt-1">{{ password_requirements | join("; ") }}</p>
-                </div>
-                <label class="flex items-center gap-2 cursor-pointer text-sm text-dark-text-secondary">
-                    {# An unticked box posts nothing: this says so. A ticked one, after it, wins. #}
                     <input type="hidden" name="must_change" value="false">
-                    {{ checkbox(name="must_change", value="true", checked=true) }}
-                    Require password change on next login
-                </label>
-                {{ btn_password(label='Reset Password', size='sm') }}
+                    {{ checkbox('must_change', 'Require password change on next login', checked=true) }}
+                </div>
+                {{ button('Reset Password', type='submit', variant='warning', size='sm', icon=busy_icon('key')) }}
             </form>
 
-            <!-- Delete User -->
             {% if user.id != current_user.id %}
-            <div class="p-3 bg-red-500/5 border border-red-500/30 rounded-lg">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <p class="text-sm font-medium text-red-300">Delete User</p>
-                        <p class="text-xs text-dark-text-muted">Permanently remove user account</p>
-                    </div>
-                    {{ confirm_action_btn(icon_svg=ICO_TRASH, label='Delete', color='red',
-                        hx_post=user_urls.delete,
-                        after='reload', title='Delete user') }}
+            <div class="flex items-center justify-between gap-3 rounded-lg border border-danger-text/40 bg-danger/10 p-4">
+                <div>
+                    <p class="text-sm font-medium text-danger-text">Delete User</p>
+                    <p class="text-xs text-fg-subtle">Permanently remove user account</p>
                 </div>
+                {# The page is loaded again once the server has answered. #}
+                <span class="contents" hx-on::after-request="if (event.detail.xhr.status) document.body.dispatchEvent(new CustomEvent('refreshPage'))">{{ confirm_action('Delete', icon='trash', tone='danger', title='Delete user', hx_post=user_urls.delete) }}</span>
             </div>
             {% endif %}
-        </div>
+        </section>
+    </div>
     {% endcall %}
 {% endcall %}
