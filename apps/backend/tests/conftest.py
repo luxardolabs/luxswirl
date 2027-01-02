@@ -212,7 +212,7 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/pages/jobs.html": 3,
     "app/templates/web/pages/notification_logs.html": 2,
     "app/templates/web/pages/settings/alerts.html": 2,
-    "app/templates/web/pages/settings/api_activity.html": 3,
+    "app/templates/web/pages/settings/api_activity.html": 2,
     "app/templates/web/pages/settings/notifications.html": 3,
     "app/templates/web/pages/settings/registration_keys.html": 2,
     "app/templates/web/pages/status_pages.html": 2,
@@ -233,7 +233,6 @@ UNRENDERED: dict[str, int] = {
     "app/templates/web/partials/settings/metrics_card.html": 1,
     "app/templates/web/partials/settings/metrics_token.html": 1,
     "app/templates/web/partials/settings/scheduler_history_panel.html": 6,
-    "app/templates/web/partials/settings/user_edit_panel.html": 1,
     "app/templates/web/partials/settings/users_table.html": 2,
 }
 

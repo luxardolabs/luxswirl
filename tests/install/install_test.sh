@@ -324,6 +324,20 @@ restricted() {
 # results. The version that is tested is given a number after every release's: a backup is put back
 # by that.
 earlier=2026.12.7 earlier_head=9b27e4d1a6c3
+# Runs one of the scripts beside this one in the database, with LuxSwirl stopped and TimescaleDB's own
+# jobs too: the upkeep of the tables by either can be in the way of what changes them, or deadlock with it.
+with_luxswirl_stopped() {
+  local status=0
+  quietly docker compose stop luxswirl_server luxswirl_agent
+  query -c "SELECT _timescaledb_functions.stop_background_workers()" < /dev/null >/dev/null
+  query < "$repo/tests/install/$1" > "$work/$1.log" 2>&1 || status=$?
+  query -c "SELECT _timescaledb_functions.start_background_workers()" < /dev/null >/dev/null
+  quietly docker compose start luxswirl_server luxswirl_agent
+  docker compose restart "$(case "$via" in proxy) echo nginx_proxy;; *) echo nginx;; esac)" 2>/dev/null
+  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "LuxSwirl did not start again after $1"
+  [ "$status" = 0 ] || { tail -5 "$work/$1.log"; fail "$1 did not run to its end"; }
+}
+
 on_sixteen() {
   newer="9999.$$"
   newer_server="luxswirl-install-$run-backend:$newer" newer_agent="luxswirl-install-$run-agent:$newer"
@@ -346,12 +360,7 @@ on_sixteen() {
   key=$(drive admin "$(sed -nE 's/.*[Tt]oken[: ]+([A-Za-z0-9_-]{16,}).*/\1/p' "$work/first.log" | tail -1)")
   ./setup.sh agent "$key" >/dev/null 2>&1
   drive check
-  # With LuxSwirl stopped, whose own upkeep of the tables can be in the way of a new chunk.
-  quietly docker compose stop luxswirl_server luxswirl_agent
-  query < "$repo/tests/install/fill.sql" >/dev/null
-  quietly docker compose start luxswirl_server luxswirl_agent
-  docker compose restart "$(case "$via" in proxy) echo nginx_proxy;; *) echo nginx;; esac)" 2>/dev/null
-  timeout 90 bash -c "until [ \"\$(docker inspect -f '{{.State.Health.Status}}' luxswirl_server$STACK_SUFFIX)\" = healthy ]; do sleep 1; done" || fail "$earlier did not start again after it was filled"
+  with_luxswirl_stopped fill.sql
   [ "$(runs_on)" = 16 ] || fail "$earlier does not run on PostgreSQL 16, so this shows nothing"
 }
 runs_on() { query -c "SELECT current_setting('server_version_num')::int / 10000" </dev/null; }
@@ -1609,7 +1618,7 @@ PY
 
 postgres)
   on_sixteen
-  query < "$repo/tests/install/operators.sql" > "$work/operators.log" 2>&1 || { tail -5 "$work/operators.log"; fail "the operator's own things were not made"; }
+  with_luxswirl_stopped operators.sql
   git checkout -q install-test
 
   echo "== what a move cannot do is said while LuxSwirl runs on, untouched"
